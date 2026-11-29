@@ -28,7 +28,7 @@ jobs:
       - uses: actions/checkout@v4
 
       # ooRexx: main/trunk at the revision in scripts/oorexx-version.sh,
-      # built from SourceForge's SVN (cached per revision and platform).
+      # SourceForge's build (from SVN, cached, only if it has none).
       - name: Install ooRexx
         uses: ./.github/actions/oorexx
         with:

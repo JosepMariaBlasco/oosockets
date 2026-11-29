@@ -2,9 +2,13 @@
 # Gets an ooRexx to build and test against.
 #   scripts/get-oorexx.sh <version> <build> <dest>
 #   version: "trunk": main/trunk at the revision in scripts/oorexx-version.sh,
-#            checked out from SourceForge's SVN and built here (needs svn,
-#            cmake and a C++ compiler; Linux, also ncurses' headers;
-#            Windows, the MSVC environment, as from vcvars64.bat);
+#            SourceForge's 5.3.0 beta portable build of it; if SourceForge
+#            has none for this platform (its build machine has been down
+#            before), checked out from SourceForge's SVN and built here,
+#            unless OOREXX_SVN_FALLBACK=no (then exit status 3);
+#            "svn": that revision from SVN, always (needs svn, cmake and a
+#            C++ compiler; Linux, also ncurses' headers; Windows, the MSVC
+#            environment, as from vcvars64.bat);
 #            "latest": the newest 5.3.0 beta portable build SourceForge has
 #            for this platform (builds appear there as trunk moves, platform
 #            by platform), or trunk if that build is older than our
@@ -55,35 +59,65 @@ from_svn() {
   echo "$home"
 }
 
+# SourceForge's portable build of a revision, unpacked in $dest: prints its
+# home, or fails if SourceForge has no such build.
+portable() {
+  local rev="$1" name="oorexx-5.3.0-$1.$build-portable-release"
+  local url="https://downloads.sourceforge.net/project/oorexx/oorexx/5.3.0beta/portable/$name.zip"
+  if [ -x "$dest/$name/bin/rexx" ] || [ -f "$dest/$name/bin/rexx.exe" ]; then echo "$dest/$name"; return 0; fi
+  # A build that does not exist is a 404, at once; then no retries.
+  curl -fsSIL --retry 3 -o /dev/null "$url" 2>/dev/null || return 1
+  download "$url" "$name" && echo "$dest/$name"
+}
+
+download() {
+  local url="$1" name="$2" zip
+  mkdir -p "$dest"
+  zip="$dest/$name.zip"
+  # SourceForge's mirrors cut a transfer now and then: try again.
+  for i in 1 2 3 4 5; do
+    curl -fsSL --retry 3 -o "$zip" "$url" && break
+    echo "download failed ($i), retrying" >&2; sleep 5
+  done
+  [ -s "$zip" ] || return 1
+  if command -v 7z > /dev/null 2>&1; then
+    7z x -y -o"$dest" "$zip" > /dev/null
+  else
+    unzip -qo "$zip" -d "$dest"
+  fi
+  rm -f "$zip"
+}
+
+# trunk: SourceForge's build of our revision, else SVN's.
+from_family() {
+  if portable "$OOREXX_REV"; then
+    echo "ooRexx 5.3.0 beta r$OOREXX_REV, SourceForge's build for $build" >&2; return
+  fi
+  if [ "${OOREXX_SVN_FALLBACK:-yes}" = no ]; then
+    echo "SourceForge has no build of r$OOREXX_REV for $build" >&2; exit 3
+  fi
+  echo "SourceForge has no build of r$OOREXX_REV for $build: from SVN instead" >&2
+  from_svn
+}
+
 case "$version" in
-  trunk) from_svn; exit 0 ;;
+  trunk) from_family; exit 0 ;;
+  svn) from_svn; exit 0 ;;
   latest)
     rev="$(curl -fsSL --retry 3 "https://sourceforge.net/projects/oorexx/files/oorexx/5.3.0beta/portable/" \
            | grep -o "oorexx-5\.3\.0-[0-9]*\.$build-portable-release\.zip" \
            | sed 's/^oorexx-5\.3\.0-\([0-9]*\)\..*/\1/' | sort -n | tail -1)" || rev=""
     if [ -z "$rev" ] || [ "$rev" -lt "$OOREXX_REV" ]; then
       echo "ooRexx 5.3.0 beta: the newest build for $build is r${rev:-none}, older than r$OOREXX_REV: trunk instead" >&2
-      from_svn; exit 0
+      from_family; exit 0
     fi
     echo "ooRexx 5.3.0 beta, the newest build for $build: r$rev" >&2
-    name="oorexx-5.3.0-$rev.$build-portable-release"
-    url="https://downloads.sourceforge.net/project/oorexx/oorexx/5.3.0beta/portable/$name.zip" ;;
+    portable "$rev" || { echo "no download of r$rev for $build" >&2; exit 1; }
+    exit 0 ;;
   5.2.0)
     name="oorexx-5.2.0-13156.$build-portable-release"
-    url="https://downloads.sourceforge.net/project/oorexx/oorexx/5.2.0/portable/$name.zip" ;;
+    download "https://downloads.sourceforge.net/project/oorexx/oorexx/5.2.0/portable/$name.zip" "$name" \
+      || { echo "no download of 5.2.0 for $build" >&2; exit 1; }
+    echo "$dest/$name" ;;
   *) echo "unknown ooRexx version: $version" >&2; exit 1 ;;
 esac
-mkdir -p "$dest"
-zip="$dest/$name.zip"
-# SourceForge's mirrors cut a transfer now and then: try again.
-for i in 1 2 3 4 5; do
-  curl -fsSL --retry 3 -o "$zip" "$url" && break
-  echo "download failed ($i), retrying" >&2; sleep 5
-done
-if command -v 7z > /dev/null 2>&1; then
-  7z x -y -o"$dest" "$zip" > /dev/null
-else
-  unzip -qo "$zip" -d "$dest"
-fi
-rm -f "$zip"
-echo "$dest/$name"
