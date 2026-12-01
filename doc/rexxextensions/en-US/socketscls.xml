@@ -487,17 +487,95 @@ one.</para>
 <!--  Using oosockets.cls with socket.cls                                 -->
 <!-- ================================================================== -->
 
-<section id="socketsRxsock"><title>Using oosockets.cls with socket.cls</title>
+<section id="socketsRxsock"><title>oosockets.cls and RxSock</title>
 <indexterm><primary>oosockets.cls</primary><secondary>and rxsock</secondary></indexterm>
+<indexterm><primary>rxsock</primary><secondary>and oosockets.cls</secondary></indexterm>
 
-<para><literal>oosockets.cls</literal> does not use or change the
-<literal>rxsock</literal> library or the <literal>socket.cls</literal> and
-<literal>streamsocket.cls</literal> packages.  Both
-<literal>socket.cls</literal> and <literal>oosockets.cls</literal> define a
-public class named <classname>Socket</classname>.  A program that requires
-both (or <literal>smtp.cls</literal>, which requires
-<literal>socket.cls</literal>) should require <literal>oosockets.cls</literal>
-first, or refer to its classes through a namespace:</para>
+<para><literal>oosockets.cls</literal> and the RxSock package
+(<literal>rxsock</literal>, <literal>socket.cls</literal>,
+<literal>streamsocket.cls</literal>) are independent.  RxSock is not changed
+by <literal>oosockets.cls</literal>, and programs that use it go on working
+as they are; <literal>oosockets.cls</literal> does not use RxSock.  RxSock is
+the BSD socket interface, one function for each call, for IPv4 only and
+without TLS.  <literal>oosockets.cls</literal> is a set of classes that
+treat a socket as a Rexx stream, with IPv4 and IPv6, timeouts, TLS, UDP,
+multicast and DTLS.  A new application that needs only what
+<literal>oosockets.cls</literal> offers (see below) is best written with it.</para>
+
+<para>An RxSock program cannot be moved to <literal>oosockets.cls</literal>
+by renaming: it has to be rewritten, and the rewrite is usually shorter.
+What carries over:</para>
+
+<table id="ooRexxSocketsRxsockMap" frame="all" pgwide="1">
+<title>RxSock and oosockets.cls</title>
+<tgroup cols="2" align="left" colsep="1" rowsep="1">
+<colspec colname="c1" colwidth="45*"/>
+<colspec colname="c2" colwidth="55*"/>
+<thead>
+<row><entry>In RxSock</entry><entry>In oosockets.cls</entry></row>
+</thead>
+<tbody>
+<row><entry><literal>SockSocket</literal>, <literal>SockConnect</literal>,
+<literal>SockSend</literal>, <literal>SockRecv</literal>,
+<literal>SockClose</literal></entry>
+<entry><classname>Socket</classname>: <literal>new</literal>,
+<literal>lineOut</literal>, <literal>charOut</literal>,
+<literal>lineIn</literal>, <literal>charIn</literal>,
+<literal>close</literal></entry></row>
+<row><entry><literal>SockBind</literal>, <literal>SockListen</literal>,
+<literal>SockAccept</literal></entry>
+<entry><classname>ServerSocket</classname>: <literal>new</literal> and
+<literal>accept</literal></entry></row>
+<row><entry><literal>SockShutDown</literal></entry>
+<entry><literal>shutdownOutput</literal></entry></row>
+<row><entry><literal>SockGetPeerName</literal>,
+<literal>SockGetSockName</literal></entry>
+<entry><literal>remoteAddress</literal>, <literal>remotePort</literal>,
+<literal>localAddress</literal>, <literal>localPort</literal></entry></row>
+<row><entry><literal>SockSendTo</literal>,
+<literal>SockRecvFrom</literal></entry>
+<entry><classname>UDPSocket</classname>: <literal>send</literal> and
+<literal>receive</literal></entry></row>
+<row><entry><literal>SockGetHostByName</literal></entry>
+<entry><literal>Socket~resolve</literal></entry></row>
+<row><entry>Return codes and <literal>errno</literal></entry>
+<entry>Conditions: SYNTAX when a connection cannot be made, NOTREADY once
+connected (see <xref linkend="socketsErrors" xrefstyle="select:title"/>)</entry></row>
+</tbody>
+</tgroup>
+</table>
+
+<para>What <literal>oosockets.cls</literal> does not offer:</para>
+<itemizedlist>
+<listitem><para><literal>SockSelect</literal>, waiting on several sockets
+from one activity.  Here each connection is served by an activity of its
+own, and <literal>readTimeout</literal> and
+<literal>acceptTimeout</literal> end a wait that must not last.</para></listitem>
+<listitem><para><literal>SockSetSockOpt</literal>,
+<literal>SockGetSockOpt</literal> and <literal>SockIoctl</literal> as
+general calls.  The options that matter are attributes
+(<literal>noDelay</literal>, <literal>readTimeout</literal>,
+<literal>writeTimeout</literal>, <literal>broadcast</literal>,
+<literal>timeToLive</literal>, <literal>loopback</literal>); no others can
+be reached.</para></listitem>
+<listitem><para>Looking up a name from an address
+(<literal>SockGetHostByAddr</literal>) and finding the host's own address
+(<literal>SockGetHostId</literal>).</para></listitem>
+<listitem><para>Anything but TCP and UDP: raw sockets and other address
+families.</para></listitem>
+</itemizedlist>
+
+<para>A program that depends on one of these stays with RxSock.</para>
+
+<para>Both <literal>socket.cls</literal> and
+<literal>oosockets.cls</literal> define a public class named
+<classname>Socket</classname>.  A program that requires both (or
+<literal>smtp.cls</literal>, which requires <literal>socket.cls</literal>)
+should refer to the classes of <literal>oosockets.cls</literal> through a
+namespace.  Requiring <literal>oosockets.cls</literal> first is not enough:
+whichever package was loaded first in the process can supply the name
+<literal>.Socket</literal>, also to a program that requires
+<literal>oosockets.cls</literal> itself.</para>
 
 <programlisting language="rexx">
 s = oo:Socket~new("localhost", 8888)    -- oosockets.cls's Socket
