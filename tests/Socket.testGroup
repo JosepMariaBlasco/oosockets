@@ -10,7 +10,7 @@
 return testResult
 
 ::requires 'ooTest.frm'
-::requires 'oosockets.cls'
+::requires 'oosockets.cls' namespace oo
 ::requires 'peer.cls'
 
 ::class "Socket.testGroup" subclass ooTestCase public
@@ -22,7 +22,7 @@ return testResult
   s = .nil
   do
     msg = peer~start("echo")
-    s = .Socket~new("127.0.0.1", peer~port)
+    s = oo:Socket~new("127.0.0.1", peer~port)
     s~lineOut("Hello, this is from your ooRexx-client!")
     self~assertSame("Hello, this is from your ooRexx-client!", s~lineIn)
     s~lineOut("bye")
@@ -40,7 +40,7 @@ return testResult
   s = .nil
   do
     msg = peer~start("echo")
-    s = .Socket~new("localhost", peer~port)
+    s = oo:Socket~new("localhost", peer~port)
     s~lineOut("bye")
     s~close
     self~assertSame("bye", msg~result[1])
@@ -56,7 +56,7 @@ return testResult
   s = .nil
   do
     msg = peer~start("send", "one" || "0a"x || "two" || "0d0a"x || "0a"x || "three")
-    s = .Socket~new("127.0.0.1", peer~port)
+    s = oo:Socket~new("127.0.0.1", peer~port)
     self~assertSame("one", s~lineIn)
     self~assertSame("two", s~lineIn)
     self~assertSame("", s~lineIn)
@@ -73,7 +73,7 @@ return testResult
   s = .nil
   do
     msg = peer~start("send", "last" || "0a"x)
-    s = .Socket~new("127.0.0.1", peer~port)
+    s = oo:Socket~new("127.0.0.1", peer~port)
     self~assertSame("last", s~lineIn)
     c = .nil
     do
@@ -98,7 +98,7 @@ return testResult
   s = .nil
   do
     msg = peer~start("acceptAndClose")
-    s = .Socket~new("127.0.0.1", peer~port)
+    s = oo:Socket~new("127.0.0.1", peer~port)
     msg~result
     self~assertSame("", s~lineIn)
     self~assertSame("NOTREADY", s~state)
@@ -112,7 +112,7 @@ return testResult
   s = .nil
   do
     msg = peer~start("collect")
-    s = .Socket~new("127.0.0.1", peer~port)
+    s = oo:Socket~new("127.0.0.1", peer~port)
     self~assertSame(0, s~lineOut("a"))
     s~close
     self~assertSame("610D0A", msg~result~c2x)
@@ -126,7 +126,7 @@ return testResult
   s = .nil
   do
     msg = peer~start("collect")
-    s = .Socket~new("127.0.0.1", peer~port)
+    s = oo:Socket~new("127.0.0.1", peer~port)
     self~assertSame("0D0A", s~lineEnd~c2x)
     s~lineEnd = "0a"x
     s~lineOut("a")
@@ -142,7 +142,7 @@ return testResult
   s = .nil
   do
     msg = peer~start("silentThenLine", 0.3, "late")
-    s = .Socket~new("127.0.0.1", peer~port)
+    s = oo:Socket~new("127.0.0.1", peer~port)
     self~assertSame(1, s~lines)          -- nothing yet, but the connection is open
     self~assertSame(1, s~chars)
     self~assertSame("late", s~lineIn)
@@ -161,7 +161,7 @@ return testResult
   s = .nil
   do
     msg = peer~start("collect", bytes)
-    s = .Socket~new("127.0.0.1", peer~port)
+    s = oo:Socket~new("127.0.0.1", peer~port)
     s~charOut(bytes)
     s~shutdownOutput
     self~assertSame(bytes~c2x, s~charIn(, 256)~c2x)
@@ -178,7 +178,7 @@ return testResult
   s = .nil
   do
     msg = peer~start("collect", data)
-    s = .Socket~new("127.0.0.1", peer~port)
+    s = oo:Socket~new("127.0.0.1", peer~port)
     s~charOut(data)
     s~shutdownOutput
     back = s~charIn(, data~length)
@@ -195,7 +195,7 @@ return testResult
   s = .nil
   do
     msg = peer~start("send", "abc")
-    s = .Socket~new("127.0.0.1", peer~port)
+    s = oo:Socket~new("127.0.0.1", peer~port)
     msg~result
     self~assertSame("ab", s~read(2))
     self~assertSame("c", s~read)
@@ -211,7 +211,7 @@ return testResult
   s = .nil
   do
     msg = peer~start("send", "xyz")
-    s = .Socket~new("127.0.0.1", peer~port)
+    s = oo:Socket~new("127.0.0.1", peer~port)
     self~assertSame("xyz", s~charIn(, 10))
     self~assertSame("NOTREADY", s~state)
     msg~result
@@ -223,14 +223,14 @@ return testResult
 /* ---- as a stream -------------------------------------------------------- */
 
 ::method test_is_a_stream
-  self~assertTrue(.Socket~isSubclassOf(.InputOutputStream))
+  self~assertTrue(oo:Socket~isSubclassOf(.InputOutputStream))
 
 ::method test_say_to_the_network
   peer = .Peer~new
   s = .nil
   do
     msg = peer~start("collect")
-    s = .Socket~new("127.0.0.1", peer~port)
+    s = oo:Socket~new("127.0.0.1", peer~port)
     .output~destination(s)
     do
       say "through .output"
@@ -249,7 +249,7 @@ return testResult
 ::method test_a_server_loop_with_signal_on_notready
   peer = .Peer~new
   msg = peer~start("send", "a" || "0a"x || "b" || "0a"x || "c" || "0a"x)
-  s = .Socket~new("127.0.0.1", peer~port)
+  s = oo:Socket~new("127.0.0.1", peer~port)
   got = ""
   signal on notready name done
   loop
@@ -266,7 +266,7 @@ done:
   s = .nil
   do
     msg = peer~start("send", "a" || "0a"x || "b" || "0a"x || "c" || "0a"x)
-    s = .Socket~new("127.0.0.1", peer~port)
+    s = oo:Socket~new("127.0.0.1", peer~port)
     got = ""
     loop
       got = got || s~lineIn
@@ -286,7 +286,7 @@ done:
   s = .nil
   do
     msg = peer~start("send", "220 ready" || "0d0a"x)   -- greets, then goes away
-    s = .Socket~new("127.0.0.1", peer~port)
+    s = oo:Socket~new("127.0.0.1", peer~port)
     s~readTimeout = 10
     outcome = mailCheck(.MailServer~new(s))
     self~assertSame("lost the connection", outcome)
@@ -301,7 +301,7 @@ done:
   s = .nil
   do
     msg = peer~start("dialogue", "220 ready", "500 what?")
-    s = .Socket~new("127.0.0.1", peer~port)
+    s = oo:Socket~new("127.0.0.1", peer~port)
     s~readTimeout = 10
     outcome = mailCheck(.MailServer~new(s))
     self~assertSame("unexpected reply: expected 221; got 500 what?", outcome)
@@ -317,7 +317,7 @@ done:
   s = .nil
   do
     msg = peer~start("dialogue", "220 ready", "221 bye")
-    s = .Socket~new("127.0.0.1", peer~port)
+    s = oo:Socket~new("127.0.0.1", peer~port)
     s~readTimeout = 10
     self~assertSame("the server answers", mailCheck(.MailServer~new(s)))
     s~close
@@ -335,7 +335,7 @@ done:
   s = .nil
   do
     msg = peer~start("send", "220 ready" || "0d0a"x)
-    s = .Socket~new("127.0.0.1", peer~port)
+    s = oo:Socket~new("127.0.0.1", peer~port)
     s~readTimeout = 10
     outcome = mailCheck(.MailServerWithoutCatch~new(s))
     self~assertSame("unexpected reply: expected 221; got", outcome~strip)
@@ -350,7 +350,7 @@ done:
   s = .nil
   do
     msg = peer~start("collect", "the reply")
-    s = .Socket~new("127.0.0.1", peer~port)
+    s = oo:Socket~new("127.0.0.1", peer~port)
     s~charOut("the request")
     self~assertSame(0, s~shutdownOutput)
     self~assertSame("the reply", s~lineIn)
@@ -368,7 +368,7 @@ done:
   s = .nil
   do
     msg = peer~start("echo")
-    s = .Socket~new("127.0.0.1", peer~port)
+    s = oo:Socket~new("127.0.0.1", peer~port)
     reader = .Reader~new~start("lines", s, 3)
     call sysSleep 0.2                          -- the reader is now in lineIn
     s~lineOut("one"); s~lineOut("two"); s~lineOut("three")
@@ -387,7 +387,7 @@ done:
   s = .nil
   do
     msg = peer~start("silentThenLine", 3, "too late")
-    s = .Socket~new("127.0.0.1", peer~port)
+    s = oo:Socket~new("127.0.0.1", peer~port)
     reader = .Reader~new~start("lines", s, 1)
     call sysSleep 0.2
     t0 = .dateTime~new
@@ -408,7 +408,7 @@ done:
   s = .nil
   do
     msg = peer~start("echo")
-    s = .Socket~new("127.0.0.1", peer~port)
+    s = oo:Socket~new("127.0.0.1", peer~port)
     self~assertSame("127.0.0.1", s~remoteAddress)
     self~assertSame(peer~port, s~remotePort)
     self~assertSame("127.0.0.1", s~localAddress)
@@ -422,30 +422,30 @@ done:
   end
 
 ::method test_resolve_localhost
-  addrs = .Socket~resolve("localhost")
+  addrs = oo:Socket~resolve("localhost")
   self~assertTrue(addrs~isA(.Array))
   self~assertTrue(addrs~items > 0)
   self~assertTrue(addrs~hasItem("127.0.0.1") | addrs~hasItem("::1"))
 
 ::method test_resolve_a_literal
-  self~assertSame("192.0.2.1", .Socket~resolve("192.0.2.1")[1])
+  self~assertSame("192.0.2.1", oo:Socket~resolve("192.0.2.1")[1])
 
 ::method test_resolve_unknown_host
   self~expectSyntax(48.900)
-  .Socket~resolve("no-such-host.invalid")
+  ignore = oo:Socket~resolve("no-such-host.invalid")
 
 /* ---- errors ------------------------------------------------------------- */
 
 ::method test_refused_is_syntax_48_900
   port = freePort()
   self~expectSyntax(.array~of(48.900, "Socket error: connection refused (127.0.0.1, port" port")"))
-  s = .Socket~new("127.0.0.1", port)
+  s = oo:Socket~new("127.0.0.1", port)
 
 ::method test_refused_carries_the_system_error
   port = freePort()
   c = .nil
   do
-    s = .Socket~new("127.0.0.1", port)
+    s = oo:Socket~new("127.0.0.1", port)
   catch c = syntax
   end
   if c == .nil then self~fail("connected to a closed port")
@@ -456,22 +456,22 @@ done:
 
 ::method test_unknown_host
   self~expectSyntax(.array~of(48.900, "Socket error: unknown host (no-such-host.invalid, port 80)"))
-  s = .Socket~new("no-such-host.invalid", 80)
+  s = oo:Socket~new("no-such-host.invalid", 80)
 
 ::method test_bad_port
   self~expectSyntax(88.900)
-  s = .Socket~new("127.0.0.1", 70000)
+  s = oo:Socket~new("127.0.0.1", 70000)
 
 ::method test_bad_timeout
   self~expectSyntax(88.900)
-  s = .Socket~new("127.0.0.1", 80, -1)
+  s = oo:Socket~new("127.0.0.1", 80, -1)
 
 ::method test_after_close_reads_are_notready
   peer = .Peer~new
   s = .nil
   do
     msg = peer~start("echo")
-    s = .Socket~new("127.0.0.1", peer~port)
+    s = oo:Socket~new("127.0.0.1", peer~port)
     s~close
     self~assertSame("UNKNOWN", s~state)
     self~assertSame("", s~lineIn)
@@ -491,7 +491,7 @@ done:
   s = .nil
   do
     msg = peer~start("silentThenLine", 0.6, "late")
-    s = .Socket~new("127.0.0.1", peer~port)
+    s = oo:Socket~new("127.0.0.1", peer~port)
     s~readTimeout = 0.1
     self~assertSame(0.1, s~readTimeout)
     self~assertSame("", s~lineIn)
@@ -511,7 +511,7 @@ done:
   s = .nil
   do
     msg = peer~start("acceptAndClose")
-    s = .Socket~new("127.0.0.1", peer~port, 5)
+    s = oo:Socket~new("127.0.0.1", peer~port, 5)
     msg~result
   finally
     if s \== .nil then s~close
@@ -525,7 +525,7 @@ done:
   s = .nil
   do
     msg = peer~start("linesWithin", 0.5)
-    s = .Socket~new("127.0.0.1", peer~port)
+    s = oo:Socket~new("127.0.0.1", peer~port)
     self~assertFalse(s~bufferOutput)
     s~lineOut("a")
     self~assertSame("a", msg~result~makeString("L", " "))   -- before close
@@ -539,7 +539,7 @@ done:
   s = .nil
   do
     msg = peer~start("linesWithin", 0.3)
-    s = .Socket~new("127.0.0.1", peer~port)
+    s = oo:Socket~new("127.0.0.1", peer~port)
     s~bufferOutput = .true
     self~assertTrue(s~bufferOutput)
     self~assertSame(0, s~lineOut("a"))
@@ -555,7 +555,7 @@ done:
   s = .nil
   do
     msg = peer~start("linesWithin", 0.5)
-    s = .Socket~new("127.0.0.1", peer~port)
+    s = oo:Socket~new("127.0.0.1", peer~port)
     s~bufferOutput = .true
     s~lineOut("a"); s~lineOut("b")
     self~assertSame("READY:", s~flush)
@@ -570,7 +570,7 @@ done:
   s = .nil
   do
     msg = peer~start("collect")
-    s = .Socket~new("127.0.0.1", peer~port)
+    s = oo:Socket~new("127.0.0.1", peer~port)
     s~bufferOutput = .true
     s~lineOut("a")
     self~assertSame("READY:", s~close)
@@ -585,7 +585,7 @@ done:
   s = .nil
   do
     msg = peer~start("echo")
-    s = .Socket~new("127.0.0.1", peer~port)
+    s = oo:Socket~new("127.0.0.1", peer~port)
     s~bufferOutput = .true
     s~readTimeout = 3                          -- a failure, not a hang
     s~lineOut("ping")
@@ -603,7 +603,7 @@ done:
   s = .nil
   do
     msg = peer~start("linesWithin", 0.5)
-    s = .Socket~new("127.0.0.1", peer~port)
+    s = oo:Socket~new("127.0.0.1", peer~port)
     s~bufferOutput = 10
     s~lineOut("12345678")                      -- 10 bytes with CRLF: full
     self~assertSame("12345678", msg~result~makeString("L", " "))
@@ -617,7 +617,7 @@ done:
   s = .nil
   do
     msg = peer~start("linesWithin", 0.5)
-    s = .Socket~new("127.0.0.1", peer~port)
+    s = oo:Socket~new("127.0.0.1", peer~port)
     s~bufferOutput = .true
     s~lineOut("a")
     s~bufferOutput = .false
@@ -634,7 +634,7 @@ done:
   s = .nil
   do
     msg = peer~start("collect", "done")
-    s = .Socket~new("127.0.0.1", peer~port)
+    s = oo:Socket~new("127.0.0.1", peer~port)
     s~bufferOutput = .true
     s~charOut("abc")
     s~shutdownOutput
@@ -651,7 +651,7 @@ done:
   s = .nil
   do
     msg = peer~start("collect")
-    s = .Socket~new("127.0.0.1", peer~port)
+    s = oo:Socket~new("127.0.0.1", peer~port)
     s~bufferOutput = 1000
     expected = .mutableBuffer~new
     do i = 1 to 5000
@@ -670,7 +670,7 @@ done:
   s = .nil
   do
     msg = peer~start("acceptAndClose")
-    s = .Socket~new("127.0.0.1", peer~port)
+    s = oo:Socket~new("127.0.0.1", peer~port)
     msg~result
     self~expectSyntax(88.900)
     s~bufferOutput = -5
@@ -684,7 +684,7 @@ done:
   s = .nil
   do
     msg = peer~start("acceptAndClose")
-    s = .Socket~new("127.0.0.1", peer~port)
+    s = oo:Socket~new("127.0.0.1", peer~port)
     self~assertFalse(s~noDelay)
     s~noDelay = .true
     self~assertTrue(s~noDelay)
@@ -707,7 +707,7 @@ done:
   s = .nil
   do
     msg = peer~start("echo")
-    s = .Socket~new("::1", peer~port)
+    s = oo:Socket~new("::1", peer~port)
     self~assertSame("::1", s~remoteAddress)
     self~assertSame("[::1]:" || peer~port, s~string)
     s~lineOut("bye")

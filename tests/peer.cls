@@ -2,11 +2,11 @@
    a free port, whose behaviours run in another activity:
      peer = .Peer~new
      msg = peer~start("echo")      -- the peer accepts and echoes lines
-     s = .Socket~new("127.0.0.1", peer~port)
+     s = oo:Socket~new("127.0.0.1", peer~port)
      ...
      msg~result                    -- waits for the peer; its result      */
 
-::requires "oosockets.cls"
+::requires "oosockets.cls" namespace oo
 
 ::class Peer public
 

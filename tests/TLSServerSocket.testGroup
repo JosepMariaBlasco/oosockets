@@ -12,7 +12,7 @@
 return testResult
 
 ::requires 'ooTest.frm'
-::requires 'oosockets.cls'
+::requires 'oosockets.cls' namespace oo
 ::requires 'peer.cls'
 
 ::class "TLSServerSocket.testGroup" subclass ooTestCase public
@@ -142,7 +142,7 @@ return testResult
   srv = .TLSServerSocket~new(0, serverOptions("server.pem"), "127.0.0.1")
   silent = .nil; quiet = .nil; c = .nil
   do
-    silent = .Socket~new("127.0.0.1", srv~localPort)
+    silent = oo:Socket~new("127.0.0.1", srv~localPort)
     quiet = srv~accept                                 -- returns at once
     msg = .Client~new~start("echoOnce", srv~localPort, "not blocked")
     c = srv~accept
@@ -260,7 +260,7 @@ return testResult
   s = .nil
   do
     msg = peer~start("acceptAndClose")
-    s = .Socket~new("127.0.0.1", peer~port)
+    s = oo:Socket~new("127.0.0.1", peer~port)
     c = .nil
     do
       s~startTLSServer(.TLSOptions~new)
@@ -332,7 +332,7 @@ return testResult
   return "connected"
 ::method plainLine
   use arg port, line
-  s = .Socket~new("127.0.0.1", port)
+  s = oo:Socket~new("127.0.0.1", port)
   do
     s~readTimeout = 10
     s~lineOut(line)

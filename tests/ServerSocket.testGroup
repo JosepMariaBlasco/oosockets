@@ -9,7 +9,7 @@
 return testResult
 
 ::requires 'ooTest.frm'
-::requires 'oosockets.cls'
+::requires 'oosockets.cls' namespace oo
 
 ::class "ServerSocket.testGroup" subclass ooTestCase public
 
@@ -29,7 +29,7 @@ return testResult
     client = .Client~new
     msg = client~start("connect", "127.0.0.1", srv~localPort)
     c = srv~accept
-    self~assertTrue(c~isA(.Socket))
+    self~assertTrue(c~isA(oo:Socket))
     self~assertSame("127.0.0.1", c~remoteAddress)   -- not ::ffff:127.0.0.1
     self~assertSame("hello", c~lineIn)
     c~close
@@ -127,7 +127,7 @@ return testResult
 ::class Client
 ::method connect
   use strict arg host, port, line = "hello"
-  s = .Socket~new(host, port)
+  s = oo:Socket~new(host, port)
   do
     s~lineOut(line)
   finally
