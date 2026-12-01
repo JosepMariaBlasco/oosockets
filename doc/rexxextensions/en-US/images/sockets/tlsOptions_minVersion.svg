@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="361" height="113">
+<svg xmlns="http://www.w3.org/2000/svg" width="359" height="113">
          <defs>
             <style type="text/css">
                @namespace "http://www.w3.org/2000/svg";
@@ -28,22 +28,25 @@
 
             </style>
          </defs>
-
-         <polygon points="9 17 1 13 1 21"></polygon>
-         <polygon points="17 17 9 13 9 21"></polygon>
-         <rect x="31" y="3" width="96" height="32" rx="10"></rect>
-         <rect x="29" y="1" width="96" height="32" class="terminal" rx="10"></rect>
+         <polygon points="9 17 1 13 1 21"/>
+         <polygon points="17 17 9 13 9 21"/>
+         <rect x="31" y="3" width="96" height="32" rx="10"/>
+         <rect x="29" y="1" width="96" height="32" class="terminal" rx="10"/>
          <text class="terminal" x="39" y="21">minVersion</text>
-         <rect x="167" y="35" width="30" height="32" rx="10"></rect>
-         <rect x="165" y="33" width="30" height="32" class="terminal" rx="10"></rect>
+         <rect x="167" y="35" width="30" height="32" rx="10"/>
+         <rect x="165" y="33" width="30" height="32" class="terminal" rx="10"/>
          <text class="terminal" x="175" y="53">=</text>
-         <rect x="237" y="35" width="56" height="32" rx="10"></rect>
-         <rect x="235" y="33" width="56" height="32" class="terminal" rx="10"></rect>
-         <text class="terminal" x="245" y="53">"1.2"</text>
-         <rect x="237" y="79" width="56" height="32" rx="10"></rect>
-         <rect x="235" y="77" width="56" height="32" class="terminal" rx="10"></rect>
-         <text class="terminal" x="245" y="97">"1.3"</text>
-         <path class="line" d="m17 17 h2 m0 0 h10 m96 0 h10 m20 0 h10 m0 0 h156 m-186 0 h20 m166 0 h20 m-206 0 q10 0 10 10 m186 0 q0 -10 10 -10 m-196 10 v12 m186 0 v-12 m-186 12 q0 10 10 10 m166 0 q10 0 10 -10 m-176 10 h10 m30 0 h10 m20 0 h10 m56 0 h10 m-96 0 h20 m76 0 h20 m-116 0 q10 0 10 10 m96 0 q0 -10 10 -10 m-106 10 v24 m96 0 v-24 m-96 24 q0 10 10 10 m76 0 q10 0 10 -10 m-86 10 h10 m56 0 h10 m43 -76 h-3"></path>
-         <polygon points="351 17 359 13 359 21"></polygon>
-         <polygon points="351 17 343 13 343 21"></polygon>
+         <rect x="237" y="35" width="54" height="32" rx="10"/>
+         <rect x="235" y="33" width="54" height="32" class="terminal" rx="10"/>
+         <text class="terminal" x="245" y="53">&quot;1.2&quot;</text>
+         <rect x="237" y="79" width="54" height="32" rx="10"/>
+         <rect x="235" y="77" width="54" height="32" class="terminal" rx="10"/>
+         <text class="terminal" x="245" y="97">&quot;1.3&quot;</text>
+         <polygon points="349 17 357 13 357 21"/>
+         <polygon points="349 17 341 13 341 21"/>
+         <path class="line" d="M17 17 h2 M19 17 h10 M125 17 h10 M135 17 h20 M155 17 h184
+            M135 17 q10 0 10 10 v12 q0 10 10 10 M155 49 h10 M195 49 h10 M205 49 h20 M225 49 h10
+            M289 49 h10 M299 49 h20 M205 49 q10 0 10 10 v24 q0 10 10 10 M225 93 h10 M289 93 h10
+            M299 93 q10 0 10 -10 v-24 q0 -10 10 -10 M319 49 q10 0 10 -10 v-12 q0 -10 10 -10
+            M339 17 h3"/>
 </svg>

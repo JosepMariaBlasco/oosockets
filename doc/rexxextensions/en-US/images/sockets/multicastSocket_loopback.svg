@@ -28,22 +28,25 @@
 
             </style>
          </defs>
-
-         <polygon points="9 17 1 13 1 21"></polygon>
-         <polygon points="17 17 9 13 9 21"></polygon>
-         <rect x="31" y="3" width="80" height="32" rx="10"></rect>
-         <rect x="29" y="1" width="80" height="32" class="terminal" rx="10"></rect>
+         <polygon points="9 17 1 13 1 21"/>
+         <polygon points="17 17 9 13 9 21"/>
+         <rect x="31" y="3" width="80" height="32" rx="10"/>
+         <rect x="29" y="1" width="80" height="32" class="terminal" rx="10"/>
          <text class="terminal" x="39" y="21">loopback</text>
-         <rect x="151" y="35" width="30" height="32" rx="10"></rect>
-         <rect x="149" y="33" width="30" height="32" class="terminal" rx="10"></rect>
+         <rect x="151" y="35" width="30" height="32" rx="10"/>
+         <rect x="149" y="33" width="30" height="32" class="terminal" rx="10"/>
          <text class="terminal" x="159" y="53">=</text>
-         <rect x="221" y="35" width="52" height="32" rx="10"></rect>
-         <rect x="219" y="33" width="52" height="32" class="terminal" rx="10"></rect>
+         <rect x="221" y="35" width="52" height="32" rx="10"/>
+         <rect x="219" y="33" width="52" height="32" class="terminal" rx="10"/>
          <text class="terminal" x="229" y="53">.true</text>
-         <rect x="221" y="79" width="56" height="32" rx="10"></rect>
-         <rect x="219" y="77" width="56" height="32" class="terminal" rx="10"></rect>
+         <rect x="221" y="79" width="56" height="32" rx="10"/>
+         <rect x="219" y="77" width="56" height="32" class="terminal" rx="10"/>
          <text class="terminal" x="229" y="97">.false</text>
-         <path class="line" d="m17 17 h2 m0 0 h10 m80 0 h10 m20 0 h10 m0 0 h156 m-186 0 h20 m166 0 h20 m-206 0 q10 0 10 10 m186 0 q0 -10 10 -10 m-196 10 v12 m186 0 v-12 m-186 12 q0 10 10 10 m166 0 q10 0 10 -10 m-176 10 h10 m30 0 h10 m20 0 h10 m52 0 h10 m0 0 h4 m-96 0 h20 m76 0 h20 m-116 0 q10 0 10 10 m96 0 q0 -10 10 -10 m-106 10 v24 m96 0 v-24 m-96 24 q0 10 10 10 m76 0 q10 0 10 -10 m-86 10 h10 m56 0 h10 m43 -76 h-3"></path>
-         <polygon points="335 17 343 13 343 21"></polygon>
-         <polygon points="335 17 327 13 327 21"></polygon>
+         <polygon points="335 17 343 13 343 21"/>
+         <polygon points="335 17 327 13 327 21"/>
+         <path class="line" d="M17 17 h2 M19 17 h10 M109 17 h10 M119 17 h20 M139 17 h186
+            M119 17 q10 0 10 10 v12 q0 10 10 10 M139 49 h10 M179 49 h10 M189 49 h20 M209 49 h10
+            M271 49 h10 M281 49 h24 M189 49 q10 0 10 10 v24 q0 10 10 10 M209 93 h10 M275 93 h10
+            M285 93 q10 0 10 -10 v-24 q0 -10 10 -10 M305 49 q10 0 10 -10 v-12 q0 -10 10 -10
+            M325 17 h3"/>
 </svg>

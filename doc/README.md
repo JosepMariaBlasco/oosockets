@@ -11,27 +11,25 @@ are the same as in ooRexx's tree:
 |---|---|
 | `en-US/socketscls.xml` | the chapter (DocBook 4.5), *Sockets (Package "sockets.cls")* |
 | `en-US/images/sockets.ebnf` | the grammar of the syntax diagrams |
-| `en-US/images/sockets.xhtml` | the diagrams as the Railroad Diagram Generator makes them |
 | `en-US/images/sockets/*.svg` | the 92 diagrams the chapter shows |
 
-Written against docs/trunk r13306 (27/10/2026).
+Checked against docs/trunk r13721 (1/12/2026).
 
 ## Adding it to the book
 
-Copy the files to the same places in a working copy of `docs/trunk`, and
-include the chapter in `rexxextensions/en-US/rexxextensions.xml`, in
-alphabetical order (after `logicalwrapper.xml`):
-
-```xml
-	<xi:include href="socketscls.xml" xmlns:xi="http://www.w3.org/2001/XInclude" />
-```
+`integration/apply-docs.sh <working copy of docs/trunk>` copies the files
+to the same places and includes the chapter in
+`rexxextensions/en-US/rexxextensions.xml`, in alphabetical order (after
+`logicalwrapper.xml`).
 
 ## Building
 
-With the highlighting variant of the build tools,
-`docs/trunk/tools/bldoc_orx/hl*.rex`, which need the Rexx Parser
-(<https://rexx.epbcn.com/rexx-parser/>, its `bin/` on `REXX_PATH`), and
-`xsltproc`, Apache FOP and the DocBook XSL style sheets:
+With the highlighting variant of ooRexx's build tools,
+`docs/trunk/tools/bldoc_orx/hl*.rex`, which use the Rexx Parser that comes
+with ooRexx (r13570 and later; no other Parser on `REXX_PATH`), and
+`xsltproc`, Apache FOP and the DocBook XSL style sheets (Ubuntu: `apt-get
+install xsltproc fop docbook-xsl docbook-xml`); `docs/trunk/oorexx` must be
+there too (the common content):
 
 ```sh
 cd docs/trunk/tools/bldoc_orx
@@ -41,22 +39,18 @@ rexx hldoc2pdf.rex            # pdf_files/rexxextensions.pdf
 rexx hldoc2HTML.rex           # html_folders/rexxextensions/
 ```
 
-Built so on 27/10/2026 (Ubuntu 24.04, ooRexx r13297, Rexx Parser 0.7):
-the chapter is valid DocBook 4.5, has no broken links and adds no FOP
-warnings of its own; every example that can run without the Internet was
-run as it is, against ooSockets built from this repository.
+Built so on 1/12/2026 (Ubuntu 24.04, ooRexx trunk r13721 with ooSockets in
+its tree, its Rexx Parser 1.0): 18 blocks of the chapter highlighted, the
+PDF made (113 pages, the chapter is chapter 6), no warning that names the
+chapter.
 
 ## The syntax diagrams
 
-As `docs/trunk/tools/RailRoadDiagrams/RailDiagramGenerator-readme.txt`
-says (without inlining literals), from `en-US/images/`:
+Drawn with `docs/trunk/tools/RailRoadDiagrams/ebnf2svg.rex` (since
+November 2026 ooRexx's own tool; no Java), from `en-US/images/`:
 
 ```sh
-java -jar .../tools/RailRoadDiagrams/rr-1.67-java8/rr.war -noinline -out:sockets.xhtml sockets.ebnf
-rexx .../tools/RailRoadDiagrams/extract_svg_from_rr_xhtml.rex sockets.xhtml
-mv socket_*.svg serverSocket_*.svg tlsSocket_*.svg tlsServerSocket_*.svg tlsOptions_*.svg \
-   udpSocket_*.svg multicastSocket_*.svg dtlsSocket_*.svg dtlsServerSocket_*.svg \
-   datagram_*.svg sockets/
+rexx .../tools/RailRoadDiagrams/ebnf2svg.rex --out sockets sockets.ebnf
 ```
 
 ## Keeping it current

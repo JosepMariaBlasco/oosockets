@@ -36,7 +36,7 @@
 /*----------------------------------------------------------------------------*/
 
 /* sockets.cls — Railroad diagram EBNF grammars */
-/* Feed to the Railroad Diagram Generator at https://www.bottlecaps.de/rr/ui */
+/* Drawn with docs/trunk/tools/RailRoadDiagrams/ebnf2svg.rex */
 
 /* ======================================================================== */
 /* Socket class                                                             */
