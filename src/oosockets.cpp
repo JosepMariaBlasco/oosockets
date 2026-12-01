@@ -4885,6 +4885,21 @@ static int viaHelper(Sock *s, struct sockaddr_storage &to, socklen_type &toLen, 
 static int ensureHelper(Sock *s);
 #endif
 
+// The most a datagram can carry to an address: 65,507 bytes over IPv4 (an
+// IPv4 address mapped into IPv6 too), 65,535 less the IP and UDP headers,
+// and 65,527 over IPv6. Checked here, since not every system refuses more
+// (NetBSD 11 takes 65,508 bytes for 127.0.0.1 and reports nothing:
+// measured, platforms.yml).
+static size_t maxDatagram(const struct sockaddr *to)
+{
+    if (to->sa_family == AF_INET6
+        && !IN6_IS_ADDR_V4MAPPED(&((const struct sockaddr_in6 *)to)->sin6_addr))
+    {
+        return 65527;
+    }
+    return 65507;
+}
+
 // nSend(data, host, port): one datagram; host "" on a connected socket.
 RexxMethod4(RexxArrayObject, udp_send, CSELF, cself, RexxStringObject, data, CSTRING, host, CSTRING, port)
 {
@@ -4919,6 +4934,23 @@ RexxMethod4(RexxArrayObject, udp_send, CSELF, cself, RexxStringObject, data, CST
         {
             return errorResult(context, e);
         }
+#endif
+    }
+    else
+    {
+        socklen_type len = sizeof(to);
+        memset(&to, 0, sizeof(to));
+        if (getpeername(s->fd, (struct sockaddr *)&to, &len) != 0)
+        {
+            to.ss_family = AF_UNSPEC;        // not connected: the system says so
+        }
+    }
+    if (to.ss_family != AF_UNSPEC && size > maxDatagram((struct sockaddr *)&to))
+    {
+#ifdef _WIN32
+        return errorResult(context, WSAEMSGSIZE);
+#else
+        return errorResult(context, EMSGSIZE);
 #endif
     }
     for (;;)

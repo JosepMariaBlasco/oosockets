@@ -177,6 +177,38 @@ return testResult
     srv~close
   end
 
+-- 65,527 bytes go over IPv6 (above); one more is too much there.
+::method test_too_big_over_ipv6_is_an_error_where_there_is_ipv6
+  if \hasIpv6() then do
+    say "  (no IPv6 on this machine: test_too_big_over_ipv6_is_an_error_where_there_is_ipv6 checked nothing)"
+    return
+  end
+  srv = .UDPSocket~new(0, "::1")
+  c = .nil
+  do
+    c = .UDPSocket~new
+    port = srv~localPort
+    self~expectSyntax(.array~of(48.900, "Socket error: message too long (::1, port" port")"))
+    c~send(copies("x", 65528), "::1", port)
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
+
+::method test_too_big_on_a_connected_socket_is_an_error
+  srv = .UDPSocket~new(0, "127.0.0.1")
+  c = .nil
+  do
+    c = .UDPSocket~new
+    port = srv~localPort
+    c~connect("127.0.0.1", port)
+    self~expectSyntax(.array~of(48.900, "Socket error: message too long (127.0.0.1, port" port")"))
+    c~send(copies("x", 65508))
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
+
 ::method test_receive_timeout_returns_nil
   s = .UDPSocket~new(0, "127.0.0.1")
   do
