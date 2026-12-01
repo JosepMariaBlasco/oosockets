@@ -7,6 +7,7 @@
   parse source . . me
   dir = filespec("location", me)
   .local~bRunTestsLocally = .true          -- each group runs and prints itself
+  .local~oosockets.tests.strict = .true    -- TLS and DTLS are tested, OpenSSL 3 or not (peer.cls)
 
   -- run.rex [group ...]: only those (by name, without .testGroup)
   parse arg only

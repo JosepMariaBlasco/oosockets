@@ -5,7 +5,7 @@
 
   parse source . . fileSpec
   group = .TestGroup~new(fileSpec)
-  group~add(.DTLSSocket.testGroup)
+  if dtlsAvailable() then group~add(.DTLSSocket.testGroup)     -- needs OpenSSL 3 (peer.cls)
   if group~isAutomatedTest then return group
   testResult = group~suite~execute~~print
 return testResult

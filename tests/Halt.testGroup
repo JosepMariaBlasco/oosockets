@@ -151,6 +151,7 @@ return testResult
   end
 
 ::method test_tls_handshake_with_a_server_that_says_nothing
+  if \tlsAvailable() then do; say "  (no TLS here: test_tls_handshake_with_a_server_that_says_nothing checked nothing)"; return; end
   srv = .ServerSocket~new(0, "127.0.0.1")    -- plain TCP: never answers the ClientHello
   do
     r = self~halted(.Waiter~new, "tls", "127.0.0.1", srv~localPort)
@@ -160,6 +161,7 @@ return testResult
   end
 
 ::method test_tls_lineIn
+  if \tlsAvailable() then do; say "  (no TLS here: test_tls_lineIn checked nothing)"; return; end
   srv = .TLSServerSocket~new(0, serverOptions("server.p12"), "127.0.0.1")
   c = .nil
   do
@@ -175,6 +177,7 @@ return testResult
   end
 
 ::method test_dtls_handshake_with_a_server_that_says_nothing
+  if \dtlsAvailable() then do; say "  (no DTLS here: test_dtls_handshake_with_a_server_that_says_nothing checked nothing)"; return; end
   u = .UDPSocket~new(0, "127.0.0.1")         -- takes the ClientHello, never answers
   do
     r = self~halted(.Waiter~new, "dtls", "127.0.0.1", u~localPort)
@@ -184,6 +187,7 @@ return testResult
   end
 
 ::method test_dtls_accept_and_receive
+  if \dtlsAvailable() then do; say "  (no DTLS here: test_dtls_accept_and_receive checked nothing)"; return; end
   srv = .DTLSServerSocket~new(0, serverOptions("server.p12"), "127.0.0.1")
   c = .nil
   do

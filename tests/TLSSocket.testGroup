@@ -12,7 +12,7 @@
 
   parse source . . fileSpec
   group = .TestGroup~new(fileSpec)
-  group~add(.TLSSocket.testGroup)
+  if tlsAvailable() then group~add(.TLSSocket.testGroup)     -- needs OpenSSL 3 (peer.cls)
   if group~isAutomatedTest then return group
   testResult = group~suite~execute~~print
 return testResult
@@ -403,7 +403,7 @@ return testResult
   self~assertTrue(c~additional[1]~startsWith("TLS error: cannot use"), c~additional[1])
 
 ::method test_trust_a_file_that_is_not_a_certificate
-  c = trustFails(filespec("location", .context~package~name) || "run.rex")
+  c = trustFails(filespec("location", .context~package~name) || "peer.cls")
   self~assertTrue(c~additional[1]~endsWith(": not a certificate file (PEM, DER or PKCS#12)"), c~additional[1])
 
 ::method test_trust_with_the_wrong_password

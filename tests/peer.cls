@@ -236,6 +236,43 @@
   return 0
 
 
+-- Whether TLS can be used here, and DTLS: the TLS and DTLS classes need
+-- OpenSSL 3 (on Windows only DTLS's server does: TLS is Schannel's), which
+-- ooRexx neither ships nor requires. Where it is missing, the groups and
+-- tests that need it add or check nothing, so that ooRexx's test suite does
+-- not fail on a machine without OpenSSL 3 (that sockets.cls says what is
+-- missing is scripts/no-openssl.rex's to check). ooSockets' own run.rex
+-- sets .local~oosockets.tests.strict: nothing is left out then.
+::routine tlsAvailable public
+  return available("TLS")
+
+::routine dtlsAvailable public
+  return available("DTLS")
+
+::routine available
+  use strict arg what
+  if .local~hasEntry("OOSOCKETS.TESTS.STRICT") then return .true
+  key = "OOSOCKETS.TESTS."what
+  if \.local~hasEntry(key) then do
+    c = .nil
+    do
+      if what == "TLS" then srv = .TLSServerSocket~new(0, serverOptions("server.p12"), "127.0.0.1")
+      else srv = .DTLSServerSocket~new(0, serverOptions("server.p12"), "127.0.0.1")
+      srv~close
+    catch c = syntax
+    end
+    -- any other error is the tests' to show
+    ok = .true
+    if c \== .nil then do
+      why = c~message
+      if c~additional~isA(.Array), c~additional~items > 0 then why = c~additional[1]
+      ok = why~pos("OpenSSL 3") == 0
+      if \ok then say "  (no" what "here:" why")"
+    end
+    .local[key] = ok
+  end
+  return .local[key]
+
 -- TLSOptions with a certificate from tests/certs/.
 ::routine serverOptions public
   use strict arg file, password = "test"

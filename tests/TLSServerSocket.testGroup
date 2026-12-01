@@ -6,7 +6,7 @@
 
   parse source . . fileSpec
   group = .TestGroup~new(fileSpec)
-  group~add(.TLSServerSocket.testGroup)
+  if tlsAvailable() then group~add(.TLSServerSocket.testGroup)     -- needs OpenSSL 3 (peer.cls)
   if group~isAutomatedTest then return group
   testResult = group~suite~execute~~print
 return testResult
