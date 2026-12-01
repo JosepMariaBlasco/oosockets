@@ -22,8 +22,11 @@
     want = "OpenSSL 3 not found in" dir "(OOSOCKETS_OPENSSL)"
   else if os~upper~pos("DARWIN") > 0 | os~upper~pos("MAC") > 0 then
     want = "OpenSSL 3 not found; install it with ""brew install openssl@3"" or ""sudo port install openssl3"""
-  else if os~upper~pos("WINDOWS") > 0 then
-    want = "OpenSSL 3 not found; put libssl-3-x64.dll and libcrypto-3-x64.dll next to oosockets.dll"
+  else if os~upper~pos("WINDOWS") > 0 then do
+    arch = "-x64"                       -- OpenSSL's own names; 32 bit has none
+    if .RexxInfo~architecture == 32 then arch = ""
+    want = "OpenSSL 3 not found; put libssl-3"arch".dll and libcrypto-3"arch".dll next to oosockets.dll"
+  end
   else
     want = "OpenSSL 3 not found; install it with the system's package manager"
   say "expected:" want

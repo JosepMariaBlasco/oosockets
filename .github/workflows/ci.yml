@@ -7,7 +7,7 @@ on:
 
 jobs:
   test:
-    name: ${{ matrix.os }}
+    name: ${{ matrix.os }}${{ matrix.arch == 'x86' && ' 32 bit' || '' }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -21,6 +21,9 @@ jobs:
             build: macos.arm64.x86_64
           - os: windows-2022
             build: windows.x86_64
+          - os: windows-2022          # 32 bit: ooRexx's windows.x86_32 build
+            build: windows.x86_32
+            arch: x86
     defaults:
       run:
         shell: bash
@@ -38,15 +41,17 @@ jobs:
         run: rexx -v
 
       # OpenSSL: Linux, the system's; macOS, Homebrew's; Windows, vcpkg's
-      # x64-windows (DLLs), cached: building it takes ~7 minutes. Only its
-      # headers to build: the library loads OpenSSL when it is first needed
-      # (src/ossl.h); on Windows from next to oosockets.dll, where the DLLs
-      # are copied (as the release zip has them).
+      # x64-windows (DLLs), cached: building it takes ~7 minutes. Not needed
+      # to build (src/ossl_decl.h), only to run the TLS tests: the library
+      # loads OpenSSL when it is first needed (src/ossl.h); on Windows from
+      # next to oosockets.dll, where the DLLs are copied (as the release zip
+      # has them). Linux: its headers too, to check ossl_decl.h against them.
       - name: OpenSSL (Linux)
         if: runner.os == 'Linux'
         run: |
           dpkg -s libssl-dev > /dev/null 2>&1 || sudo apt-get install -y libssl-dev
           openssl version
+          scripts/check-ossl-decl.sh
 
       - name: OpenSSL (macOS)
         if: runner.os == 'macOS'
@@ -54,33 +59,33 @@ jobs:
           p="$(brew --prefix openssl@3)"
           ls "$p/lib/"*.dylib
           "$p/bin/openssl" version
-          echo "CMAKE_EXTRA=-DOPENSSL_ROOT_DIR=$p" >> "$GITHUB_ENV"
+          scripts/check-ossl-decl.sh -I"$p/include"
 
       - name: vcpkg cache (Windows)
         if: runner.os == 'Windows'
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/vcpkg-cache
-          key: vcpkg-openssl-x64-windows-v1
+          key: vcpkg-openssl-${{ matrix.arch == 'x86' && 'x86' || 'x64' }}-windows-v1
 
       - name: OpenSSL (Windows)
         if: runner.os == 'Windows'
         run: |
           mkdir -p "$RUNNER_TEMP/vcpkg-cache"
           export VCPKG_BINARY_SOURCES="clear;files,$(cygpath -w "$RUNNER_TEMP/vcpkg-cache"),readwrite"
-          "$VCPKG_INSTALLATION_ROOT/vcpkg" install openssl:x64-windows > vcpkg.log 2>&1 \
+          t="${{ matrix.arch == 'x86' && 'x86' || 'x64' }}-windows"
+          "$VCPKG_INSTALLATION_ROOT/vcpkg" install "openssl:$t" > vcpkg.log 2>&1 \
             || { tail -40 vcpkg.log; exit 1; }
-          grep -i -m3 -E "openssl:x64-windows|restored" vcpkg.log || true
-          tc="$(cygpath -m "$VCPKG_INSTALLATION_ROOT")/scripts/buildsystems/vcpkg.cmake"
-          echo "CMAKE_EXTRA=-DCMAKE_TOOLCHAIN_FILE=$tc -DVCPKG_TARGET_TRIPLET=x64-windows" >> "$GITHUB_ENV"
-          echo "OPENSSL_BIN=$(cygpath -u "$VCPKG_INSTALLATION_ROOT")/installed/x64-windows/bin" >> "$GITHUB_ENV"
+          grep -i -m3 -E "openssl:$t|restored" vcpkg.log || true
+          echo "OPENSSL_BIN=$(cygpath -u "$VCPKG_INSTALLATION_ROOT")/installed/$t/bin" >> "$GITHUB_ENV"
 
       - name: Build
         run: |
-          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DOOREXX_HOME="$OOREXX_HOME" ${CMAKE_EXTRA:-}
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DOOREXX_HOME="$OOREXX_HOME" ${{ matrix.arch == 'x86' && '-A Win32' || '' }}
           cmake --build build --config Release
           if [ "$RUNNER_OS" = Windows ]; then
-            cp "$OPENSSL_BIN"/libssl-3-x64.dll "$OPENSSL_BIN"/libcrypto-3-x64.dll build/Release/
+            # OpenSSL's own names: libssl-3-x64.dll, and libssl-3.dll for 32 bit
+            cp "$OPENSSL_BIN"/libssl-3*.dll "$OPENSSL_BIN"/libcrypto-3*.dll build/Release/
           fi
 
       # What the library loads: no OpenSSL (it loads it itself, and nothing

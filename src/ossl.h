@@ -55,9 +55,10 @@
  *            only for DTLS and for OOSOCKETS_TLS=openssl: TLS is
  *            Schannel's (and the DTLS client too, without OpenSSL).
  *
- * Include it after OpenSSL's headers: from here on, each name in
- * OSSL_FUNCTIONS is a call through the table (OpenSSL's own macros, such
- * as SSL_CTX_set_mode, expand to those names and go through it too).
+ * Include it after ossl_decl.h (the declarations of OpenSSL's functions,
+ * ours: no header of OpenSSL is needed to build): from here on, each name
+ * in OSSL_FUNCTIONS is a call through the table (the macros over them,
+ * such as SSL_CTX_set_mode, expand to those names and go through it too).
  */
 
 #ifndef OOSOCKETS_OSSL_H

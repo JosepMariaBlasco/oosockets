@@ -1,0 +1,133 @@
+name: Platforms
+
+# ooSockets on the platforms ooRexx is built for, besides those of the CI
+# (ci.yml: Ubuntu, macOS arm64 and x86_64, Windows 64 and 32 bit): other
+# Linuxes, 32-bit Linux, ARM (64 and 32 bit), FreeBSD, NetBSD, OpenIndiana
+# and Solaris. Each job: scripts/platform-test.sh (ooRexx as SourceForge
+# builds it for the platform, or from SVN; the library built; every test).
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'src/**'
+      - 'CMakeLists.txt'
+      - 'scripts/platform-*.sh'
+      - '.github/workflows/platforms.yml'
+
+jobs:
+  linux:
+    name: ${{ matrix.where }}
+    runs-on: ubuntu-24.04
+    container: ${{ matrix.image }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { where: fedora-43,       image: 'fedora:43',                       build: fedora43.x86_64 }
+          - { where: centos-stream-10, image: 'quay.io/centos/centos:stream10', build: centos10.x86_64 }
+          - { where: opensuse-leap-15, image: 'opensuse/leap:15',               build: opensuse15.x86_64 }
+          - { where: archlinux,       image: 'archlinux:latest',                build: archlinux.x86_64 }
+          - { where: debian-12,       image: 'debian:12',                       build: debian12.x86_64 }
+          - { where: ubuntu-22.04,    image: 'ubuntu:22.04',                    build: ubuntu2204.x86_64 }
+          - { where: ubuntu-26.04,    image: 'ubuntu:26.04',                    build: ubuntu2604.x86_64 }
+    steps:
+      - name: Tools
+        run: |
+          (command -v git > /dev/null) || true
+          if command -v zypper > /dev/null; then zypper -q -n install tar gzip; fi
+      - uses: actions/checkout@v4
+      - run: sh scripts/platform-tools.sh
+      - run: scripts/platform-test.sh ${{ matrix.build }}
+        timeout-minutes: 30
+
+  # 32 bit on Linux: SourceForge has no such build of ooRexx; from SVN, -m32.
+  linux-i386:
+    name: linux i386 (32 bit)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools
+        run: |
+          sudo dpkg --add-architecture i386
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq g++-multilib subversion libncurses-dev:i386 libssl-dev:i386 libssl3t64:i386 > /dev/null
+          scripts/check-ossl-decl.sh -m32
+      - id: rev
+        run: . scripts/oorexx-version.sh; echo "rev=$OOREXX_REV" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: .oorexx/oorexx-5.3.0-${{ steps.rev.outputs.rev }}.linux.i386-svn
+          key: oorexx-svn-r${{ steps.rev.outputs.rev }}-linux.i386-v1
+      - run: scripts/platform-test.sh linux.i386 svn -DCMAKE_CXX_FLAGS=-m32
+        timeout-minutes: 40
+        env:
+          OOREXX_CMAKE_FLAGS: -DCMAKE_C_FLAGS=-m32 -DCMAKE_CXX_FLAGS=-m32
+
+  arm64:
+    name: linux aarch64
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo sh scripts/platform-tools.sh
+      - run: scripts/platform-test.sh ubuntu2204.aarch64
+        timeout-minutes: 30
+
+  # 32-bit ARM: a Debian 12 armv7 container on the arm64 runner, with
+  # SourceForge's Raspberry Pi OS (32 bit) build of ooRexx.
+  arm32:
+    name: linux armv7 (32 bit)
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          docker run --rm --platform linux/arm/v7 -v "$PWD:/w" -w /w debian:12 \
+            sh -c 'sh scripts/platform-tools.sh && scripts/platform-test.sh raspberrypios32.armv7l'
+        timeout-minutes: 40
+
+  freebsd:
+    name: freebsd 14
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: vmactions/freebsd-vm@v1
+        with:
+          release: "14.3"
+          usesh: true
+          prepare: sh scripts/platform-tools.sh || pkg install -y cmake bash curl unzip
+          run: bash scripts/platform-test.sh freebsd14.amd64
+
+  netbsd:
+    name: netbsd
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: vmactions/netbsd-vm@v1
+        with:
+          usesh: true
+          prepare: /usr/sbin/pkg_add cmake bash curl unzip subversion-base mozilla-rootcerts-openssl
+          run: |
+            PATH="/usr/pkg/bin:$PATH"; export PATH
+            bash scripts/platform-test.sh netbsd11.x86_64
+
+  openindiana:
+    name: openindiana
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: vmactions/openindiana-vm@v1
+        with:
+          usesh: true
+          prepare: pkg install -q --accept gcc-13 cmake bash curl unzip || true
+          run: bash scripts/platform-test.sh openindiana.amd64
+
+  solaris:
+    name: solaris 11.4
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: vmactions/solaris-vm@v1
+        with:
+          release: "11.4-gcc"
+          usesh: true
+          prepare: pkg install -q --accept developer/build/cmake || true
+          run: bash scripts/platform-test.sh solaris11.i386

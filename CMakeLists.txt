@@ -27,18 +27,15 @@ target_compile_definitions(oosockets PRIVATE OOSOCKETS_VERSION="${PROJECT_VERSIO
 target_include_directories(oosockets SYSTEM PRIVATE "${OOREXX_INCLUDE_DIR}")
 target_link_libraries(oosockets PRIVATE "${OOREXX_REXX_LIB}" "${OOREXX_REXXAPI_LIB}")
 
-# OpenSSL is not linked: the library loads it the first time it is needed
-# (src/ossl.h), from OOSOCKETS_OPENSSL's directory if it is set, else the
-# system's (Linux), the OpenSSL 3 of Homebrew or MacPorts (macOS: the
-# package manager keeps it current; Rony, 29/10/2026: ooSockets ships
-# none), or the DLLs next to oosockets.dll (Windows, where only the DTLS
-# server and OOSOCKETS_TLS=openssl use it: the rest is Schannel's). Without
-# it the plain sockets work and TLS says what to do. Only OpenSSL's headers
-# are needed to build: point OPENSSL_ROOT_DIR at any OpenSSL 3 (the
-# release uses 3.0's on macOS, the oldest 3.x, so that every 3.x has what
-# it calls); on Windows, vcpkg's x64-windows, through its toolchain file.
-find_package(OpenSSL 3.0 REQUIRED)
-target_include_directories(oosockets SYSTEM PRIVATE "${OPENSSL_INCLUDE_DIR}")
+# OpenSSL is neither linked nor needed to build: the library has its own
+# declarations of what it calls (src/ossl_decl.h, checked against OpenSSL's
+# headers by scripts/check-ossl-decl.sh), and loads OpenSSL the first time
+# it is needed (src/ossl.h), from OOSOCKETS_OPENSSL's directory if it is
+# set, else the system's (Linux), the OpenSSL 3 of Homebrew or MacPorts
+# (macOS: the package manager keeps it current; Rony, 29/10/2026: ooSockets
+# ships none), or the DLLs next to oosockets.dll (Windows, where only DTLS
+# and OOSOCKETS_TLS=openssl use it: the rest is Schannel's). Without it the
+# plain sockets work and TLS says what to do.
 target_link_libraries(oosockets PRIVATE ${CMAKE_DL_LIBS})
 
 # No rpath to the build machine's ooRexx (CMake's default build rpath; on

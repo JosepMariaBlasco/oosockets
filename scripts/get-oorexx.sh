@@ -27,6 +27,7 @@ version="$1"; build="$2"; dest="$3"
 from_svn() {
   local rev="$OOREXX_REV" src="$dest/src-r$OOREXX_REV" bld="$dest/build-r$OOREXX_REV"
   local home="$dest/oorexx-5.3.0-$OOREXX_REV.$build-svn"
+  local extra=() prefix="$home"
   if [ -x "$home/bin/rexx" ] || [ -f "$home/bin/rexx.exe" ]; then echo "$home"; return; fi
   mkdir -p "$dest"
   echo "ooRexx: main/trunk r$rev from SourceForge's SVN, built for $build" >&2
@@ -35,11 +36,14 @@ from_svn() {
     echo "svn checkout failed ($i), retrying" >&2; svn cleanup "$src" >&2 2>/dev/null || true; sleep 10
   done
   [ -f "$src/CMakeLists.txt" ] || { echo "no ooRexx source from SVN" >&2; exit 1; }
-  local extra=() prefix="$home"
   case "$(uname -s)" in
     Darwin) extra=(-DBUILD_OSX_UNIVERSAL_BINARIES=ON) ;;
     MINGW*|MSYS*|CYGWIN*) extra=(-G "NMake Makefiles"); prefix="$dest/install-r$rev" ;;
   esac
+  # OOREXX_CMAKE_FLAGS: more arguments for ooRexx's own build (32 bit on a
+  # 64-bit Linux: "-DCMAKE_C_FLAGS=-m32 -DCMAKE_CXX_FLAGS=-m32").
+  # shellcheck disable=SC2206
+  extra+=(${OOREXX_CMAKE_FLAGS:-})
   cmake -S "$src" -B "$bld" -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$prefix" "${extra[@]}" > "$dest/cmake-r$rev.log" 2>&1 \
     || { tail -40 "$dest/cmake-r$rev.log" >&2; exit 1; }
   cmake --build "$bld" --config Release --parallel 4 > "$dest/build-r$rev.log" 2>&1 \

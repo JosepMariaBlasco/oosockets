@@ -127,13 +127,7 @@
 // bring the old winsock.h first.
 #include "oorexxapi.h"
 
-#include <openssl/ssl.h>
-#include <openssl/err.h>
-#include <openssl/x509v3.h>
-#include <openssl/pem.h>
-#include <openssl/pkcs12.h>
-#include <openssl/hmac.h>
-#include <openssl/rand.h>
+#include "ossl_decl.h"                      // OpenSSL's interface, without its headers
 #include "ossl.h"                           // OpenSSL loaded when first used
 
 #ifdef __APPLE__
@@ -6713,7 +6707,7 @@ static int dtlsMinVersion(const char *v)
 
 static RexxArrayObject dtlsUnsupported(RexxMethodContext *context)
 {
-    return errorArray(context, "DTLS 1.3 is not supported (OpenSSL " OPENSSL_VERSION_STR ")", "", 0);
+    return errorArray(context, "DTLS 1.3 is not supported (OpenSSL)", "", 0);
 }
 
 // After a connection has failed (or been closed by its peer, or by us).

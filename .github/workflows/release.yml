@@ -18,9 +18,6 @@ on:
 permissions:
   contents: write
 
-env:
-  OPENSSL_MACOS: 3.0.18         # macOS: only to link against (scripts/build-openssl-macos.sh shared); not shipped
-
 jobs:
   version:
     runs-on: ubuntu-24.04
@@ -48,7 +45,7 @@ jobs:
       - name: Tools
         run: |
           apt-get update -qq
-          DEBIAN_FRONTEND=noninteractive apt-get install -y -qq g++ cmake libssl-dev curl unzip zip ca-certificates binutils > /dev/null
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -qq g++ cmake curl unzip zip ca-certificates binutils > /dev/null
       - uses: actions/checkout@v4
       - name: ooRexx
         uses: ./.github/actions/oorexx
@@ -70,8 +67,7 @@ jobs:
   # macOS: one universal library (arm64 + x86_64), for macOS 11 (arm64) and
   # 10.14 (x86_64), OpenSSL not linked: when TLS is first used it loads the
   # OpenSSL 3 of Homebrew or MacPorts, or OOSOCKETS_OPENSSL's (Rony,
-  # 29/10/2026; src/ossl.h); none shipped. OpenSSL 3.0 built here only for
-  # its headers, the oldest 3.x's.
+  # 29/10/2026; src/ossl.h); none shipped, none needed to build.
   build-macos:
     needs: version
     runs-on: macos-15
@@ -81,19 +77,9 @@ jobs:
         uses: ./.github/actions/oorexx
         with:
           build: macos.arm64.x86_64
-      - name: OpenSSL cache
-        id: openssl
-        uses: actions/cache@v4
-        with:
-          path: ${{ runner.temp }}/openssl
-          key: openssl-${{ env.OPENSSL_MACOS }}-macos-universal-10.14-shared-v1
-      - name: OpenSSL (its headers)
-        if: steps.openssl.outputs.cache-hit != 'true'
-        run: scripts/build-openssl-macos.sh "$OPENSSL_MACOS" "$RUNNER_TEMP/openssl" shared
       - name: Build
         run: |
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DOOREXX_HOME="$OOREXX_HOME" \
-            -DOPENSSL_ROOT_DIR="$RUNNER_TEMP/openssl" \
             -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=10.14 \
             -DCMAKE_CXX_FLAGS="-Werror=unguarded-availability-new"
           cmake --build build
@@ -136,12 +122,10 @@ jobs:
           "$VCPKG_INSTALLATION_ROOT/vcpkg" install openssl:x64-windows > vcpkg.log 2>&1 \
             || { tail -40 vcpkg.log; exit 1; }
           grep -i -m3 -E "openssl:x64-windows" vcpkg.log || true
-          tc="$(cygpath -m "$VCPKG_INSTALLATION_ROOT")/scripts/buildsystems/vcpkg.cmake"
-          echo "CMAKE_EXTRA=-DCMAKE_TOOLCHAIN_FILE=$tc -DVCPKG_TARGET_TRIPLET=x64-windows" >> "$GITHUB_ENV"
           echo "OPENSSL_DIR=$(cygpath -u "$VCPKG_INSTALLATION_ROOT")/installed/x64-windows" >> "$GITHUB_ENV"
       - name: Build
         run: |
-          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DOOREXX_HOME="$OOREXX_HOME" $CMAKE_EXTRA
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DOOREXX_HOME="$OOREXX_HOME"
           cmake --build build --config Release
           scripts/check-unlinked.sh build/Release/oosockets.dll
           cp "$OPENSSL_DIR"/bin/libssl-3-x64.dll "$OPENSSL_DIR"/bin/libcrypto-3-x64.dll build/Release/

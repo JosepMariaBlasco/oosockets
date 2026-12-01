@@ -42,7 +42,8 @@ As measured: `liboosockets.dylib` names `@rpath/libssl.3.dylib` and
 `/opt/homebrew/opt/openssl@3/lib`, `/usr/local/opt/openssl@3/lib`,
 `/opt/local/lib/openssl-3`, `/opt/local/libexec/openssl3/lib`
 (`CMakeLists.txt`); the release links against OpenSSL 3.0.18
-(`scripts/build-openssl-macos.sh ... shared`), which is not shipped.
+(`scripts/build-openssl-macos.sh ... shared`, until 1/12/2026: the library
+now builds without OpenSSL's headers, `src/ossl_decl.h`), which is not shipped.
 Without OpenSSL 3, every way into TLS and DTLS raises `TLS error: OpenSSL
 3 not found; install it with "brew install openssl@3" or "sudo port
 install openssl3"`; the CI checks it with Homebrew's hidden

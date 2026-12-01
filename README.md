@@ -444,18 +444,13 @@ s~close
 Needs CMake, a C++11 compiler, an installed ooRexx 5.x (trunk r13704, see
 `scripts/oorexx-version.sh`; `scripts/get-oorexx.sh trunk <name> <dir>`
 gets SourceForge's portable build of it, or builds it from SourceForge's
-SVN if there is none, as the CI does)
-and OpenSSL 3: on Linux the system's development package (`libssl-dev`);
-on macOS Homebrew's `openssl@3`; on Windows vcpkg's `openssl:x64-windows`
-(on all three, only its headers: the library does not link OpenSSL, it
-loads it when it is first needed, `src/ossl.h`; `.github/workflows/ci.yml`
-has the details).
+SVN if there is none, as the CI does), and nothing else: not OpenSSL,
+which the library neither links nor needs to build (it has its own
+declarations of what it calls, `src/ossl_decl.h`, and loads OpenSSL when
+it is first needed, `src/ossl.h`). 64 and 32 bit.
 
 ```sh
 cmake -S . -B build -DOOREXX_HOME=/usr/local     # where include/oorexxapi.h is
-#   macOS:   -DOPENSSL_ROOT_DIR=$(brew --prefix openssl@3)
-#   Windows: -DCMAKE_TOOLCHAIN_FILE=<vcpkg>/scripts/buildsystems/vcpkg.cmake
-#            -DVCPKG_TARGET_TRIPLET=x64-windows
 cmake --build build --config Release
 ```
 
