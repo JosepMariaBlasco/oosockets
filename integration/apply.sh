@@ -18,7 +18,7 @@ cp "$here/../src/oosockets.cls" "$here/../src/oosockets.cpp" "$here/../src/ossl.
 rm -f "$wc/extensions/sockets/sockets.cls"
 if grep -q build_extensions_sockets_dir "$wc/CMakeLists.txt"; then
   echo "main-trunk.patch: already applied" >&2
-  for f in CMakeLists.txt platform/windows/install/oorexx.nsi platform/windows/install/oorexx_ss.nsi; do
+  for f in CMakeLists.txt platform/windows/install/cpack.nsi platform/windows/install/oorexx.nsi; do
     if grep -q '[^o]sockets\.cls' "$wc/$f"; then
       sed 's/\([^o]\)sockets\.cls/\1oosockets.cls/g' "$wc/$f" > "$wc/$f.new" && mv "$wc/$f.new" "$wc/$f"
       echo "$f: sockets.cls is now oosockets.cls" >&2
