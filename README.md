@@ -5,11 +5,26 @@ IPv4 and IPv6, sockets that are Rexx streams, TLS with the operating
 system deciding which certificates to trust, and UDP, with multicast and
 DTLS (TLS over UDP).
 
-> **Status: beta**, as ooRexx 5.3.0 is; 1.0 comes with ooRexx 5.3.0.
-> The TCP classes, the TLS client, the TLS server, UDP, multicast and DTLS
-> work and are tested on Linux, macOS and Windows. Needs ooRexx 5.3.0 beta (trunk
-> r13704 or later), not 5.2.0: see `INSTALL.txt`. Names and behaviour may
-> still change until 1.0.
+> **ooSockets is part of ooRexx** since 1 December 2026 (ooRexx 5.3.0
+> beta, RFE [#889](https://sourceforge.net/p/oorexx/feature-requests/889/)):
+> `sockets.cls` comes with ooRexx, built from main/trunk r13722 on. **The
+> original is in ooRexx's Subversion repository**, not here:
+> [`main/trunk/extensions/sockets`](https://sourceforge.net/p/oorexx/code-0/HEAD/tree/main/trunk/extensions/sockets/)
+> (the classes and the native library),
+> `test/trunk/ooRexx/extensions/sockets` (the tests) and
+> `docs/trunk/rexxextensions` (the chapter of the *Rexx Extensions Library
+> Reference*). Bugs and requests go to
+> [ooRexx's trackers](https://sourceforge.net/p/oorexx/_list/tickets).
+>
+> This repository is where changes are prepared and tested before they are
+> committed there: `src/`, `tests/` and `doc/` are a working copy of
+> ooRexx's files (`scripts/check-svn-drift.sh` and the *SVN drift* workflow
+> say whether the two are the same), and the workflows build and test them
+> on the platforms ooRexx is built for, alone and inside ooRexx's tree. It
+> makes no releases of its own.
+>
+> Status: beta, as ooRexx 5.3.0 is. Names and behaviour may still change
+> until 5.3.0. Not for ooRexx 5.2.0.
 
 ```rexx
 s = .Socket~new("localhost", 8888)        -- IPv6 or IPv4, whichever answers
@@ -440,6 +455,10 @@ s~close
   4433)`.
 
 ## Building
+
+ooRexx builds and installs `oosockets` and `sockets.cls` itself (main/trunk
+r13722 and later). What follows builds this working copy apart, against an
+installed ooRexx, to try a change.
 
 Needs CMake, a C++11 compiler, an installed ooRexx 5.x (trunk r13704, see
 `scripts/oorexx-version.sh`; `scripts/get-oorexx.sh trunk <name> <dir>`

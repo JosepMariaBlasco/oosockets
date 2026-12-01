@@ -1,0 +1,21 @@
+name: SVN drift
+
+# ooRexx's SVN has the original of ooSockets (main/trunk/extensions/sockets,
+# test/trunk/ooRexx/extensions/sockets, docs/trunk/rexxextensions); main
+# here is a working copy of it. This fails when the two differ: someone
+# changed ooRexx's copy (bring it here), or main has a change that is not
+# in SVN (it should have stayed on a branch until committed there).
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '17 5 * * *'
+  workflow_dispatch:
+
+jobs:
+  drift:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: command -v svn > /dev/null || { sudo apt-get update -qq; sudo apt-get install -y -qq subversion > /dev/null; }
+      - run: scripts/check-svn-drift.sh
