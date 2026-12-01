@@ -346,7 +346,9 @@ if d == .nil then say "No answer in 2 seconds"
   (`localhost`) is sent to over IPv4 when the socket can (as Java does by
   default: UDP cannot try the next address, as TCP does, when nobody
   answers). Up to 65,507 bytes over IPv4 (65,527 over IPv6); more is an
-  error, `message too long`. Nothing says whether a datagram arrived.
+  error, `message too long` (Solaris and illumos take 40 bytes less,
+  65,487, from every socket but one created for an IPv4 address). Nothing
+  says whether a datagram arrived.
 - `receive` returns a `Datagram` (`data`, `address`, `port`); a datagram
   is never truncated. With a `receiveTimeout` (seconds, `.nil` by
   default) that expires, `receive` returns `.nil`.

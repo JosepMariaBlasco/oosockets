@@ -137,8 +137,24 @@ return testResult
   do
     srv~receiveTimeout = 5
     c = .UDPSocket~new
+    big = copies("0123456789abcdef", 4095)~left(most(65507))
+    self~assertSame(most(65507), big~length)
+    c~send(big, "127.0.0.1", srv~localPort)
+    self~assertSame(big, srv~receive~data)
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
+
+-- A socket created for an IPv4 address sends IPv4's 65,507 bytes on every
+-- system (see "most").
+::method test_largest_ipv4_datagram_from_an_ipv4_socket
+  srv = .UDPSocket~new(0, "127.0.0.1")
+  c = .nil
+  do
+    srv~receiveTimeout = 5
+    c = .UDPSocket~new(0, "127.0.0.1")
     big = copies("0123456789abcdef", 4095)~left(65507)
-    self~assertSame(65507, big~length)
     c~send(big, "127.0.0.1", srv~localPort)
     self~assertSame(big, srv~receive~data)
   finally
@@ -156,7 +172,7 @@ return testResult
   do
     srv~receiveTimeout = 5
     c = .UDPSocket~new
-    big = copies("0123456789abcdef", 4096)~left(65527)
+    big = copies("0123456789abcdef", 4096)~left(most(65527))
     c~send(big, "::1", srv~localPort)
     self~assertSame(big, srv~receive~data)
   finally
@@ -401,6 +417,15 @@ return testResult
     return c~code c~message
   end
   return "received" d
+
+-- The most a socket of IPv6, as .UDPSocket~new is, sends: the protocol's
+-- limit, but 65,487 bytes on Solaris and illumos, to IPv4 addresses too
+-- (65,535 less IPv6's header and UDP's; measured: probes/platforms).
+::routine most
+  use arg limit
+  parse source os .
+  if os~upper == "SUNOS" then return 65487
+  return limit
 
 ::routine hasIpv6
   do

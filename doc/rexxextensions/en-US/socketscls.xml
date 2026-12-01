@@ -2354,7 +2354,8 @@ such as <literal>localhost</literal>, is sent to over IPv4 when the socket
 can: UDP cannot try the next address when nobody answers, as TCP does.  A
 datagram can hold up to 65,507 bytes over IPv4 and 65,527 over IPv6; more
 raises a <literal>SYNTAX</literal> condition (<literal>Socket error:
-message too long</literal>).</para>
+message too long</literal>).  Solaris and illumos take 40 bytes less
+(65,487) from every socket but one created for an IPv4 address.</para>
 
 <para><emphasis role="bold">Arguments:</emphasis></para>
 <variablelist>

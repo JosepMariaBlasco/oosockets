@@ -2,7 +2,7 @@
 /* MulticastSocket: groups, the shared port, the sending options. The
    members are on this machine: the IPv4 tests join and send on the
    loopback interface (named by its address, 127.0.0.1), which carries
-   multicast on the three systems; the IPv6 one on the system's choice,
+   multicast on the three systems (not on illumos: see "lo"); the IPv6 one on the system's choice,
    where there is one (not on macOS's CI machines, whose network sends no
    multicast, nor in a container whose only IPv6 is ::1).                                                          */
 
@@ -262,8 +262,43 @@ return testResult
 
 
 -- The loopback interface, by one of its addresses.
+-- The interface the tests use: the loopback one, named by its address.
+-- illumos (OpenIndiana) accepts the join and the send there and brings no
+-- datagram back, over IPv4 or IPv6, while Solaris does (measured:
+-- probes/platforms): where nothing comes back, the system's choice.
 ::routine lo
-  return "127.0.0.1"
+  i = .local["OOSOCKETS.TEST.LO"]
+  if i \== .nil then return i
+  i = "127.0.0.1"
+  parse source os .
+  if os~upper == "SUNOS" then do
+    if \comesBack(i) then do
+      say "  (no multicast comes back on this system's loopback interface: the tests use the system's choice of interface)"
+      i = ""
+    end
+  end
+  .local["OOSOCKETS.TEST.LO"] = i
+  return i
+
+-- Does a datagram sent to a group through the interface reach a member
+-- that joined on it?
+::routine comesBack
+  use arg i
+  back = .false
+  m = .MulticastSocket~new
+  s = .nil
+  do
+    m~receiveTimeout = 1
+    m~joinGroup("239.255.42.10", i)
+    s = .MulticastSocket~new
+    s~networkInterface = i
+    s~send("?", "239.255.42.10", m~localPort)
+    back = m~receive \== .nil
+  finally
+    m~close
+    if s \== .nil then s~close
+  end
+  return back
 
 -- A group of its own for each test (239.255/16: the local scope).
 ::routine group4
@@ -281,7 +316,7 @@ return testResult
 
 ::routine sender
   s = .MulticastSocket~new
-  s~networkInterface = "127.0.0.1"
+  s~networkInterface = lo()
   return s
 
 -- IPv6 multicast on the system's choice of interface: not on macOS's CI
