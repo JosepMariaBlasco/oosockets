@@ -43,7 +43,7 @@ target_link_libraries(oosockets PRIVATE ${CMAKE_DL_LIBS})
 # (the library needs nothing of ooRexx's at load time). macOS: as ooRexx's
 # own extensions (librxsock: the directories next to the rexx that runs),
 # and the library's own directory, for a host that is not rexx when the
-# library is in ooRexx's lib/ (INSTALL.txt).
+# library is in ooRexx's lib/.
 if(APPLE)
   set_target_properties(oosockets PROPERTIES
     BUILD_WITH_INSTALL_RPATH TRUE
