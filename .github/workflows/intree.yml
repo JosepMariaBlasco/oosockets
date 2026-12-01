@@ -65,15 +65,24 @@ jobs:
           OOSOCKETS_ONLINE: 1
         run: |
           rexx -v
-          mkdir -p "$RUNNER_TEMP/empty"
           case "$RUNNER_OS" in
             Linux) export LD_LIBRARY_PATH="$OOREXX_HOME/lib" ;;
           esac
+          # ooRexx's own test suite and runner (test/trunk), with the tests put
+          # into it (integration/apply-tests.sh). Windows has no OpenSSL here,
+          # as an ooRexx just installed: the DTLS group leaves itself out.
+          . scripts/oorexx-version.sh
+          t="$RUNNER_TEMP/test-trunk"
+          svn checkout -q --depth immediates -r "$OOREXX_TEST_REV" https://svn.code.sf.net/p/oorexx/code-0/test/trunk "$t"
+          svn update -q -r "$OOREXX_TEST_REV" --set-depth infinity "$t/framework"
+          svn update -q -r "$OOREXX_TEST_REV" --set-depth immediates "$t/ooRexx" "$t/ooRexx/extensions"
+          integration/apply-tests.sh "$t"
+          cd "$t"
           if [ "$RUNNER_OS" = Windows ]; then
-            # no OpenSSL here, as an ooRexx just installed: all that Schannel does
-            scripts/test.sh "$RUNNER_TEMP/empty" Socket ServerSocket UDPSocket MulticastSocket TLSSocket TLSServerSocket Halt
-            export REXX_PATH="$(cygpath -w "$PWD/tests");$(cygpath -w "$PWD/tests/framework")"
-            rexx scripts/no-openssl.rex "$(cygpath -w "$PWD/tests/certs")" windows
+            export PATH="$PWD:$PWD/framework:$PATH" REXX_PATH="$(cygpath -w "$PWD");$(cygpath -w "$PWD/framework")"
           else
-            scripts/test.sh "$RUNNER_TEMP/empty"
+            export PATH="$PWD:$PWD/framework:$PATH"
           fi
+          rexx testOORexx.rex -R ooRexx/extensions/sockets | tee "$RUNNER_TEMP/tests.log"
+          grep -q "^Failures: *0$" "$RUNNER_TEMP/tests.log" && grep -q "^Errors: *0$" "$RUNNER_TEMP/tests.log"
+          grep "^Tests ran:" "$RUNNER_TEMP/tests.log"

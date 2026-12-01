@@ -247,7 +247,7 @@ static bool osslLoad(std::string &why)
         auto place = [](const std::wstring &dir) { return dir; };
 #else
 #ifdef __APPLE__
-        const char *name = "libssl.3.dylib";
+        std::vector<std::string> names = {"libssl.3.dylib"};
         std::vector<std::string> where = {
             "/opt/homebrew/opt/openssl@3/lib",      // Homebrew, Apple Silicon
             "/usr/local/opt/openssl@3/lib",         // Homebrew, Intel (and Rosetta)
@@ -256,7 +256,11 @@ static bool osslLoad(std::string &why)
         reason = "OpenSSL 3 not found; install it with \"brew install openssl@3\""
                  " or \"sudo port install openssl3\"";
 #else
-        const char *name = "libssl.so.3";
+        // OpenSSL 3 by the name each system gives its library: Linux,
+        // Solaris and illumos libssl.so.3; FreeBSD's own, libssl.so.30;
+        // NetBSD's, libssl.so.16 (11) and libssl.so.15 (10). Whatever a
+        // name finds must say it is OpenSSL 3, or the next one is tried.
+        std::vector<std::string> names = {"libssl.so.3", "libssl.so.30", "libssl.so.16", "libssl.so.15"};
         std::vector<std::string> where = {""};     // where the system finds it
         reason = "OpenSSL 3 not found; install it with the system's package manager";
 #endif
@@ -265,39 +269,44 @@ static bool osslLoad(std::string &why)
             where = {env};
             reason = std::string("OpenSSL 3 not found in ") + env + " (OOSOCKETS_OPENSSL)";
         }
-        auto place = [name](const std::string &dir) { return dir.empty() ? std::string(name) : dir + "/" + name; };
+        auto place = [](const std::string &dir, const std::string &name) { return dir.empty() ? name : dir + "/" + name; };
 #endif
-        OsslHandle h = nullptr;
+        bool other = false;                         // an OpenSSL, but not a 3.x (or not a whole one)
         for (const auto &dir : where)
         {
-            h = osslOpen(place(dir));
-            if (h != nullptr)
+#ifdef _WIN32
+            OsslHandle h = osslOpen(place(dir));
             {
-                break;
-            }
-        }
-        if (h == nullptr)
-        {
-            return;
-        }
-        std::string missing;
+#else
+            for (const auto &name : names)
+            {
+                OsslHandle h = osslOpen(place(dir, name));
+#endif
+                if (h == nullptr)
+                {
+                    continue;
+                }
+                std::string missing;
 #define OSSL_LOAD(f) \
-        ossl.f = (decltype(ossl.f))osslSymbol(h, #f); \
-        if (ossl.f == nullptr && missing.empty()) missing = #f;
-        OSSL_FUNCTIONS(OSSL_LOAD)
+                ossl.f = (decltype(ossl.f))osslSymbol(h, #f); \
+                if (ossl.f == nullptr && missing.empty()) missing = #f;
+                OSSL_FUNCTIONS(OSSL_LOAD)
 #undef OSSL_LOAD
-        if (!missing.empty() || ossl.OpenSSL_version_num() < 0x30000000UL)
-        {
-            // An OpenSSL, but not a 3.x (or not a whole one).
-            if (own)
-            {
-                reason = std::string("the OpenSSL in ") + env + " (OOSOCKETS_OPENSSL) is not OpenSSL 3";
+                unsigned long v = missing.empty() ? ossl.OpenSSL_version_num() : 0;
+                if (v >= 0x30000000UL && v < 0x40000000UL)
+                {
+                    loaded = true;                  // h stays open for good
+                    return;
+                }
+                other = true;
+                ossl = OsslTable();
+                osslClose(h);
             }
-            ossl = OsslTable();
-            osslClose(h);
-            return;
         }
-        loaded = true;                              // h stays open for good
+        if (other && own)
+        {
+            reason = std::string("the OpenSSL in ") + env + " (OOSOCKETS_OPENSSL) is not OpenSSL 3";
+        }
     });
     if (!loaded)
     {

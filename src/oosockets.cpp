@@ -4575,6 +4575,14 @@ static void connReset(sock_t fd, bool on)
 #endif
 }
 
+// macOS and the BSDs: a socket of IPv6 that takes IPv4 cannot send to an
+// IPv4 group (macOS: EHOSTUNREACH, measured, probes/multicast; FreeBSD 14:
+// EINVAL, measured, platforms.yml). A MulticastSocket sends those through
+// an IPv4 helper socket (viaHelper).
+#if defined(__APPLE__) || defined(__FreeBSD__) || defined(__NetBSD__) || defined(__OpenBSD__) || defined(__DragonFly__)
+  #define MCAST_V4_HELPER 1
+#endif
+
 // A datagram of up to 65507 bytes (IPv4's maximum) must be able to go
 // out and come in: macOS limits a datagram to the send buffer (9216
 // bytes by default).
@@ -4588,7 +4596,12 @@ static void datagramBuffers(sock_t fd)
         socklen_type len = sizeof(size);
         if (getsockopt(fd, SOL_SOCKET, opt, (char *)&size, &len) == 0 && size < want)
         {
-            setsockopt(fd, SOL_SOCKET, opt, (const char *)&want, sizeof(want));
+            if (setsockopt(fd, SOL_SOCKET, opt, (const char *)&want, sizeof(want)) != 0)
+            {
+                // more than this system gives a socket: what one datagram needs
+                int least = 65536;
+                setsockopt(fd, SOL_SOCKET, opt, (const char *)&least, sizeof(least));
+            }
         }
     }
 }
@@ -4867,7 +4880,7 @@ RexxMethod3(RexxArrayObject, udp_connect, CSELF, cself, CSTRING, host, CSTRING, 
     return statusResult(context, "OK");
 }
 
-#ifdef __APPLE__
+#ifdef MCAST_V4_HELPER
 static int viaHelper(Sock *s, struct sockaddr_storage &to, socklen_type &toLen, sock_t &out);
 #endif
 
@@ -4899,7 +4912,7 @@ RexxMethod4(RexxArrayObject, udp_send, CSELF, cself, RexxStringObject, data, CST
         {
             return bad;
         }
-#ifdef __APPLE__
+#ifdef MCAST_V4_HELPER
         int e = viaHelper(s, to, toLen, out);
         if (e != 0)
         {
@@ -5243,7 +5256,7 @@ static int setIf4(sock_t fd, unsigned index)
 #endif
 }
 
-#ifdef __APPLE__
+#ifdef MCAST_V4_HELPER
 // macOS: a socket of IPv6 that takes IPv4 cannot send to an IPv4 group
 // (EHOSTUNREACH, whatever its options: measured, probes/multicast). A
 // MulticastSocket sends those through a helper, an IPv4 socket on the same
