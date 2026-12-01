@@ -5082,7 +5082,7 @@ static int socketFamily(sock_t fd)
 
 static void setSaLen(struct sockaddr_storage &ss)
 {
-#if defined(__APPLE__) || defined(__FreeBSD__)
+#if defined(__APPLE__) || defined(__FreeBSD__) || defined(__NetBSD__) || defined(__OpenBSD__) || defined(__DragonFly__)
     ss.ss_len = ss.ss_family == AF_INET ? sizeof(struct sockaddr_in) : sizeof(struct sockaddr_in6);
 #else
     (void)ss;
@@ -5190,6 +5190,35 @@ static bool interfaceIndex(const char *what, unsigned &index)
     return index != 0;
 }
 
+#ifndef _WIN32
+// An IPv4 address of the interface with this index, for the systems that
+// name an interface so in the IPv4 options (NetBSD, Solaris and its kin:
+// no ip_mreqn, and no MCAST_JOIN_GROUP on NetBSD). 0: any.
+static bool interfaceIPv4(unsigned index, struct in_addr &out)
+{
+    out.s_addr = htonl(INADDR_ANY);
+    if (index == 0)
+    {
+        return true;
+    }
+    bool found = false;
+    struct ifaddrs *ifs = nullptr;
+    if (getifaddrs(&ifs) == 0)
+    {
+        for (struct ifaddrs *a = ifs; a != nullptr && !found; a = a->ifa_next)
+        {
+            if (a->ifa_addr != nullptr && a->ifa_addr->sa_family == AF_INET && if_nametoindex(a->ifa_name) == index)
+            {
+                out = ((struct sockaddr_in *)a->ifa_addr)->sin_addr;
+                found = true;
+            }
+        }
+        freeifaddrs(ifs);
+    }
+    return found;
+}
+#endif
+
 // The IPv4 outgoing interface, by index (0: the system's choice).
 static int setIf4(sock_t fd, unsigned index)
 {
@@ -5199,11 +5228,18 @@ static int setIf4(sock_t fd, unsigned index)
 #elif defined(__APPLE__)
     unsigned v = index;
     return setsockopt(fd, IPPROTO_IP, IP_MULTICAST_IFINDEX, (const char *)&v, sizeof(v)) == 0 ? 0 : lastError();
-#else
+#elif defined(__linux__) || defined(__FreeBSD__)
     struct ip_mreqn m;
     memset(&m, 0, sizeof(m));
     m.imr_ifindex = (int)index;
     return setsockopt(fd, IPPROTO_IP, IP_MULTICAST_IF, (const char *)&m, sizeof(m)) == 0 ? 0 : lastError();
+#else
+    struct in_addr a;
+    if (!interfaceIPv4(index, a))
+    {
+        return EADDRNOTAVAIL;                // the interface has no IPv4 address
+    }
+    return setsockopt(fd, IPPROTO_IP, IP_MULTICAST_IF, (const char *)&a, sizeof(a)) == 0 ? 0 : lastError();
 #endif
 }
 
@@ -5350,7 +5386,9 @@ RexxMethod4(RexxArrayObject, mcast_group, CSELF, cself, CSTRING, group, CSTRING,
     setSaLen(g);
 
     int first = 0;
-    // 1. RFC 3678's MCAST_JOIN_GROUP, at the group's own level.
+    // 1. RFC 3678's MCAST_JOIN_GROUP, at the group's own level (NetBSD has
+    // none).
+#ifdef MCAST_JOIN_GROUP
     {
         struct group_req r;
         memset(&r, 0, sizeof(r));
@@ -5363,6 +5401,7 @@ RexxMethod4(RexxArrayObject, mcast_group, CSELF, cself, CSTRING, group, CSTRING,
         }
         first = lastError();
     }
+#endif
     if (g.ss_family == AF_INET6)
     {
         // 2. IPV6_JOIN_GROUP.
@@ -5392,19 +5431,33 @@ RexxMethod4(RexxArrayObject, mcast_group, CSELF, cself, CSTRING, group, CSTRING,
             return statusResult(context, "OK");
         }
     }
-    // 3. IP_ADD_MEMBERSHIP, on the system's choice of interface.
-    if (index == 0)
+    // 3. IP_ADD_MEMBERSHIP: on the system's choice of interface, or, where
+    // an interface is named by an IPv4 address of its own, on that one.
+    struct ip_mreq m;
+    memset(&m, 0, sizeof(m));
+    m.imr_multiaddr = ((struct sockaddr_in *)&g)->sin_addr;
+#ifdef _WIN32
+    bool named = index == 0;
+    m.imr_interface.s_addr = htonl(INADDR_ANY);
+#else
+    bool named = interfaceIPv4(index, m.imr_interface);
+#endif
+    if (named)
     {
-        struct ip_mreq m;
-        memset(&m, 0, sizeof(m));
-        m.imr_multiaddr = ((struct sockaddr_in *)&g)->sin_addr;
-        m.imr_interface.s_addr = htonl(INADDR_ANY);
         if (setsockopt(s->fd, IPPROTO_IP, join ? IP_ADD_MEMBERSHIP : IP_DROP_MEMBERSHIP, (const char *)&m, sizeof(m)) == 0)
         {
             return statusResult(context, "OK");
         }
+        if (first == 0)
+        {
+            first = lastError();
+        }
     }
-    return errorResult(context, first);
+#ifdef _WIN32
+    return errorResult(context, first != 0 ? first : WSAEADDRNOTAVAIL);
+#else
+    return errorResult(context, first != 0 ? first : EADDRNOTAVAIL);
+#endif
 }
 
 // nOption(name, value): "TTL" (0..255), "LOOP" (0 or 1), "IF" (an
