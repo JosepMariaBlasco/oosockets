@@ -4882,6 +4882,7 @@ RexxMethod3(RexxArrayObject, udp_connect, CSELF, cself, CSTRING, host, CSTRING, 
 
 #ifdef MCAST_V4_HELPER
 static int viaHelper(Sock *s, struct sockaddr_storage &to, socklen_type &toLen, sock_t &out);
+static int ensureHelper(Sock *s);
 #endif
 
 // nSend(data, host, port): one datagram; host "" on a connected socket.
@@ -5277,6 +5278,26 @@ static int viaHelper(Sock *s, struct sockaddr_storage &to, socklen_type &toLen, 
     {
         return 0;
     }
+    int made = ensureHelper(s);
+    if (made != 0)
+    {
+        return made;
+    }
+    struct sockaddr_in v4;
+    memset(&v4, 0, sizeof(v4));
+    v4.sin_family = AF_INET;
+    v4.sin_port = ((struct sockaddr_in6 *)&to)->sin6_port;
+    memcpy(&v4.sin_addr, b + 12, 4);
+    memset(&to, 0, sizeof(to));
+    memcpy(&to, &v4, sizeof(v4));
+    toLen = sizeof(v4);
+    out = s->helper;
+    return 0;
+}
+
+// The helper of a MulticastSocket of IPv6: made the first time it is needed.
+static int ensureHelper(Sock *s)
+{
     if (s->helper == BAD_SOCKET)
     {
         struct sockaddr_storage me;
@@ -5309,15 +5330,6 @@ static int viaHelper(Sock *s, struct sockaddr_storage &to, socklen_type &toLen, 
         setIf4(h, s->mcIf);
         s->helper = h;
     }
-    struct sockaddr_in v4;
-    memset(&v4, 0, sizeof(v4));
-    v4.sin_family = AF_INET;
-    v4.sin_port = ((struct sockaddr_in6 *)&to)->sin6_port;
-    memcpy(&v4.sin_addr, b + 12, 4);
-    memset(&to, 0, sizeof(to));
-    memcpy(&to, &v4, sizeof(v4));
-    toLen = sizeof(v4);
-    out = s->helper;
     return 0;
 }
 #endif
@@ -5444,6 +5456,22 @@ RexxMethod4(RexxArrayObject, mcast_group, CSELF, cself, CSTRING, group, CSTRING,
             return statusResult(context, "OK");
         }
     }
+#ifdef MCAST_V4_HELPER
+    // 2b. FreeBSD: a socket of IPv6 takes no IPv4 group in any of these
+    // ways (EINVAL: measured, platforms.yml). The IPv4 helper, which
+    // receive reads too, becomes the member.
+    if (family == AF_INET6 && s->shared && ensureHelper(s) == 0)
+    {
+        struct ip_mreq hm;
+        memset(&hm, 0, sizeof(hm));
+        hm.imr_multiaddr = ((struct sockaddr_in *)&g)->sin_addr;
+        if (interfaceIPv4(index, hm.imr_interface) &&
+            setsockopt(s->helper, IPPROTO_IP, join ? IP_ADD_MEMBERSHIP : IP_DROP_MEMBERSHIP, (const char *)&hm, sizeof(hm)) == 0)
+        {
+            return statusResult(context, "OK");
+        }
+    }
+#endif
     // 3. IP_ADD_MEMBERSHIP: on the system's choice of interface, or, where
     // an interface is named by an IPv4 address of its own, on that one.
     struct ip_mreq m;
