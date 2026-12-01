@@ -75,6 +75,13 @@
 #include <memory>
 
 #ifdef _WIN32
+  // Schannel's SCH_CREDENTIALS and TLS 1.3 are declared for Windows 10 and
+  // later only; ooRexx's own build asks for Vista's API (_WIN32_WINNT
+  // 0x0600).
+  #if !defined(_WIN32_WINNT) || _WIN32_WINNT < 0x0A00
+    #undef _WIN32_WINNT
+    #define _WIN32_WINNT 0x0A00
+  #endif
   #ifndef WIN32_LEAN_AND_MEAN
     #define WIN32_LEAN_AND_MEAN
   #endif
@@ -1058,7 +1065,21 @@ static bool systemTrust(const std::vector<X509 *> &chain, const std::string &hos
     if (SecTrustCreateWithCertificates(certs, policy, &trust) == errSecSuccess)
     {
         CFErrorRef err = nullptr;
-        ok = SecTrustEvaluateWithError(trust, &err);
+        if (__builtin_available(macOS 10.14, *))
+        {
+            ok = SecTrustEvaluateWithError(trust, &err);
+        }
+        else
+        {
+            // macOS 10.13, which ooRexx's own build still targets: the
+            // older call, which says only whether, not why.
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+            SecTrustResultType result = kSecTrustResultInvalid;
+            ok = SecTrustEvaluate(trust, &result) == errSecSuccess &&
+                 (result == kSecTrustResultUnspecified || result == kSecTrustResultProceed);
+#pragma clang diagnostic pop
+        }
         if (!ok)
         {
             long code = err != nullptr ? (long)CFErrorGetCode(err) : 0;

@@ -1,0 +1,79 @@
+name: In ooRexx's tree
+
+# ooSockets as part of ooRexx (RFE #889): ooRexx's main/trunk checked out
+# from SourceForge's SVN, ooSockets put into it (integration/apply.sh:
+# extensions/sockets, CMakeLists.txt, the Windows installers' lists), ooRexx
+# built and installed by its own build, with its own flags, and the tests
+# run with that ooRexx alone. macOS: universal, ooRexx's deployment target.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'src/**'
+      - 'integration/**'
+      - 'scripts/get-oorexx.sh'
+      - '.github/workflows/intree.yml'
+
+jobs:
+  intree:
+    name: ${{ matrix.os }}${{ matrix.arch == 'x86' && ' 32 bit' || '' }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04,   build: ubuntu2404.x86_64 }
+          - { os: ubuntu-24.04-arm, build: ubuntu2404.aarch64 }
+          - { os: macos-15,       build: macos.arm64.x86_64 }
+          - { os: macos-15-intel, build: macos.arm64.x86_64 }
+          - { os: windows-2022,   build: windows.x86_64, arch: x64 }
+          - { os: windows-2022,   build: windows.x86_32, arch: x86 }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools
+        run: |
+          case "$RUNNER_OS" in
+            Linux)
+              sudo apt-get update -qq
+              sudo apt-get install -y -qq subversion g++ cmake make libncurses-dev openssl > /dev/null ;;
+            macOS)
+              command -v svn > /dev/null || brew install subversion > /dev/null ;;
+            Windows)
+              command -v svn > /dev/null || choco install -y --no-progress sliksvn > /dev/null
+              echo "C:\\Program Files\\SlikSvn\\bin" >> "$GITHUB_PATH" ;;
+          esac
+      - name: MSVC environment (Windows)
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: ooRexx with ooSockets in its tree
+        timeout-minutes: 45
+        run: |
+          home="$(scripts/get-oorexx.sh intree "${{ matrix.build }}" "$RUNNER_TEMP/oorexx")" \
+            || { cat "$RUNNER_TEMP"/oorexx/*.log | grep -i -B3 -A8 'sockets\|ossl' | tail -150; exit 1; }
+          echo "OOREXX_HOME=$home" >> "$GITHUB_ENV"
+          echo "$home/bin" >> "$GITHUB_PATH"
+          grep -i -A4 'oosockets\.cpp.*warning\|ossl.*warning' "$RUNNER_TEMP"/oorexx/build-*.log | head -80 || true
+          ls -l "$home/bin" "$home/lib" | grep -i 'sockets'
+      - name: Test
+        timeout-minutes: 15
+        env:
+          OOSOCKETS_ONLINE: 1
+        run: |
+          rexx -v
+          mkdir -p "$RUNNER_TEMP/empty"
+          case "$RUNNER_OS" in
+            Linux) export LD_LIBRARY_PATH="$OOREXX_HOME/lib" ;;
+          esac
+          if [ "$RUNNER_OS" = Windows ]; then
+            # no OpenSSL here, as an ooRexx just installed: all that Schannel does
+            scripts/test.sh "$RUNNER_TEMP/empty" Socket ServerSocket UDPSocket MulticastSocket TLSSocket TLSServerSocket Halt
+            export REXX_PATH="$(cygpath -w "$PWD/tests");$(cygpath -w "$PWD/tests/framework")"
+            rexx scripts/no-openssl.rex "$(cygpath -w "$PWD/tests/certs")" windows
+          else
+            scripts/test.sh "$RUNNER_TEMP/empty"
+          fi

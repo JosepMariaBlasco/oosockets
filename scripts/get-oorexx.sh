@@ -9,6 +9,9 @@
 #            "svn": that revision from SVN, always (needs svn, cmake and a
 #            C++ compiler; Linux, also ncurses' headers; Windows, the MSVC
 #            environment, as from vcvars64.bat);
+#            "intree": as svn, with ooSockets put into ooRexx's tree first
+#            (integration/apply.sh), so that ooRexx's own build makes and
+#            installs the library and sockets.cls;
 #            "latest": the newest 5.3.0 beta portable build SourceForge has
 #            for this platform (builds appear there as trunk moves, platform
 #            by platform), or trunk if that build is older than our
@@ -21,12 +24,14 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 version="$1"; build="$2"; dest="$3"
 . "$here/oorexx-version.sh"
+intree=""
 
 # trunk: checked out (not exported, so that the build knows its revision
 # and "rexx -v" says it), built, installed in the portable builds' layout.
 from_svn() {
   local rev="$OOREXX_REV" src="$dest/src-r$OOREXX_REV" bld="$dest/build-r$OOREXX_REV"
-  local home="$dest/oorexx-5.3.0-$OOREXX_REV.$build-svn"
+  local home="$dest/oorexx-5.3.0-$OOREXX_REV.$build-svn${intree:+-intree}"
+  src="$src${intree:+-intree}"; bld="$bld${intree:+-intree}"
   local extra=() prefix="$home"
   if [ -x "$home/bin/rexx" ] || [ -f "$home/bin/rexx.exe" ]; then echo "$home"; return; fi
   mkdir -p "$dest"
@@ -36,6 +41,7 @@ from_svn() {
     echo "svn checkout failed ($i), retrying" >&2; svn cleanup "$src" >&2 2>/dev/null || true; sleep 10
   done
   [ -f "$src/CMakeLists.txt" ] || { echo "no ooRexx source from SVN" >&2; exit 1; }
+  [ -z "$intree" ] || "$here/../integration/apply.sh" "$src"
   case "$(uname -s)" in
     Darwin) extra=(-DBUILD_OSX_UNIVERSAL_BINARIES=ON) ;;
     MINGW*|MSYS*|CYGWIN*) extra=(-G "NMake Makefiles"); prefix="$dest/install-r$rev" ;;
@@ -107,6 +113,7 @@ from_family() {
 case "$version" in
   trunk) from_family; exit 0 ;;
   svn) from_svn; exit 0 ;;
+  intree) intree=yes; from_svn; exit 0 ;;
   latest)
     rev="$(curl -fsSL --retry 3 "https://sourceforge.net/projects/oorexx/files/oorexx/5.3.0beta/portable/" \
            | grep -o "oorexx-5\.3\.0-[0-9]*\.$build-portable-release\.zip" \
