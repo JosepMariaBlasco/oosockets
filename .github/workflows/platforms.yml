@@ -10,6 +10,7 @@ on:
   push:
     paths:
       - 'src/**'
+      - 'tests/**'
       - 'CMakeLists.txt'
       - 'scripts/platform-*.sh'
       - '.github/workflows/platforms.yml'
