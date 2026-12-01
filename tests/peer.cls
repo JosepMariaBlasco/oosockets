@@ -6,7 +6,7 @@
      ...
      msg~result                    -- waits for the peer; its result      */
 
-::requires "sockets.cls"
+::requires "oosockets.cls"
 
 ::class Peer public
 
@@ -240,7 +240,7 @@
 -- OpenSSL 3 (on Windows only DTLS's server does: TLS is Schannel's), which
 -- ooRexx neither ships nor requires. Where it is missing, the groups and
 -- tests that need it add or check nothing, so that ooRexx's test suite does
--- not fail on a machine without OpenSSL 3 (that sockets.cls says what is
+-- not fail on a machine without OpenSSL 3 (that oosockets.cls says what is
 -- missing is scripts/no-openssl.rex's to check). ooSockets' own run.rex
 -- sets .local~oosockets.tests.strict: nothing is left out then.
 ::routine tlsAvailable public

@@ -50,7 +50,7 @@ check: procedure
   else do; say "FAILED:" what; exit 1; end
   return
 
-::requires "sockets.cls"
+::requires "oosockets.cls"
 
 ::class Server
 ::method serve

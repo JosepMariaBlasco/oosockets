@@ -2,7 +2,7 @@
 # Puts ooSockets into a working copy of ooRexx's main/trunk, as it is meant
 # to go into ooRexx (RFE #889; Rony G. Flatscher, the user, 1/12/2026):
 #   integration/apply.sh <working copy of main/trunk>
-# - src/ (sockets.cls, oosockets.cpp, ossl.h, ossl_decl.h) -> extensions/sockets/
+# - src/ (oosockets.cls, oosockets.cpp, ossl.h, ossl_decl.h) -> extensions/sockets/
 # - integration/main-trunk.patch: the library in CMakeLists.txt, and the two
 #   files in the Windows installers' lists.
 # The sources live in src/ only; the patch has only what changes in ooRexx's
@@ -12,10 +12,18 @@ here="$(cd "$(dirname "$0")" && pwd)"
 wc="$1"
 [ -f "$wc/CMakeLists.txt" ] && [ -d "$wc/extensions/rxsock" ] || { echo "$wc is not ooRexx's main/trunk" >&2; exit 1; }
 mkdir -p "$wc/extensions/sockets"
-cp "$here/../src/sockets.cls" "$here/../src/oosockets.cpp" "$here/../src/ossl.h" "$here/../src/ossl_decl.h" \
+cp "$here/../src/oosockets.cls" "$here/../src/oosockets.cpp" "$here/../src/ossl.h" "$here/../src/ossl_decl.h" \
    "$wc/extensions/sockets/"
+# main/trunk r13722 to the renaming had the package as sockets.cls
+rm -f "$wc/extensions/sockets/sockets.cls"
 if grep -q build_extensions_sockets_dir "$wc/CMakeLists.txt"; then
   echo "main-trunk.patch: already applied" >&2
+  for f in CMakeLists.txt platform/windows/install/oorexx.nsi platform/windows/install/oorexx_ss.nsi; do
+    if grep -q '[^o]sockets\.cls' "$wc/$f"; then
+      sed 's/\([^o]\)sockets\.cls/\1oosockets.cls/g' "$wc/$f" > "$wc/$f.new" && mv "$wc/$f.new" "$wc/$f"
+      echo "$f: sockets.cls is now oosockets.cls" >&2
+    fi
+  done
 else
   # --binary: on Windows the working copy has CRLF line ends, and so must the patch
   if grep -q $'\r$' "$wc/CMakeLists.txt"; then

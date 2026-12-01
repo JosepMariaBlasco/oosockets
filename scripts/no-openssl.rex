@@ -3,7 +3,7 @@
    points OOSOCKETS_OPENSSL at a directory without one): every way into
    OpenSSL's TLS and DTLS must raise SYNTAX 48.900 saying what to do, and
    nothing else may break (the plain sockets' tests run after this). Needs
-   sockets.cls and its library on REXX_PATH and the library path.
+   oosockets.cls and its library on REXX_PATH and the library path.
      rexx no-openssl.rex <tests/certs> [windows]
    The text expected: with OOSOCKETS_OPENSSL set, that OpenSSL 3 is not
    in its directory; else what each system says when it finds none by
@@ -109,4 +109,4 @@ try: procedure expose want failures s opts
   say "FAILED:" what "did not raise a condition"; failures += 1
   return
 
-::requires "sockets.cls"
+::requires "oosockets.cls"

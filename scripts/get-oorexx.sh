@@ -11,7 +11,7 @@
 #            environment, as from vcvars64.bat);
 #            "intree": as svn, with ooSockets put into ooRexx's tree first
 #            (integration/apply.sh), so that ooRexx's own build makes and
-#            installs the library and sockets.cls;
+#            installs the library and oosockets.cls;
 #            "latest": the newest 5.3.0 beta portable build SourceForge has
 #            for this platform (builds appear there as trunk moves, platform
 #            by platform), or trunk if that build is older than our

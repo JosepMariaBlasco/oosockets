@@ -11,7 +11,7 @@
 return testResult
 
 ::requires 'ooTest.frm'
-::requires 'sockets.cls'
+::requires 'oosockets.cls'
 ::requires 'peer.cls'
 
 ::class "DTLSSocket.testGroup" subclass ooTestCase public

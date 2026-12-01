@@ -13,7 +13,7 @@
 return testResult
 
 ::requires 'ooTest.frm'
-::requires 'sockets.cls'
+::requires 'oosockets.cls'
 ::requires 'peer.cls'
 
 ::class "Halt.testGroup" subclass ooTestCase public
@@ -231,7 +231,7 @@ return testResult
     c = msg~errorCondition
     self~assertSame("SYNTAX", c~condition)
     self~assertSame(4.1, c~code)               -- "Program interrupted with HALT condition"
-    -- raised from sockets.cls (its "raise propagate"), with the caller's
+    -- raised from oosockets.cls (its "raise propagate"), with the caller's
     -- line next in the traceback
     tb = c~traceback~makeArray~makeString("L", "|")
     self~assertTrue(tb~pos("raise propagate") > 0, tb)

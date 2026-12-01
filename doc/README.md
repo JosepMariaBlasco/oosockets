@@ -9,7 +9,7 @@ are the same as in ooRexx's tree:
 
 | File | What it is |
 |---|---|
-| `en-US/socketscls.xml` | the chapter (DocBook 4.5), *Sockets (Package "sockets.cls")* |
+| `en-US/socketscls.xml` | the chapter (DocBook 4.5), *Sockets (Package "oosockets.cls")* |
 | `en-US/images/sockets.ebnf` | the grammar of the syntax diagrams |
 | `en-US/images/sockets/*.svg` | the 92 diagrams the chapter shows |
 

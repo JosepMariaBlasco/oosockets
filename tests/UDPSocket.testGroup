@@ -9,7 +9,7 @@
 return testResult
 
 ::requires 'ooTest.frm'
-::requires 'sockets.cls'
+::requires 'oosockets.cls'
 
 ::class "UDPSocket.testGroup" subclass ooTestCase public
 

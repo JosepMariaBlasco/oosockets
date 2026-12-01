@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.16)
 project(oosockets VERSION 0.1.0 LANGUAGES CXX)
 
-# Builds the native library of sockets.cls against an installed ooRexx:
+# Builds the native library of oosockets.cls against an installed ooRexx:
 #   cmake -S . -B build -DOOREXX_HOME=/path/to/oorexx
 # OOREXX_HOME holds include/oorexxapi.h and lib/ (the portable builds of
 # ooRexx, and the .deb, which installs under /usr/local).
@@ -70,13 +70,13 @@ else()
   target_compile_options(oosockets PRIVATE -Wall -Wextra)
 endif()
 
-# sockets.cls next to the library, so that one directory is all a program
+# oosockets.cls next to the library, so that one directory is all a program
 # needs (on REXX_PATH, and on the library path).
-add_custom_target(sockets_cls ALL
+add_custom_target(oosockets_cls ALL
   COMMAND ${CMAKE_COMMAND} -E copy_if_different
-          "${CMAKE_SOURCE_DIR}/src/sockets.cls" "$<TARGET_FILE_DIR:oosockets>/sockets.cls"
-  DEPENDS oosockets "${CMAKE_SOURCE_DIR}/src/sockets.cls"
-  COMMENT "sockets.cls next to the library")
+          "${CMAKE_SOURCE_DIR}/src/oosockets.cls" "$<TARGET_FILE_DIR:oosockets>/oosockets.cls"
+  DEPENDS oosockets "${CMAKE_SOURCE_DIR}/src/oosockets.cls"
+  COMMENT "oosockets.cls next to the library")
 
 install(TARGETS oosockets LIBRARY DESTINATION lib RUNTIME DESTINATION bin)
-install(FILES src/sockets.cls DESTINATION bin)
+install(FILES src/oosockets.cls DESTINATION bin)

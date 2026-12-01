@@ -1,26 +1,26 @@
 Installing ooSockets
 ====================
 
-ooSockets is two files: sockets.cls, and its native library
+ooSockets is two files: oosockets.cls, and its native library
 (oosockets.dll on Windows, liboosockets.dylib on macOS, liboosockets.so
 on Linux); on Windows, also OpenSSL's two DLLs. Put them where ooRexx
 finds them:
 
   Windows: the files in ooRexx's bin directory (the one with rexx.exe):
-  oosockets.dll, sockets.cls, and OpenSSL's libssl-3-x64.dll and
+  oosockets.dll, oosockets.cls, and OpenSSL's libssl-3-x64.dll and
   libcrypto-3-x64.dll, which go next to oosockets.dll.
 
   macOS, Linux: the library in ooRexx's lib directory (the one with
-  librexx), sockets.cls in ooRexx's bin directory (the one with rexx).
+  librexx), oosockets.cls in ooRexx's bin directory (the one with rexx).
   With the installers, those are /usr/local/lib and /usr/local/bin;
   with the portable zips, lib/ and bin/ inside the unpacked directory.
 
 Then, in a program:
 
-  ::requires "sockets.cls"
+  ::requires "oosockets.cls"
 
 Instead of ooRexx's directories, any directory works if it is on
-REXX_PATH (for sockets.cls) and on the library path (PATH on Windows,
+REXX_PATH (for oosockets.cls) and on the library path (PATH on Windows,
 DYLD_LIBRARY_PATH on macOS, LD_LIBRARY_PATH on Linux) for the library.
 
 What each zip needs:

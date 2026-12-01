@@ -14,7 +14,7 @@
 return testResult
 
 ::requires 'ooTest.frm'
-::requires 'sockets.cls'
+::requires 'oosockets.cls'
 
 ::class "MulticastSocket.testGroup" subclass ooTestCase public
 

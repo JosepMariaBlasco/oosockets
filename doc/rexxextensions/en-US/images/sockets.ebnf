@@ -35,7 +35,7 @@
 /*                                                                            */
 /*----------------------------------------------------------------------------*/
 
-/* sockets.cls — Railroad diagram EBNF grammars */
+/* oosockets.cls — Railroad diagram EBNF grammars */
 /* Drawn with docs/trunk/tools/RailRoadDiagrams/ebnf2svg.rex */
 
 /* ======================================================================== */

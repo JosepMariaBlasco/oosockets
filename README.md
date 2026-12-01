@@ -7,7 +7,7 @@ DTLS (TLS over UDP).
 
 > **ooSockets is part of ooRexx** since 1 December 2026 (ooRexx 5.3.0
 > beta, RFE [#889](https://sourceforge.net/p/oorexx/feature-requests/889/)):
-> `sockets.cls` comes with ooRexx, built from main/trunk r13722 on. **The
+> `oosockets.cls` comes with ooRexx, built from main/trunk r13722 on. **The
 > original is in ooRexx's Subversion repository**, not here:
 > [`main/trunk/extensions/sockets`](https://sourceforge.net/p/oorexx/code-0/HEAD/tree/main/trunk/extensions/sockets/)
 > (the classes and the native library),
@@ -31,7 +31,7 @@ s = .Socket~new("localhost", 8888)        -- IPv6 or IPv4, whichever answers
 s~lineOut("Hello, this is from your ooRexx-client!")
 say "CLIENT: data received from server:" s~lineIn
 s~close
-::requires "sockets.cls"
+::requires "oosockets.cls"
 ```
 
 ```rexx
@@ -40,7 +40,7 @@ client = srv~accept                       -- waits; returns a .Socket
 say "SERVER: data received from client:" client~lineIn
 client~lineOut("Hello from the ooRexx-server!")
 client~close; srv~close
-::requires "sockets.cls"
+::requires "oosockets.cls"
 ```
 
 - A `Socket` is an `InputOutputStream`: `lineIn`, `lineOut`, `charIn`,
@@ -87,8 +87,8 @@ client~close; srv~close
   looking up a host name cannot be halted.
 - `rxsock`, `socket.cls` and `streamsocket.cls` are untouched. A program
   that requires both `socket.cls` (or `smtp.cls`, which requires it) and
-  `sockets.cls` should require `sockets.cls` first, or refer to the classes
-  through a namespace (`::requires "sockets.cls" namespace oo`, then
+  `oosockets.cls` should require `oosockets.cls` first, or refer to the classes
+  through a namespace (`::requires "oosockets.cls" namespace oo`, then
   `oo:Socket`).
 
 ### A protocol in a class of its own: THROW
@@ -132,7 +132,7 @@ end
   if \reply~startsWith(code) then
     throw user protocol description ("expected" code"; got" reply)
   return reply
-::requires "sockets.cls"
+::requires "oosockets.cls"
 ```
 
 - Without the CATCH clause in `ask`, a server that closes the connection
@@ -154,7 +154,7 @@ s~lineOut("Connection: close")
 s~lineOut("")
 say s~lineIn                                -- HTTP/1.1 200 OK
 s~close
-::requires "sockets.cls"
+::requires "oosockets.cls"
 ```
 
 - A `TLSSocket` is a `Socket`: the same methods, the same NOTREADY.
@@ -255,7 +255,7 @@ end
   end
 notready:
   s~close
-::requires "sockets.cls"
+::requires "oosockets.cls"
 ```
 
 - `.TLSServerSocket~new(port, options [, address [, backlog]])`, as
@@ -324,7 +324,7 @@ loop
   say "From" d~address":"d~port":" d~data
   s~send(d~data~upper, d~address, d~port) -- the answer, to its sender
 end
-::requires "sockets.cls"
+::requires "oosockets.cls"
 ```
 
 ```rexx
@@ -334,7 +334,7 @@ c~send("hello", "localhost", 5000)
 d = c~receive
 if d == .nil then say "No answer in 2 seconds"
              else say d                   -- HELLO (a Datagram's string is its data)
-::requires "sockets.cls"
+::requires "oosockets.cls"
 ```
 
 - `.UDPSocket~new([port [, address]])`: without a port (or with 0),
@@ -375,13 +375,13 @@ loop
   d = m~receive                           -- what anyone sent to the group
   say d~address":" d~data
 end
-::requires "sockets.cls"
+::requires "oosockets.cls"
 ```
 
 ```rexx
 s = .MulticastSocket~new
 s~send("hello, everybody", "239.1.2.3", 5000)
-::requires "sockets.cls"
+::requires "oosockets.cls"
 ```
 
 - `joinGroup(group [, interface])`, `leaveGroup(group [, interface])`:
@@ -417,7 +417,7 @@ loop
   c~send(d~data~upper)
   c~close                                 -- tells the client (close_notify)
 end
-::requires "sockets.cls"
+::requires "oosockets.cls"
 ```
 
 ```rexx
@@ -425,7 +425,7 @@ s = .DTLSSocket~new("localhost", 4433, .TLSOptions~new~trust("server.p12", "secr
 s~send("hello")
 say s~receive                             -- HELLO
 s~close
-::requires "sockets.cls"
+::requires "oosockets.cls"
 ```
 
 - `.DTLSSocket~new(host, port [, options [, connectTimeout]])`: the
@@ -456,7 +456,7 @@ s~close
 
 ## Building
 
-ooRexx builds and installs `oosockets` and `sockets.cls` itself (main/trunk
+ooRexx builds and installs `oosockets` and `oosockets.cls` itself (main/trunk
 r13722 and later). What follows builds this working copy apart, against an
 installed ooRexx, to try a change.
 
@@ -475,7 +475,7 @@ cmake --build build --config Release
 
 `build/` (on Windows, `build/Release/`) then holds the native library
 (`liboosockets.so`, `liboosockets.dylib` or `oosockets.dll`) and
-`sockets.cls`. A program needs that directory on `REXX_PATH` and on the
+`oosockets.cls`. A program needs that directory on `REXX_PATH` and on the
 library path (`LD_LIBRARY_PATH`, `DYLD_LIBRARY_PATH`, `PATH`).
 
 ## Tests

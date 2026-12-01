@@ -153,7 +153,7 @@ jobs:
           lib="$PWD/build/Release"
           alone="$RUNNER_TEMP/lib-alone"
           mkdir -p "$RUNNER_TEMP/none" "$alone"
-          cp "$lib/oosockets.dll" "$lib/sockets.cls" "$alone/"
+          cp "$lib/oosockets.dll" "$lib/oosockets.cls" "$alone/"
           none="$(w "$RUNNER_TEMP/none")"
           rc=0
           (export OOSOCKETS_OPENSSL="$none"

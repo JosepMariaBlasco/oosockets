@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Makes a release zip: the native library, sockets.cls, README, LICENSE
+# Makes a release zip: the native library, oosockets.cls, README, LICENSE
 # and INSTALL.txt, in a directory oosockets-<version>-<platform>/. On
 # Windows also OpenSSL's DLLs and their licence, if they are next to the
 # library (the release puts them there: Rony, 29/10/2026, separate DLLs).
@@ -19,7 +19,7 @@ done
 for f in "$libdir"/libssl-3*.dll "$libdir"/libcrypto-3*.dll "$libdir"/OpenSSL-LICENSE.txt; do
   if [ -f "$f" ]; then cp "$f" "$stage/"; fi
 done
-cp "$root/src/sockets.cls" "$root/README.md" "$root/LICENSE" "$root/INSTALL.txt" "$stage/"
+cp "$root/src/oosockets.cls" "$root/README.md" "$root/LICENSE" "$root/INSTALL.txt" "$stage/"
 out="$(cd "$out" && pwd)"
 rm -f "$out/$name.zip"
 cd "$(dirname "$stage")"

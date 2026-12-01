@@ -1,7 +1,7 @@
 #!/usr/bin/env rexx
 /* Runs every *.testGroup in this directory (or those named as arguments) with ooRexxUnit and exits 1 if
    any test fails or errs. Needs: tests/framework (scripts/get-oorexxunit.sh),
-   and the built library and sockets.cls on REXX_PATH and on the library
+   and the built library and oosockets.cls on REXX_PATH and on the library
    path (scripts/test.sh sets both). */
 
   parse source . . me

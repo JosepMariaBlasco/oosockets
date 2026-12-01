@@ -10,7 +10,7 @@
 return testResult
 
 ::requires 'ooTest.frm'
-::requires 'sockets.cls'
+::requires 'oosockets.cls'
 ::requires 'peer.cls'
 
 ::class "Socket.testGroup" subclass ooTestCase public

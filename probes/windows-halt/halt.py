@@ -2,7 +2,7 @@
 # whose activity waits in ooSockets? Each case: a driver in a console of
 # its own runs `rexx case.rex` there, waits for "ready", and sends
 # CTRL_C_EVENT to the console half a second later (it survives it itself).
-# Usage: python halt.py <directory with liboosockets / oosockets.dll and sockets.cls>
+# Usage: python halt.py <directory with liboosockets / oosockets.dll and oosockets.cls>
 import ctypes, os, subprocess, sys, time
 from ctypes import wintypes
 k32 = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -25,7 +25,7 @@ say "not halted"
 exit
 halt: say "HALT at line" sigl
 exit
-::requires "sockets.cls"
+::requires "oosockets.cls"
 ::class W
 ::method w
   use arg s
