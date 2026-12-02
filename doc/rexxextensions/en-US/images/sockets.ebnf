@@ -48,6 +48,9 @@ socket_new
 socket_resolve
          ::= 'resolve(' host ')'
 
+socket_select
+         ::= 'select(' sockets ( ',' timeout? ( ',' mode )? )? ')'
+
 socket_bufferOutput
          ::= 'bufferOutput' ( '=' ( '.true' | '.false' | size ) )?
 
@@ -98,6 +101,9 @@ socket_protocol
 
 socket_read
          ::= 'read' ( '(' max ')' )?
+
+socket_readable
+         ::= 'readable' ( '(' timeout? ( ',' mode )? ')' )?
 
 socket_readTimeout
          ::= 'readTimeout' ( '=' seconds )?
@@ -153,6 +159,9 @@ serverSocket_localAddress
 
 serverSocket_localPort
          ::= 'localPort'
+
+serverSocket_readable
+         ::= 'readable' ( '(' timeout ')' )?
 
 serverSocket_string
          ::= 'string'
@@ -213,6 +222,9 @@ udpSocket_localAddress
 
 udpSocket_localPort
          ::= 'localPort'
+
+udpSocket_readable
+         ::= 'readable' ( '(' timeout ')' )?
 
 udpSocket_receive
          ::= 'receive'
@@ -279,6 +291,9 @@ dtlsSocket_localPort
 dtlsSocket_protocol
          ::= 'protocol'
 
+dtlsSocket_readable
+         ::= 'readable' ( '(' timeout ')' )?
+
 dtlsSocket_receive
          ::= 'receive'
 
@@ -321,6 +336,9 @@ dtlsServerSocket_localAddress
 
 dtlsServerSocket_localPort
          ::= 'localPort'
+
+dtlsServerSocket_readable
+         ::= 'readable' ( '(' timeout ')' )?
 
 dtlsServerSocket_string
          ::= 'string'

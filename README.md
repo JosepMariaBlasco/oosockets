@@ -75,6 +75,10 @@ client~close; srv~close
 - Each blocking call waits in its own activity without stopping the
   others: a server can serve every client in an activity of its own, and
   one activity can read while another writes on the same socket.
+- Or one activity waits on several sockets: `.Socket~select(sockets
+  [, timeout [, mode]])` returns those that are ready (data to read, or
+  with mode `"L"` a whole line; a client to accept; a datagram), of any
+  of the classes, and `socket~readable([timeout [, mode]])` asks one.
 - **Ctrl-C (HALT) stops a wait**: a `lineIn`, `accept`, `receive`, a
   write to a peer that does not read, a connection or a TLS handshake
   that hangs. The HALT is raised at the program's own line, where `signal

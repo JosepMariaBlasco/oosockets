@@ -408,11 +408,22 @@ A <methodname>close</methodname> from another activity ends a
 then raises a <literal>SYNTAX</literal> condition (<literal>Socket error:
 the UDP socket is closed</literal>).</para>
 
+<para><emphasis role="bold">Several sockets in one activity.</emphasis>
+A program that would rather not start an activity for each socket waits on
+all of them at once with
+<xref linkend="mthSocketSelect" xrefstyle="select:title"/>, which returns
+the sockets that can be read without waiting (or, with its mode
+<literal>"L"</literal>, those that have a whole line), of any of the
+classes; every class has a <methodname>readable</methodname> method that
+asks the same of one socket.  Their
+<emphasis role="italic">timeout</emphasis> argument works as the timeouts
+above, and <literal>0</literal> asks without waiting.</para>
+
 <para><emphasis role="bold">HALT.</emphasis>  A <literal>HALT</literal>
 condition (Ctrl-C) interrupts any wait: a <methodname>lineIn</methodname>,
 an <methodname>accept</methodname>, a <methodname>receive</methodname>, a
-write to a peer that does not read, a connection or a handshake that does
-not progress.  The condition is raised at the line of the program that
+<methodname>select</methodname>, a write to a peer that does not read, a
+connection or a handshake that does not progress.  The condition is raised at the line of the program that
 called the method, where a <literal>SIGNAL ON HALT</literal> of the program
 catches it.  A socket whose read was interrupted can still be used, and
 nothing that arrives later is lost; an interrupted write may have sent
@@ -538,6 +549,9 @@ What carries over:</para>
 <literal>receive</literal></entry></row>
 <row><entry><literal>SockGetHostByName</literal></entry>
 <entry><literal>Socket~resolve</literal></entry></row>
+<row><entry><literal>SockSelect</literal></entry>
+<entry><literal>Socket~select</literal>, and <literal>readable</literal>
+for one socket</entry></row>
 <row><entry>Return codes and <literal>errno</literal></entry>
 <entry>Conditions: SYNTAX when a connection cannot be made, NOTREADY once
 connected (see <xref linkend="socketsErrors" xrefstyle="select:title"/>)</entry></row>
@@ -547,10 +561,6 @@ connected (see <xref linkend="socketsErrors" xrefstyle="select:title"/>)</entry>
 
 <para>What <literal>oosockets.cls</literal> does not offer:</para>
 <itemizedlist>
-<listitem><para><literal>SockSelect</literal>, waiting on several sockets
-from one activity.  Here each connection is served by an activity of its
-own, and <literal>readTimeout</literal> and
-<literal>acceptTimeout</literal> end a wait that must not last.</para></listitem>
 <listitem><para><literal>SockSetSockOpt</literal>,
 <literal>SockGetSockOpt</literal> and <literal>SockIoctl</literal> as
 general calls.  The options that matter are attributes
@@ -627,6 +637,8 @@ s = oo:Socket~new("localhost", 8888)    -- oosockets.cls's Socket
 <indexterm><primary>Socket class</primary>
 <secondary>read method</secondary></indexterm>
 <indexterm><primary>Socket class</primary>
+<secondary>readable method</secondary></indexterm>
+<indexterm><primary>Socket class</primary>
 <secondary>readTimeout attribute</secondary></indexterm>
 <indexterm><primary>Socket class</primary>
 <secondary>remoteAddress method</secondary></indexterm>
@@ -638,6 +650,8 @@ s = oo:Socket~new("localhost", 8888)    -- oosockets.cls's Socket
 <secondary>say method</secondary></indexterm>
 <indexterm><primary>Socket class</primary>
 <secondary>secure method</secondary></indexterm>
+<indexterm><primary>Socket class</primary>
+<secondary>select method</secondary></indexterm>
 <indexterm><primary>Socket class</primary>
 <secondary>shutdownOutput method</secondary></indexterm>
 <indexterm><primary>Socket class</primary>
@@ -720,12 +734,14 @@ methods it inherits read and write lines with
    <member><xref linkend="mthSocketNoDelay" xrefstyle="select:title"/></member>
    <member><xref linkend="mthSocketProtocol" xrefstyle="select:title"/></member>
    <member><xref linkend="mthSocketRead" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthSocketReadable" xrefstyle="select:title"/></member>
    <member><xref linkend="mthSocketReadTimeout" xrefstyle="select:title"/></member>
    <member><xref linkend="mthSocketRemoteAddress" xrefstyle="select:title"/></member>
    <member><xref linkend="mthSocketRemotePort" xrefstyle="select:title"/></member>
    <member><xref linkend="mthSocketResolve" xrefstyle="select:title"/></member>
    <member><xref linkend="mthSocketSay" xrefstyle="select:title"/></member>
    <member><xref linkend="mthSocketSecure" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthSocketSelect" xrefstyle="select:title"/></member>
    <member><xref linkend="mthSocketShutdownOutput" xrefstyle="select:title"/></member>
    <member><xref linkend="mthSocketStartTLS" xrefstyle="select:title"/></member>
    <member><xref linkend="mthSocketStartTLSServer" xrefstyle="select:title"/></member>
@@ -1180,6 +1196,50 @@ say how long their messages are.</para>
 </section>
 
 
+<!-- readable method -->
+<section id="mthSocketReadable"><title>&added53; readable</title>
+<indexterm><primary>readable method</primary>
+<secondary>of Socket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/socket_readable.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Says whether the socket can be read without waiting, and waits for
+that at most <emphasis role="italic">timeout</emphasis>.  It is
+<xref linkend="mthSocketSelect" xrefstyle="select:title"/> for this one
+socket: a socket that is ready has data that has arrived, or its
+connection has ended, has failed or has been closed, so that a read
+returns (or raises <literal>NOTREADY</literal>) at once.</para>
+
+<para><emphasis role="bold">Arguments:</emphasis></para>
+<variablelist>
+ <varlistentry><term><emphasis role="italic">timeout</emphasis></term>
+ <listitem><para>The longest time to wait, in seconds (fractions are
+ allowed).  The default, <literal>.nil</literal>, means as long as it
+ takes; <literal>0</literal> means no wait at all: the answer says what is
+ ready now.</para></listitem></varlistentry>
+ <varlistentry><term><emphasis role="italic">mode</emphasis></term>
+ <listitem><para><literal>"R"</literal>, the default: any data counts.
+ <literal>"L"</literal>: only a whole line does, so that
+ <methodname>lineIn</methodname> will not wait.  <literal>"W"</literal>:
+ the socket is ready when it takes more data without
+ waiting.</para></listitem></varlistentry>
+</variablelist>
+
+<para><emphasis role="bold">Returns:</emphasis> <literal>.true</literal>
+if the socket is ready, <literal>.false</literal> if
+<emphasis role="italic">timeout</emphasis> expired first.</para>
+
+<programlisting language="rexx">
+if s~readable(0, "L") then say s~lineIn      -- a line is there: no wait
+else say "nothing yet"
+</programlisting>
+</section>
+
+
 <!-- readTimeout attribute -->
 <section id="mthSocketReadTimeout"><title>&added53; readTimeout (Attribute)</title>
 <indexterm><primary>readTimeout attribute</primary>
@@ -1315,6 +1375,100 @@ connection (a <classname>TLSSocket</classname>, or after
 <methodname>startTLS</methodname> or
 <methodname>startTLSServer</methodname>), <literal>.false</literal>
 before.</para>
+</section>
+
+
+<!-- select method -->
+<section id="mthSocketSelect"><title>&added53; select (Class Method)</title>
+<indexterm><primary>select method</primary>
+<secondary>of Socket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/socket_select.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Waits until at least one of several sockets is ready, and returns
+those that are.  The sockets may be of any of the classes of
+<literal>oosockets.cls</literal>, mixed.  With it, one activity serves
+several connections, or waits for a client and for a datagram at the same
+time.  A socket that is closed, also one that another activity closes
+while <methodname>select</methodname> waits, is ready.</para>
+
+<para>What a <classname>Socket</classname> kept to send (see
+<xref linkend="mthSocketBufferOutput" xrefstyle="select:title"/>) is sent
+before the wait, as before a read: it may be the request whose reply is
+waited for.</para>
+
+<para><emphasis role="bold">Arguments:</emphasis></para>
+<variablelist>
+ <varlistentry><term><emphasis role="italic">sockets</emphasis></term>
+ <listitem><para>An <classname>Array</classname>, or any other collection,
+ of sockets.  It is not changed.</para></listitem></varlistentry>
+ <varlistentry><term><emphasis role="italic">timeout</emphasis></term>
+ <listitem><para>The longest time to wait, in seconds (fractions are
+ allowed).  The default, <literal>.nil</literal>, means as long as it
+ takes; <literal>0</literal> means no wait at all: the answer says what is
+ ready now.</para></listitem></varlistentry>
+ <varlistentry><term><emphasis role="italic">mode</emphasis></term>
+ <listitem><para>What makes a socket ready:</para>
+ <variablelist>
+  <varlistentry><term><literal>"R"</literal></term>
+  <listitem><para>The default: it can be read without waiting.  A
+  <classname>Socket</classname> (a <classname>TLSSocket</classname> too) has
+  data that has arrived, or its connection has ended, has failed or has
+  been closed.  A <classname>ServerSocket</classname>, a
+  <classname>TLSServerSocket</classname> or a
+  <classname>DTLSServerSocket</classname> has a client that
+  <methodname>accept</methodname> will return at once.  A
+  <classname>UDPSocket</classname>, a <classname>MulticastSocket</classname>
+  or a <classname>DTLSSocket</classname> has a datagram that
+  <methodname>receive</methodname> will return at once; a
+  <classname>DTLSSocket</classname> is ready, too, once its connection has
+  ended.</para></listitem></varlistentry>
+  <varlistentry><term><literal>"L"</literal></term>
+  <listitem><para>As <literal>"R"</literal>, but a
+  <classname>Socket</classname> is ready only when a whole line has arrived
+  (or its connection has ended, has failed or has been closed), so that
+  <methodname>lineIn</methodname> will not wait.</para></listitem></varlistentry>
+  <varlistentry><term><literal>"W"</literal></term>
+  <listitem><para>A connected socket is ready when it takes more data
+  without waiting.</para></listitem></varlistentry>
+ </variablelist>
+ </listitem></varlistentry>
+</variablelist>
+
+<para><emphasis role="bold">Returns:</emphasis> a new
+<classname>Array</classname> of the sockets that are ready, in the order
+they have in <emphasis role="italic">sockets</emphasis>; an empty one if
+<emphasis role="italic">timeout</emphasis> expired first.</para>
+
+<para>A <emphasis role="italic">sockets</emphasis> that is not a
+collection, an item of it that is not a socket, or an unknown
+<emphasis role="italic">mode</emphasis> raises a <literal>SYNTAX</literal>
+condition, <literal>88.900</literal>.</para>
+
+<programlisting language="rexx">
+/* One activity serves every client: it sends each line back in upper case */
+server = .ServerSocket~new(8888)
+clients = .array~new
+loop
+  ready = .Socket~select(clients~copy~~append(server), , "L")
+  do s over ready
+    select
+      when s == server then clients~append(server~accept)
+      when s~lines == 0 then do              -- this client has gone
+        s~close
+        clients~removeItem(s)
+      end
+      otherwise s~lineOut(s~lineIn~upper)
+    end
+  end
+end
+
+::requires "oosockets.cls"
+</programlisting>
 </section>
 
 
@@ -1503,6 +1657,8 @@ its data may have been sent.</para>
 <indexterm><primary>ServerSocket class</primary>
 <secondary>new method</secondary></indexterm>
 <indexterm><primary>ServerSocket class</primary>
+<secondary>readable method</secondary></indexterm>
+<indexterm><primary>ServerSocket class</primary>
 <secondary>string method</secondary></indexterm>
 
 <para>A TCP socket that listens on a port and accepts the connections of
@@ -1526,6 +1682,7 @@ clients.</para>
    <member><xref linkend="mthServerSocketLocalAddress" xrefstyle="select:title"/></member>
    <member><xref linkend="mthServerSocketLocalPort" xrefstyle="select:title"/></member>
    <member><xref linkend="mthServerSocketNew" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthServerSocketReadable" xrefstyle="select:title"/></member>
    <member><xref linkend="mthServerSocketString" xrefstyle="select:title"/></member>
   </simplelist>
  </entry></row>
@@ -1663,6 +1820,38 @@ it), a <literal>SYNTAX</literal> condition is raised
 
 <para><emphasis role="bold">Returns:</emphasis> a new
 <classname>ServerSocket</classname>.</para>
+</section>
+
+
+<!-- readable method -->
+<section id="mthServerSocketReadable"><title>&added53; readable</title>
+<indexterm><primary>readable method</primary>
+<secondary>of ServerSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/serverSocket_readable.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Says whether a client is waiting, so that <methodname>accept</methodname>
+will return it at once, and waits for one at most
+<emphasis role="italic">timeout</emphasis>.  It is
+<xref linkend="mthSocketSelect" xrefstyle="select:title"/> for this one
+socket.</para>
+
+<para><emphasis role="bold">Arguments:</emphasis></para>
+<variablelist>
+ <varlistentry><term><emphasis role="italic">timeout</emphasis></term>
+ <listitem><para>The longest time to wait, in seconds (fractions are
+ allowed).  The default, <literal>.nil</literal>, means as long as it
+ takes; <literal>0</literal> means no wait at all: the answer says what is
+ ready now.</para></listitem></varlistentry>
+</variablelist>
+
+<para><emphasis role="bold">Returns:</emphasis> <literal>.true</literal>
+if the socket is ready, <literal>.false</literal> if
+<emphasis role="italic">timeout</emphasis> expired first.</para>
 </section>
 
 
@@ -2111,6 +2300,8 @@ The array is empty when the system decides.</para>
 <indexterm><primary>UDPSocket class</primary>
 <secondary>new method</secondary></indexterm>
 <indexterm><primary>UDPSocket class</primary>
+<secondary>readable method</secondary></indexterm>
+<indexterm><primary>UDPSocket class</primary>
 <secondary>receive method</secondary></indexterm>
 <indexterm><primary>UDPSocket class</primary>
 <secondary>receiveTimeout attribute</secondary></indexterm>
@@ -2153,6 +2344,7 @@ sent.</para>
    <member><xref linkend="mthUDPSocketLocalAddress" xrefstyle="select:title"/></member>
    <member><xref linkend="mthUDPSocketLocalPort" xrefstyle="select:title"/></member>
    <member><xref linkend="mthUDPSocketNew" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthUDPSocketReadable" xrefstyle="select:title"/></member>
    <member><xref linkend="mthUDPSocketReceive" xrefstyle="select:title"/></member>
    <member><xref linkend="mthUDPSocketReceiveTimeout" xrefstyle="select:title"/></member>
    <member><xref linkend="mthUDPSocketRemoteAddress" xrefstyle="select:title"/></member>
@@ -2316,6 +2508,39 @@ the port cannot be used, a <literal>SYNTAX</literal> condition is raised
 
 <para><emphasis role="bold">Returns:</emphasis> a new
 <classname>UDPSocket</classname>.</para>
+</section>
+
+
+<!-- readable method -->
+<section id="mthUDPSocketReadable"><title>&added53; readable</title>
+<indexterm><primary>readable method</primary>
+<secondary>of UDPSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/udpSocket_readable.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Says whether a datagram is waiting, so that
+<methodname>receive</methodname> will return it at once, and waits for one
+at most <emphasis role="italic">timeout</emphasis>.  A closed socket is
+ready.  It is
+<xref linkend="mthSocketSelect" xrefstyle="select:title"/> for this one
+socket.</para>
+
+<para><emphasis role="bold">Arguments:</emphasis></para>
+<variablelist>
+ <varlistentry><term><emphasis role="italic">timeout</emphasis></term>
+ <listitem><para>The longest time to wait, in seconds (fractions are
+ allowed).  The default, <literal>.nil</literal>, means as long as it
+ takes; <literal>0</literal> means no wait at all: the answer says what is
+ ready now.</para></listitem></varlistentry>
+</variablelist>
+
+<para><emphasis role="bold">Returns:</emphasis> <literal>.true</literal>
+if the socket is ready, <literal>.false</literal> if
+<emphasis role="italic">timeout</emphasis> expired first.</para>
 </section>
 
 
@@ -2738,6 +2963,8 @@ port 5000</literal>.</para>
 <indexterm><primary>DTLSSocket class</primary>
 <secondary>protocol method</secondary></indexterm>
 <indexterm><primary>DTLSSocket class</primary>
+<secondary>readable method</secondary></indexterm>
+<indexterm><primary>DTLSSocket class</primary>
 <secondary>receive method</secondary></indexterm>
 <indexterm><primary>DTLSSocket class</primary>
 <secondary>receiveTimeout attribute</secondary></indexterm>
@@ -2798,6 +3025,7 @@ s~close
    <member><xref linkend="mthDTLSSocketLocalPort" xrefstyle="select:title"/></member>
    <member><xref linkend="mthDTLSSocketNew" xrefstyle="select:title"/></member>
    <member><xref linkend="mthDTLSSocketProtocol" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthDTLSSocketReadable" xrefstyle="select:title"/></member>
    <member><xref linkend="mthDTLSSocketReceive" xrefstyle="select:title"/></member>
    <member><xref linkend="mthDTLSSocketReceiveTimeout" xrefstyle="select:title"/></member>
    <member><xref linkend="mthDTLSSocketRemoteAddress" xrefstyle="select:title"/></member>
@@ -2927,6 +3155,40 @@ expired (localhost, port 4433)</literal>).</para>
 </mediaobject>
 
 <para>Returns the protocol in use, <literal>DTLSv1.2</literal>.</para>
+</section>
+
+
+<!-- readable method -->
+<section id="mthDTLSSocketReadable"><title>&added53; readable</title>
+<indexterm><primary>readable method</primary>
+<secondary>of DTLSSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/dtlsSocket_readable.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Says whether a datagram is waiting, so that
+<methodname>receive</methodname> will return it at once, and waits for one
+at most <emphasis role="italic">timeout</emphasis>.  A socket whose
+connection has ended, or that is closed, is ready:
+<methodname>receive</methodname> then raises its condition at once.  It is
+<xref linkend="mthSocketSelect" xrefstyle="select:title"/> for this one
+socket.</para>
+
+<para><emphasis role="bold">Arguments:</emphasis></para>
+<variablelist>
+ <varlistentry><term><emphasis role="italic">timeout</emphasis></term>
+ <listitem><para>The longest time to wait, in seconds (fractions are
+ allowed).  The default, <literal>.nil</literal>, means as long as it
+ takes; <literal>0</literal> means no wait at all: the answer says what is
+ ready now.</para></listitem></varlistentry>
+</variablelist>
+
+<para><emphasis role="bold">Returns:</emphasis> <literal>.true</literal>
+if the socket is ready, <literal>.false</literal> if
+<emphasis role="italic">timeout</emphasis> expired first.</para>
 </section>
 
 
@@ -3096,6 +3358,8 @@ condition (<literal>48.900</literal>, <literal>TLS error: handshake failed:
 <indexterm><primary>DTLSServerSocket class</primary>
 <secondary>new method</secondary></indexterm>
 <indexterm><primary>DTLSServerSocket class</primary>
+<secondary>readable method</secondary></indexterm>
+<indexterm><primary>DTLSServerSocket class</primary>
 <secondary>string method</secondary></indexterm>
 
 <para>A DTLS server: one UDP socket, on one port, that serves any number of
@@ -3150,6 +3414,7 @@ end
    <member><xref linkend="mthDTLSServerSocketLocalAddress" xrefstyle="select:title"/></member>
    <member><xref linkend="mthDTLSServerSocketLocalPort" xrefstyle="select:title"/></member>
    <member><xref linkend="mthDTLSServerSocketNew" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthDTLSServerSocketReadable" xrefstyle="select:title"/></member>
    <member><xref linkend="mthDTLSServerSocketString" xrefstyle="select:title"/></member>
   </simplelist>
  </entry></row>
@@ -3281,6 +3546,38 @@ if it was made with port 0.</para>
 
 <para><emphasis role="bold">Returns:</emphasis> a new
 <classname>DTLSServerSocket</classname>.</para>
+</section>
+
+
+<!-- readable method -->
+<section id="mthDTLSServerSocketReadable"><title>&added53; readable</title>
+<indexterm><primary>readable method</primary>
+<secondary>of DTLSServerSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/dtlsServerSocket_readable.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Says whether a client is waiting, so that <methodname>accept</methodname>
+will return it at once, and waits for one at most
+<emphasis role="italic">timeout</emphasis>.  It is
+<xref linkend="mthSocketSelect" xrefstyle="select:title"/> for this one
+socket.</para>
+
+<para><emphasis role="bold">Arguments:</emphasis></para>
+<variablelist>
+ <varlistentry><term><emphasis role="italic">timeout</emphasis></term>
+ <listitem><para>The longest time to wait, in seconds (fractions are
+ allowed).  The default, <literal>.nil</literal>, means as long as it
+ takes; <literal>0</literal> means no wait at all: the answer says what is
+ ready now.</para></listitem></varlistentry>
+</variablelist>
+
+<para><emphasis role="bold">Returns:</emphasis> <literal>.true</literal>
+if the socket is ready, <literal>.false</literal> if
+<emphasis role="italic">timeout</emphasis> expired first.</para>
 </section>
 
 
