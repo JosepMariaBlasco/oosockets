@@ -251,7 +251,9 @@ if d == .nil then say "No answer in 2 seconds"
 IPv4 address (<literal>"127.0.0.1"</literal>) or an IPv6 address
 (<literal>"::1"</literal>, without brackets).  A name is looked up when a
 socket is made or a datagram sent, and may have several addresses, IPv4 and
-IPv6: a TCP connection tries them in turn until one answers.  The time
+IPv6: a TCP connection tries them until one answers, without waiting long
+for one that does not (see the <link linkend="mthSocketNew">new</link>
+method of the <classname>Socket</classname> class).  The time
 spent looking up a name cannot be limited by a timeout or interrupted by a
 <literal>HALT</literal> (see <xref linkend="socketsActivities"
 xrefstyle="select:title"/>).</para>
@@ -1298,10 +1300,22 @@ string if the socket is closed.</para>
 
 <para>Connects to <emphasis role="italic">host</emphasis> and
 <emphasis role="italic">port</emphasis>.  If the host has several
-addresses, they are tried in turn until one accepts the connection.  If
+addresses, they are tried until one accepts the connection.  If
 none does, a <literal>SYNTAX</literal> condition is raised
 (<literal>48.900</literal>, <literal>Socket error: connection refused
-(localhost, port 8888)</literal>).</para>
+(localhost, port 8888)</literal>), with the error of the address that
+failed last.</para>
+
+<para>The addresses are tried as RFC 8305 (<quote>Happy Eyeballs</quote>)
+recommends, so that an address that does not answer, typically an IPv6
+address on a network whose IPv6 does not work, costs a quarter of a second
+and not the connection.  IPv6 and IPv4 addresses alternate, in the order
+in which the system returned them.  When an attempt fails, the next
+address is tried at once; when it has neither succeeded nor failed after
+250 milliseconds, the next address is tried as well, and the attempts go
+on together.  The first connection made is the one the
+<classname>Socket</classname> has, and the other attempts are given
+up.</para>
 
 <para><emphasis role="bold">Arguments:</emphasis></para>
 <variablelist>
@@ -1312,9 +1326,10 @@ none does, a <literal>SYNTAX</literal> condition is raised
  <listitem><para>A port number, or a service name such as
  <literal>"http"</literal>.</para></listitem></varlistentry>
  <varlistentry><term><emphasis role="italic">connectTimeout</emphasis></term>
- <listitem><para>The seconds the connection may take; fractions are
- allowed.  If omitted or <literal>.nil</literal>, the
- system&apos;s.</para></listitem></varlistentry>
+ <listitem><para>The seconds the connection may take, for all the
+ addresses of the host together; fractions are allowed.  If omitted or
+ <literal>.nil</literal>, each attempt lasts as long as the system lets
+ it.</para></listitem></varlistentry>
 </variablelist>
 
 <para><emphasis role="bold">Returns:</emphasis> a new, connected

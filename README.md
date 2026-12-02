@@ -60,6 +60,14 @@ client~close; srv~close
   refused`), and where it failed: `SOCKET` or `TLS`. Once connected, the
   end of the connection, a timeout or an error is **NOTREADY**, as for
   any stream.
+- A host with several addresses, IPv6 and IPv4, is tried as RFC 8305
+  ("Happy Eyeballs") says: the families alternate, an address that fails
+  makes the next one start at once, and one that does not answer within
+  250 ms does not stop the next from being tried as well; the first
+  connection made wins. So a network whose IPv6 does not work costs a
+  quarter of a second, with or without a `connectTimeout`, which is for
+  all the addresses together (measured, Linux, addresses that drop every
+  packet: 0.25 s after one, 0.50 s after two, 0.75 s after three).
 - Timeouts, in seconds, none by default: `.Socket~new(host, port,
   connectTimeout)`, `readTimeout`, `writeTimeout`, and the
   `ServerSocket`'s `acceptTimeout` (an expired `accept` returns `.nil`).

@@ -556,6 +556,150 @@ noLine:
     peer~close
   end
 
+/* ---- several addresses (RFC 8305) --------------------------------------- */
+
+/* How a host's addresses are tried cannot be tested with names: the tests
+   give Socket~new the addresses themselves (connectTo, below). 192.0.2.1
+   and 192.0.2.2 are TEST-NET-1 (RFC 5737): nothing answers there; where the
+   system or the network says at once that they cannot be reached
+   (unanswered, below), the waits are not checked. */
+
+-- An address that does not answer delays the next one a quarter of a
+-- second, and does not spend the connectTimeout.
+::method test_an_address_that_does_not_answer_does_not_stop_the_next
+  srv = oo:ServerSocket~new(0, "127.0.0.1")
+  s = .nil
+  do
+    silent = unanswered()
+    r = connectTo("192.0.2.1 127.0.0.1", srv~localPort, 10)
+    s = r[1]
+    self~assertTrue(s~isA(oo:Socket), r[1]~string)
+    self~assertSame("127.0.0.1", s~remoteAddress)
+    if silent then self~assertTrue(r[2] >= 0.2 & r[2] < 3, "connected after" r[2] "s")
+    else self~assertTrue(r[2] < 3, "connected after" r[2] "s")
+  finally
+    if s \== .nil, s~isA(oo:Socket) then s~close
+    srv~close
+  end
+
+-- Two that do not answer: half a second.
+::method test_two_addresses_that_do_not_answer
+  srv = oo:ServerSocket~new(0, "127.0.0.1")
+  s = .nil
+  do
+    silent = unanswered()
+    r = connectTo("192.0.2.1 192.0.2.2 127.0.0.1", srv~localPort, 10)
+    s = r[1]
+    self~assertTrue(s~isA(oo:Socket), r[1]~string)
+    self~assertSame("127.0.0.1", s~remoteAddress)
+    if silent then self~assertTrue(r[2] >= 0.4 & r[2] < 4, "connected after" r[2] "s")
+    else self~assertTrue(r[2] < 4, "connected after" r[2] "s")
+  finally
+    if s \== .nil, s~isA(oo:Socket) then s~close
+    srv~close
+  end
+
+-- Without a connectTimeout too: the system's own timeout for the address
+-- that does not answer (tens of seconds) is not waited for.
+::method test_an_address_that_does_not_answer_without_a_timeout
+  srv = oo:ServerSocket~new(0, "127.0.0.1")
+  s = .nil
+  do
+    r = connectTo("192.0.2.1 127.0.0.1", srv~localPort)
+    s = r[1]
+    self~assertTrue(s~isA(oo:Socket), r[1]~string)
+    self~assertSame("127.0.0.1", s~remoteAddress)
+    self~assertTrue(r[2] < 3, "connected after" r[2] "s")
+  finally
+    if s \== .nil, s~isA(oo:Socket) then s~close
+    srv~close
+  end
+
+-- The first connection made wins, and nothing waits for the others.
+::method test_the_first_connection_wins
+  srv = oo:ServerSocket~new(0, "127.0.0.1")
+  s = .nil
+  do
+    r = connectTo("127.0.0.1 192.0.2.1 192.0.2.2", srv~localPort, 10)
+    s = r[1]
+    self~assertTrue(s~isA(oo:Socket), r[1]~string)
+    self~assertSame("127.0.0.1", s~remoteAddress)
+    self~assertTrue(r[2] < 0.2, "connected after" r[2] "s")
+    s~lineOut("hello")                       -- and it is a working connection
+    a = srv~accept
+    a~readTimeout = 10
+    self~assertSame("hello", a~lineIn)
+    a~close
+  finally
+    if s \== .nil, s~isA(oo:Socket) then s~close
+    srv~close
+  end
+
+-- An address that fails makes the next one start at once (::1: refused,
+-- or no IPv6 here). Windows takes two seconds to say "connection refused"
+-- (it asks three times), so there the next address is tried after the
+-- quarter of a second, long before the refusal.
+::method test_an_address_that_fails_does_not_delay_the_next
+  srv = oo:ServerSocket~new(0, "127.0.0.1")
+  s = .nil
+  do
+    r = connectTo("::1 127.0.0.1", srv~localPort, 10)
+    s = r[1]
+    self~assertTrue(s~isA(oo:Socket), r[1]~string)
+    self~assertSame("127.0.0.1", s~remoteAddress)
+    parse source os .
+    if os~upper~startsWith("WINDOWS") then limit = 1
+    else limit = 0.2
+    self~assertTrue(r[2] < limit, "connected after" r[2] "s")
+  finally
+    if s \== .nil, s~isA(oo:Socket) then s~close
+    srv~close
+  end
+
+-- A port nobody listens on, in the address family the server is not in:
+-- the connection is refused, and never made with the connecting socket
+-- itself, whichever port the system gives it (NetBSD gives it the very port
+-- an IPv4 server has just got: measured).
+::method test_a_socket_does_not_connect_to_itself
+  do 20
+    srv = oo:ServerSocket~new(0, "127.0.0.1")
+    do
+      r = connectTo("::1", srv~localPort, 10)
+      if r[1]~isA(oo:Socket) then do
+        said = r[1]~string "from port" r[1]~localPort
+        r[1]~close
+        self~fail("connected to ::1, where nobody listens:" said)
+      end
+      self~assertSame(48.900, r[1]~code)
+    finally
+      srv~close
+    end
+  end
+
+-- The connectTimeout is for all the addresses together.
+::method test_the_connectTimeout_covers_every_address
+  if \unanswered() then do
+    say "  (192.0.2.1 is refused at once here: test_the_connectTimeout_covers_every_address checked nothing)"
+    return
+  end
+  r = connectTo("192.0.2.1 192.0.2.2", 9, 0.7)
+  c = r[1]
+  self~assertFalse(c~isA(oo:Socket), "it connected:" r[1]~string)
+  self~assertSame(48.900, c~code)
+  self~assertSame("Socket error: timed out (the.name.given, port 9)", c~additional[1])
+  self~assertSame("ETIMEDOUT", c~additional[2])
+  self~assertTrue(r[2] >= 0.6 & r[2] < 3, "timed out after" r[2] "s")
+
+-- When every address fails, the error is the last one's.
+::method test_every_address_fails
+  r = connectTo("::1 127.0.0.1", freePort(), 10)
+  c = r[1]
+  self~assertFalse(c~isA(oo:Socket), "it connected:" r[1]~string)
+  self~assertSame(48.900, c~code)
+  self~assertSame("ECONNREFUSED", c~additional[2])
+  self~assertTrue(c~additional[1]~startsWith("Socket error: connection refused (the.name.given, port"), c~additional[1])
+  self~assertTrue(r[2] < 3)
+
 /* ---- write buffering ---------------------------------------------------- */
 
 ::method test_writes_go_out_at_once_by_default
@@ -768,6 +912,32 @@ noLine:
   return got
 
 -- A port nobody listens on: one the system gave and took back.
+-- Socket~new, with these addresses (separated by blanks) tried in this
+-- order instead of the host's. Returns the Socket, or the condition, and
+-- the seconds it took.
+::routine connectTo
+  use arg addresses, port, timeout = .nil
+  .local["OOSOCKETS.TEST.ADDRESSES"] = addresses
+  started = time("E")
+  do
+    r = oo:Socket~new("the.name.given", port, timeout)
+  catch r = syntax
+  finally
+    .local~removeEntry("OOSOCKETS.TEST.ADDRESSES")
+  end
+  return .array~of(r, time("E") - started)
+
+-- .true when a connection to 192.0.2.1 gets no answer for half a second.
+::routine unanswered
+  r = connectTo("192.0.2.1", 9, 0.5)
+  if r[1]~isA(oo:Socket) then do
+    r[1]~close
+    return .false
+  end
+  silent = r[1]~additional[2] == "ETIMEDOUT" & r[2] >= 0.4
+  if \silent then say "  (192.0.2.1 is refused at once here:" r[1]~additional[1]")"
+  return silent
+
 ::routine freePort
   srv = .ServerSocket~new(0, "127.0.0.1")
   port = srv~localPort
