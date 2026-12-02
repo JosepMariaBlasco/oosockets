@@ -94,6 +94,8 @@ return testResult
     self~assertSame(.nil, s~linger)
     s~linger = 5
     self~assertSame(5, s~linger)
+    s~linger = 0.5
+    self~assertSame(0.5, s~linger)
     s~linger = .nil
     self~assertSame(.nil, s~linger)
   finally
@@ -103,7 +105,7 @@ return testResult
 ::method test_bad_linger
   p = .Pair~new
   do
-    do value over .array~of(0, -1, 1.5, 65536, "long", .array~new)
+    do value over .array~of(0, -1, "long", .array~new)
       c = .nil
       do
         p~mine~linger = value
@@ -117,39 +119,121 @@ return testResult
     p~close
   end
 
--- The peer does not read, so what was written stays unacknowledged: close
--- returns at once without linger, and waits for linger's seconds with it.
-::method test_close_waits_for_linger
+-- The peer reads everything and closes: close returns "READY:" then, long
+-- before linger's time, and not before the peer has it all.
+::method test_close_with_linger_waits_for_the_peer
+  p = .Pair~new
+  do
+    s = p~mine
+    reader = .Other~new
+    msg = reader~start("readAllSlowly", p~theirs)
+    s~linger = 30
+    s~charOut("y"~copies(300000))
+    started = time("E")
+    self~assertSame("READY:", s~close)
+    took = time("E") - started
+    self~assertSame(300000, reader~count, "what the peer had read when close returned")
+    self~assertTrue(took >= 0.4 & took < 15, "close took" took "s")
+    self~assertSame(300000, msg~result)
+  finally
+    p~close
+  end
+
+-- The peer neither reads nor closes: close gives up after linger's time,
+-- with NOTREADY, and returns at once without linger. Nothing is lost by
+-- it: the peer, when it reads at last, gets everything and the end.
+::method test_close_with_linger_gives_up_after_its_time
   do seconds over .array~of(.nil, 1, 2)
     p = .Pair~new
     do
       s = p~mine
       call fillUp s
       s~linger = seconds
+      c = .nil
       started = time("E")
-      s~close
+      do
+        r = s~close
+      catch c = notready
+        r = "NOTREADY raised"
+      end
       took = time("E") - started
-      if seconds == .nil then self~assertTrue(took < 0.5, "without linger, close took" took "s")
-      else self~assertTrue(took >= seconds - 0.2 & took < seconds + 5, "linger" seconds": close took" took "s")
+      if seconds == .nil then do
+        self~assertSame("READY:", r)
+        self~assertTrue(took < 0.5, "without linger, close took" took "s")
+      end
+      else do
+        self~assertSame("NOTREADY raised", r)
+        self~assertSame(s, c~additional)
+        self~assertTrue(took >= seconds - 0.2 & took < seconds + 5, "linger" seconds": close took" took "s")
+      end
+      self~assertSame("UNKNOWN", s~state)
+      n = .Other~new~readAll(p~theirs)
+      self~assertTrue(n >= 65536, "the peer read" n "bytes")
+      self~assertSame("NOTREADY:EOF", p~theirs~description)
     finally
       p~close
     end
   end
 
--- A peer that reads: close with linger returns as soon as everything has
--- been acknowledged, long before linger's time, and everything arrives.
-::method test_close_with_linger_does_not_wait_longer_than_needed
+-- Untrapped, the NOTREADY is not raised, and close returns why.
+::method test_close_with_linger_returns_the_timeout
   p = .Pair~new
   do
     s = p~mine
-    msg = .Other~new~start("readAll", p~theirs)
+    s~lineOut("hello")
+    s~linger = 0.5
+    self~assertSame("NOTREADY:TIMEOUT", self~closeUntrapped(s))
+    self~assertSame("UNKNOWN:", s~description)
+  finally
+    p~close
+  end
+
+::method closeUntrapped private
+  use arg s
+  return s~close
+
+-- The peer drops the connection while close waits: the peer did not take
+-- everything, and close says so.
+::method test_close_with_linger_and_a_peer_that_resets
+  p = .Pair~new
+  do
+    s = p~mine
+    call fillUp s
+    msg = .Other~new~start("abortLater", p~theirs, 0.5)
     s~linger = 30
-    s~charOut("y"~copies(300000))
     started = time("E")
-    self~assertSame("READY:", s~close)
-    took = time("E") - started
-    self~assertTrue(took < 10, "close took" took "s")
-    self~assertSame(300000, msg~result)
+    r = self~closeUntrapped(s)
+    self~assertTrue(r~pos("ECONNRESET") > 0 | r~pos("ECONNABORTED") > 0 | r~pos("EPIPE") > 0, r)
+    self~assertTrue(time("E") - started < 15)
+    msg~result
+  finally
+    p~close
+  end
+
+-- A peer that had closed already: nothing to wait for.
+::method test_close_with_linger_after_the_peer_closed
+  p = .Pair~new
+  do
+    s = p~mine
+    p~theirs~close
+    s~linger = 30
+    started = time("E")
+    self~assertSame("READY:", self~closeUntrapped(s))
+    self~assertTrue(time("E") - started < 15)
+  finally
+    p~close
+  end
+
+-- What the peer still sends while close waits is dropped.
+::method test_close_with_linger_drops_what_arrives
+  p = .Pair~new
+  do
+    s = p~mine
+    msg = .Other~new~start("answerThenClose", p~theirs)
+    s~linger = 30
+    s~lineOut("question")
+    self~assertSame("READY:", self~closeUntrapped(s))
+    self~assertSame("question", msg~result)
   finally
     p~close
   end
@@ -351,11 +435,13 @@ return testResult
     s = p~mine
     s~close
     self~assertSame(.false, s~keepAlive)
-    self~assertSame(.nil, s~linger)
     self~assertSame(0, s~receiveBufferSize)
     self~assertSame(0, s~sendBufferSize)
+    s~linger = 5                             -- no option of the system's: nothing to refuse
+    self~assertSame(5, s~linger)
+    self~assertSame("READY:", s~close)
     do pair over .array~of(.array~of("keepAlive=", .true), .array~of("keepAlive=", 60),      -
-                           .array~of("linger=", 5), .array~of("receiveBufferSize=", 40000), -
+                           .array~of("receiveBufferSize=", 40000),                          -
                            .array~of("sendBufferSize=", 40000))
       c = .nil
       do
@@ -414,7 +500,7 @@ return testResult
     self~assertSame("one", s~lineIn)
     s~lineOut("bye")
     started = time("E")
-    s~close                                  -- the goodbye, and linger's wait: short
+    self~assertSame("READY:", s~close)       -- TLS's goodbye, then the wait for the peer's
     self~assertTrue(time("E") - started < 8)
     self~assertSame(2, msg~result~items)
     c = .nil
@@ -452,6 +538,12 @@ return testResult
 
 -- What happens in another activity.
 ::class Other
+::method init
+  expose count
+  count = 0
+
+::attribute count get unguarded
+
 ::method readAll
   use arg s
   n = 0
@@ -461,6 +553,35 @@ return testResult
   catch notready
   end
   return n
+
+-- Starts late, reads everything, closes. count: what it has read so far.
+::method readAllSlowly
+  expose count
+  use arg s
+  call sysSleep 0.5
+  s~readTimeout = 20
+  loop
+    count += s~read~length
+  catch notready
+  end
+  s~close
+  return count
+
+::method abortLater
+  use arg s, after
+  call sysSleep after
+  s~abort
+  return 0
+
+-- Reads a line, sends much back, and closes. Returns the line.
+::method answerThenClose
+  use arg s
+  s~readTimeout = 20
+  line = s~lineIn
+  s~writeTimeout = 20
+  s~charOut("a"~copies(100000))
+  s~close
+  return line
 
 ::method readLine
   use arg s

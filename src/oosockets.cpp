@@ -195,7 +195,10 @@ struct Sock : PeerCheck
     std::atomic<bool> closing{false};  // close has started (UDP: a recv it
                                        // wakes must not read as a datagram)
     bool connected = false;      // UDP: connect was made
-    int linger = 0;              // Socket~linger: the seconds close may wait (0: not set)
+    // ServerSocket~receiveBufferSize and sendBufferSize, as set (0: not set):
+    // for the sockets it accepts (macOS does not pass the listener's on).
+    std::atomic<int> rcvSize{0};
+    std::atomic<int> sndSize{0};
     // MulticastSocket: other sockets may share the port; on macOS, an
     // IPv4 socket on the same port that sends to IPv4 groups for an IPv6
     // one (see "MulticastSocket"), and the options it is to send with.
@@ -634,38 +637,10 @@ static void schSayGoodbye(Sock *s, Sch *c);
   #define TLS_BY_SCHANNEL(s) false
 #endif
 
-// SO_LINGER. macOS counts SO_LINGER's time in ticks, and has SO_LINGER_SEC
-// for seconds.
-#if defined(__APPLE__) && defined(SO_LINGER_SEC)
-  #define LINGER_OPTION SO_LINGER_SEC
-#else
-  #define LINGER_OPTION SO_LINGER
-#endif
-
-static int setLinger(sock_t fd, bool on, int seconds)
-{
-    struct linger l;
-    memset(&l, 0, sizeof(l));
-    l.l_onoff = on ? 1 : 0;
-#ifdef _WIN32
-    l.l_linger = (u_short)seconds;
-#else
-    l.l_linger = seconds;
-#endif
-    if (setsockopt(fd, SOL_SOCKET, LINGER_OPTION, (const char *)&l, sizeof(l)) != 0)
-    {
-        return lastError();
-    }
-    return 0;
-}
-
-// How a socket is closed. CLOSE_NORMAL: TLS says goodbye, and with
-// Socket~linger set the close waits, at most that long, until what was sent
-// has been acknowledged. CLOSE_ABORT (Socket~abort): the connection is reset
-// at once, nothing more is sent, not even TLS's goodbye. CLOSE_FREE (uninit:
-// an object the program dropped without closing it): as CLOSE_NORMAL, but
-// never waits.
-enum CloseMode { CLOSE_NORMAL, CLOSE_ABORT, CLOSE_FREE };
+// How a socket is closed. CLOSE_NORMAL: TLS says goodbye, and the system
+// goes on sending what it has. CLOSE_ABORT (Socket~abort): the connection
+// is reset at once, nothing more is sent, not even TLS's goodbye.
+enum CloseMode { CLOSE_NORMAL, CLOSE_ABORT };
 
 static void closeSock(Sock *s, CloseMode mode = CLOSE_NORMAL)
 {
@@ -674,7 +649,7 @@ static void closeSock(Sock *s, CloseMode mode = CLOSE_NORMAL)
         return;
     }
     s->closing = true;
-    std::unique_lock<std::mutex> guard(s->mu);
+    std::lock_guard<std::mutex> guard(s->mu);
     if (s->trying != BAD_SOCKET)
     {
         closesock(s->trying);
@@ -687,11 +662,15 @@ static void closeSock(Sock *s, CloseMode mode = CLOSE_NORMAL)
     }
     if (s->fd != BAD_SOCKET && mode == CLOSE_ABORT)
     {
-        // Linger on, zero seconds: close drops what is still to be sent and
-        // resets the connection. No shutdown before it: that would send the
-        // end of the stream first, and the peer could read it as a normal
-        // close. (A wait in another activity ends with its slice.)
-        setLinger(s->fd, true, 0);
+        // SO_LINGER on, zero seconds: close drops what is still to be sent
+        // and resets the connection. No shutdown before it: that would send
+        // the end of the stream first, and the peer could read it as a
+        // normal close. (A wait in another activity ends with its slice.)
+        struct linger l;
+        memset(&l, 0, sizeof(l));
+        l.l_onoff = 1;
+        l.l_linger = 0;
+        setsockopt(s->fd, SOL_SOCKET, SO_LINGER, (const char *)&l, sizeof(l));
         closesock(s->fd);
         s->fd = BAD_SOCKET;
         return;
@@ -726,30 +705,15 @@ static void closeSock(Sock *s, CloseMode mode = CLOSE_NORMAL)
                 }
             }
         }
-        sock_t fd = s->fd;
-        bool wait = s->linger > 0 && mode == CLOSE_NORMAL;
-        if (s->linger > 0 && !wait)
-        {
-            setLinger(fd, false, 0);     // not waited for: the system goes on sending
-        }
         // shutdown first: on Linux, close alone does not wake a recv or an
         // accept blocked in another activity on this socket.
 #ifdef _WIN32
-        shutdown(fd, SD_BOTH);
+        shutdown(s->fd, SD_BOTH);
 #else
-        shutdown(fd, SHUT_RDWR);
+        shutdown(s->fd, SHUT_RDWR);
 #endif
+        closesock(s->fd);
         s->fd = BAD_SOCKET;
-        if (wait)
-        {
-            // What a non-blocking socket's close does with linger set depends
-            // on the system (Windows refuses it), so the socket blocks for
-            // its close; and the wait is made without mu, which the other
-            // activities using this socket need to see that it is closed.
-            guard.unlock();
-            setBlocking(fd, true);
-        }
-        closesock(fd);
     }
 }
 
@@ -4417,31 +4381,69 @@ RexxMethod3(RexxArrayObject, socket_keepalive, CSELF, cself, int, value, int, id
     return statusResult(context, "OK", context->WholeNumber(flag ? 1 : 0));
 }
 
-// nLinger(seconds): SO_LINGER. seconds > 0: close waits that long at most;
-// 0: it does not wait (the system's way); -1 only asks. Returns "OK" and
-// the seconds (0: not set). The wait itself is closeSock's.
-RexxMethod2(RexxArrayObject, socket_linger, CSELF, cself, int, seconds)
+// nLingerWait(timeout) (Socket~close with linger set, after nShutdown):
+// waits until the peer has closed its end too, which it does after it has
+// read everything; what it still sends is read and dropped. "OK" (the end
+// of the stream), "TIMEOUT", "AGAIN" and the seconds left, or an error
+// (a reset: the peer did not take everything).
+//
+// Not SO_LINGER: what close does with it depends on the system (measured,
+// probes/linger). Linux waits until everything is acknowledged, FreeBSD,
+// NetBSD and macOS too if the socket blocks (macOS counts SO_LINGER's time
+// in ticks), Solaris 11.4 does not wait, and Windows waits for the peer's
+// close and, when the time is over, resets the connection, so that the peer
+// loses what it has not read yet. This wait is the same everywhere, HALT
+// interrupts it, and nothing is lost when its time is over.
+RexxMethod2(RexxArrayObject, socket_linger_wait, CSELF, cself, double, timeout)
 {
     Sock *s = (Sock *)cself;
     if (s == nullptr || s->fd == BAD_SOCKET)
     {
         return closedResult(context);
     }
-    std::lock_guard<std::mutex> guard(s->mu);
-    if (s->fd == BAD_SOCKET)
+    bool hasDeadline = timeout >= 0;
+    Clock::time_point deadline = deadlineFrom(hasDeadline ? timeout : 0);
+    char junk[16384];
+    for (;;)
     {
-        return closedResult(context);
-    }
-    if (seconds >= 0)
-    {
-        int err = setLinger(s->fd, seconds > 0, seconds);
-        if (err != 0)
+        sock_t fd = s->fd;
+        if (fd == BAD_SOCKET)
+        {
+            return closedResult(context);
+        }
+        long n = (long)recv(fd, junk, sizeof(junk), 0);
+        if (n > 0)
+        {
+            continue;
+        }
+        if (n == 0)
+        {
+            return statusResult(context, "OK");
+        }
+        int e = lastError();
+        if (interrupted(e))
+        {
+            continue;
+        }
+        if (!wouldBlock(e))
+        {
+            return errorResult(context, e);
+        }
+        int err = 0;
+        int w = waitSlice(fd, POLLIN, hasDeadline, deadline, &err);
+        if (w == 0)
+        {
+            return statusResult(context, "TIMEOUT");
+        }
+        if (w == 2)
+        {
+            return statusResult(context, "AGAIN", context->DoubleToObject(secondsLeft(hasDeadline, deadline)));
+        }
+        if (w < 0)
         {
             return errorResult(context, err);
         }
-        s->linger = seconds;
     }
-    return statusResult(context, "OK", context->WholeNumber(s->linger));
 }
 
 // nAbort (Socket~abort): the connection is reset; see closeSock.
@@ -4476,6 +4478,8 @@ RexxMethod3(RexxArrayObject, sock_buffer_size, CSELF, cself, CSTRING, which, int
         {
             setsockopt(helper, SOL_SOCKET, option, (const char *)&bytes, sizeof(bytes));
         }
+        // a ServerSocket's: see server_accept
+        (option == SO_SNDBUF ? s->sndSize : s->rcvSize) = bytes;
     }
     int size = 0;
     socklen_type len = sizeof(size);
@@ -4544,7 +4548,7 @@ RexxMethod1(RexxObjectPtr, sock_free, CSELF, cself)
     Sock *s = (Sock *)cself;
     if (s != nullptr)
     {
-        closeSock(s, CLOSE_FREE);
+        closeSock(s);
         if (s->ssl != nullptr)
         {
             SSL_free(s->ssl);
@@ -4778,6 +4782,18 @@ RexxMethod2(RexxArrayObject, server_accept, CSELF, cself, double, timeout)
         {
             prepareSocket(fd);
             setBlocking(fd, false);
+            // The sizes set on the ServerSocket: most systems give them to
+            // the socket accepted, macOS gives it its own (measured, CI).
+            int size = s->rcvSize;
+            if (size > 0)
+            {
+                setsockopt(fd, SOL_SOCKET, SO_RCVBUF, (const char *)&size, sizeof(size));
+            }
+            size = s->sndSize;
+            if (size > 0)
+            {
+                setsockopt(fd, SOL_SOCKET, SO_SNDBUF, (const char *)&size, sizeof(size));
+            }
             Sock *c = new Sock(fd);
             SSL_CTX *ctx;
             {
@@ -8322,7 +8338,7 @@ static RexxMethodEntry oosockets_methods[] =
     REXX_METHOD(socket_shutdown, socket_shutdown),
     REXX_METHOD(socket_nodelay,  socket_nodelay),
     REXX_METHOD(socket_keepalive, socket_keepalive),
-    REXX_METHOD(socket_linger,   socket_linger),
+    REXX_METHOD(socket_linger_wait, socket_linger_wait),
     REXX_METHOD(socket_abort,    socket_abort),
     REXX_METHOD(sock_buffer_size, sock_buffer_size),
     REXX_METHOD(socket_resolve,  socket_resolve),

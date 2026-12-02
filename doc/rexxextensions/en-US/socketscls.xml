@@ -423,16 +423,14 @@ above, and <literal>0</literal> asks without waiting.</para>
 condition (Ctrl-C) interrupts any wait: a <methodname>lineIn</methodname>,
 an <methodname>accept</methodname>, a <methodname>receive</methodname>, a
 <methodname>select</methodname>, a write to a peer that does not read, a
+<methodname>close</methodname> that waits for the peer
+(<link linkend="mthSocketLinger">linger</link>), a
 connection or a handshake that does not progress.  The condition is raised at the line of the program that
 called the method, where a <literal>SIGNAL ON HALT</literal> of the program
 catches it.  A socket whose read was interrupted can still be used, and
 nothing that arrives later is lost; an interrupted write may have sent
 part of its data; after an interrupted TLS handshake, the socket should be
-closed.  A waiting activity costs no measurable processor time.  The one
-wait that <literal>HALT</literal> does not interrupt is that of a
-<methodname>close</methodname> on a socket whose
-<link linkend="mthSocketLinger">linger</link> attribute is set, which
-lasts at most the seconds set there.</para>
+closed.  A waiting activity costs no measurable processor time.</para>
 </section>
 
 <!-- ================================================================== -->
@@ -560,8 +558,9 @@ for one socket</entry></row>
 <literal>SockGetSockOpt</literal> with <literal>SO_KEEPALIVE</literal>,
 <literal>SO_LINGER</literal>, <literal>SO_RCVBUF</literal>,
 <literal>SO_SNDBUF</literal></entry>
-<entry><literal>keepAlive</literal>, <literal>linger</literal> (and
-<literal>abort</literal> for a linger time of 0),
+<entry><literal>keepAlive</literal>, <literal>linger</literal> (a wait
+of its own for the peer&apos;s close; <literal>abort</literal> for a
+linger time of 0),
 <literal>receiveBufferSize</literal>,
 <literal>sendBufferSize</literal></entry></row>
 <row><entry>Return codes and <literal>errno</literal></entry>
@@ -716,8 +715,8 @@ pieces can ask for them to be kept and sent together, with
 and <methodname>sendBufferSize</methodname>.  Setting one to a value that
 is not allowed raises a <literal>SYNTAX</literal> condition with code
 <literal>88.900</literal>; if the system refuses it, or the socket is
-closed, <methodname>keepAlive</methodname>, <methodname>linger</methodname>
-and the two sizes raise a <literal>SYNTAX</literal> condition with code
+closed, <methodname>keepAlive</methodname> and the two sizes raise a
+<literal>SYNTAX</literal> condition with code
 <literal>48.900</literal> (see <xref linkend="socketsErrors"
 xrefstyle="select:title"/>), and the state of the stream does not
 change.  Reading an option of a closed socket raises nothing.</para>
@@ -981,8 +980,9 @@ effect.  If what was kept cannot be sent, the socket is closed all the
 same and <literal>NOTREADY</literal> is raised.  On a TLS connection, the
 peer is told that the connection ends (TLS&apos;s
 <literal>close_notify</literal>).  If <methodname>linger</methodname> is
-set, waits until the peer has acknowledged everything that was sent, at
-most that many seconds.  To drop a connection instead, see
+set, <methodname>close</methodname> waits, at most that many seconds, until
+the peer has closed its end too, and raises <literal>NOTREADY</literal> if
+it has not.  To drop a connection instead, see
 <methodname>abort</methodname>.</para>
 
 <para><emphasis role="bold">Returns:</emphasis> <literal>READY:</literal>,
@@ -1203,27 +1203,47 @@ argument is accepted, as for streams, and has no effect.</para>
 <variablelist>
   <varlistentry><term><emphasis role="bold">linger get:</emphasis></term>
   <listitem><para>Returns the seconds <methodname>close</methodname> may
-  wait, or <literal>.nil</literal> (the default) when it does not
-  wait.</para></listitem></varlistentry>
+  wait for the peer, or <literal>.nil</literal> (the default) when it does
+  not wait.</para></listitem></varlistentry>
   <varlistentry><term><emphasis role="bold">linger set:</emphasis></term>
-  <listitem><para>Sets it, to a whole number of seconds from 1 to 65535, or
-  to <literal>.nil</literal>.</para></listitem></varlistentry>
+  <listitem><para>Sets it, to a number of seconds greater than 0 (fractions
+  are allowed) or to <literal>.nil</literal>.</para></listitem></varlistentry>
 </variablelist>
 
 <para>Without <methodname>linger</methodname>,
 <methodname>close</methodname> returns at once, and the system goes on
 sending what was written and has not gone out yet: the program does not
-learn whether it arrived.  With it, <methodname>close</methodname> waits
-until the peer&apos;s system has acknowledged everything, and at most that
-many seconds; it returns as soon as that has happened, usually at once.  A
-<literal>HALT</literal> condition does not interrupt this wait (see
-<xref linkend="socketsActivities" xrefstyle="select:title"/>).  What
-happens to the data that is still not acknowledged when the time is over
-depends on the system.</para>
+learn whether it arrived.  With it, <methodname>close</methodname> tells
+the peer that nothing more is coming, as
+<methodname>shutdownOutput</methodname> does, and waits until the peer
+closes its end too, which a peer does once it has read everything.  It
+then returns <literal>READY:</literal>, usually long before the time is
+over.  If the peer has not closed after that many seconds, or the
+connection breaks while <methodname>close</methodname> waits,
+<methodname>close</methodname> raises <literal>NOTREADY</literal> and
+returns why (<literal>NOTREADY:TIMEOUT</literal>, <literal>ERROR:ECONNRESET
+connection reset by peer</literal>).  The socket is closed in every case,
+and nothing is lost by a timeout: the system goes on sending, as it does
+without <methodname>linger</methodname>.  What the peer still sends while
+<methodname>close</methodname> waits is dropped.</para>
 
-<para>A socket that the program drops without closing it is closed
-without waiting.  To end a connection without sending the rest, see
+<para>The wait is the same on every system, and a <literal>HALT</literal>
+condition interrupts it (the socket is closed then).  It is made by
+<literal>oosockets.cls</literal> itself and not by the system&apos;s
+option of the same name, <literal>SO_LINGER</literal>, whose wait differs
+from system to system: some wait until everything is acknowledged, some do
+not wait at all, and Windows resets the connection when the time is over,
+so that the peer loses what it has not read yet.</para>
+
+<para>To end a connection without sending the rest, see
 <methodname>abort</methodname>.</para>
+
+<para><emphasis role="bold">Example:</emphasis></para>
+<programlisting language="rexx">
+s~linger = 5
+s~lineOut(lastWords)
+if s~close \== "READY:" then say "The peer may not have got everything."
+</programlisting>
 </section>
 
 

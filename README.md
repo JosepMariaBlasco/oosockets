@@ -76,7 +76,9 @@ client~close; srv~close
   seconds of silence before the first probe: a peer that has gone without
   closing then ends a waiting read with NOTREADY, `ERROR:ETIMEDOUT timed
   out`), `s~linger = 5` (`close` waits, at most that long, until the peer
-  has acknowledged everything), `receiveBufferSize` and `sendBufferSize`
+  has read everything and closed its end, and says whether it did: a wait
+  of ooSockets' own, the same on every system, not SO_LINGER's:
+  `probes/linger/README.md`), `receiveBufferSize` and `sendBufferSize`
   (also on a `ServerSocket`, for the connections it accepts from then on,
   and on a `UDPSocket`). `s~abort` drops a connection with a reset: the
   peer reads `ERROR:ECONNRESET`, not the end of the stream.

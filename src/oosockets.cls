@@ -89,7 +89,7 @@
 ::method nShutdown private unguarded external "LIBRARY oosockets socket_shutdown"
 ::method nNoDelay  private unguarded external "LIBRARY oosockets socket_nodelay"
 ::method nKeepAlive private unguarded external "LIBRARY oosockets socket_keepalive"
-::method nLinger   private unguarded external "LIBRARY oosockets socket_linger"
+::method nLingerWait private unguarded external "LIBRARY oosockets socket_linger_wait"
 ::method nAbort    private unguarded external "LIBRARY oosockets socket_abort"
 ::method nBufferSize private unguarded external "LIBRARY oosockets sock_buffer_size"
 ::method nClose    private unguarded external "LIBRARY oosockets sock_close"
@@ -212,11 +212,11 @@ halted:
     service name ("http"). connectTimeout in seconds (fractions allowed);
     without it, the system's. */
 ::method init
-  expose buffer atEnd closed st desc name lineEnd readTimeout writeTimeout peerHost peerPort tls keepIdle
+  expose buffer atEnd closed st desc name lineEnd readTimeout writeTimeout peerHost peerPort tls keepIdle linger
   signal on halt name halted          -- to the caller: see "halted" below
   self~init:super
   buffer = ""; atEnd = .false; closed = .false
-  keepIdle = .nil
+  keepIdle = .nil; linger = .nil
   st = "READY"; desc = "READY:"
   lineEnd = "0d0a"x
   readTimeout = .nil; writeTimeout = .nil
@@ -427,20 +427,44 @@ halted:
 /** close: sends what bufferOutput has kept, then closes the connection.
     "READY:"; if what was kept could not be sent, NOTREADY and that
     description (the socket is closed all the same). Closing twice is
-    harmless. With linger set, waits (at most that long) until the peer
-    has acknowledged what was sent. */
+    harmless. With linger set, close first tells the peer that nothing
+    more is coming and waits, at most that long, until the peer has closed
+    its end too; if it has not, or the connection breaks, NOTREADY
+    ("NOTREADY:TIMEOUT", or the error's description). */
 ::method close unguarded
-  expose closed st desc name
+  expose closed st desc name linger
   signal on halt name halted
+  lingering = .false
   sent = .true
   if \closed then sent = self~sendKept
   failure = desc
+  if sent, \closed, linger \== .nil then do
+    lingering = .true
+    self~nShutdown                           -- what fails here, the wait reports
+    r = self~nLingerWait(linger)
+    loop while r[1] == "AGAIN"               -- see "HALT" in oosockets.cpp
+      r = self~nLingerWait(r[2])
+    end
+    select
+      when r[1] == "OK" then nop
+      when r[1] == "TIMEOUT" then do
+        sent = .false; failure = "NOTREADY:TIMEOUT"
+      end
+      otherwise
+        sent = .false; failure = ("ERROR:" || r[3] r[2])~strip
+    end
+  end
   self~nClose
   closed = .true
   st = "UNKNOWN"; desc = "UNKNOWN:"
   if sent then return "READY:"
   raise notready description(name) additional(self) return (failure)
 halted:
+  if lingering then do                       -- only the wait is given up
+    self~nClose
+    closed = .true
+    st = "UNKNOWN"; desc = "UNKNOWN:"
+  end
   raise propagate
 
 /** abort: drops the connection at once (a TCP reset). What bufferOutput
@@ -596,25 +620,25 @@ halted:
   if r[1] \== "OK" then self~optionFailed(r)
 
 /** .nil (the default): close returns at once, and the system goes on
-    sending what was written. A whole number of seconds (1 to 65535): close
-    waits, at most that long, until the peer has acknowledged everything;
-    HALT does not interrupt that wait. (To drop a connection without
-    sending the rest: abort.) */
+    sending what was written; the program does not learn whether it
+    arrived. A number of seconds (more than 0, fractions allowed): close
+    waits, at most that long, until the peer has closed its end, which it
+    does after reading everything; see close. (To drop a connection
+    without sending the rest: abort.) */
 ::attribute linger get unguarded
-  r = self~nLinger(-1)
-  if r[1] \== "OK" then return .nil
-  if r[2] == 0 then return .nil
-  return r[2]
 ::attribute linger set unguarded
+  expose linger
   use strict arg value
-  select
-    when value == .nil then seconds = 0
-    when value~isA(.String), value~dataType("W"), value >= 1, value <= 65535 then seconds = value + 0
-    otherwise
-      raise syntax 88.900 array("Socket~linger=: the value must be .nil or a whole number of seconds, 1 to 65535; found" value)
+  if value \== .nil then do
+    if \value~isA(.String) then signal bad
+    if \value~dataType("N") then signal bad
+    if value <= 0 then signal bad
+    value = value + 0
   end
-  r = self~nLinger(seconds)
-  if r[1] \== "OK" then self~optionFailed(r)
+  linger = value
+  return
+bad:
+  raise syntax 88.900 array("Socket~linger=: the value must be .nil or a number of seconds greater than 0; found" value)
 
 /** The size in bytes of the system's buffer for what arrives (SO_RCVBUF).
     Reading it gives what the system says, which is not always what was
