@@ -298,7 +298,8 @@ return testResult
   end
 
 ::method test_an_ipv6_group
-  if \ipv6Multicast() then do
+  i = interface6()
+  if i == "NONE" then do
     say "  (no IPv6 multicast here: test_an_ipv6_group checked nothing)"
     return
   end
@@ -306,15 +307,41 @@ return testResult
   a = member()
   s = .nil
   do
-    a~joinGroup(g)
+    a~joinGroup(g, i)
     s = .MulticastSocket~new
+    s~networkInterface = i
     s~send("v6", g, a~localPort)
     d = a~receive
     self~assertSame("v6", d~data)
     self~assertTrue(d~address~pos(":") > 0, d~address)
-    a~leaveGroup(g)
+    a~leaveGroup(g, i)
   finally
     a~close
+    if s \== .nil then s~close
+  end
+
+-- As test_only_the_groups_joined, for an IPv6 group.
+::method test_only_the_ipv6_groups_joined
+  i = interface6()
+  if i == "NONE" then do
+    say "  (no IPv6 multicast here: test_only_the_ipv6_groups_joined checked nothing)"
+    return
+  end
+  g = "ff12::4299"
+  a = member()
+  b = .nil; s = .nil
+  do
+    b = member(a~localPort)
+    b~joinGroup(g, i)
+    s = .MulticastSocket~new
+    s~networkInterface = i
+    s~send("for b", g, a~localPort)
+    self~assertSame("for b", b~receive~data)
+    a~receiveTimeout = 0.5
+    self~assertSame(.nil, a~receive)
+  finally
+    a~close
+    if b \== .nil then b~close
     if s \== .nil then s~close
   end
 
@@ -388,16 +415,50 @@ return testResult
   s~networkInterface = lo()
   return s
 
--- IPv6 multicast on the system's choice of interface: not on macOS's CI
--- machines, nor in a container whose only IPv6 is ::1 ("no such device").
-::routine ipv6Multicast
+-- The interface the IPv6 tests use: "", the system's choice, where a
+-- member can join on it (not on macOS's CI machines, nor in a container
+-- whose only IPv6 is ::1: "no such device"); else the loopback one, where
+-- a group's datagram comes back through it (NetBSD, which refuses the join
+-- on the system's choice: measured, probes/platforms); else "NONE".
+::routine interface6
+  i = .local["OOSOCKETS.TEST.IF6"]
+  if i \== .nil then return i
+  i = "NONE"
   parse source os .
-  if os~upper~pos("DARWIN") > 0 | os~upper~pos("MAC") > 0 then return .false
+  if os~upper~pos("DARWIN") = 0 & os~upper~pos("MAC") = 0 then do
+    m = .nil
+    do
+      m = .MulticastSocket~new
+      m~joinGroup("ff12::4297")
+      i = ""
+    catch syntax
+      nop
+    finally
+      if m \== .nil then m~close
+    end
+    if i == "NONE" then
+      if lo() \== "" then
+        if comesBack6(lo()) then i = lo()
+  end
+  .local["OOSOCKETS.TEST.IF6"] = i
+  return i
+
+::routine comesBack6
+  use arg i
+  back = .false
+  m = .nil; s = .nil
   do
     m = .MulticastSocket~new
-    m~joinGroup("ff12::4297")
-    m~close
+    m~receiveTimeout = 1
+    m~joinGroup("ff12::4296", i)
+    s = .MulticastSocket~new
+    s~networkInterface = i
+    s~send("?", "ff12::4296", m~localPort)
+    back = m~receive \== .nil
   catch syntax
-    return .false
+    nop
+  finally
+    if m \== .nil then m~close
+    if s \== .nil then s~close
   end
-  return .true
+  return back
