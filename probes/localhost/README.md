@@ -11,4 +11,20 @@ it (ooSockets' to `127.0.0.1`, `::1` and `localhost`; `socket.cls`'s to
 `127.0.0.1` and `localhost`). The workflow *Localhost probe* runs it on
 Linux, macOS and Windows.
 
-Results: see the end of this file once measured.
+## Measured (2/12/2026, GitHub's runners, ooRexx r13704)
+
+The finding is confirmed, the same on the three systems (ubuntu-24.04,
+macos-15, windows-2022):
+
+| | |
+|---|---|
+| `resolve("localhost")` | `::1`, `127.0.0.1` |
+| `ServerSocket~new(0, "localhost")` listens on | `::1` only |
+| ooSockets' client to `localhost` or `::1` | connects |
+| ooSockets' client to `127.0.0.1` | connection refused |
+| `socket.cls`'s client to `127.0.0.1` or `localhost` | `ECONNREFUSED` |
+
+A server on `127.0.0.1` is reached by `socket.cls` and by ooSockets'
+client to `localhost` (its second address); one on `::1` only over IPv6.
+So a server meant for every local client has to listen on both, which is
+Rony's proposal P15.
