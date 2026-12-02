@@ -1,0 +1,86 @@
+name: Linger probe
+
+# Measures, with plain sockets, what close does with SO_LINGER on each
+# system (Socket~linger): probes/linger/probe.c. Run by hand, or when the
+# probe changes.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - probes/linger/**
+      - .github/workflows/linger-probe.yml
+
+jobs:
+  hosted:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          uname -a
+          cc -Wall -o probe probes/linger/probe.c
+          ./probe
+
+  freebsd:
+    name: freebsd 14.3
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: vmactions/freebsd-vm@v1
+        timeout-minutes: 20
+        with:
+          release: "14.3"
+          usesh: true
+          run: |
+            uname -a
+            cc -Wall -o probe probes/linger/probe.c
+            ./probe
+
+  netbsd:
+    name: netbsd
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: vmactions/netbsd-vm@v1
+        timeout-minutes: 20
+        with:
+          usesh: true
+          run: |
+            uname -a
+            cc -Wall -o probe probes/linger/probe.c
+            ./probe
+
+  openindiana:
+    name: openindiana
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: vmactions/openindiana-vm@v1
+        timeout-minutes: 30
+        with:
+          usesh: true
+          prepare: pkg install -q --accept gcc-13 || true
+          run: |
+            uname -a
+            gcc -Wall -o probe probes/linger/probe.c -lsocket -lnsl
+            ./probe
+
+  solaris:
+    name: solaris 11.4
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: vmactions/solaris-vm@v1
+        timeout-minutes: 30
+        with:
+          release: "11.4-gcc"
+          usesh: true
+          run: |
+            uname -a
+            gcc -Wall -o probe probes/linger/probe.c -lsocket -lnsl
+            ./probe
