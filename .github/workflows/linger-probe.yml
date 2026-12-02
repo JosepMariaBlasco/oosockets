@@ -26,6 +26,18 @@ jobs:
           cc -Wall -o probe probes/linger/probe.c
           ./probe
 
+  windows:
+    name: windows-2022
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+      - shell: cmd
+        run: |
+          cl /nologo /W3 probes\linger\probe.c ws2_32.lib
+          probe.exe
+
   freebsd:
     name: freebsd 14.3
     runs-on: ubuntu-24.04
