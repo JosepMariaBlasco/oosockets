@@ -404,7 +404,10 @@ s~send("hello, everybody", "239.1.2.3", 5000)
   reaches only one of the sockets on it.
 - One socket, without an address, takes IPv4 and IPv6 groups, on the three
   systems (macOS cannot send to an IPv4 group from such a socket: there,
-  ooSockets sends through a second socket, IPv4, on the same port).
+  ooSockets sends through a second socket, IPv4, on the same port; on
+  NetBSD, which would also give a member the groups the other sockets on
+  its port joined, it is two sockets from the start, IPv6 and IPv4, and
+  ooSockets drops what was sent to a group the member did not join).
 
 ### DTLS
 

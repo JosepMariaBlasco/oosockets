@@ -5691,6 +5691,12 @@ RexxMethod4(RexxArrayObject, mcast_group, CSELF, cself, CSTRING, group, CSTRING,
         getsockopt(s->fd, IPPROTO_IPV6, IPV6_V6ONLY, (char *)&v6only, &len);
         takes4 = v6only == 0;
     }
+#ifdef MCAST_SPLIT
+    if (s->split)
+    {
+        takes4 = true;                       // through its IPv4 half
+    }
+#endif
     // The group's address of the family the socket takes (IPv4 first, for
     // a name with both).
     struct addrinfo *pick = nullptr;
