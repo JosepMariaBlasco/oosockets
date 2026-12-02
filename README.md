@@ -72,6 +72,14 @@ client~close; srv~close
   not send it: there, call `flush`.) 100,000 `lineOut`s of 50 bytes over
   loopback: about 3 s unbuffered, 0.3 s buffered (Linux). `noDelay =
   .true` turns off the system's joining of small segments (TCP_NODELAY).
+- TCP's everyday options are attributes: `s~keepAlive = .true` (or the
+  seconds of silence before the first probe: a peer that has gone without
+  closing then ends a waiting read with NOTREADY, `ERROR:ETIMEDOUT timed
+  out`), `s~linger = 5` (`close` waits, at most that long, until the peer
+  has acknowledged everything), `receiveBufferSize` and `sendBufferSize`
+  (also on a `ServerSocket`, for the connections it accepts from then on,
+  and on a `UDPSocket`). `s~abort` drops a connection with a reset: the
+  peer reads `ERROR:ECONNRESET`, not the end of the stream.
 - Each blocking call waits in its own activity without stopping the
   others: a server can serve every client in an activity of its own, and
   one activity can read while another writes on the same socket.

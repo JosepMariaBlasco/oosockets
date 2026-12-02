@@ -195,6 +195,7 @@ struct Sock : PeerCheck
     std::atomic<bool> closing{false};  // close has started (UDP: a recv it
                                        // wakes must not read as a datagram)
     bool connected = false;      // UDP: connect was made
+    int linger = 0;              // Socket~linger: the seconds close may wait (0: not set)
     // MulticastSocket: other sockets may share the port; on macOS, an
     // IPv4 socket on the same port that sends to IPv4 groups for an IPv6
     // one (see "MulticastSocket"), and the options it is to send with.
@@ -288,6 +289,7 @@ static ErrInfo errInfo(int code)
         case WSAENOTSOCK:      return {"ENOTSOCK",      "socket is closed"};
         case WSAEINVAL:        return {"EINVAL",        "invalid argument"};
         case WSAEMSGSIZE:      return {"EMSGSIZE",      "message too long"};
+        case WSAENOPROTOOPT:   return {"ENOPROTOOPT",   "option not supported"};
     }
 #else
     switch (code)
@@ -308,6 +310,7 @@ static ErrInfo errInfo(int code)
         case ENOTSOCK:      return {"ENOTSOCK",      "socket is closed"};
         case EINVAL:        return {"EINVAL",        "invalid argument"};
         case EMSGSIZE:      return {"EMSGSIZE",      "message too long"};
+        case ENOPROTOOPT:   return {"ENOPROTOOPT",   "option not supported"};
     }
 #endif
     return {"", nullptr};
@@ -631,14 +634,47 @@ static void schSayGoodbye(Sock *s, Sch *c);
   #define TLS_BY_SCHANNEL(s) false
 #endif
 
-static void closeSock(Sock *s)
+// SO_LINGER. macOS counts SO_LINGER's time in ticks, and has SO_LINGER_SEC
+// for seconds.
+#if defined(__APPLE__) && defined(SO_LINGER_SEC)
+  #define LINGER_OPTION SO_LINGER_SEC
+#else
+  #define LINGER_OPTION SO_LINGER
+#endif
+
+static int setLinger(sock_t fd, bool on, int seconds)
+{
+    struct linger l;
+    memset(&l, 0, sizeof(l));
+    l.l_onoff = on ? 1 : 0;
+#ifdef _WIN32
+    l.l_linger = (u_short)seconds;
+#else
+    l.l_linger = seconds;
+#endif
+    if (setsockopt(fd, SOL_SOCKET, LINGER_OPTION, (const char *)&l, sizeof(l)) != 0)
+    {
+        return lastError();
+    }
+    return 0;
+}
+
+// How a socket is closed. CLOSE_NORMAL: TLS says goodbye, and with
+// Socket~linger set the close waits, at most that long, until what was sent
+// has been acknowledged. CLOSE_ABORT (Socket~abort): the connection is reset
+// at once, nothing more is sent, not even TLS's goodbye. CLOSE_FREE (uninit:
+// an object the program dropped without closing it): as CLOSE_NORMAL, but
+// never waits.
+enum CloseMode { CLOSE_NORMAL, CLOSE_ABORT, CLOSE_FREE };
+
+static void closeSock(Sock *s, CloseMode mode = CLOSE_NORMAL)
 {
     if (s == nullptr)
     {
         return;
     }
     s->closing = true;
-    std::lock_guard<std::mutex> guard(s->mu);
+    std::unique_lock<std::mutex> guard(s->mu);
     if (s->trying != BAD_SOCKET)
     {
         closesock(s->trying);
@@ -648,6 +684,17 @@ static void closeSock(Sock *s)
     {
         closesock(s->helper);
         s->helper = BAD_SOCKET;
+    }
+    if (s->fd != BAD_SOCKET && mode == CLOSE_ABORT)
+    {
+        // Linger on, zero seconds: close drops what is still to be sent and
+        // resets the connection. No shutdown before it: that would send the
+        // end of the stream first, and the peer could read it as a normal
+        // close. (A wait in another activity ends with its slice.)
+        setLinger(s->fd, true, 0);
+        closesock(s->fd);
+        s->fd = BAD_SOCKET;
+        return;
     }
     if (s->fd != BAD_SOCKET)
     {
@@ -679,15 +726,30 @@ static void closeSock(Sock *s)
                 }
             }
         }
+        sock_t fd = s->fd;
+        bool wait = s->linger > 0 && mode == CLOSE_NORMAL;
+        if (s->linger > 0 && !wait)
+        {
+            setLinger(fd, false, 0);     // not waited for: the system goes on sending
+        }
         // shutdown first: on Linux, close alone does not wake a recv or an
         // accept blocked in another activity on this socket.
 #ifdef _WIN32
-        shutdown(s->fd, SD_BOTH);
+        shutdown(fd, SD_BOTH);
 #else
-        shutdown(s->fd, SHUT_RDWR);
+        shutdown(fd, SHUT_RDWR);
 #endif
-        closesock(s->fd);
         s->fd = BAD_SOCKET;
+        if (wait)
+        {
+            // What a non-blocking socket's close does with linger set depends
+            // on the system (Windows refuses it), so the socket blocks for
+            // its close; and the wait is made without mu, which the other
+            // activities using this socket need to see that it is closed.
+            guard.unlock();
+            setBlocking(fd, true);
+        }
+        closesock(fd);
     }
 }
 
@@ -4258,6 +4320,172 @@ RexxMethod2(RexxArrayObject, socket_nodelay, CSELF, cself, int, value)
     return statusResult(context, "OK", context->WholeNumber(flag ? 1 : 0));
 }
 
+// TCP's keep-alive probes start after this many seconds without traffic.
+// 0, or the error (ENOPROTOOPT where the system has no way to set it for
+// one socket).
+static int setKeepIdle(sock_t fd, int seconds)
+{
+#if defined(_WIN32)
+    if (seconds > 4294967)               // milliseconds in 32 bits, below
+    {
+        return WSAEINVAL;
+    }
+  #ifdef TCP_KEEPIDLE
+    // Windows 10 1709 and later
+    DWORD idle = (DWORD)seconds;
+    if (setsockopt(fd, IPPROTO_TCP, TCP_KEEPIDLE, (const char *)&idle, sizeof(idle)) == 0)
+    {
+        return 0;
+    }
+  #endif
+    // Before: idle time and interval together (the interval, Windows' usual
+    // second); this also turns keep-alive on.
+    struct tcp_keepalive ka;
+    ka.onoff = 1;
+    ka.keepalivetime = (u_long)seconds * 1000;
+    ka.keepaliveinterval = 1000;
+    DWORD bytes = 0;
+    if (WSAIoctl(fd, SIO_KEEPALIVE_VALS, &ka, sizeof(ka), nullptr, 0, &bytes, nullptr, nullptr) == 0)
+    {
+        return 0;
+    }
+    return lastError();
+#elif defined(__APPLE__) && defined(TCP_KEEPALIVE)
+    if (setsockopt(fd, IPPROTO_TCP, TCP_KEEPALIVE, &seconds, sizeof(seconds)) == 0)
+    {
+        return 0;
+    }
+    return lastError();
+#elif defined(TCP_KEEPIDLE)
+    if (setsockopt(fd, IPPROTO_TCP, TCP_KEEPIDLE, &seconds, sizeof(seconds)) == 0)
+    {
+        return 0;
+    }
+    return lastError();
+#elif defined(TCP_KEEPALIVE_THRESHOLD)
+    // Solaris and illumos before they had TCP_KEEPIDLE: milliseconds
+    if (seconds > 2147483)
+    {
+        return EINVAL;
+    }
+    unsigned int ms = (unsigned int)seconds * 1000;
+    if (setsockopt(fd, IPPROTO_TCP, TCP_KEEPALIVE_THRESHOLD, &ms, sizeof(ms)) == 0)
+    {
+        return 0;
+    }
+    return lastError();
+#else
+    (void)fd;
+    (void)seconds;
+    return ENOPROTOOPT;                  // OpenBSD: for the whole system only
+#endif
+}
+
+// nKeepAlive(value, idle): SO_KEEPALIVE. value 1 or 0 sets it, -1 only
+// asks; idle > 0, with value 1: the seconds without traffic before the first
+// probe, set first (if they cannot be set, an error, and nothing changed).
+// Returns "OK", 1 or 0 (the option as it is now).
+RexxMethod3(RexxArrayObject, socket_keepalive, CSELF, cself, int, value, int, idle)
+{
+    Sock *s = (Sock *)cself;
+    if (s == nullptr || s->fd == BAD_SOCKET)
+    {
+        return closedResult(context);
+    }
+    if (value > 0 && idle > 0)
+    {
+        int err = setKeepIdle(s->fd, idle);
+        if (err != 0)
+        {
+            return errorResult(context, err);
+        }
+    }
+    if (value >= 0)
+    {
+        int flag = value ? 1 : 0;
+        if (setsockopt(s->fd, SOL_SOCKET, SO_KEEPALIVE, (const char *)&flag, sizeof(flag)) != 0)
+        {
+            return errorResult(context, lastError());
+        }
+    }
+    int flag = 0;
+    socklen_type len = sizeof(flag);
+    if (getsockopt(s->fd, SOL_SOCKET, SO_KEEPALIVE, (char *)&flag, &len) != 0)
+    {
+        return errorResult(context, lastError());
+    }
+    return statusResult(context, "OK", context->WholeNumber(flag ? 1 : 0));
+}
+
+// nLinger(seconds): SO_LINGER. seconds > 0: close waits that long at most;
+// 0: it does not wait (the system's way); -1 only asks. Returns "OK" and
+// the seconds (0: not set). The wait itself is closeSock's.
+RexxMethod2(RexxArrayObject, socket_linger, CSELF, cself, int, seconds)
+{
+    Sock *s = (Sock *)cself;
+    if (s == nullptr || s->fd == BAD_SOCKET)
+    {
+        return closedResult(context);
+    }
+    std::lock_guard<std::mutex> guard(s->mu);
+    if (s->fd == BAD_SOCKET)
+    {
+        return closedResult(context);
+    }
+    if (seconds >= 0)
+    {
+        int err = setLinger(s->fd, seconds > 0, seconds);
+        if (err != 0)
+        {
+            return errorResult(context, err);
+        }
+        s->linger = seconds;
+    }
+    return statusResult(context, "OK", context->WholeNumber(s->linger));
+}
+
+// nAbort (Socket~abort): the connection is reset; see closeSock.
+RexxMethod1(RexxObjectPtr, socket_abort, CSELF, cself)
+{
+    (void)context;
+    closeSock((Sock *)cself, CLOSE_ABORT);
+    return NULLOBJECT;
+}
+
+// nBufferSize(which, bytes): SO_RCVBUF ("R") or SO_SNDBUF ("S") of a
+// Socket, a ServerSocket or a UDPSocket. bytes > 0 sets it, -1 only asks.
+// Returns "OK" and the size the system says the buffer has now (not always
+// what was asked for: Linux doubles it, and every system has its limits).
+RexxMethod3(RexxArrayObject, sock_buffer_size, CSELF, cself, CSTRING, which, int, bytes)
+{
+    Sock *s = (Sock *)cself;
+    if (s == nullptr || s->fd == BAD_SOCKET)
+    {
+        return closedResult(context);
+    }
+    int option = (which[0] == 'S' || which[0] == 's') ? SO_SNDBUF : SO_RCVBUF;
+    if (bytes > 0)
+    {
+        if (setsockopt(s->fd, SOL_SOCKET, option, (const char *)&bytes, sizeof(bytes)) != 0)
+        {
+            return errorResult(context, lastError());
+        }
+        // a MulticastSocket's other socket (see "MulticastSocket"), as far as it goes
+        sock_t helper = s->helper;
+        if (helper != BAD_SOCKET)
+        {
+            setsockopt(helper, SOL_SOCKET, option, (const char *)&bytes, sizeof(bytes));
+        }
+    }
+    int size = 0;
+    socklen_type len = sizeof(size);
+    if (getsockopt(s->fd, SOL_SOCKET, option, (char *)&size, &len) != 0)
+    {
+        return errorResult(context, lastError());
+    }
+    return statusResult(context, "OK", context->WholeNumber(size));
+}
+
 // nShutdown: no more output (the peer reads end of stream).
 RexxMethod1(RexxArrayObject, socket_shutdown, CSELF, cself)
 {
@@ -4316,7 +4544,7 @@ RexxMethod1(RexxObjectPtr, sock_free, CSELF, cself)
     Sock *s = (Sock *)cself;
     if (s != nullptr)
     {
-        closeSock(s);
+        closeSock(s, CLOSE_FREE);
         if (s->ssl != nullptr)
         {
             SSL_free(s->ssl);
@@ -8093,6 +8321,10 @@ static RexxMethodEntry oosockets_methods[] =
     REXX_METHOD(socket_send,     socket_send),
     REXX_METHOD(socket_shutdown, socket_shutdown),
     REXX_METHOD(socket_nodelay,  socket_nodelay),
+    REXX_METHOD(socket_keepalive, socket_keepalive),
+    REXX_METHOD(socket_linger,   socket_linger),
+    REXX_METHOD(socket_abort,    socket_abort),
+    REXX_METHOD(sock_buffer_size, sock_buffer_size),
     REXX_METHOD(socket_resolve,  socket_resolve),
     REXX_METHOD(sockets_poll,    sockets_poll),
     REXX_METHOD(sock_close,      sock_close),

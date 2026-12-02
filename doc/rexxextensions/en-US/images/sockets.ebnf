@@ -51,6 +51,9 @@ socket_resolve
 socket_select
          ::= 'select(' sockets ( ',' timeout? ( ',' mode )? )? ')'
 
+socket_abort
+         ::= 'abort'
+
 socket_bufferOutput
          ::= 'bufferOutput' ( '=' ( '.true' | '.false' | size ) )?
 
@@ -75,6 +78,9 @@ socket_description
 socket_flush
          ::= 'flush'
 
+socket_keepAlive
+         ::= 'keepAlive' ( '=' ( '.true' | '.false' | seconds ) )?
+
 socket_lineEnd
          ::= 'lineEnd' ( '=' string )?
 
@@ -86,6 +92,9 @@ socket_lineOut
 
 socket_lines
          ::= 'lines' ( '(' option ')' )?
+
+socket_linger
+         ::= 'linger' ( '=' ( seconds | '.nil' ) )?
 
 socket_localAddress
          ::= 'localAddress'
@@ -108,6 +117,9 @@ socket_readable
 socket_readTimeout
          ::= 'readTimeout' ( '=' seconds )?
 
+socket_receiveBufferSize
+         ::= 'receiveBufferSize' ( '=' bytes )?
+
 socket_remoteAddress
          ::= 'remoteAddress'
 
@@ -119,6 +131,9 @@ socket_say
 
 socket_secure
          ::= 'secure'
+
+socket_sendBufferSize
+         ::= 'sendBufferSize' ( '=' bytes )?
 
 socket_shutdownOutput
          ::= 'shutdownOutput'
@@ -162,6 +177,12 @@ serverSocket_localPort
 
 serverSocket_readable
          ::= 'readable' ( '(' timeout ')' )?
+
+serverSocket_receiveBufferSize
+         ::= 'receiveBufferSize' ( '=' bytes )?
+
+serverSocket_sendBufferSize
+         ::= 'sendBufferSize' ( '=' bytes )?
 
 serverSocket_string
          ::= 'string'
@@ -229,6 +250,9 @@ udpSocket_readable
 udpSocket_receive
          ::= 'receive'
 
+udpSocket_receiveBufferSize
+         ::= 'receiveBufferSize' ( '=' bytes )?
+
 udpSocket_receiveTimeout
          ::= 'receiveTimeout' ( '=' seconds )?
 
@@ -240,6 +264,9 @@ udpSocket_remotePort
 
 udpSocket_send
          ::= 'send(' data ( ',' host ',' port )? ')'
+
+udpSocket_sendBufferSize
+         ::= 'sendBufferSize' ( '=' bytes )?
 
 udpSocket_string
          ::= 'string'

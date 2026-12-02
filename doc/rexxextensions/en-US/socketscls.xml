@@ -428,7 +428,11 @@ called the method, where a <literal>SIGNAL ON HALT</literal> of the program
 catches it.  A socket whose read was interrupted can still be used, and
 nothing that arrives later is lost; an interrupted write may have sent
 part of its data; after an interrupted TLS handshake, the socket should be
-closed.  A waiting activity costs no measurable processor time.</para>
+closed.  A waiting activity costs no measurable processor time.  The one
+wait that <literal>HALT</literal> does not interrupt is that of a
+<methodname>close</methodname> on a socket whose
+<link linkend="mthSocketLinger">linger</link> attribute is set, which
+lasts at most the seconds set there.</para>
 </section>
 
 <!-- ================================================================== -->
@@ -552,6 +556,14 @@ What carries over:</para>
 <row><entry><literal>SockSelect</literal></entry>
 <entry><literal>Socket~select</literal>, and <literal>readable</literal>
 for one socket</entry></row>
+<row><entry><literal>SockSetSockOpt</literal> and
+<literal>SockGetSockOpt</literal> with <literal>SO_KEEPALIVE</literal>,
+<literal>SO_LINGER</literal>, <literal>SO_RCVBUF</literal>,
+<literal>SO_SNDBUF</literal></entry>
+<entry><literal>keepAlive</literal>, <literal>linger</literal> (and
+<literal>abort</literal> for a linger time of 0),
+<literal>receiveBufferSize</literal>,
+<literal>sendBufferSize</literal></entry></row>
 <row><entry>Return codes and <literal>errno</literal></entry>
 <entry>Conditions: SYNTAX when a connection cannot be made, NOTREADY once
 connected (see <xref linkend="socketsErrors" xrefstyle="select:title"/>)</entry></row>
@@ -564,7 +576,9 @@ connected (see <xref linkend="socketsErrors" xrefstyle="select:title"/>)</entry>
 <listitem><para><literal>SockSetSockOpt</literal>,
 <literal>SockGetSockOpt</literal> and <literal>SockIoctl</literal> as
 general calls.  The options that matter are attributes
-(<literal>noDelay</literal>, <literal>readTimeout</literal>,
+(<literal>noDelay</literal>, <literal>keepAlive</literal>,
+<literal>linger</literal>, <literal>receiveBufferSize</literal>,
+<literal>sendBufferSize</literal>, <literal>readTimeout</literal>,
 <literal>writeTimeout</literal>, <literal>broadcast</literal>,
 <literal>timeToLive</literal>, <literal>loopback</literal>); no others can
 be reached.</para></listitem>
@@ -601,6 +615,8 @@ s = oo:Socket~new("localhost", 8888)    -- oosockets.cls's Socket
 <section id="clsSocket"><title>&added53; Socket Class</title>
 <indexterm><primary>Socket class</primary></indexterm>
 <indexterm><primary>Socket class</primary>
+<secondary>abort method</secondary></indexterm>
+<indexterm><primary>Socket class</primary>
 <secondary>bufferOutput attribute</secondary></indexterm>
 <indexterm><primary>Socket class</primary>
 <secondary>charIn method</secondary></indexterm>
@@ -617,6 +633,8 @@ s = oo:Socket~new("localhost", 8888)    -- oosockets.cls's Socket
 <indexterm><primary>Socket class</primary>
 <secondary>flush method</secondary></indexterm>
 <indexterm><primary>Socket class</primary>
+<secondary>keepAlive attribute</secondary></indexterm>
+<indexterm><primary>Socket class</primary>
 <secondary>lineEnd attribute</secondary></indexterm>
 <indexterm><primary>Socket class</primary>
 <secondary>lineIn method</secondary></indexterm>
@@ -624,6 +642,8 @@ s = oo:Socket~new("localhost", 8888)    -- oosockets.cls's Socket
 <secondary>lineOut method</secondary></indexterm>
 <indexterm><primary>Socket class</primary>
 <secondary>lines method</secondary></indexterm>
+<indexterm><primary>Socket class</primary>
+<secondary>linger attribute</secondary></indexterm>
 <indexterm><primary>Socket class</primary>
 <secondary>localAddress method</secondary></indexterm>
 <indexterm><primary>Socket class</primary>
@@ -641,6 +661,8 @@ s = oo:Socket~new("localhost", 8888)    -- oosockets.cls's Socket
 <indexterm><primary>Socket class</primary>
 <secondary>readTimeout attribute</secondary></indexterm>
 <indexterm><primary>Socket class</primary>
+<secondary>receiveBufferSize attribute</secondary></indexterm>
+<indexterm><primary>Socket class</primary>
 <secondary>remoteAddress method</secondary></indexterm>
 <indexterm><primary>Socket class</primary>
 <secondary>remotePort method</secondary></indexterm>
@@ -652,6 +674,8 @@ s = oo:Socket~new("localhost", 8888)    -- oosockets.cls's Socket
 <secondary>secure method</secondary></indexterm>
 <indexterm><primary>Socket class</primary>
 <secondary>select method</secondary></indexterm>
+<indexterm><primary>Socket class</primary>
+<secondary>sendBufferSize attribute</secondary></indexterm>
 <indexterm><primary>Socket class</primary>
 <secondary>shutdownOutput method</secondary></indexterm>
 <indexterm><primary>Socket class</primary>
@@ -686,6 +710,18 @@ otherwise.</para>
 pieces can ask for them to be kept and sent together, with
 <methodname>bufferOutput</methodname>.</para>
 
+<para>The options of TCP that programs use are attributes:
+<methodname>noDelay</methodname>, <methodname>keepAlive</methodname>,
+<methodname>linger</methodname>, <methodname>receiveBufferSize</methodname>
+and <methodname>sendBufferSize</methodname>.  Setting one to a value that
+is not allowed raises a <literal>SYNTAX</literal> condition with code
+<literal>88.900</literal>; if the system refuses it, or the socket is
+closed, <methodname>keepAlive</methodname>, <methodname>linger</methodname>
+and the two sizes raise a <literal>SYNTAX</literal> condition with code
+<literal>48.900</literal> (see <xref linkend="socketsErrors"
+xrefstyle="select:title"/>), and the state of the stream does not
+change.  Reading an option of a closed socket raises nothing.</para>
+
 <para>The <classname>Socket</classname> class is a subclass of the
 <classname>InputOutputStream</classname> class.  The
 <methodname>arrayIn</methodname> and <methodname>arrayOut</methodname>
@@ -716,6 +752,7 @@ methods it inherits read and write lines with
  </row>
  <row><entry>
   <simplelist columns="3">
+   <member><xref linkend="mthSocketAbort" xrefstyle="select:title"/></member>
    <member><xref linkend="mthSocketBufferOutput" xrefstyle="select:title"/></member>
    <member><xref linkend="mthSocketCharIn" xrefstyle="select:title"/></member>
    <member><xref linkend="mthSocketCharOut" xrefstyle="select:title"/></member>
@@ -724,10 +761,12 @@ methods it inherits read and write lines with
    <member><xref linkend="mthSocketClose" xrefstyle="select:title"/></member>
    <member><xref linkend="mthSocketDescription" xrefstyle="select:title"/></member>
    <member><xref linkend="mthSocketFlush" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthSocketKeepAlive" xrefstyle="select:title"/></member>
    <member><xref linkend="mthSocketLineEnd" xrefstyle="select:title"/></member>
    <member><xref linkend="mthSocketLineIn" xrefstyle="select:title"/></member>
    <member><xref linkend="mthSocketLineOut" xrefstyle="select:title"/></member>
    <member><xref linkend="mthSocketLines" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthSocketLinger" xrefstyle="select:title"/></member>
    <member><xref linkend="mthSocketLocalAddress" xrefstyle="select:title"/></member>
    <member><xref linkend="mthSocketLocalPort" xrefstyle="select:title"/></member>
    <member><xref linkend="mthSocketNew" xrefstyle="select:title"/></member>
@@ -736,12 +775,14 @@ methods it inherits read and write lines with
    <member><xref linkend="mthSocketRead" xrefstyle="select:title"/></member>
    <member><xref linkend="mthSocketReadable" xrefstyle="select:title"/></member>
    <member><xref linkend="mthSocketReadTimeout" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthSocketReceiveBufferSize" xrefstyle="select:title"/></member>
    <member><xref linkend="mthSocketRemoteAddress" xrefstyle="select:title"/></member>
    <member><xref linkend="mthSocketRemotePort" xrefstyle="select:title"/></member>
    <member><xref linkend="mthSocketResolve" xrefstyle="select:title"/></member>
    <member><xref linkend="mthSocketSay" xrefstyle="select:title"/></member>
    <member><xref linkend="mthSocketSecure" xrefstyle="select:title"/></member>
    <member><xref linkend="mthSocketSelect" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthSocketSendBufferSize" xrefstyle="select:title"/></member>
    <member><xref linkend="mthSocketShutdownOutput" xrefstyle="select:title"/></member>
    <member><xref linkend="mthSocketStartTLS" xrefstyle="select:title"/></member>
    <member><xref linkend="mthSocketStartTLSServer" xrefstyle="select:title"/></member>
@@ -753,6 +794,38 @@ methods it inherits read and write lines with
 </tbody>
 </tgroup>
 </table>
+
+
+<!-- abort method -->
+<section id="mthSocketAbort"><title>&added53; abort</title>
+<indexterm><primary>abort method</primary>
+<secondary>of Socket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/socket_abort.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Drops the connection at once, with a TCP reset.  What
+<methodname>bufferOutput</methodname> has kept and what the system has not
+sent yet is lost, and on a TLS connection the peer is not told that the
+connection ends.  The peer does not read the end of the stream, as after
+<methodname>close</methodname>: its next read or write fails
+(<literal>ERROR:ECONNRESET connection reset by peer</literal>).  The socket
+is closed, and a read or a write that waits on it in another activity
+ends with <literal>NOTREADY</literal>.  Aborting a socket that is already
+closed has no effect.</para>
+
+<para><emphasis role="bold">Returns:</emphasis>
+<literal>READY:</literal>.</para>
+
+<para><emphasis role="bold">Example:</emphasis></para>
+<programlisting language="rexx">
+if \valid(request) then s~abort   -- not worth an answer, nor a wait
+else s~close
+</programlisting>
+</section>
 
 
 <!-- bufferOutput attribute -->
@@ -907,7 +980,10 @@ closes the connection.  Closing a socket that is already closed has no
 effect.  If what was kept cannot be sent, the socket is closed all the
 same and <literal>NOTREADY</literal> is raised.  On a TLS connection, the
 peer is told that the connection ends (TLS&apos;s
-<literal>close_notify</literal>).</para>
+<literal>close_notify</literal>).  If <methodname>linger</methodname> is
+set, waits until the peer has acknowledged everything that was sent, at
+most that many seconds.  To drop a connection instead, see
+<methodname>abort</methodname>.</para>
 
 <para><emphasis role="bold">Returns:</emphasis> <literal>READY:</literal>,
 or the description of the failure.</para>
@@ -950,6 +1026,62 @@ cannot be sent, <literal>NOTREADY</literal> is raised.</para>
 
 <para><emphasis role="bold">Returns:</emphasis> <literal>READY:</literal>,
 or the description of the failure.</para>
+</section>
+
+
+<!-- keepAlive attribute -->
+<section id="mthSocketKeepAlive"><title>&added53; keepAlive (Attribute)</title>
+<indexterm><primary>keepAlive attribute</primary>
+<secondary>of Socket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/socket_keepAlive.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<variablelist>
+  <varlistentry><term><emphasis role="bold">keepAlive get:</emphasis></term>
+  <listitem><para>Returns <literal>.false</literal> (the default) when the
+  system never checks a connection without traffic,
+  <literal>.true</literal> when it does, and the seconds before the first
+  check if a number was set on this socket.</para></listitem></varlistentry>
+  <varlistentry><term><emphasis role="bold">keepAlive set:</emphasis></term>
+  <listitem><para><literal>.true</literal> turns TCP&apos;s keep-alive on,
+  with the system&apos;s timings; a whole number greater than 1 turns it
+  on with the first probe after that many seconds without traffic;
+  <literal>.false</literal> turns it off.  <literal>1</literal> and
+  <literal>0</literal> are <literal>.true</literal> and
+  <literal>.false</literal>.</para></listitem></varlistentry>
+</variablelist>
+
+<para>With keep-alive, the system sends a probe now and then over a
+connection that carries no traffic.  A peer that is still there answers,
+and the program notices nothing; if the peer has gone without closing (a
+machine switched off, a cable unplugged, a router that forgot the
+connection), the probes get no answer, and a read that is waiting, or the
+next read or write, fails with <literal>NOTREADY</literal>
+(<literal>ERROR:ETIMEDOUT timed out</literal>) instead of waiting for
+ever.  The system&apos;s own timings are long, on most systems two hours
+before the first probe: a program that wants to know sooner sets the
+seconds.  A probe that gets no answer is repeated, as often and as far
+apart as the system is set up to (on Linux, nine probes 75 seconds apart
+unless the administrator changed it), before the connection is given
+up: the seconds set here are the time to the first probe, not to the
+failure.</para>
+
+<para>Where the system cannot set the seconds for one socket (OpenBSD), a
+number raises a <literal>SYNTAX</literal> condition with code
+<literal>48.900</literal> (<literal>ENOPROTOOPT</literal>) and changes
+nothing; <literal>.true</literal> works everywhere.  The seconds, once
+set, stay set on that socket: after <literal>.false</literal>,
+<literal>.true</literal> turns keep-alive on with them again.</para>
+
+<para><emphasis role="bold">Example:</emphasis></para>
+<programlisting language="rexx">
+s = .Socket~new("server.example.com", 7000)
+s~keepAlive = 60      -- probe the peer after 60 seconds of silence
+</programlisting>
 </section>
 
 
@@ -1054,6 +1186,44 @@ argument is accepted, as for streams, and has no effect.</para>
 
 <para><emphasis role="bold">Returns:</emphasis> <literal>1</literal> or
 <literal>0</literal>.</para>
+</section>
+
+
+<!-- linger attribute -->
+<section id="mthSocketLinger"><title>&added53; linger (Attribute)</title>
+<indexterm><primary>linger attribute</primary>
+<secondary>of Socket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/socket_linger.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<variablelist>
+  <varlistentry><term><emphasis role="bold">linger get:</emphasis></term>
+  <listitem><para>Returns the seconds <methodname>close</methodname> may
+  wait, or <literal>.nil</literal> (the default) when it does not
+  wait.</para></listitem></varlistentry>
+  <varlistentry><term><emphasis role="bold">linger set:</emphasis></term>
+  <listitem><para>Sets it, to a whole number of seconds from 1 to 65535, or
+  to <literal>.nil</literal>.</para></listitem></varlistentry>
+</variablelist>
+
+<para>Without <methodname>linger</methodname>,
+<methodname>close</methodname> returns at once, and the system goes on
+sending what was written and has not gone out yet: the program does not
+learn whether it arrived.  With it, <methodname>close</methodname> waits
+until the peer&apos;s system has acknowledged everything, and at most that
+many seconds; it returns as soon as that has happened, usually at once.  A
+<literal>HALT</literal> condition does not interrupt this wait (see
+<xref linkend="socketsActivities" xrefstyle="select:title"/>).  What
+happens to the data that is still not acknowledged when the time is over
+depends on the system.</para>
+
+<para>A socket that the program drops without closing it is closed
+without waiting.  To end a connection without sending the rest, see
+<methodname>abort</methodname>.</para>
 </section>
 
 
@@ -1272,6 +1442,47 @@ by a <classname>TLSServerSocket</classname>.</para>
 </section>
 
 
+<!-- receiveBufferSize attribute -->
+<section id="mthSocketReceiveBufferSize"><title>&added53; receiveBufferSize (Attribute)</title>
+<indexterm><primary>receiveBufferSize attribute</primary>
+<secondary>of Socket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/socket_receiveBufferSize.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<variablelist>
+  <varlistentry><term><emphasis role="bold">receiveBufferSize get:</emphasis></term>
+  <listitem><para>Returns the size in bytes of the system&apos;s
+  buffer for what arrives and the program has not read yet (<literal>SO_RCVBUF</literal>), or
+  <literal>0</literal> if the socket is closed.</para></listitem></varlistentry>
+  <varlistentry><term><emphasis role="bold">receiveBufferSize set:</emphasis></term>
+  <listitem><para>Asks the system for a buffer of that many bytes, a
+  positive whole number.</para></listitem></varlistentry>
+</variablelist>
+
+<para>The system decides what it makes of the size asked for, and what is
+read back is the system&apos;s answer: every system has a largest and a
+smallest size, and Linux reports twice what was set (it counts its own
+bookkeeping in).  A bigger buffer can make a transfer of much data over a
+fast, long connection quicker; most programs never need to set it.</para>
+
+<para>A <classname>Socket</classname> is connected from the moment it is
+made, so the size is set on a connection that exists.  For the connections
+a server accepts, the sizes can be set before they are made: see the
+<link linkend="mthServerSocketReceiveBufferSize">receiveBufferSize</link>
+attribute of the <classname>ServerSocket</classname> class.</para>
+
+<para><emphasis role="bold">Example:</emphasis></para>
+<programlisting language="rexx">
+s~receiveBufferSize = 1048576     -- 1 MiB
+say s~receiveBufferSize           -- what the system made of it
+</programlisting>
+</section>
+
+
 <!-- remoteAddress method -->
 <section id="mthSocketRemoteAddress"><title>&added53; remoteAddress</title>
 <indexterm><primary>remoteAddress method</primary>
@@ -1472,6 +1683,34 @@ end
 </section>
 
 
+<!-- sendBufferSize attribute -->
+<section id="mthSocketSendBufferSize"><title>&added53; sendBufferSize (Attribute)</title>
+<indexterm><primary>sendBufferSize attribute</primary>
+<secondary>of Socket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/socket_sendBufferSize.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<variablelist>
+  <varlistentry><term><emphasis role="bold">sendBufferSize get:</emphasis></term>
+  <listitem><para>Returns the size in bytes of the system&apos;s
+  buffer for what the program has written and the peer has not acknowledged yet (<literal>SO_SNDBUF</literal>), or
+  <literal>0</literal> if the socket is closed.</para></listitem></varlistentry>
+  <varlistentry><term><emphasis role="bold">sendBufferSize set:</emphasis></term>
+  <listitem><para>Asks the system for a buffer of that many bytes, a
+  positive whole number.</para></listitem></varlistentry>
+</variablelist>
+
+<para>As <link linkend="mthSocketReceiveBufferSize">receiveBufferSize</link>:
+what is read back is the system&apos;s answer.  This is the system&apos;s
+buffer, and has nothing to do with the buffer of
+<methodname>bufferOutput</methodname>, which is the program&apos;s.</para>
+</section>
+
+
 <!-- shutdownOutput method -->
 <section id="mthSocketShutdownOutput"><title>&added53; shutdownOutput</title>
 <indexterm><primary>shutdownOutput method</primary>
@@ -1659,6 +1898,10 @@ its data may have been sent.</para>
 <indexterm><primary>ServerSocket class</primary>
 <secondary>readable method</secondary></indexterm>
 <indexterm><primary>ServerSocket class</primary>
+<secondary>receiveBufferSize attribute</secondary></indexterm>
+<indexterm><primary>ServerSocket class</primary>
+<secondary>sendBufferSize attribute</secondary></indexterm>
+<indexterm><primary>ServerSocket class</primary>
 <secondary>string method</secondary></indexterm>
 
 <para>A TCP socket that listens on a port and accepts the connections of
@@ -1683,6 +1926,8 @@ clients.</para>
    <member><xref linkend="mthServerSocketLocalPort" xrefstyle="select:title"/></member>
    <member><xref linkend="mthServerSocketNew" xrefstyle="select:title"/></member>
    <member><xref linkend="mthServerSocketReadable" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthServerSocketReceiveBufferSize" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthServerSocketSendBufferSize" xrefstyle="select:title"/></member>
    <member><xref linkend="mthServerSocketString" xrefstyle="select:title"/></member>
   </simplelist>
  </entry></row>
@@ -1852,6 +2097,72 @@ socket.</para>
 <para><emphasis role="bold">Returns:</emphasis> <literal>.true</literal>
 if the socket is ready, <literal>.false</literal> if
 <emphasis role="italic">timeout</emphasis> expired first.</para>
+</section>
+
+
+<!-- receiveBufferSize attribute -->
+<section id="mthServerSocketReceiveBufferSize"><title>&added53; receiveBufferSize (Attribute)</title>
+<indexterm><primary>receiveBufferSize attribute</primary>
+<secondary>of ServerSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/serverSocket_receiveBufferSize.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<variablelist>
+  <varlistentry><term><emphasis role="bold">receiveBufferSize get:</emphasis></term>
+  <listitem><para>Returns the size in bytes of the system&apos;s buffer
+  for what arrives (<literal>SO_RCVBUF</literal>), or <literal>0</literal>
+  if the server socket is closed.</para></listitem></varlistentry>
+  <varlistentry><term><emphasis role="bold">receiveBufferSize set:</emphasis></term>
+  <listitem><para>Asks the system for a buffer of that many bytes, a
+  positive whole number.</para></listitem></varlistentry>
+</variablelist>
+
+<para>A server socket receives no data itself: the size is the one its
+connections start with.  Every <classname>Socket</classname> that
+<methodname>accept</methodname> returns for a client that connects after
+the size was set has it, from the start of the connection.  What is read
+back is the system&apos;s answer, which is not always what was set (see
+the <link linkend="mthSocketReceiveBufferSize">receiveBufferSize</link>
+attribute of the <classname>Socket</classname> class).  If the system
+refuses the size, or the server socket is closed, a
+<literal>SYNTAX</literal> condition with code <literal>48.900</literal>
+is raised.</para>
+
+<para><emphasis role="bold">Example:</emphasis></para>
+<programlisting language="rexx">
+server = .ServerSocket~new(7000)
+server~receiveBufferSize = 1048576     -- for every client from now on
+</programlisting>
+</section>
+
+
+<!-- sendBufferSize attribute -->
+<section id="mthServerSocketSendBufferSize"><title>&added53; sendBufferSize (Attribute)</title>
+<indexterm><primary>sendBufferSize attribute</primary>
+<secondary>of ServerSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/serverSocket_sendBufferSize.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<variablelist>
+  <varlistentry><term><emphasis role="bold">sendBufferSize get:</emphasis></term>
+  <listitem><para>Returns the size in bytes of the system&apos;s buffer
+  for what is sent (<literal>SO_SNDBUF</literal>), or <literal>0</literal>
+  if the server socket is closed.</para></listitem></varlistentry>
+  <varlistentry><term><emphasis role="bold">sendBufferSize set:</emphasis></term>
+  <listitem><para>Asks the system for a buffer of that many bytes, a
+  positive whole number.</para></listitem></varlistentry>
+</variablelist>
+
+<para>The size the connections accepted from now on start with, as
+<link linkend="mthServerSocketReceiveBufferSize">receiveBufferSize</link>.</para>
 </section>
 
 
@@ -2304,6 +2615,8 @@ The array is empty when the system decides.</para>
 <indexterm><primary>UDPSocket class</primary>
 <secondary>receive method</secondary></indexterm>
 <indexterm><primary>UDPSocket class</primary>
+<secondary>receiveBufferSize attribute</secondary></indexterm>
+<indexterm><primary>UDPSocket class</primary>
 <secondary>receiveTimeout attribute</secondary></indexterm>
 <indexterm><primary>UDPSocket class</primary>
 <secondary>remoteAddress method</secondary></indexterm>
@@ -2311,6 +2624,8 @@ The array is empty when the system decides.</para>
 <secondary>remotePort method</secondary></indexterm>
 <indexterm><primary>UDPSocket class</primary>
 <secondary>send method</secondary></indexterm>
+<indexterm><primary>UDPSocket class</primary>
+<secondary>sendBufferSize attribute</secondary></indexterm>
 <indexterm><primary>UDPSocket class</primary>
 <secondary>string method</secondary></indexterm>
 
@@ -2346,10 +2661,12 @@ sent.</para>
    <member><xref linkend="mthUDPSocketNew" xrefstyle="select:title"/></member>
    <member><xref linkend="mthUDPSocketReadable" xrefstyle="select:title"/></member>
    <member><xref linkend="mthUDPSocketReceive" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthUDPSocketReceiveBufferSize" xrefstyle="select:title"/></member>
    <member><xref linkend="mthUDPSocketReceiveTimeout" xrefstyle="select:title"/></member>
    <member><xref linkend="mthUDPSocketRemoteAddress" xrefstyle="select:title"/></member>
    <member><xref linkend="mthUDPSocketRemotePort" xrefstyle="select:title"/></member>
    <member><xref linkend="mthUDPSocketSend" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthUDPSocketSendBufferSize" xrefstyle="select:title"/></member>
    <member><xref linkend="mthUDPSocketString" xrefstyle="select:title"/></member>
   </simplelist>
  </entry></row>
@@ -2567,6 +2884,37 @@ datagram or a <literal>SYNTAX</literal> condition.</para>
 </section>
 
 
+<!-- receiveBufferSize attribute -->
+<section id="mthUDPSocketReceiveBufferSize"><title>&added53; receiveBufferSize (Attribute)</title>
+<indexterm><primary>receiveBufferSize attribute</primary>
+<secondary>of UDPSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/udpSocket_receiveBufferSize.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<variablelist>
+  <varlistentry><term><emphasis role="bold">receiveBufferSize get:</emphasis></term>
+  <listitem><para>Returns the size in bytes of the system&apos;s buffer
+  for the datagrams that have arrived and were not received yet
+  (<literal>SO_RCVBUF</literal>), or <literal>0</literal> if the socket is
+  closed.</para></listitem></varlistentry>
+  <varlistentry><term><emphasis role="bold">receiveBufferSize set:</emphasis></term>
+  <listitem><para>Asks the system for a buffer of that many bytes, a
+  positive whole number.</para></listitem></varlistentry>
+</variablelist>
+
+<para>When the buffer is full, the system drops the datagrams that
+arrive: a program that gets many datagrams in a short time and loses some
+can ask for a bigger buffer.  A new <classname>UDPSocket</classname> has
+room for at least 131072 bytes where the system allows that.  What is read
+back is the system&apos;s answer, which is not always what was set: every
+system has its limits, and Linux reports twice what was set.</para>
+</section>
+
+
 <!-- receiveTimeout attribute -->
 <section id="mthUDPSocketReceiveTimeout"><title>&added53; receiveTimeout (Attribute)</title>
 <indexterm><primary>receiveTimeout attribute</primary>
@@ -2655,6 +3003,32 @@ message too long</literal>).  Solaris and illumos take 40 bytes less
  <varlistentry><term><emphasis role="italic">port</emphasis></term>
  <listitem><para>A port number, or a service name.</para></listitem></varlistentry>
 </variablelist>
+</section>
+
+
+<!-- sendBufferSize attribute -->
+<section id="mthUDPSocketSendBufferSize"><title>&added53; sendBufferSize (Attribute)</title>
+<indexterm><primary>sendBufferSize attribute</primary>
+<secondary>of UDPSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/udpSocket_sendBufferSize.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<variablelist>
+  <varlistentry><term><emphasis role="bold">sendBufferSize get:</emphasis></term>
+  <listitem><para>Returns the size in bytes of the system&apos;s buffer
+  for what is sent (<literal>SO_SNDBUF</literal>), or <literal>0</literal>
+  if the socket is closed.</para></listitem></varlistentry>
+  <varlistentry><term><emphasis role="bold">sendBufferSize set:</emphasis></term>
+  <listitem><para>Asks the system for a buffer of that many bytes, a
+  positive whole number.</para></listitem></varlistentry>
+</variablelist>
+
+<para>As <link linkend="mthUDPSocketReceiveBufferSize">receiveBufferSize</link>.
+On some systems (macOS) a datagram cannot be bigger than this buffer.</para>
 </section>
 
 

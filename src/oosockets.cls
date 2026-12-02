@@ -88,6 +88,10 @@
 ::method nSend     private unguarded external "LIBRARY oosockets socket_send"
 ::method nShutdown private unguarded external "LIBRARY oosockets socket_shutdown"
 ::method nNoDelay  private unguarded external "LIBRARY oosockets socket_nodelay"
+::method nKeepAlive private unguarded external "LIBRARY oosockets socket_keepalive"
+::method nLinger   private unguarded external "LIBRARY oosockets socket_linger"
+::method nAbort    private unguarded external "LIBRARY oosockets socket_abort"
+::method nBufferSize private unguarded external "LIBRARY oosockets sock_buffer_size"
 ::method nClose    private unguarded external "LIBRARY oosockets sock_close"
 ::method nFree     private external "LIBRARY oosockets sock_free"
 ::method nAddress  private unguarded external "LIBRARY oosockets sock_address"
@@ -208,10 +212,11 @@ halted:
     service name ("http"). connectTimeout in seconds (fractions allowed);
     without it, the system's. */
 ::method init
-  expose buffer atEnd closed st desc name lineEnd readTimeout writeTimeout peerHost peerPort tls
+  expose buffer atEnd closed st desc name lineEnd readTimeout writeTimeout peerHost peerPort tls keepIdle
   signal on halt name halted          -- to the caller: see "halted" below
   self~init:super
   buffer = ""; atEnd = .false; closed = .false
+  keepIdle = .nil
   st = "READY"; desc = "READY:"
   lineEnd = "0d0a"x
   readTimeout = .nil; writeTimeout = .nil
@@ -422,7 +427,8 @@ halted:
 /** close: sends what bufferOutput has kept, then closes the connection.
     "READY:"; if what was kept could not be sent, NOTREADY and that
     description (the socket is closed all the same). Closing twice is
-    harmless. */
+    harmless. With linger set, waits (at most that long) until the peer
+    has acknowledged what was sent. */
 ::method close unguarded
   expose closed st desc name
   signal on halt name halted
@@ -436,6 +442,18 @@ halted:
   raise notready description(name) additional(self) return (failure)
 halted:
   raise propagate
+
+/** abort: drops the connection at once (a TCP reset). What bufferOutput
+    has kept, and what the system has not sent yet, is lost; the peer's
+    next read or write fails ("connection reset by peer") instead of
+    reading the end of the stream. "READY:". Harmless on a closed socket. */
+::method abort unguarded
+  expose closed st desc
+  self~nAbort
+  closed = .true
+  st = "UNKNOWN"; desc = "UNKNOWN:"
+  self~dropKept                 -- after: a write in another activity has ended
+  return "READY:"
 
 /** shutdownOutput: tells the peer nothing more is coming (it reads the
     end of the stream); this end can still read. */
@@ -545,6 +563,82 @@ halted:
     self~failed(r)
     raise notready description(name) additional(self)
   end
+
+/** .false (the default): a connection without traffic is never checked.
+    .true: the system probes the peer now and then (TCP keep-alive, with
+    the system's timings: typically the first probe after two hours), and
+    a peer that is gone makes the next read or write fail. A number of
+    seconds (more than 1): .true, with the first probe after that long
+    without traffic; where the system cannot set that for one socket,
+    SYNTAX 48.900 (ENOPROTOOPT) and nothing changes. Reads back as .false,
+    .true, or the seconds if they were ever set on this socket (they
+    stay). 1 and 0 are .true and .false. */
+::attribute keepAlive get unguarded
+  expose keepIdle
+  r = self~nKeepAlive(-1, 0)
+  if r[1] \== "OK" then return .false
+  if r[2] \== 1 then return .false
+  if keepIdle \== .nil then return keepIdle
+  return .true
+::attribute keepAlive set unguarded
+  expose keepIdle
+  use strict arg value
+  select
+    when value == .true then r = self~nKeepAlive(1, 0)
+    when value == .false then r = self~nKeepAlive(0, 0)
+    when value~isA(.String), value~dataType("W"), value > 1 then do
+      r = self~nKeepAlive(1, value + 0)
+      if r[1] == "OK" then keepIdle = value + 0
+    end
+    otherwise
+      raise syntax 88.900 array("Socket~keepAlive=: the value must be .true, .false or a whole number of seconds greater than 1; found" value)
+  end
+  if r[1] \== "OK" then self~optionFailed(r)
+
+/** .nil (the default): close returns at once, and the system goes on
+    sending what was written. A whole number of seconds (1 to 65535): close
+    waits, at most that long, until the peer has acknowledged everything;
+    HALT does not interrupt that wait. (To drop a connection without
+    sending the rest: abort.) */
+::attribute linger get unguarded
+  r = self~nLinger(-1)
+  if r[1] \== "OK" then return .nil
+  if r[2] == 0 then return .nil
+  return r[2]
+::attribute linger set unguarded
+  use strict arg value
+  select
+    when value == .nil then seconds = 0
+    when value~isA(.String), value~dataType("W"), value >= 1, value <= 65535 then seconds = value + 0
+    otherwise
+      raise syntax 88.900 array("Socket~linger=: the value must be .nil or a whole number of seconds, 1 to 65535; found" value)
+  end
+  r = self~nLinger(seconds)
+  if r[1] \== "OK" then self~optionFailed(r)
+
+/** The size in bytes of the system's buffer for what arrives (SO_RCVBUF).
+    Reading it gives what the system says, which is not always what was
+    set: every system has its limits, and Linux reports twice the size
+    asked for. 0 on a closed socket. */
+::attribute receiveBufferSize get unguarded
+  r = self~nBufferSize("R", -1)
+  if r[1] == "OK" then return r[2]
+  return 0
+::attribute receiveBufferSize set unguarded
+  use strict arg value
+  r = self~nBufferSize("R", checkBufferSize(value, "Socket~receiveBufferSize="))
+  if r[1] \== "OK" then self~optionFailed(r)
+
+/** The size in bytes of the system's buffer for what is sent (SO_SNDBUF);
+    as receiveBufferSize. */
+::attribute sendBufferSize get unguarded
+  r = self~nBufferSize("S", -1)
+  if r[1] == "OK" then return r[2]
+  return 0
+::attribute sendBufferSize set unguarded
+  use strict arg value
+  r = self~nBufferSize("S", checkBufferSize(value, "Socket~sendBufferSize="))
+  if r[1] \== "OK" then self~optionFailed(r)
 
 /* ---- TLS ---------------------------------------------------------------- */
 
@@ -805,6 +899,13 @@ halted:
   use arg r
   st = "ERROR"; desc = ("ERROR:" || r[3] r[2])~strip
 
+-- An option could not be set: SYNTAX 48.900 (the stream's state is not
+-- touched: the connection is as good as it was).
+::method optionFailed private unguarded
+  expose peerHost peerPort
+  use arg r
+  raise syntax 48.900 array(errorPrefix(self) r[2] "(" || peerHost || ", port" peerPort")", r[3], r[4], r[5], r[6])
+
 
 /*============================================================================*/
 /* SocketOutput: Socket's write buffer                                        */
@@ -871,6 +972,11 @@ halted:
   return r
 halted:
   raise propagate
+
+-- Forgets what is kept (Socket~abort).
+::method dropKept private
+  expose kept
+  if var("kept") then kept = .mutableBuffer~new
 
 -- Bytes kept, without waiting for the lock.
 ::method keptLength private unguarded
@@ -1008,6 +1114,7 @@ halted:
 ::method nClose  private unguarded external "LIBRARY oosockets sock_close"
 ::method nFree   private external "LIBRARY oosockets sock_free"
 ::method nAddress private unguarded external "LIBRARY oosockets sock_address"
+::method nBufferSize private unguarded external "LIBRARY oosockets sock_buffer_size"
 
 /** new(port [, address [, backlog]]): listens. port 0 asks the system for
     a free one (see localPort). Without an address, on every address,
@@ -1100,6 +1207,35 @@ halted:
   use strict arg value
   acceptTimeout = checkTimeout(value, "ServerSocket~acceptTimeout=", "value")
 
+/** The size in bytes of the system's buffers for what arrives (SO_RCVBUF)
+    and for what is sent (SO_SNDBUF): the connections accepted from now on
+    start with these sizes. Reading gives what the system says (see
+    Socket~receiveBufferSize); 0 on a closed server socket. */
+::attribute receiveBufferSize get unguarded
+  r = self~nBufferSize("R", -1)
+  if r[1] == "OK" then return r[2]
+  return 0
+::attribute receiveBufferSize set unguarded
+  use strict arg value
+  self~bufferSize("R", checkBufferSize(value, "ServerSocket~receiveBufferSize="))
+
+::attribute sendBufferSize get unguarded
+  r = self~nBufferSize("S", -1)
+  if r[1] == "OK" then return r[2]
+  return 0
+::attribute sendBufferSize set unguarded
+  use strict arg value
+  self~bufferSize("S", checkBufferSize(value, "ServerSocket~sendBufferSize="))
+
+::method bufferSize private unguarded
+  expose port closed
+  use arg which, bytes
+  if closed then
+    raise syntax 48.900 array(errorPrefix(self) "the server socket is closed (port" port")", "EBADF", 0, "", "SOCKET")
+  r = self~nBufferSize(which, bytes)
+  if r[1] \== "OK" then
+    raise syntax 48.900 array(errorPrefix(self) r[2] "(port" port")", r[3], r[4], r[5], r[6])
+
 ::method string unguarded
   expose port
   return "a ServerSocket on port" port
@@ -1162,6 +1298,7 @@ halted:
 ::method nSend      private unguarded external "LIBRARY oosockets udp_send"
 ::method nReceive   private unguarded external "LIBRARY oosockets udp_receive"
 ::method nBroadcast private unguarded external "LIBRARY oosockets udp_broadcast"
+::method nBufferSize private unguarded external "LIBRARY oosockets sock_buffer_size"
 ::method nClose     private unguarded external "LIBRARY oosockets sock_close"
 ::method nFree      private external "LIBRARY oosockets sock_free"
 ::method nAddress   private unguarded external "LIBRARY oosockets sock_address"
@@ -1278,6 +1415,35 @@ halted:
     raise syntax 88.900 array("UDPSocket~broadcast=: the value must be .true or .false; found" value)
   self~checkOpen
   r = self~nBroadcast(value)
+  if r[1] \== "OK" then self~raiseError(r, "", "")
+
+/** The size in bytes of the system's buffer for the datagrams that arrive
+    and are not received yet (SO_RCVBUF): when it is full, the system
+    drops what comes. Reading gives what the system says (see
+    Socket~receiveBufferSize); 0 on a closed socket. A new UDPSocket has
+    room for at least 131072 bytes. */
+::attribute receiveBufferSize get unguarded
+  r = self~nBufferSize("R", -1)
+  if r[1] == "OK" then return r[2]
+  return 0
+::attribute receiveBufferSize set unguarded
+  use strict arg value
+  bytes = checkBufferSize(value, "UDPSocket~receiveBufferSize=")
+  self~checkOpen
+  r = self~nBufferSize("R", bytes)
+  if r[1] \== "OK" then self~raiseError(r, "", "")
+
+/** The size in bytes of the system's buffer for what is sent (SO_SNDBUF).
+    On some systems (macOS) a datagram cannot be bigger than it. */
+::attribute sendBufferSize get unguarded
+  r = self~nBufferSize("S", -1)
+  if r[1] == "OK" then return r[2]
+  return 0
+::attribute sendBufferSize set unguarded
+  use strict arg value
+  bytes = checkBufferSize(value, "UDPSocket~sendBufferSize=")
+  self~checkOpen
+  r = self~nBufferSize("S", bytes)
   if r[1] \== "OK" then self~raiseError(r, "", "")
 
 ::method localAddress unguarded
@@ -1824,6 +1990,12 @@ halted:
   if value < 0 then
     raise syntax 88.900 array(who": the" what "must not be negative; found" value)
   return value
+
+-- A buffer size: a positive whole number of bytes.
+::routine checkBufferSize
+  use arg value, who
+  if value~isA(.String), value~dataType("W"), value > 0, value <= 2147483647 then return value + 0
+  raise syntax 88.900 array(who": the value must be a positive whole number of bytes; found" value)
 
 -- "host:port", "[::1]:port" for IPv6.
 ::routine hostAndPort

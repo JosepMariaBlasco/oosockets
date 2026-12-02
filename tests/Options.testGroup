@@ -1,0 +1,510 @@
+#!/usr/bin/env rexx
+/* The everyday options, as attributes: keepAlive, linger, receiveBufferSize
+   and sendBufferSize; and Socket~abort. The TLS tests need OpenSSL 3
+   (peer.cls) and check nothing where it is missing.                     */
+
+  parse source . . fileSpec
+  group = .TestGroup~new(fileSpec)
+  group~add(.Options.testGroup)
+  if group~isAutomatedTest then return group
+  testResult = group~suite~execute~~print
+return testResult
+
+::requires 'ooTest.frm'
+::requires 'oosockets.cls' namespace oo
+::requires 'peer.cls'
+
+::class "Options.testGroup" subclass ooTestCase public
+
+/* ---- keepAlive ---------------------------------------------------------- */
+
+::method test_keepAlive
+  p = .Pair~new
+  do
+    s = p~mine
+    self~assertSame(.false, s~keepAlive)
+    s~keepAlive = .true
+    self~assertSame(.true, s~keepAlive)
+    s~keepAlive = .false
+    self~assertSame(.false, s~keepAlive)
+    s~keepAlive = 1                            -- 1 is .true, not a second
+    self~assertSame(.true, s~keepAlive)
+    s~keepAlive = 0
+    self~assertSame(.false, s~keepAlive)
+    self~assertSame(.false, p~theirs~keepAlive, "the other end's is its own")
+  finally
+    p~close
+  end
+
+-- The seconds before the first probe: where the system can set them for
+-- one socket, they read back, and stay; where it cannot (OpenBSD), SYNTAX
+-- 48.900 with ENOPROTOOPT, and nothing has changed.
+::method test_keepAlive_seconds
+  p = .Pair~new
+  do
+    s = p~theirs                               -- an accepted socket, this time
+    c = .nil
+    do
+      s~keepAlive = 60
+    catch c = syntax
+    end
+    if c == .nil then do
+      self~assertSame(60, s~keepAlive)
+      s~keepAlive = .false
+      self~assertSame(.false, s~keepAlive)
+      s~keepAlive = .true                      -- on again: the seconds are still set
+      self~assertSame(60, s~keepAlive)
+      s~keepAlive = 120
+      self~assertSame(120, s~keepAlive)
+    end
+    else do
+      say "  (keepAlive's seconds cannot be set on this system:" c~additional[1]")"
+      self~assertSame(48.900, c~code)
+      self~assertSame("ENOPROTOOPT", c~additional[2])
+      self~assertSame(.false, s~keepAlive)
+      self~assertSame("READY", s~state, "the stream is as good as it was")
+    end
+  finally
+    p~close
+  end
+
+::method test_bad_keepAlive
+  p = .Pair~new
+  do
+    do value over .array~of(-5, 1.5, "soon", .nil, .array~new)
+      c = .nil
+      do
+        p~mine~keepAlive = value
+      catch c = syntax
+      end
+      if c == .nil then self~fail("keepAlive =" value~string "was taken")
+      self~assertSame(88.900, c~code, value~string)
+    end
+    self~assertSame(.false, p~mine~keepAlive)
+  finally
+    p~close
+  end
+
+/* ---- linger ------------------------------------------------------------- */
+
+::method test_linger
+  p = .Pair~new
+  do
+    s = p~mine
+    self~assertSame(.nil, s~linger)
+    s~linger = 5
+    self~assertSame(5, s~linger)
+    s~linger = .nil
+    self~assertSame(.nil, s~linger)
+  finally
+    p~close
+  end
+
+::method test_bad_linger
+  p = .Pair~new
+  do
+    do value over .array~of(0, -1, 1.5, 65536, "long", .array~new)
+      c = .nil
+      do
+        p~mine~linger = value
+      catch c = syntax
+      end
+      if c == .nil then self~fail("linger =" value~string "was taken")
+      self~assertSame(88.900, c~code, value~string)
+    end
+    self~assertSame(.nil, p~mine~linger)
+  finally
+    p~close
+  end
+
+-- The peer does not read, so what was written stays unacknowledged: close
+-- returns at once without linger, and waits for linger's seconds with it.
+::method test_close_waits_for_linger
+  do seconds over .array~of(.nil, 1, 2)
+    p = .Pair~new
+    do
+      s = p~mine
+      call fillUp s
+      s~linger = seconds
+      started = time("E")
+      s~close
+      took = time("E") - started
+      if seconds == .nil then self~assertTrue(took < 0.5, "without linger, close took" took "s")
+      else self~assertTrue(took >= seconds - 0.2 & took < seconds + 5, "linger" seconds": close took" took "s")
+    finally
+      p~close
+    end
+  end
+
+-- A peer that reads: close with linger returns as soon as everything has
+-- been acknowledged, long before linger's time, and everything arrives.
+::method test_close_with_linger_does_not_wait_longer_than_needed
+  p = .Pair~new
+  do
+    s = p~mine
+    msg = .Other~new~start("readAll", p~theirs)
+    s~linger = 30
+    s~charOut("y"~copies(300000))
+    started = time("E")
+    self~assertSame("READY:", s~close)
+    took = time("E") - started
+    self~assertTrue(took < 10, "close took" took "s")
+    self~assertSame(300000, msg~result)
+  finally
+    p~close
+  end
+
+/* ---- abort -------------------------------------------------------------- */
+
+::method test_abort_resets_the_connection
+  p = .Pair~new
+  do
+    s = p~mine
+    s~charOut("x")
+    self~assertSame("x", p~theirs~charIn)
+    self~assertSame("READY:", s~abort)
+    self~assertSame("UNKNOWN", s~state)
+    self~assertSame("UNKNOWN:", s~description)
+    self~assertTrue(reset(p~theirs), "the peer reads a reset, not the end:" p~theirs~description)
+    self~assertSame("READY:", s~abort, "twice is harmless")
+    self~assertSame("READY:", s~close, "and so is close after it")
+  finally
+    p~close
+  end
+
+-- close sends what bufferOutput kept; abort does not.
+::method test_abort_drops_what_was_kept
+  p = .Pair~new
+  do
+    s = p~mine
+    s~bufferOutput = .true
+    s~charOut("never sent")
+    s~abort
+    self~assertTrue(reset(p~theirs), p~theirs~description)
+    self~assertSame("READY:", s~flush, "nothing is kept any more")
+    c = .nil
+    do
+      s~charOut("x")
+    catch c = notready
+    end
+    if c == .nil then self~fail("a write after abort raised nothing")
+  finally
+    p~close
+  end
+
+::method test_abort_ends_a_read_in_another_activity
+  p = .Pair~new
+  do
+    msg = .Other~new~start("readLine", p~mine)
+    call sysSleep 0.5                          -- the read is waiting
+    started = time("E")
+    p~mine~abort
+    self~assertTrue(msg~result~startsWith("ERROR:"), msg~result)
+    self~assertTrue(time("E") - started < 5)
+    self~assertTrue(reset(p~theirs), p~theirs~description)
+  finally
+    p~close
+  end
+
+-- An accepted socket aborts too; the client sees it.
+::method test_abort_by_the_server
+  p = .Pair~new
+  do
+    p~theirs~abort
+    self~assertTrue(reset(p~mine), p~mine~description)
+  finally
+    p~close
+  end
+
+-- TLS: no goodbye (close_notify) either; the peer sees the reset.
+::method test_tls_abort
+  if \tlsAvailable() then return
+  srv = oo:TLSServerSocket~new(0, serverOptions("server.p12"), "127.0.0.1")
+  a = .nil
+  do
+    msg = .Other~new~start("tlsHelloThenAbort", srv~localPort)
+    a = srv~accept
+    a~readTimeout = 10
+    self~assertSame("hello", a~lineIn)
+    a~lineOut("go")
+    self~assertTrue(reset(a), "the peer reads a reset, not the end:" a~description)
+    self~assertSame(45, msg~result)
+  finally
+    if a \== .nil then a~close
+    srv~close
+  end
+
+/* ---- receiveBufferSize, sendBufferSize ---------------------------------- */
+
+-- What reads back is the system's: at least what was set (Linux: twice).
+::method test_buffer_sizes
+  p = .Pair~new
+  do
+    do s over .array~of(p~mine, p~theirs)
+      self~assertTrue(s~receiveBufferSize > 0)
+      self~assertTrue(s~sendBufferSize > 0)
+      s~receiveBufferSize = 40000
+      got = s~receiveBufferSize
+      self~assertTrue(got >= 40000 & got <= 80000, "receiveBufferSize:" got)
+      s~sendBufferSize = 50000
+      got = s~sendBufferSize
+      self~assertTrue(got >= 50000 & got <= 100000, "sendBufferSize:" got)
+    end
+    -- and the connection works as before
+    msg = .Other~new~start("readAll", p~theirs)
+    p~mine~charOut("z"~copies(200000))
+    p~mine~close
+    self~assertSame(200000, msg~result)
+  finally
+    p~close
+  end
+
+::method test_bad_buffer_sizes
+  p = .Pair~new
+  srv = .nil; u = .nil
+  do
+    srv = oo:ServerSocket~new(0, "127.0.0.1")
+    u = oo:UDPSocket~new(0, "127.0.0.1")
+    do o over .array~of(p~mine, srv, u)
+      do name over .array~of("receiveBufferSize=", "sendBufferSize=")
+        do value over .array~of(0, -1, 1.5, "big", .nil)
+          c = .nil
+          do
+            o~sendWith(name, .array~of(value))
+          catch c = syntax
+          end
+          if c == .nil then self~fail(o~string name value~string "was taken")
+          self~assertSame(88.900, c~code, o~string name value~string)
+        end
+      end
+    end
+  finally
+    if u \== .nil then u~close
+    if srv \== .nil then srv~close
+    p~close
+  end
+
+-- A ServerSocket's sizes are those its connections start with.
+::method test_a_server_sockets_buffer_sizes_are_inherited
+  srv = oo:ServerSocket~new(0, "127.0.0.1")
+  s = .nil; a = .nil
+  do
+    self~assertTrue(srv~receiveBufferSize > 0)
+    self~assertTrue(srv~sendBufferSize > 0)
+    srv~receiveBufferSize = 40000
+    srv~sendBufferSize = 50000
+    got = srv~receiveBufferSize
+    self~assertTrue(got >= 40000 & got <= 80000, "the server's receiveBufferSize:" got)
+    got = srv~sendBufferSize
+    self~assertTrue(got >= 50000 & got <= 100000, "the server's sendBufferSize:" got)
+    s = oo:Socket~new("127.0.0.1", srv~localPort)
+    a = srv~accept
+    got = a~receiveBufferSize
+    self~assertTrue(got >= 40000 & got <= 80000, "the accepted socket's receiveBufferSize:" got)
+    got = a~sendBufferSize
+    self~assertTrue(got >= 50000 & got <= 100000, "the accepted socket's sendBufferSize:" got)
+  finally
+    if a \== .nil then a~close
+    if s \== .nil then s~close
+    srv~close
+  end
+
+::method test_udp_buffer_sizes
+  u = oo:UDPSocket~new(0, "127.0.0.1")
+  v = oo:UDPSocket~new(0, "127.0.0.1")
+  do
+    self~assertTrue(u~receiveBufferSize >= 65536, "a new UDPSocket's receiveBufferSize:" u~receiveBufferSize)
+    self~assertTrue(u~sendBufferSize >= 65536, "a new UDPSocket's sendBufferSize:" u~sendBufferSize)
+    u~receiveBufferSize = 100000
+    got = u~receiveBufferSize
+    self~assertTrue(got >= 100000 & got <= 200000, "receiveBufferSize:" got)
+    u~sendBufferSize = 90000
+    got = u~sendBufferSize
+    self~assertTrue(got >= 90000 & got <= 180000, "sendBufferSize:" got)
+    v~receiveTimeout = 10
+    u~send("x"~copies(60000), "127.0.0.1", v~localPort)
+    self~assertSame(60000, v~receive~data~length)
+  finally
+    u~close; v~close
+  end
+
+::method test_multicast_buffer_sizes
+  m = oo:MulticastSocket~new
+  do
+    m~receiveBufferSize = 100000
+    got = m~receiveBufferSize
+    self~assertTrue(got >= 100000 & got <= 200000, "receiveBufferSize:" got)
+    m~sendBufferSize = 90000
+    got = m~sendBufferSize
+    self~assertTrue(got >= 90000 & got <= 180000, "sendBufferSize:" got)
+  finally
+    m~close
+  end
+
+/* ---- closed sockets ----------------------------------------------------- */
+
+-- Reading an option of a closed socket raises nothing; setting one is
+-- SYNTAX 48.900, as any use of a closed socket that is not a read or a write.
+::method test_options_of_a_closed_socket
+  p = .Pair~new
+  do
+    s = p~mine
+    s~close
+    self~assertSame(.false, s~keepAlive)
+    self~assertSame(.nil, s~linger)
+    self~assertSame(0, s~receiveBufferSize)
+    self~assertSame(0, s~sendBufferSize)
+    do pair over .array~of(.array~of("keepAlive=", .true), .array~of("keepAlive=", 60),      -
+                           .array~of("linger=", 5), .array~of("receiveBufferSize=", 40000), -
+                           .array~of("sendBufferSize=", 40000))
+      c = .nil
+      do
+        s~sendWith(pair[1], .array~of(pair[2]))
+      catch c = syntax
+      end
+      if c == .nil then self~fail(pair[1] pair[2] "on a closed socket raised nothing")
+      self~assertSame(48.900, c~code, pair[1])
+      self~assertTrue(c~additional[1]~startsWith("Socket error: socket is closed (127.0.0.1, port"), c~additional[1])
+      self~assertSame("SOCKET", c~additional[5])
+    end
+    self~assertSame("UNKNOWN", s~state)
+  finally
+    p~close
+  end
+
+::method test_buffer_sizes_of_closed_server_and_udp_sockets
+  srv = oo:ServerSocket~new(0, "127.0.0.1")
+  u = oo:UDPSocket~new(0, "127.0.0.1")
+  srv~close; u~close
+  do o over .array~of(srv, u)
+    self~assertSame(0, o~receiveBufferSize)
+    self~assertSame(0, o~sendBufferSize)
+    do name over .array~of("receiveBufferSize=", "sendBufferSize=")
+      c = .nil
+      do
+        o~sendWith(name, .array~of(40000))
+      catch c = syntax
+      end
+      if c == .nil then self~fail(o~string name "on a closed socket raised nothing")
+      self~assertSame(48.900, c~code, o~string name)
+      self~assertTrue(c~additional[1]~pos("socket is closed (port") > 0, c~additional[1])
+    end
+  end
+
+/* ---- TLS ---------------------------------------------------------------- */
+
+-- A TLSSocket is a Socket: the same options; its errors say "TLS error:".
+::method test_tls_options
+  if \tlsAvailable() then return
+  peer = .Peer~new
+  s = .nil
+  do
+    msg = peer~start("tlsEcho")
+    s = oo:TLSSocket~new("localhost", peer~port, trustCA(), 10)
+    s~readTimeout = 10
+    s~keepAlive = .true
+    self~assertSame(.true, s~keepAlive)
+    s~receiveBufferSize = 40000
+    self~assertTrue(s~receiveBufferSize >= 40000)
+    s~sendBufferSize = 40000
+    self~assertTrue(s~sendBufferSize >= 40000)
+    s~linger = 10
+    self~assertSame(10, s~linger)
+    s~lineOut("one")
+    self~assertSame("one", s~lineIn)
+    s~lineOut("bye")
+    started = time("E")
+    s~close                                  -- the goodbye, and linger's wait: short
+    self~assertTrue(time("E") - started < 8)
+    self~assertSame(2, msg~result~items)
+    c = .nil
+    do
+      s~keepAlive = .false
+    catch c = syntax
+    end
+    if c == .nil then self~fail("keepAlive= on a closed TLSSocket raised nothing")
+    self~assertTrue(c~additional[1]~startsWith("TLS error: socket is closed (localhost, port"), c~additional[1])
+  finally
+    if s \== .nil then s~close
+    peer~close
+  end
+
+
+/* ---- helpers ------------------------------------------------------------ */
+
+-- Two connected sockets on the loopback: mine (the client's) and theirs
+-- (the accepted one).
+::class Pair
+::method init
+  expose mine theirs
+  srv = oo:ServerSocket~new(0, "127.0.0.1")
+  do
+    mine = oo:Socket~new("127.0.0.1", srv~localPort)
+    theirs = srv~accept
+  finally
+    srv~close
+  end
+::attribute mine get
+::attribute theirs get
+::method close
+  expose mine theirs
+  mine~close; theirs~close
+
+-- What happens in another activity.
+::class Other
+::method readAll
+  use arg s
+  n = 0
+  s~readTimeout = 20
+  loop
+    n += s~read~length
+  catch notready
+  end
+  return n
+
+::method readLine
+  use arg s
+  do
+    return s~lineIn
+  catch notready
+    return s~description
+  end
+
+-- Says hello over TLS, waits for the answer and aborts. Returns 45.
+::method tlsHelloThenAbort
+  use arg port
+  c = oo:TLSSocket~new("localhost", port, trustCA(), 10)
+  do
+    c~readTimeout = 10
+    c~lineOut("hello")
+    c~lineIn
+    c~abort
+  finally
+    c~close
+  end
+  return 45
+
+::routine trustCA
+  return oo:TLSOptions~new~trust(certFile("ca.pem"))
+
+-- Writes to s until the system takes no more (its peer does not read).
+::routine fillUp
+  use arg s
+  s~writeTimeout = 0.3
+  chunk = "x"~copies(65536)
+  loop
+    s~charOut(chunk)
+  catch notready
+  end
+
+-- .true when the next read of s fails because the peer reset the
+-- connection (within 10 seconds).
+::routine reset
+  use arg s
+  s~readTimeout = 10
+  do
+    s~charIn
+  catch notready
+    return s~description~pos("ECONNRESET") > 0 | s~description~pos("ECONNABORTED") > 0
+  end
+  return .false
