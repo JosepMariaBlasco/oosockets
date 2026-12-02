@@ -1,0 +1,236 @@
+#!/usr/bin/env rexx
+/*----------------------------------------------------------------------------*/
+/*                                                                            */
+/* Copyright (c) 2026 Rexx Language      Association. All rights reserved.    */
+/*                                                                            */
+/* This program and the accompanying materials are made available under       */
+/* the terms of the Common Public License v1.0 which accompanies this         */
+/* distribution. A copy is also available at the following address:           */
+/* https://www.oorexx.org/license.html                                        */
+/*                                                                            */
+/* Redistribution and use in source and binary forms, with or                 */
+/* without modification, are permitted provided that the following            */
+/* conditions are met:                                                        */
+/*                                                                            */
+/* Redistributions of source code must retain the above copyright             */
+/* notice, this list of conditions and the following disclaimer.              */
+/* Redistributions in binary form must reproduce the above copyright          */
+/* notice, this list of conditions and the following disclaimer in            */
+/* the documentation and/or other materials provided with the distribution.   */
+/*                                                                            */
+/* Neither the name of Rexx Language Association nor the names                */
+/* of its contributors may be used to endorse or promote products             */
+/* derived from this software without specific prior written permission.      */
+/*                                                                            */
+/* THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS        */
+/* "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT          */
+/* LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS          */
+/* FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT   */
+/* OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,      */
+/* SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED   */
+/* TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA,        */
+/* OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY     */
+/* OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING    */
+/* NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS         */
+/* SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.               */
+/*                                                                            */
+/*----------------------------------------------------------------------------*/
+
+parse source . . s
+group = .TestGroup~new(s)
+group~add(.StreamSocketClass.testGroup)
+if group~isAutomatedTest then return group
+suite = group~suite
+testResult = suite~execute
+testResult~print
+return testResult
+
+::requires 'ooTest.frm'
+::requires 'streamsocket.cls'
+::requires 'smtp.cls'
+
+::class "StreamSocketClass.testGroup" public subclass ooTestCase
+
+::method test_lineout_and_charout_results
+   -- lineOut: 0 when the line was written; charOut: the characters left
+   pair = connectedPair(self)
+   stream = .streamsocket~new(pair[1])
+   self~assertSame(0, stream~lineOut('hello'))
+   self~assertSame(0, stream~charOut('world'))
+   self~assertSame(0, stream~charOut(''))
+   self~assertSame(0, stream~charOut())
+   self~assertSame('READY:', stream~description)
+   self~assertSame('hello' || '0D0A'x || 'world', pair[2]~recv(100))
+   do s over pair
+      s~close
+      end
+
+::method test_all_of_a_long_string_is_written
+   -- more than one send can take: charOut goes on until all is written
+   pair = connectedPair(self)
+   stream = .streamsocket~new(pair[1])
+   counting = .peer~new~start('count', pair[2])
+   data = copies('0123456789', 400000)
+   self~assertSame(0, stream~charOut(data))
+   stream~close
+   self~assertSame(data~length, counting~result)
+   pair[2]~close
+
+::method test_a_failed_write
+   -- the peer has gone: NOTREADY, lineOut returns 1 and charOut what is left
+   pair = connectedPair(self)
+   stream = .streamsocket~new(pair[1])
+   pair[2]~close
+   call syssleep 0.2
+   line = copies('x', 100000)
+   raised = .false
+   written = 0
+   call on notready name notWritten
+   do 20 while \raised
+      written = stream~lineOut(line)
+      end
+   self~assertTrue(raised, 'lineOut did not raise NOTREADY')
+   self~assertSame(1, written)
+   self~assertSame('NOTREADY', stream~state)
+   self~assertTrue(stream~description~startsWith('NOTREADY: '), stream~description)
+   raised = .false
+   left = stream~charOut(line)
+   self~assertTrue(raised, 'charOut did not raise NOTREADY')
+   self~assertTrue(left > 0 & left <= line~length, 'charOut returned' left)
+   stream~close
+   return
+notWritten:
+   raised = .true
+   return
+
+::method test_writing_to_a_stream_that_cannot_be_opened
+   -- nobody listens there: lineOut returns 1, charOut the string's length
+   listener = .socket~new()
+   self~assertSame(0, listener~bind(.inetaddress~new('127.0.0.1', 0)))
+   port = listener~getSockName~port
+   listener~close
+   stream = .streamsocket~new('127.0.0.1', port)
+   self~assertSame(1, stream~lineOut('hello'))
+   self~assertSame(5, stream~charOut('hello'))
+   self~assertTrue(stream~open~startsWith('NOTREADY:'), stream~description)
+
+::method test_linein_line_ends
+   -- a line ends with LF or with CRLF; the last one may have no line end
+   pair = connectedPair(self)
+   stream = .streamsocket~new(pair[2])
+   pair[1]~send('one' || '0A'x || 'two' || '0D0A'x || '0A'x || 'four' || '0D0A'x || 'five')
+   pair[1]~close
+   self~assertSame('one', stream~lineIn)
+   self~assertSame('two', stream~lineIn)
+   self~assertSame('', stream~lineIn)
+   self~assertSame('four', stream~lineIn)
+   self~assertSame('READY', stream~state)
+   self~assertSame('five', stream~lineIn)
+   raised = .false
+   call on notready name noLine
+   self~assertSame('', stream~lineIn)
+   self~assertTrue(raised, 'lineIn did not raise NOTREADY at the end')
+   self~assertSame('NOTREADY', stream~state)
+   stream~close
+   return
+noLine:
+   raised = .true
+   return
+
+::method test_charin_at_the_end
+   -- fewer characters than asked for, and the connection ends: charIn
+   -- returns them and raises NOTREADY
+   pair = connectedPair(self)
+   stream = .streamsocket~new(pair[2])
+   pair[1]~send('1234567')
+   self~assertSame('12', stream~charIn(, 2))
+   pair[1]~close
+   raised = .false
+   call on notready name noChars
+   self~assertSame('34567', stream~charIn(, 10))
+   self~assertTrue(raised, 'charIn did not raise NOTREADY at the end')
+   self~assertSame('NOTREADY', stream~state)
+   raised = .false
+   self~assertSame('', stream~charIn)
+   self~assertTrue(raised)
+   stream~close
+   return
+noChars:
+   raised = .true
+   return
+
+::method test_smtp_connect
+   -- the greeting, EHLO with the name of this host, QUIT
+   listener = .socket~new()
+   self~assertSame(0, listener~bind(.inetaddress~new('127.0.0.1', 0)))
+   self~assertSame(0, listener~listen(1))
+   port = listener~getSockName~port
+   serving = .peer~new~start('smtp', listener)
+   mail = .smtp~new
+   name = mail~localhost~name
+   self~assertTrue(name \== '' & name \== '127.0.0.l', 'the local host is "'name'"')
+   self~assertSame(0, mail~connect('127.0.0.1:'port))
+   self~assertSame(0, mail~logoff)
+   lines = serving~result
+   self~assertSame(2, lines~items)
+   self~assertSame('EHLO' name, lines[1])
+   self~assertSame('QUIT', lines[2])
+   listener~close
+
+::method test_smtp_connect_refused
+   -- nobody listens there: connect says so
+   listener = .socket~new()
+   self~assertSame(0, listener~bind(.inetaddress~new('127.0.0.1', 0)))
+   port = listener~getSockName~port
+   listener~close
+   self~assertSame(-1, .smtp~new~connect('127.0.0.1:'port))
+
+
+-- a connected pair of sockets: the client's and the one accepted
+
+::routine connectedPair
+   use strict arg self
+   listener = .socket~new()
+   self~assertSame(0, listener~bind(.inetaddress~new('127.0.0.1', 0)))
+   self~assertSame(0, listener~listen(1))
+   client = .socket~new()
+   self~assertSame(0, client~connect(listener~getSockName))
+   accepted = listener~accept
+   self~assertNotSame(.nil, accepted)
+   listener~close
+   return .array~of(client, accepted)
+
+
+-- the other end, in another activity
+
+::class peer
+
+-- reads to the end of the connection; returns how many bytes came
+::method count
+   use strict arg s
+   n = 0
+   do forever
+      data = s~recv(65536)
+      if data == .nil then leave
+      if data == '' then leave
+      n = n + data~length
+      end
+   return n
+
+-- a mail server that greets, answers EHLO and QUIT, and returns the lines
+-- it was sent
+::method smtp
+   use strict arg listener
+   stream = .streamsocket~new(listener~accept)
+   lines = .array~new
+   stream~lineOut('220 test.invalid ESMTP')
+   lines~append(stream~lineIn)
+   stream~lineOut('250-test.invalid')
+   stream~lineOut('250 SIZE 1000000')
+   lines~append(stream~lineIn)
+   stream~lineOut('221 bye')
+   stream~close
+   return lines
+
+
+::options all syntax

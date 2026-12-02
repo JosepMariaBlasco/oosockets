@@ -1,0 +1,46 @@
+name: RxSock classes
+
+# ooRexx's socket.cls, streamsocket.cls and smtp.cls with the fixes of
+# rxsock/main, and their test groups (rxsock/test), on each system.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - rxsock/**
+      - .github/workflows/rxsock.yml
+
+jobs:
+  test:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            build: ubuntu2404.x86_64
+          - os: macos-15
+            build: macos.arm64.x86_64
+          - os: windows-2022
+            build: windows.x86_64
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install ooRexx
+        uses: ./.github/actions/oorexx
+        with:
+          build: ${{ matrix.build }}
+      - name: ooRexxUnit
+        run: scripts/get-oorexxunit.sh
+      - name: Test
+        timeout-minutes: 10
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then
+            export REXX_PATH="$(cygpath -w "$PWD/tests/framework")"
+          else
+            export REXX_PATH="$PWD/tests/framework"
+          fi
+          rexx rxsock/run.rex
