@@ -353,7 +353,8 @@ return testResult
    call syssleep 0.5
    self~assertSame(0, pair[1]~close)
    got = receiving~result
-   self~assertTrue(got == .nil | got == '', 'recv returned' got)
+   -- .nil (the recv failed) or '' (it ended), as the system has it
+   if got \== .nil then self~assertSame('', got)
    pair[2]~close
 
 
