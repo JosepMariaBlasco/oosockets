@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="357" height="69">
+         <defs>
+            <style type="text/css">
+               @namespace "http://www.w3.org/2000/svg";
+               .line                 {fill: none; stroke: #1F1F1F;}
+               .bold-line            {stroke: #0A0A0A; shape-rendering: crispEdges; stroke-width:
+               2; }
+               .thin-line            {stroke: #0F0F0F; shape-rendering: crispEdges}
+               .filled               {fill: #1F1F1F; stroke: none;}
+               text.terminal         {font-family: Verdana, Sans-serif;
+               font-size: 12px;
+               fill: #0A0A0A;
+               font-weight: bold;
+               }
+               text.nonterminal      {font-family: Verdana, Sans-serif; font-style: italic;
+               font-size: 12px;
+               fill: #0D0D0D;
+               }
+               text.regexp           {font-family: Verdana, Sans-serif;
+               font-size: 12px;
+               fill: #0F0F0F;
+               }
+               rect, circle, polygon {fill: #1F1F1F; stroke: #1F1F1F;}
+               rect.terminal         {fill: #CCCCCC; stroke: #1F1F1F;}
+               rect.nonterminal      {fill: #E3E3E3; stroke: #1F1F1F;}
+               rect.text             {fill: none; stroke: none;}
+               polygon.regexp        {fill: #EFEFEF; stroke: #1F1F1F;}
+
+            </style>
+         </defs>
+         <polygon points="9 17 1 13 1 21"/>
+         <polygon points="17 17 9 13 9 21"/>
+         <rect x="31" y="3" width="124" height="32" rx="10"/>
+         <rect x="29" y="1" width="124" height="32" class="terminal" rx="10"/>
+         <text class="terminal" x="39" y="21">keepAliveCount</text>
+         <rect x="195" y="35" width="30" height="32" rx="10"/>
+         <rect x="193" y="33" width="30" height="32" class="terminal" rx="10"/>
+         <text class="terminal" x="203" y="53">=</text>
+         <a xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#probes" xlink:title="probes">
+            <rect x="245" y="35" width="64" height="32"/>
+            <rect x="243" y="33" width="64" height="32" class="nonterminal"/>
+            <text class="nonterminal" x="253" y="53">probes</text></a>
+         <polygon points="347 17 355 13 355 21"/>
+         <polygon points="347 17 339 13 339 21"/>
+         <path class="line" d="M17 17 h2 M19 17 h10 M153 17 h10 M163 17 h20 M183 17 h154
+            M163 17 q10 0 10 10 v12 q0 10 10 10 M183 49 h10 M223 49 h10 M233 49 h10 M307 49 h10
+            M317 49 q10 0 10 -10 v-12 q0 -10 10 -10 M337 17 h3"/>
+</svg>

@@ -85,6 +85,71 @@ return testResult
     p~close
   end
 
+-- The time between two probes without an answer, and how many of them end
+-- the connection: where the system can set them for one socket, they read
+-- back; where it cannot, SYNTAX 48.900 with ENOPROTOOPT.
+::method test_keepAliveInterval_and_keepAliveCount
+  p = .Pair~new
+  do
+    s = p~mine
+    self~assertSame(.nil, s~keepAliveInterval)
+    self~assertSame(.nil, s~keepAliveCount)
+    do pair over .array~of(.array~of("keepAliveInterval", 10), .array~of("keepAliveCount", 5))
+      c = .nil
+      do
+        s~sendWith(pair[1]"=", .array~of(pair[2]))
+      catch c = syntax
+      end
+      if c == .nil then self~assertSame(pair[2], s~send(pair[1]))
+      else do
+        say "  ("pair[1] "cannot be set on this system:" c~additional[1]")"
+        self~assertSame(48.900, c~code)
+        self~assertSame("ENOPROTOOPT", c~additional[2])
+        self~assertSame(.nil, s~send(pair[1]))
+        self~assertSame("READY", s~state, "the stream is as good as it was")
+      end
+    end
+    self~assertSame(.false, s~keepAlive, "neither turns the probes on")
+    s~keepAlive = .true
+    self~assertSame(.true, s~keepAlive)
+    s~lineOut("still works")
+    p~theirs~readTimeout = 10
+    self~assertSame("still works", p~theirs~lineIn)
+  finally
+    p~close
+  end
+
+::method test_bad_keepAliveInterval_and_keepAliveCount
+  p = .Pair~new
+  do
+    do name over .array~of("keepAliveInterval", "keepAliveCount")
+      do value over .array~of(0, -1, 1.5, "often", .nil, .array~new)
+        c = .nil
+        do
+          p~mine~sendWith(name"=", .array~of(value))
+        catch c = syntax
+        end
+        if c == .nil then self~fail(name "=" value~string "was taken")
+        self~assertSame(88.900, c~code, name value~string)
+      end
+      self~assertSame(.nil, p~mine~send(name))
+    end
+    -- on a closed socket: 48.900
+    p~mine~close
+    do name over .array~of("keepAliveInterval", "keepAliveCount")
+      c = .nil
+      do
+        p~mine~sendWith(name"=", .array~of(5))
+      catch c = syntax
+      end
+      if c == .nil then self~fail(name "= on a closed socket raised nothing")
+      self~assertSame(48.900, c~code, name)
+      self~assertTrue(c~additional[1]~startsWith("Socket error: socket is closed (127.0.0.1, port"), c~additional[1])
+    end
+  finally
+    p~close
+  end
+
 /* ---- linger ------------------------------------------------------------- */
 
 ::method test_linger

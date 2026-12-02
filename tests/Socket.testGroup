@@ -878,6 +878,38 @@ noLine:
     peer~close
   end
 
+-- A value that is not allowed is SYNTAX 88.900; on a closed socket,
+-- setting it is NOTREADY, as a write, and reading it .false.
+::method test_noDelay_bad_value_and_closed_socket
+  peer = .Peer~new
+  s = .nil
+  do
+    msg = peer~start("acceptAndClose")
+    s = oo:Socket~new("127.0.0.1", peer~port)
+    msg~result
+    c = .nil
+    do
+      s~noDelay = "fast"
+    catch c = syntax
+    end
+    if c == .nil then self~fail("noDelay = 'fast' was taken")
+    self~assertSame(88.900, c~code)
+    s~noDelay = .true
+    s~close
+    self~assertFalse(s~noDelay)
+    c = .nil
+    do
+      s~noDelay = .true
+    catch c = notready
+    end
+    if c == .nil then self~fail("noDelay= on a closed socket raised nothing")
+    self~assertSame(s, c~additional)
+    self~assertSame("ERROR", s~state)
+  finally
+    if s \== .nil then s~close
+    peer~close
+  end
+
 /* ---- IPv6 (where the machine has it) ------------------------------------ */
 
 ::method test_ipv6_loopback

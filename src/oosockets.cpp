@@ -4612,6 +4612,47 @@ RexxMethod3(RexxArrayObject, socket_keepalive, CSELF, cself, int, value, int, id
     return statusResult(context, "OK", context->WholeNumber(flag ? 1 : 0));
 }
 
+// nKeepOption(which, value): keep-alive's other two numbers. which "I":
+// the seconds between two probes that get no answer (TCP_KEEPINTVL); "C":
+// how many probes without an answer end the connection (TCP_KEEPCNT).
+// "OK", or the error (ENOPROTOOPT where the system has no such option for
+// one socket: OpenBSD, Windows before Windows 10).
+RexxMethod3(RexxArrayObject, socket_keep_option, CSELF, cself, CSTRING, which, int, value)
+{
+    Sock *s = (Sock *)cself;
+    if (s == nullptr || s->fd == BAD_SOCKET)
+    {
+        return closedResult(context);
+    }
+    bool interval = which[0] == 'I' || which[0] == 'i';
+    int option = -1;
+    if (interval)
+    {
+#ifdef TCP_KEEPINTVL
+        option = TCP_KEEPINTVL;
+#endif
+    }
+    else
+    {
+#ifdef TCP_KEEPCNT
+        option = TCP_KEEPCNT;
+#endif
+    }
+    if (option == -1)
+    {
+#ifdef _WIN32
+        return errorResult(context, WSAENOPROTOOPT);
+#else
+        return errorResult(context, ENOPROTOOPT);
+#endif
+    }
+    if (setsockopt(s->fd, IPPROTO_TCP, option, (const char *)&value, sizeof(value)) != 0)
+    {
+        return errorResult(context, lastError());
+    }
+    return statusResult(context, "OK");
+}
+
 // nLingerWait(timeout) (Socket~close with linger set, after nShutdown):
 // waits until the peer has closed its end too, which it does after it has
 // read everything; what it still sends is read and dropped. "OK" (the end
@@ -8584,6 +8625,7 @@ static RexxMethodEntry oosockets_methods[] =
     REXX_METHOD(socket_shutdown, socket_shutdown),
     REXX_METHOD(socket_nodelay,  socket_nodelay),
     REXX_METHOD(socket_keepalive, socket_keepalive),
+    REXX_METHOD(socket_keep_option, socket_keep_option),
     REXX_METHOD(socket_linger_wait, socket_linger_wait),
     REXX_METHOD(socket_abort,    socket_abort),
     REXX_METHOD(sock_buffer_size, sock_buffer_size),

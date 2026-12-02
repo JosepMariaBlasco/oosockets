@@ -636,6 +636,10 @@ s = oo:Socket~new("localhost", 8888)    -- oosockets.cls's Socket
 <indexterm><primary>Socket class</primary>
 <secondary>keepAlive attribute</secondary></indexterm>
 <indexterm><primary>Socket class</primary>
+<secondary>keepAliveCount attribute</secondary></indexterm>
+<indexterm><primary>Socket class</primary>
+<secondary>keepAliveInterval attribute</secondary></indexterm>
+<indexterm><primary>Socket class</primary>
 <secondary>lineEnd attribute</secondary></indexterm>
 <indexterm><primary>Socket class</primary>
 <secondary>lineIn method</secondary></indexterm>
@@ -712,12 +716,16 @@ pieces can ask for them to be kept and sent together, with
 <methodname>bufferOutput</methodname>.</para>
 
 <para>The options of TCP that programs use are attributes:
-<methodname>noDelay</methodname>, <methodname>keepAlive</methodname>,
+<methodname>noDelay</methodname>, <methodname>keepAlive</methodname> (with
+<methodname>keepAliveInterval</methodname> and
+<methodname>keepAliveCount</methodname>),
 <methodname>linger</methodname>, <methodname>receiveBufferSize</methodname>
 and <methodname>sendBufferSize</methodname>.  Setting one to a value that
 is not allowed raises a <literal>SYNTAX</literal> condition with code
-<literal>88.900</literal>; if the system refuses it, or the socket is
-closed, <methodname>keepAlive</methodname> and the two sizes raise a
+<literal>88.900</literal>.  If the system refuses the value, or the socket
+is closed, <methodname>noDelay</methodname> raises
+<literal>NOTREADY</literal>, as a write does, and the keep-alive
+attributes and the two sizes raise a
 <literal>SYNTAX</literal> condition with code
 <literal>48.900</literal> (see <xref linkend="socketsErrors"
 xrefstyle="select:title"/>), and the state of the stream does not
@@ -763,6 +771,8 @@ methods it inherits read and write lines with
    <member><xref linkend="mthSocketDescription" xrefstyle="select:title"/></member>
    <member><xref linkend="mthSocketFlush" xrefstyle="select:title"/></member>
    <member><xref linkend="mthSocketKeepAlive" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthSocketKeepAliveCount" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthSocketKeepAliveInterval" xrefstyle="select:title"/></member>
    <member><xref linkend="mthSocketLineEnd" xrefstyle="select:title"/></member>
    <member><xref linkend="mthSocketLineIn" xrefstyle="select:title"/></member>
    <member><xref linkend="mthSocketLineOut" xrefstyle="select:title"/></member>
@@ -1070,7 +1080,8 @@ seconds.  A probe that gets no answer is repeated, as often and as far
 apart as the system is set up to (on Linux, nine probes 75 seconds apart
 unless the administrator changed it), before the connection is given
 up: the seconds set here are the time to the first probe, not to the
-failure.</para>
+failure.  The <methodname>keepAliveInterval</methodname> and
+<methodname>keepAliveCount</methodname> attributes set the rest.</para>
 
 <para>Where the system cannot set the seconds for one socket (OpenBSD), a
 number raises a <literal>SYNTAX</literal> condition with code
@@ -1084,6 +1095,73 @@ set, stay set on that socket: after <literal>.false</literal>,
 s = .Socket~new("server.example.com", 7000)
 s~keepAlive = 60      -- probe the peer after 60 seconds of silence
 </programlisting>
+</section>
+
+
+<!-- keepAliveCount attribute -->
+<section id="mthSocketKeepAliveCount"><title>&added53; keepAliveCount (Attribute)</title>
+<indexterm><primary>keepAliveCount attribute</primary>
+<secondary>of Socket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/socket_keepAliveCount.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<variablelist>
+  <varlistentry><term><emphasis role="bold">keepAliveCount get:</emphasis></term>
+  <listitem><para>Returns the number that was set on this socket, or
+  <literal>.nil</literal> (the default) while it is the
+  system&apos;s own.</para></listitem></varlistentry>
+  <varlistentry><term><emphasis role="bold">keepAliveCount set:</emphasis></term>
+  <listitem><para>Sets how many keep-alive probes without an answer end the
+  connection: a whole number, 1 or more.</para></listitem></varlistentry>
+</variablelist>
+
+<para>It counts once <methodname>keepAlive</methodname> has turned the
+probes on, and does not turn them on itself.  Where the system cannot set
+it for one socket (OpenBSD, Windows before Windows 10), setting it raises a
+<literal>SYNTAX</literal> condition with code <literal>48.900</literal>
+(<literal>ENOPROTOOPT</literal>).</para>
+
+<para><emphasis role="bold">Example:</emphasis></para>
+<programlisting language="rexx">
+s~keepAlive = 60              -- the first probe after 60 seconds of silence,
+s~keepAliveInterval = 10      -- the next ones 10 seconds apart,
+s~keepAliveCount = 5          -- and after 5 without an answer the connection ends:
+                              -- a peer that is gone is noticed after 110 seconds
+</programlisting>
+</section>
+
+
+<!-- keepAliveInterval attribute -->
+<section id="mthSocketKeepAliveInterval"><title>&added53; keepAliveInterval (Attribute)</title>
+<indexterm><primary>keepAliveInterval attribute</primary>
+<secondary>of Socket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/socket_keepAliveInterval.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<variablelist>
+  <varlistentry><term><emphasis role="bold">keepAliveInterval get:</emphasis></term>
+  <listitem><para>Returns the seconds that were set on this socket, or
+  <literal>.nil</literal> (the default) while they are the
+  system&apos;s own.</para></listitem></varlistentry>
+  <varlistentry><term><emphasis role="bold">keepAliveInterval set:</emphasis></term>
+  <listitem><para>Sets the seconds between two keep-alive probes that get
+  no answer: a whole number, 1 or more.</para></listitem></varlistentry>
+</variablelist>
+
+<para>As <link linkend="mthSocketKeepAliveCount">keepAliveCount</link>,
+where there is an example: it counts once
+<methodname>keepAlive</methodname> has turned the probes on, and where the
+system cannot set it for one socket, setting it raises a
+<literal>SYNTAX</literal> condition with code
+<literal>48.900</literal>.</para>
 </section>
 
 
@@ -1358,6 +1436,12 @@ up.</para>
   <listitem><para>Sets the TCP option <literal>TCP_NODELAY</literal> to
   <literal>.true</literal> or <literal>.false</literal>.</para></listitem></varlistentry>
 </variablelist>
+
+<para>Any other value raises a <literal>SYNTAX</literal> condition with
+code <literal>88.900</literal>.  If the socket is closed, or the system
+refuses the option, setting it raises <literal>NOTREADY</literal>, as a
+write to the socket would; reading it then returns
+<literal>.false</literal>.</para>
 </section>
 
 

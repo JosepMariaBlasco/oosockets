@@ -81,6 +81,12 @@ socket_flush
 socket_keepAlive
          ::= 'keepAlive' ( '=' ( '.true' | '.false' | seconds ) )?
 
+socket_keepAliveCount
+         ::= 'keepAliveCount' ( '=' probes )?
+
+socket_keepAliveInterval
+         ::= 'keepAliveInterval' ( '=' seconds )?
+
 socket_lineEnd
          ::= 'lineEnd' ( '=' string )?
 

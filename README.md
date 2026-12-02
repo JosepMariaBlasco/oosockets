@@ -83,7 +83,9 @@ client~close; srv~close
 - TCP's everyday options are attributes: `s~keepAlive = .true` (or the
   seconds of silence before the first probe: a peer that has gone without
   closing then ends a waiting read with NOTREADY, `ERROR:ETIMEDOUT timed
-  out`), `s~linger = 5` (`close` waits, at most that long, until the peer
+  out`; `keepAliveInterval` and `keepAliveCount` say how far apart and how
+  often a probe without an answer is repeated before that: 2, 1 and 3 ended
+  the read after 5.07 s, Linux), `s~linger = 5` (`close` waits, at most that long, until the peer
   has read everything and closed its end, and says whether it did: a wait
   of ooSockets' own, the same on every system, not SO_LINGER's:
   `probes/linger/README.md`), `receiveBufferSize` and `sendBufferSize`
