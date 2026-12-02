@@ -180,9 +180,6 @@ tlsOptions_new
 tlsOptions_certificate
          ::= 'certificate(' file ( ',' password )? ')'
 
-tlsOptions_identity
-         ::= 'identity'
-
 tlsOptions_minVersion
          ::= 'minVersion' ( '=' ( '"1.2"' | '"1.3"' ) )?
 

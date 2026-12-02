@@ -197,6 +197,37 @@ return testResult
     srv~close
   end
 
+-- A client that answers the cookie and then says nothing more: accept
+-- returns it, and its handshake does not end.
+::method test_a_handshake_that_never_ends_is_a_tls_error
+  srv = newServer()
+  relay = .Relay~new(srv~localPort, 2)       -- the two ClientHellos, no more
+  c = .nil
+  do
+    forwarding = relay~start("run")
+    client = .Client~new~start("connectOnly", relay~port, trustCA(), 4)
+    c = srv~accept
+    c~receiveTimeout = 0.5
+    co = .nil
+    do
+      c~send("too early")
+    catch co = syntax
+    end
+    if co == .nil then self~fail("expected send to fail: the handshake cannot end")
+    self~assertSame(48.900, co~code)
+    self~assertTrue(co~additional[1]~startsWith("TLS error: handshake failed: timed out ("), co~additional[1])
+    self~assertSame("ETIMEDOUT", co~additional[2])
+    self~assertSame(5, co~additional~items)
+    self~assertSame("TLS", co~additional[5])
+    relay~close
+    forwarding~result
+    self~assertTrue(client~result~startsWith("TLS error: "), client~result)
+  finally
+    if c \== .nil then c~close
+    relay~close
+    srv~close
+  end
+
 /* ---- the peer goes away ------------------------------------------------- */
 
 ::method test_the_server_closes
@@ -209,6 +240,21 @@ return testResult
     self~assertSame("closed", msg~result)
     self~expectSyntax(.array~of(48.900, "TLS error: the peer closed the connection (localhost, port" srv~localPort")"))
     s~receive
+  finally
+    if s \== .nil then s~close
+    srv~close
+  end
+
+::method test_close_returns_ready
+  srv = newServer()
+  s = .nil
+  do
+    msg = .Server~new~start("acceptAndClose", srv)
+    s = .DTLSSocket~new("localhost", srv~localPort, trustCA(), 10)
+    self~assertSame("closed", msg~result)
+    self~assertSame("READY:", s~close)
+    self~assertSame("READY:", s~close)        -- closing twice is harmless
+    self~assertSame("READY:", srv~close)
   finally
     if s \== .nil then s~close
     srv~close
@@ -427,9 +473,9 @@ return testResult
     s~close
   end
 ::method connectOnly
-  use arg port, options = (trustCA())
+  use arg port, options = (trustCA()), timeout = 10
   do
-    s = .DTLSSocket~new("localhost", port, options, 10)
+    s = .DTLSSocket~new("localhost", port, options, timeout)
   catch c = syntax
     return c~additional[1]
   end
@@ -485,6 +531,39 @@ return testResult
   finally
     c~close
   end
+
+-- Passes datagrams between a client and the server on 127.0.0.1, port
+-- serverPort, but only the client's first `limit`; what comes after them is
+-- dropped, both ways.
+::class Relay
+::method init
+  expose front back serverPort limit
+  use arg serverPort, limit
+  front = .UDPSocket~new(0, "127.0.0.1")
+  back = .UDPSocket~new(0, "127.0.0.1")
+  front~receiveTimeout = 0.05
+  back~receiveTimeout = 0.05
+::method port unguarded
+  expose front
+  return front~localPort
+::method close unguarded
+  expose front back
+  front~close; back~close
+::method run unguarded
+  expose front back serverPort limit
+  passed = 0; client = .nil
+  do forever
+    d = front~receive
+    if d \== .nil then do
+      client = d
+      passed += 1
+      if passed <= limit then back~send(d~data, "127.0.0.1", serverPort)
+    end
+    d = back~receive
+    if d \== .nil, passed <= limit, client \== .nil then front~send(d~data, client~address, client~port)
+  catch syntax                               -- closed
+  end
+  return passed
 
 ::class Waiter
 -- Accepts (answering handshakes) for some seconds; then closes.

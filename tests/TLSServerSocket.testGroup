@@ -199,6 +199,18 @@ return testResult
   self~assertSame(88.900, c~code)
   self~assertTrue(c~additional[1]~pos("certificate") > 0, c~additional[1])
 
+-- The certificate's file and password are for the package only: a program
+-- that is given a TLSOptions cannot read the password out of it.
+::method test_the_certificates_password_is_not_public
+  options = .TLSOptions~new~certificate(certFile("keytool.p12"), "123456")
+  c = .nil
+  do
+    got = options~identity
+  catch c = syntax
+  end
+  if c == .nil then self~fail("TLSOptions~identity returned" got~makeString("L", " "))
+  self~assertSame(97.3, c~code)
+
 ::method test_options_must_be_TLSOptions
   c = newFails("server.pem")
   self~assertSame(88.900, c~code)

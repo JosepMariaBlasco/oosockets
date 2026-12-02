@@ -588,7 +588,7 @@ s = oo:Socket~new("localhost", 8888)    -- oosockets.cls's Socket
 <!-- ================================================================== -->
 <!--  Socket Class                                                    -->
 <!-- ================================================================== -->
-<section id="clsSocket"><title>&added52; Socket Class</title>
+<section id="clsSocket"><title>&added53; Socket Class</title>
 <indexterm><primary>Socket class</primary></indexterm>
 <indexterm><primary>Socket class</primary>
 <secondary>bufferOutput attribute</secondary></indexterm>
@@ -740,7 +740,7 @@ methods it inherits read and write lines with
 
 
 <!-- bufferOutput attribute -->
-<section id="mthSocketBufferOutput"><title>&added52; bufferOutput (Attribute)</title>
+<section id="mthSocketBufferOutput"><title>&added53; bufferOutput (Attribute)</title>
 <indexterm><primary>bufferOutput attribute</primary>
 <secondary>of Socket class</secondary></indexterm>
 
@@ -778,7 +778,7 @@ was kept cannot be sent, the method that sends it raises
 
 
 <!-- charIn method -->
-<section id="mthSocketCharIn"><title>&added52; charIn</title>
+<section id="mthSocketCharIn"><title>&added53; charIn</title>
 <indexterm><primary>charIn method</primary>
 <secondary>of Socket class</secondary></indexterm>
 
@@ -808,7 +808,7 @@ which returns what has arrived without waiting for more.</para>
 
 
 <!-- charOut method -->
-<section id="mthSocketCharOut"><title>&added52; charOut</title>
+<section id="mthSocketCharOut"><title>&added53; charOut</title>
 <indexterm><primary>charOut method</primary>
 <secondary>of Socket class</secondary></indexterm>
 
@@ -836,7 +836,7 @@ otherwise, the number of bytes not written, and
 
 
 <!-- chars method -->
-<section id="mthSocketChars"><title>&added52; chars</title>
+<section id="mthSocketChars"><title>&added53; chars</title>
 <indexterm><primary>chars method</primary>
 <secondary>of Socket class</secondary></indexterm>
 
@@ -857,7 +857,7 @@ number.</para>
 
 
 <!-- cipher method -->
-<section id="mthSocketCipher"><title>&added52; cipher</title>
+<section id="mthSocketCipher"><title>&added53; cipher</title>
 <indexterm><primary>cipher method</primary>
 <secondary>of Socket class</secondary></indexterm>
 
@@ -876,7 +876,7 @@ Schannel&apos;s <literal>TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384</literal>.</para>
 
 
 <!-- close method -->
-<section id="mthSocketClose"><title>&added52; close</title>
+<section id="mthSocketClose"><title>&added53; close</title>
 <indexterm><primary>close method</primary>
 <secondary>of Socket class</secondary></indexterm>
 
@@ -899,7 +899,7 @@ or the description of the failure.</para>
 
 
 <!-- description method -->
-<section id="mthSocketDescription"><title>&added52; description</title>
+<section id="mthSocketDescription"><title>&added53; description</title>
 <indexterm><primary>description method</primary>
 <secondary>of Socket class</secondary></indexterm>
 
@@ -919,7 +919,7 @@ stream: <literal>READY:</literal>, <literal>NOTREADY:EOF</literal>,
 
 
 <!-- flush method -->
-<section id="mthSocketFlush"><title>&added52; flush</title>
+<section id="mthSocketFlush"><title>&added53; flush</title>
 <indexterm><primary>flush method</primary>
 <secondary>of Socket class</secondary></indexterm>
 
@@ -938,7 +938,7 @@ or the description of the failure.</para>
 
 
 <!-- lineEnd attribute -->
-<section id="mthSocketLineEnd"><title>&added52; lineEnd (Attribute)</title>
+<section id="mthSocketLineEnd"><title>&added53; lineEnd (Attribute)</title>
 <indexterm><primary>lineEnd attribute</primary>
 <secondary>of Socket class</secondary></indexterm>
 
@@ -962,7 +962,7 @@ or the description of the failure.</para>
 
 
 <!-- lineIn method -->
-<section id="mthSocketLineIn"><title>&added52; lineIn</title>
+<section id="mthSocketLineIn"><title>&added53; lineIn</title>
 <indexterm><primary>lineIn method</primary>
 <secondary>of Socket class</secondary></indexterm>
 
@@ -992,7 +992,7 @@ end; an empty string with <literal>NOTREADY</literal>.</para>
 
 
 <!-- lineOut method -->
-<section id="mthSocketLineOut"><title>&added52; lineOut</title>
+<section id="mthSocketLineOut"><title>&added53; lineOut</title>
 <indexterm><primary>lineOut method</primary>
 <secondary>of Socket class</secondary></indexterm>
 
@@ -1020,7 +1020,7 @@ raised.</para>
 
 
 <!-- lines method -->
-<section id="mthSocketLines"><title>&added52; lines</title>
+<section id="mthSocketLines"><title>&added53; lines</title>
 <indexterm><primary>lines method</primary>
 <secondary>of Socket class</secondary></indexterm>
 
@@ -1042,7 +1042,7 @@ argument is accepted, as for streams, and has no effect.</para>
 
 
 <!-- localAddress method -->
-<section id="mthSocketLocalAddress"><title>&added52; localAddress</title>
+<section id="mthSocketLocalAddress"><title>&added53; localAddress</title>
 <indexterm><primary>localAddress method</primary>
 <secondary>of Socket class</secondary></indexterm>
 
@@ -1058,7 +1058,7 @@ string if the socket is closed.</para>
 
 
 <!-- localPort method -->
-<section id="mthSocketLocalPort"><title>&added52; localPort</title>
+<section id="mthSocketLocalPort"><title>&added53; localPort</title>
 <indexterm><primary>localPort method</primary>
 <secondary>of Socket class</secondary></indexterm>
 
@@ -1074,7 +1074,7 @@ string if the socket is closed.</para>
 
 
 <!-- new method -->
-<section id="mthSocketNew"><title>&added52; new (Class Method)</title>
+<section id="mthSocketNew"><title>&added53; new (Class Method)</title>
 <indexterm><primary>new method</primary>
 <secondary>of Socket class</secondary></indexterm>
 
@@ -1111,7 +1111,7 @@ none does, a <literal>SYNTAX</literal> condition is raised
 
 
 <!-- noDelay attribute -->
-<section id="mthSocketNoDelay"><title>&added52; noDelay (Attribute)</title>
+<section id="mthSocketNoDelay"><title>&added53; noDelay (Attribute)</title>
 <indexterm><primary>noDelay attribute</primary>
 <secondary>of Socket class</secondary></indexterm>
 
@@ -1135,7 +1135,7 @@ none does, a <literal>SYNTAX</literal> condition is raised
 
 
 <!-- protocol method -->
-<section id="mthSocketProtocol"><title>&added52; protocol</title>
+<section id="mthSocketProtocol"><title>&added53; protocol</title>
 <indexterm><primary>protocol method</primary>
 <secondary>of Socket class</secondary></indexterm>
 
@@ -1152,7 +1152,7 @@ before.</para>
 
 
 <!-- read method -->
-<section id="mthSocketRead"><title>&added52; read</title>
+<section id="mthSocketRead"><title>&added53; read</title>
 <indexterm><primary>read method</primary>
 <secondary>of Socket class</secondary></indexterm>
 
@@ -1181,7 +1181,7 @@ say how long their messages are.</para>
 
 
 <!-- readTimeout attribute -->
-<section id="mthSocketReadTimeout"><title>&added52; readTimeout (Attribute)</title>
+<section id="mthSocketReadTimeout"><title>&added53; readTimeout (Attribute)</title>
 <indexterm><primary>readTimeout attribute</primary>
 <secondary>of Socket class</secondary></indexterm>
 
@@ -1203,7 +1203,9 @@ say how long their messages are.</para>
 
 <para>A read that waits longer raises <literal>NOTREADY</literal>, and
 <methodname>description</methodname> returns
-<literal>NOTREADY:TIMEOUT</literal>.  The socket can still be used.  The
+<literal>NOTREADY:TIMEOUT</literal>.  With a timeout of
+<literal>0</literal> a read does not wait at all: it returns what has
+arrived, or raises <literal>NOTREADY</literal> in the same way.  The socket can still be used.  The
 timeout also limits the handshakes of <methodname>startTLS</methodname>
 and <methodname>startTLSServer</methodname>, and that of a socket accepted
 by a <classname>TLSServerSocket</classname>.</para>
@@ -1211,7 +1213,7 @@ by a <classname>TLSServerSocket</classname>.</para>
 
 
 <!-- remoteAddress method -->
-<section id="mthSocketRemoteAddress"><title>&added52; remoteAddress</title>
+<section id="mthSocketRemoteAddress"><title>&added53; remoteAddress</title>
 <indexterm><primary>remoteAddress method</primary>
 <secondary>of Socket class</secondary></indexterm>
 
@@ -1227,7 +1229,7 @@ closed.</para>
 
 
 <!-- remotePort method -->
-<section id="mthSocketRemotePort"><title>&added52; remotePort</title>
+<section id="mthSocketRemotePort"><title>&added53; remotePort</title>
 <indexterm><primary>remotePort method</primary>
 <secondary>of Socket class</secondary></indexterm>
 
@@ -1243,7 +1245,7 @@ is closed.</para>
 
 
 <!-- resolve method -->
-<section id="mthSocketResolve"><title>&added52; resolve (Class Method)</title>
+<section id="mthSocketResolve"><title>&added53; resolve (Class Method)</title>
 <indexterm><primary>resolve method</primary>
 <secondary>of Socket class</secondary></indexterm>
 
@@ -1276,7 +1278,7 @@ say .Socket~resolve("localhost")~toString(, " ")   -- e.g. ::1 127.0.0.1
 
 
 <!-- say method -->
-<section id="mthSocketSay"><title>&added52; say</title>
+<section id="mthSocketSay"><title>&added53; say</title>
 <indexterm><primary>say method</primary>
 <secondary>of Socket class</secondary></indexterm>
 
@@ -1298,7 +1300,7 @@ only.</para>
 
 
 <!-- secure method -->
-<section id="mthSocketSecure"><title>&added52; secure</title>
+<section id="mthSocketSecure"><title>&added53; secure</title>
 <indexterm><primary>secure method</primary>
 <secondary>of Socket class</secondary></indexterm>
 
@@ -1317,7 +1319,7 @@ before.</para>
 
 
 <!-- shutdownOutput method -->
-<section id="mthSocketShutdownOutput"><title>&added52; shutdownOutput</title>
+<section id="mthSocketShutdownOutput"><title>&added53; shutdownOutput</title>
 <indexterm><primary>shutdownOutput method</primary>
 <secondary>of Socket class</secondary></indexterm>
 
@@ -1337,7 +1339,7 @@ stream.  This end can still read what the peer sends.</para>
 
 
 <!-- startTLS method -->
-<section id="mthSocketStartTLS"><title>&added52; startTLS</title>
+<section id="mthSocketStartTLS"><title>&added53; startTLS</title>
 <indexterm><primary>startTLS method</primary>
 <secondary>of Socket class</secondary></indexterm>
 
@@ -1388,7 +1390,7 @@ s~startTLS
 
 
 <!-- startTLSServer method -->
-<section id="mthSocketStartTLSServer"><title>&added52; startTLSServer</title>
+<section id="mthSocketStartTLSServer"><title>&added53; startTLSServer</title>
 <indexterm><primary>startTLSServer method</primary>
 <secondary>of Socket class</secondary></indexterm>
 
@@ -1419,7 +1421,7 @@ bytes that arrived in clear and were not read are refused.</para>
 
 
 <!-- state method -->
-<section id="mthSocketState"><title>&added52; state</title>
+<section id="mthSocketState"><title>&added53; state</title>
 <indexterm><primary>state method</primary>
 <secondary>of Socket class</secondary></indexterm>
 
@@ -1437,7 +1439,7 @@ bytes that arrived in clear and were not read are refused.</para>
 
 
 <!-- string method -->
-<section id="mthSocketString"><title>&added52; string</title>
+<section id="mthSocketString"><title>&added53; string</title>
 <indexterm><primary>string method</primary>
 <secondary>of Socket class</secondary></indexterm>
 
@@ -1454,7 +1456,7 @@ bytes that arrived in clear and were not read are refused.</para>
 
 
 <!-- writeTimeout attribute -->
-<section id="mthSocketWriteTimeout"><title>&added52; writeTimeout (Attribute)</title>
+<section id="mthSocketWriteTimeout"><title>&added53; writeTimeout (Attribute)</title>
 <indexterm><primary>writeTimeout attribute</primary>
 <secondary>of Socket class</secondary></indexterm>
 
@@ -1486,7 +1488,7 @@ its data may have been sent.</para>
 <!-- ================================================================== -->
 <!--  ServerSocket Class                                              -->
 <!-- ================================================================== -->
-<section id="clsServerSocket"><title>&added52; ServerSocket Class</title>
+<section id="clsServerSocket"><title>&added53; ServerSocket Class</title>
 <indexterm><primary>ServerSocket class</primary></indexterm>
 <indexterm><primary>ServerSocket class</primary>
 <secondary>accept method</secondary></indexterm>
@@ -1533,7 +1535,7 @@ clients.</para>
 
 
 <!-- accept method -->
-<section id="mthServerSocketAccept"><title>&added52; accept</title>
+<section id="mthServerSocketAccept"><title>&added53; accept</title>
 <indexterm><primary>accept method</primary>
 <secondary>of ServerSocket class</secondary></indexterm>
 
@@ -1554,7 +1556,7 @@ expired.</para>
 
 
 <!-- acceptTimeout attribute -->
-<section id="mthServerSocketAcceptTimeout"><title>&added52; acceptTimeout (Attribute)</title>
+<section id="mthServerSocketAcceptTimeout"><title>&added53; acceptTimeout (Attribute)</title>
 <indexterm><primary>acceptTimeout attribute</primary>
 <secondary>of ServerSocket class</secondary></indexterm>
 
@@ -1577,7 +1579,7 @@ expired.</para>
 
 
 <!-- close method -->
-<section id="mthServerSocketClose"><title>&added52; close</title>
+<section id="mthServerSocketClose"><title>&added53; close</title>
 <indexterm><primary>close method</primary>
 <secondary>of ServerSocket class</secondary></indexterm>
 
@@ -1595,7 +1597,7 @@ affected.</para>
 
 
 <!-- localAddress method -->
-<section id="mthServerSocketLocalAddress"><title>&added52; localAddress</title>
+<section id="mthServerSocketLocalAddress"><title>&added53; localAddress</title>
 <indexterm><primary>localAddress method</primary>
 <secondary>of ServerSocket class</secondary></indexterm>
 
@@ -1611,7 +1613,7 @@ affected.</para>
 
 
 <!-- localPort method -->
-<section id="mthServerSocketLocalPort"><title>&added52; localPort</title>
+<section id="mthServerSocketLocalPort"><title>&added53; localPort</title>
 <indexterm><primary>localPort method</primary>
 <secondary>of ServerSocket class</secondary></indexterm>
 
@@ -1627,7 +1629,7 @@ if it was made with port 0.</para>
 
 
 <!-- new method -->
-<section id="mthServerSocketNew"><title>&added52; new (Class Method)</title>
+<section id="mthServerSocketNew"><title>&added53; new (Class Method)</title>
 <indexterm><primary>new method</primary>
 <secondary>of ServerSocket class</secondary></indexterm>
 
@@ -1665,7 +1667,7 @@ it), a <literal>SYNTAX</literal> condition is raised
 
 
 <!-- string method -->
-<section id="mthServerSocketString"><title>&added52; string</title>
+<section id="mthServerSocketString"><title>&added53; string</title>
 <indexterm><primary>string method</primary>
 <secondary>of ServerSocket class</secondary></indexterm>
 
@@ -1685,7 +1687,7 @@ it), a <literal>SYNTAX</literal> condition is raised
 <!-- ================================================================== -->
 <!--  TLSSocket Class                                                 -->
 <!-- ================================================================== -->
-<section id="clsTLSSocket"><title>&added52; TLSSocket Class</title>
+<section id="clsTLSSocket"><title>&added53; TLSSocket Class</title>
 <indexterm><primary>TLSSocket class</primary></indexterm>
 <indexterm><primary>TLSSocket class</primary>
 <secondary>new method</secondary></indexterm>
@@ -1743,7 +1745,7 @@ supported.</para>
 
 
 <!-- new method -->
-<section id="mthTLSSocketNew"><title>&added52; new (Class Method)</title>
+<section id="mthTLSSocketNew"><title>&added53; new (Class Method)</title>
 <indexterm><primary>new method</primary>
 <secondary>of TLSSocket class</secondary></indexterm>
 
@@ -1787,7 +1789,7 @@ the handshake fails, a <literal>SYNTAX</literal> condition is raised
 <!-- ================================================================== -->
 <!--  TLSServerSocket Class                                           -->
 <!-- ================================================================== -->
-<section id="clsTLSServerSocket"><title>&added52; TLSServerSocket Class</title>
+<section id="clsTLSServerSocket"><title>&added53; TLSServerSocket Class</title>
 <indexterm><primary>TLSServerSocket class</primary></indexterm>
 <indexterm><primary>TLSServerSocket class</primary>
 <secondary>new method</secondary></indexterm>
@@ -1840,7 +1842,7 @@ end
 
 
 <!-- new method -->
-<section id="mthTLSServerSocketNew"><title>&added52; new (Class Method)</title>
+<section id="mthTLSServerSocketNew"><title>&added53; new (Class Method)</title>
 <indexterm><primary>new method</primary>
 <secondary>of TLSServerSocket class</secondary></indexterm>
 
@@ -1878,7 +1880,7 @@ prepares TLS with the server&apos;s certificate.</para>
 
 
 <!-- string method -->
-<section id="mthTLSServerSocketString"><title>&added52; string</title>
+<section id="mthTLSServerSocketString"><title>&added53; string</title>
 <indexterm><primary>string method</primary>
 <secondary>of TLSServerSocket class</secondary></indexterm>
 
@@ -1898,12 +1900,10 @@ port 9999</literal>.</para>
 <!-- ================================================================== -->
 <!--  TLSOptions Class                                                -->
 <!-- ================================================================== -->
-<section id="clsTLSOptions"><title>&added52; TLSOptions Class</title>
+<section id="clsTLSOptions"><title>&added53; TLSOptions Class</title>
 <indexterm><primary>TLSOptions class</primary></indexterm>
 <indexterm><primary>TLSOptions class</primary>
 <secondary>certificate method</secondary></indexterm>
-<indexterm><primary>TLSOptions class</primary>
-<secondary>identity method</secondary></indexterm>
 <indexterm><primary>TLSOptions class</primary>
 <secondary>minVersion attribute</secondary></indexterm>
 <indexterm><primary>TLSOptions class</primary>
@@ -1943,7 +1943,6 @@ verification of certificates off.</para>
  <row><entry>
   <simplelist columns="3">
    <member><xref linkend="mthTLSOptionsCertificate" xrefstyle="select:title"/></member>
-   <member><xref linkend="mthTLSOptionsIdentity" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTLSOptionsMinVersion" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTLSOptionsNew" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTLSOptionsTrust" xrefstyle="select:title"/></member>
@@ -1956,7 +1955,7 @@ verification of certificates off.</para>
 
 
 <!-- certificate method -->
-<section id="mthTLSOptionsCertificate"><title>&added52; certificate</title>
+<section id="mthTLSOptionsCertificate"><title>&added53; certificate</title>
 <indexterm><primary>certificate method</primary>
 <secondary>of TLSOptions class</secondary></indexterm>
 
@@ -1994,25 +1993,8 @@ server.p12: ...</literal>).</para>
 </section>
 
 
-<!-- identity method -->
-<section id="mthTLSOptionsIdentity"><title>&added52; identity</title>
-<indexterm><primary>identity method</primary>
-<secondary>of TLSOptions class</secondary></indexterm>
-
-<mediaobject>
-<imageobject>
-<imagedata fileref="images/sockets/tlsOptions_identity.svg" scale="55" />
-</imageobject>
-</mediaobject>
-
-<para>Returns the file and the password given to
-<methodname>certificate</methodname>, as an <classname>Array</classname>
-of two items, or <literal>.nil</literal> if none were given.</para>
-</section>
-
-
 <!-- minVersion attribute -->
-<section id="mthTLSOptionsMinVersion"><title>&added52; minVersion (Attribute)</title>
+<section id="mthTLSOptionsMinVersion"><title>&added53; minVersion (Attribute)</title>
 <indexterm><primary>minVersion attribute</primary>
 <secondary>of TLSOptions class</secondary></indexterm>
 
@@ -2040,7 +2022,7 @@ of two items, or <literal>.nil</literal> if none were given.</para>
 
 
 <!-- new method -->
-<section id="mthTLSOptionsNew"><title>&added52; new (Class Method)</title>
+<section id="mthTLSOptionsNew"><title>&added53; new (Class Method)</title>
 <indexterm><primary>new method</primary>
 <secondary>of TLSOptions class</secondary></indexterm>
 
@@ -2058,7 +2040,7 @@ its own, and <methodname>minVersion</methodname>
 
 
 <!-- trust method -->
-<section id="mthTLSOptionsTrust"><title>&added52; trust</title>
+<section id="mthTLSOptionsTrust"><title>&added53; trust</title>
 <indexterm><primary>trust method</primary>
 <secondary>of TLSOptions class</secondary></indexterm>
 
@@ -2091,7 +2073,7 @@ certificates of several files.  A file that cannot be used raises a
 
 
 <!-- trusted method -->
-<section id="mthTLSOptionsTrusted"><title>&added52; trusted</title>
+<section id="mthTLSOptionsTrusted"><title>&added53; trusted</title>
 <indexterm><primary>trusted method</primary>
 <secondary>of TLSOptions class</secondary></indexterm>
 
@@ -2112,7 +2094,7 @@ The array is empty when the system decides.</para>
 <!-- ================================================================== -->
 <!--  UDPSocket Class                                                 -->
 <!-- ================================================================== -->
-<section id="clsUDPSocket"><title>&added52; UDPSocket Class</title>
+<section id="clsUDPSocket"><title>&added53; UDPSocket Class</title>
 <indexterm><primary>UDPSocket class</primary></indexterm>
 <indexterm><primary>UDPSocket class</primary>
 <secondary>broadcast attribute</secondary></indexterm>
@@ -2185,7 +2167,7 @@ sent.</para>
 
 
 <!-- broadcast attribute -->
-<section id="mthUDPSocketBroadcast"><title>&added52; broadcast (Attribute)</title>
+<section id="mthUDPSocketBroadcast"><title>&added53; broadcast (Attribute)</title>
 <indexterm><primary>broadcast attribute</primary>
 <secondary>of UDPSocket class</secondary></indexterm>
 
@@ -2209,7 +2191,7 @@ sent.</para>
 
 
 <!-- close method -->
-<section id="mthUDPSocketClose"><title>&added52; close</title>
+<section id="mthUDPSocketClose"><title>&added53; close</title>
 <indexterm><primary>close method</primary>
 <secondary>of UDPSocket class</secondary></indexterm>
 
@@ -2222,11 +2204,13 @@ sent.</para>
 <para>Closes the socket.  A <methodname>receive</methodname> waiting in
 another activity ends with a <literal>SYNTAX</literal> condition
 (<literal>Socket error: the UDP socket is closed (port 5000)</literal>).</para>
+
+<para><emphasis role="bold">Returns:</emphasis> <literal>READY:</literal>.</para>
 </section>
 
 
 <!-- connect method -->
-<section id="mthUDPSocketConnect"><title>&added52; connect</title>
+<section id="mthUDPSocketConnect"><title>&added53; connect</title>
 <indexterm><primary>connect method</primary>
 <secondary>of UDPSocket class</secondary></indexterm>
 
@@ -2256,7 +2240,7 @@ that is not connected is never told.</para>
 
 
 <!-- connected method -->
-<section id="mthUDPSocketConnected"><title>&added52; connected</title>
+<section id="mthUDPSocketConnected"><title>&added53; connected</title>
 <indexterm><primary>connected method</primary>
 <secondary>of UDPSocket class</secondary></indexterm>
 
@@ -2272,7 +2256,7 @@ has been called, <literal>.false</literal> before.</para>
 
 
 <!-- localAddress method -->
-<section id="mthUDPSocketLocalAddress"><title>&added52; localAddress</title>
+<section id="mthUDPSocketLocalAddress"><title>&added53; localAddress</title>
 <indexterm><primary>localAddress method</primary>
 <secondary>of UDPSocket class</secondary></indexterm>
 
@@ -2288,7 +2272,7 @@ has been called, <literal>.false</literal> before.</para>
 
 
 <!-- localPort method -->
-<section id="mthUDPSocketLocalPort"><title>&added52; localPort</title>
+<section id="mthUDPSocketLocalPort"><title>&added53; localPort</title>
 <indexterm><primary>localPort method</primary>
 <secondary>of UDPSocket class</secondary></indexterm>
 
@@ -2304,7 +2288,7 @@ made without a port.</para>
 
 
 <!-- new method -->
-<section id="mthUDPSocketNew"><title>&added52; new (Class Method)</title>
+<section id="mthUDPSocketNew"><title>&added53; new (Class Method)</title>
 <indexterm><primary>new method</primary>
 <secondary>of UDPSocket class</secondary></indexterm>
 
@@ -2336,7 +2320,7 @@ the port cannot be used, a <literal>SYNTAX</literal> condition is raised
 
 
 <!-- receive method -->
-<section id="mthUDPSocketReceive"><title>&added52; receive</title>
+<section id="mthUDPSocketReceive"><title>&added53; receive</title>
 <indexterm><primary>receive method</primary>
 <secondary>of UDPSocket class</secondary></indexterm>
 
@@ -2359,7 +2343,7 @@ datagram or a <literal>SYNTAX</literal> condition.</para>
 
 
 <!-- receiveTimeout attribute -->
-<section id="mthUDPSocketReceiveTimeout"><title>&added52; receiveTimeout (Attribute)</title>
+<section id="mthUDPSocketReceiveTimeout"><title>&added53; receiveTimeout (Attribute)</title>
 <indexterm><primary>receiveTimeout attribute</primary>
 <secondary>of UDPSocket class</secondary></indexterm>
 
@@ -2382,7 +2366,7 @@ datagram or a <literal>SYNTAX</literal> condition.</para>
 
 
 <!-- remoteAddress method -->
-<section id="mthUDPSocketRemoteAddress"><title>&added52; remoteAddress</title>
+<section id="mthUDPSocketRemoteAddress"><title>&added53; remoteAddress</title>
 <indexterm><primary>remoteAddress method</primary>
 <secondary>of UDPSocket class</secondary></indexterm>
 
@@ -2399,7 +2383,7 @@ connected.</para>
 
 
 <!-- remotePort method -->
-<section id="mthUDPSocketRemotePort"><title>&added52; remotePort</title>
+<section id="mthUDPSocketRemotePort"><title>&added53; remotePort</title>
 <indexterm><primary>remotePort method</primary>
 <secondary>of UDPSocket class</secondary></indexterm>
 
@@ -2416,7 +2400,7 @@ not connected.</para>
 
 
 <!-- send method -->
-<section id="mthUDPSocketSend"><title>&added52; send</title>
+<section id="mthUDPSocketSend"><title>&added53; send</title>
 <indexterm><primary>send method</primary>
 <secondary>of UDPSocket class</secondary></indexterm>
 
@@ -2450,7 +2434,7 @@ message too long</literal>).  Solaris and illumos take 40 bytes less
 
 
 <!-- string method -->
-<section id="mthUDPSocketString"><title>&added52; string</title>
+<section id="mthUDPSocketString"><title>&added53; string</title>
 <indexterm><primary>string method</primary>
 <secondary>of UDPSocket class</secondary></indexterm>
 
@@ -2470,7 +2454,7 @@ message too long</literal>).  Solaris and illumos take 40 bytes less
 <!-- ================================================================== -->
 <!--  MulticastSocket Class                                           -->
 <!-- ================================================================== -->
-<section id="clsMulticastSocket"><title>&added52; MulticastSocket Class</title>
+<section id="clsMulticastSocket"><title>&added53; MulticastSocket Class</title>
 <indexterm><primary>MulticastSocket class</primary></indexterm>
 <indexterm><primary>MulticastSocket class</primary>
 <secondary>joinGroup method</secondary></indexterm>
@@ -2559,7 +2543,7 @@ interface is <literal>127.0.0.1</literal>).</para>
 
 
 <!-- joinGroup method -->
-<section id="mthMulticastSocketJoinGroup"><title>&added52; joinGroup</title>
+<section id="mthMulticastSocketJoinGroup"><title>&added53; joinGroup</title>
 <indexterm><primary>joinGroup method</primary>
 <secondary>of MulticastSocket class</secondary></indexterm>
 
@@ -2588,7 +2572,7 @@ the group too.  An address that is not a multicast group raises a
 
 
 <!-- leaveGroup method -->
-<section id="mthMulticastSocketLeaveGroup"><title>&added52; leaveGroup</title>
+<section id="mthMulticastSocketLeaveGroup"><title>&added53; leaveGroup</title>
 <indexterm><primary>leaveGroup method</primary>
 <secondary>of MulticastSocket class</secondary></indexterm>
 
@@ -2614,7 +2598,7 @@ arguments.</para>
 
 
 <!-- loopback attribute -->
-<section id="mthMulticastSocketLoopback"><title>&added52; loopback (Attribute)</title>
+<section id="mthMulticastSocketLoopback"><title>&added53; loopback (Attribute)</title>
 <indexterm><primary>loopback attribute</primary>
 <secondary>of MulticastSocket class</secondary></indexterm>
 
@@ -2641,7 +2625,7 @@ what is sent to its groups from the same machine.</para>
 
 
 <!-- networkInterface attribute -->
-<section id="mthMulticastSocketNetworkInterface"><title>&added52; networkInterface (Attribute)</title>
+<section id="mthMulticastSocketNetworkInterface"><title>&added53; networkInterface (Attribute)</title>
 <indexterm><primary>networkInterface attribute</primary>
 <secondary>of MulticastSocket class</secondary></indexterm>
 
@@ -2664,7 +2648,7 @@ what is sent to its groups from the same machine.</para>
 
 
 <!-- new method -->
-<section id="mthMulticastSocketNew"><title>&added52; new (Class Method)</title>
+<section id="mthMulticastSocketNew"><title>&added53; new (Class Method)</title>
 <indexterm><primary>new method</primary>
 <secondary>of MulticastSocket class</secondary></indexterm>
 
@@ -2696,7 +2680,7 @@ must be made on the port they are sent to, and without an address.</para>
 
 
 <!-- string method -->
-<section id="mthMulticastSocketString"><title>&added52; string</title>
+<section id="mthMulticastSocketString"><title>&added53; string</title>
 <indexterm><primary>string method</primary>
 <secondary>of MulticastSocket class</secondary></indexterm>
 
@@ -2712,7 +2696,7 @@ port 5000</literal>.</para>
 
 
 <!-- timeToLive attribute -->
-<section id="mthMulticastSocketTimeToLive"><title>&added52; timeToLive (Attribute)</title>
+<section id="mthMulticastSocketTimeToLive"><title>&added53; timeToLive (Attribute)</title>
 <indexterm><primary>timeToLive attribute</primary>
 <secondary>of MulticastSocket class</secondary></indexterm>
 
@@ -2739,7 +2723,7 @@ port 5000</literal>.</para>
 <!-- ================================================================== -->
 <!--  DTLSSocket Class                                                -->
 <!-- ================================================================== -->
-<section id="clsDTLSSocket"><title>&added52; DTLSSocket Class</title>
+<section id="clsDTLSSocket"><title>&added53; DTLSSocket Class</title>
 <indexterm><primary>DTLSSocket class</primary></indexterm>
 <indexterm><primary>DTLSSocket class</primary>
 <secondary>cipher method</secondary></indexterm>
@@ -2829,7 +2813,7 @@ s~close
 
 
 <!-- cipher method -->
-<section id="mthDTLSSocketCipher"><title>&added52; cipher</title>
+<section id="mthDTLSSocketCipher"><title>&added53; cipher</title>
 <indexterm><primary>cipher method</primary>
 <secondary>of DTLSSocket class</secondary></indexterm>
 
@@ -2845,7 +2829,7 @@ s~close
 
 
 <!-- close method -->
-<section id="mthDTLSSocketClose"><title>&added52; close</title>
+<section id="mthDTLSSocketClose"><title>&added53; close</title>
 <indexterm><primary>close method</primary>
 <secondary>of DTLSSocket class</secondary></indexterm>
 
@@ -2857,11 +2841,13 @@ s~close
 
 <para>Tells the peer that the connection ends (TLS&apos;s
 <literal>close_notify</literal>), and closes the socket.</para>
+
+<para><emphasis role="bold">Returns:</emphasis> <literal>READY:</literal>.</para>
 </section>
 
 
 <!-- localAddress method -->
-<section id="mthDTLSSocketLocalAddress"><title>&added52; localAddress</title>
+<section id="mthDTLSSocketLocalAddress"><title>&added53; localAddress</title>
 <indexterm><primary>localAddress method</primary>
 <secondary>of DTLSSocket class</secondary></indexterm>
 
@@ -2876,7 +2862,7 @@ s~close
 
 
 <!-- localPort method -->
-<section id="mthDTLSSocketLocalPort"><title>&added52; localPort</title>
+<section id="mthDTLSSocketLocalPort"><title>&added53; localPort</title>
 <indexterm><primary>localPort method</primary>
 <secondary>of DTLSSocket class</secondary></indexterm>
 
@@ -2891,7 +2877,7 @@ s~close
 
 
 <!-- new method -->
-<section id="mthDTLSSocketNew"><title>&added52; new (Class Method)</title>
+<section id="mthDTLSSocketNew"><title>&added53; new (Class Method)</title>
 <indexterm><primary>new method</primary>
 <secondary>of DTLSSocket class</secondary></indexterm>
 
@@ -2930,7 +2916,7 @@ expired (localhost, port 4433)</literal>).</para>
 
 
 <!-- protocol method -->
-<section id="mthDTLSSocketProtocol"><title>&added52; protocol</title>
+<section id="mthDTLSSocketProtocol"><title>&added53; protocol</title>
 <indexterm><primary>protocol method</primary>
 <secondary>of DTLSSocket class</secondary></indexterm>
 
@@ -2945,7 +2931,7 @@ expired (localhost, port 4433)</literal>).</para>
 
 
 <!-- receive method -->
-<section id="mthDTLSSocketReceive"><title>&added52; receive</title>
+<section id="mthDTLSSocketReceive"><title>&added53; receive</title>
 <indexterm><primary>receive method</primary>
 <secondary>of DTLSSocket class</secondary></indexterm>
 
@@ -2975,7 +2961,7 @@ datagram or a <literal>SYNTAX</literal> condition.</para>
 
 
 <!-- receiveTimeout attribute -->
-<section id="mthDTLSSocketReceiveTimeout"><title>&added52; receiveTimeout (Attribute)</title>
+<section id="mthDTLSSocketReceiveTimeout"><title>&added53; receiveTimeout (Attribute)</title>
 <indexterm><primary>receiveTimeout attribute</primary>
 <secondary>of DTLSSocket class</secondary></indexterm>
 
@@ -2998,7 +2984,7 @@ datagram or a <literal>SYNTAX</literal> condition.</para>
 
 
 <!-- remoteAddress method -->
-<section id="mthDTLSSocketRemoteAddress"><title>&added52; remoteAddress</title>
+<section id="mthDTLSSocketRemoteAddress"><title>&added53; remoteAddress</title>
 <indexterm><primary>remoteAddress method</primary>
 <secondary>of DTLSSocket class</secondary></indexterm>
 
@@ -3013,7 +2999,7 @@ datagram or a <literal>SYNTAX</literal> condition.</para>
 
 
 <!-- remotePort method -->
-<section id="mthDTLSSocketRemotePort"><title>&added52; remotePort</title>
+<section id="mthDTLSSocketRemotePort"><title>&added53; remotePort</title>
 <indexterm><primary>remotePort method</primary>
 <secondary>of DTLSSocket class</secondary></indexterm>
 
@@ -3028,7 +3014,7 @@ datagram or a <literal>SYNTAX</literal> condition.</para>
 
 
 <!-- secure method -->
-<section id="mthDTLSSocketSecure"><title>&added52; secure</title>
+<section id="mthDTLSSocketSecure"><title>&added53; secure</title>
 <indexterm><primary>secure method</primary>
 <secondary>of DTLSSocket class</secondary></indexterm>
 
@@ -3044,7 +3030,7 @@ is always secure.</para>
 
 
 <!-- send method -->
-<section id="mthDTLSSocketSend"><title>&added52; send</title>
+<section id="mthDTLSSocketSend"><title>&added53; send</title>
 <indexterm><primary>send method</primary>
 <secondary>of DTLSSocket class</secondary></indexterm>
 
@@ -3074,7 +3060,7 @@ condition (<literal>48.900</literal>, <literal>TLS error: handshake failed:
 
 
 <!-- string method -->
-<section id="mthDTLSSocketString"><title>&added52; string</title>
+<section id="mthDTLSSocketString"><title>&added53; string</title>
 <indexterm><primary>string method</primary>
 <secondary>of DTLSSocket class</secondary></indexterm>
 
@@ -3095,7 +3081,7 @@ condition (<literal>48.900</literal>, <literal>TLS error: handshake failed:
 <!-- ================================================================== -->
 <!--  DTLSServerSocket Class                                          -->
 <!-- ================================================================== -->
-<section id="clsDTLSServerSocket"><title>&added52; DTLSServerSocket Class</title>
+<section id="clsDTLSServerSocket"><title>&added53; DTLSServerSocket Class</title>
 <indexterm><primary>DTLSServerSocket class</primary></indexterm>
 <indexterm><primary>DTLSServerSocket class</primary>
 <secondary>accept method</secondary></indexterm>
@@ -3173,7 +3159,7 @@ end
 
 
 <!-- accept method -->
-<section id="mthDTLSServerSocketAccept"><title>&added52; accept</title>
+<section id="mthDTLSServerSocketAccept"><title>&added53; accept</title>
 <indexterm><primary>accept method</primary>
 <secondary>of DTLSServerSocket class</secondary></indexterm>
 
@@ -3196,7 +3182,7 @@ expired.</para>
 
 
 <!-- acceptTimeout attribute -->
-<section id="mthDTLSServerSocketAcceptTimeout"><title>&added52; acceptTimeout (Attribute)</title>
+<section id="mthDTLSServerSocketAcceptTimeout"><title>&added53; acceptTimeout (Attribute)</title>
 <indexterm><primary>acceptTimeout attribute</primary>
 <secondary>of DTLSServerSocket class</secondary></indexterm>
 
@@ -3219,7 +3205,7 @@ expired.</para>
 
 
 <!-- close method -->
-<section id="mthDTLSServerSocketClose"><title>&added52; close</title>
+<section id="mthDTLSServerSocketClose"><title>&added53; close</title>
 <indexterm><primary>close method</primary>
 <secondary>of DTLSServerSocket class</secondary></indexterm>
 
@@ -3230,11 +3216,13 @@ expired.</para>
 </mediaobject>
 
 <para>Stops the server.  The connections it accepted end with it.</para>
+
+<para><emphasis role="bold">Returns:</emphasis> <literal>READY:</literal>.</para>
 </section>
 
 
 <!-- localAddress method -->
-<section id="mthDTLSServerSocketLocalAddress"><title>&added52; localAddress</title>
+<section id="mthDTLSServerSocketLocalAddress"><title>&added53; localAddress</title>
 <indexterm><primary>localAddress method</primary>
 <secondary>of DTLSServerSocket class</secondary></indexterm>
 
@@ -3249,7 +3237,7 @@ expired.</para>
 
 
 <!-- localPort method -->
-<section id="mthDTLSServerSocketLocalPort"><title>&added52; localPort</title>
+<section id="mthDTLSServerSocketLocalPort"><title>&added53; localPort</title>
 <indexterm><primary>localPort method</primary>
 <secondary>of DTLSServerSocket class</secondary></indexterm>
 
@@ -3265,7 +3253,7 @@ if it was made with port 0.</para>
 
 
 <!-- new method -->
-<section id="mthDTLSServerSocketNew"><title>&added52; new (Class Method)</title>
+<section id="mthDTLSServerSocketNew"><title>&added53; new (Class Method)</title>
 <indexterm><primary>new method</primary>
 <secondary>of DTLSServerSocket class</secondary></indexterm>
 
@@ -3297,7 +3285,7 @@ if it was made with port 0.</para>
 
 
 <!-- string method -->
-<section id="mthDTLSServerSocketString"><title>&added52; string</title>
+<section id="mthDTLSServerSocketString"><title>&added53; string</title>
 <indexterm><primary>string method</primary>
 <secondary>of DTLSServerSocket class</secondary></indexterm>
 
@@ -3317,7 +3305,7 @@ port 4433</literal>.</para>
 <!-- ================================================================== -->
 <!--  Datagram Class                                                  -->
 <!-- ================================================================== -->
-<section id="clsDatagram"><title>&added52; Datagram Class</title>
+<section id="clsDatagram"><title>&added53; Datagram Class</title>
 <indexterm><primary>Datagram class</primary></indexterm>
 <indexterm><primary>Datagram class</primary>
 <secondary>address attribute</secondary></indexterm>
@@ -3364,7 +3352,7 @@ shows what was received.</para>
 
 
 <!-- address attribute -->
-<section id="mthDatagramAddress"><title>&added52; address (Attribute)</title>
+<section id="mthDatagramAddress"><title>&added53; address (Attribute)</title>
 <indexterm><primary>address attribute</primary>
 <secondary>of Datagram class</secondary></indexterm>
 
@@ -3381,7 +3369,7 @@ attribute.</para>
 
 
 <!-- data attribute -->
-<section id="mthDatagramData"><title>&added52; data (Attribute)</title>
+<section id="mthDatagramData"><title>&added53; data (Attribute)</title>
 <indexterm><primary>data attribute</primary>
 <secondary>of Datagram class</secondary></indexterm>
 
@@ -3396,7 +3384,7 @@ attribute.</para>
 
 
 <!-- makeString method -->
-<section id="mthDatagramMakeString"><title>&added52; makeString</title>
+<section id="mthDatagramMakeString"><title>&added53; makeString</title>
 <indexterm><primary>makeString method</primary>
 <secondary>of Datagram class</secondary></indexterm>
 
@@ -3412,7 +3400,7 @@ used where a string is expected.</para>
 
 
 <!-- new method -->
-<section id="mthDatagramNew"><title>&added52; new (Class Method)</title>
+<section id="mthDatagramNew"><title>&added53; new (Class Method)</title>
 <indexterm><primary>new method</primary>
 <secondary>of Datagram class</secondary></indexterm>
 
@@ -3438,7 +3426,7 @@ normally make them: <methodname>receive</methodname> does.</para>
 
 
 <!-- port attribute -->
-<section id="mthDatagramPort"><title>&added52; port (Attribute)</title>
+<section id="mthDatagramPort"><title>&added53; port (Attribute)</title>
 <indexterm><primary>port attribute</primary>
 <secondary>of Datagram class</secondary></indexterm>
 
@@ -3454,7 +3442,7 @@ attribute.</para>
 
 
 <!-- string method -->
-<section id="mthDatagramString"><title>&added52; string</title>
+<section id="mthDatagramString"><title>&added53; string</title>
 <indexterm><primary>string method</primary>
 <secondary>of Datagram class</secondary></indexterm>
 

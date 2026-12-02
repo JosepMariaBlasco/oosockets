@@ -362,7 +362,8 @@ return testResult
   s = .UDPSocket~new(0, "127.0.0.1")
   do
     port = s~localPort
-    s~close
+    self~assertSame("READY:", s~close)
+    self~assertSame("READY:", s~close)        -- closing twice is harmless
     self~expectSyntax(.array~of(48.900, "Socket error: the UDP socket is closed (port" port")"))
     s~receive
   finally

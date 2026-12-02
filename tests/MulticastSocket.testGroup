@@ -253,7 +253,7 @@ return testResult
   m = .MulticastSocket~new
   do
     port = m~localPort
-    m~close
+    self~assertSame("READY:", m~close)
     self~expectSyntax(.array~of(48.900, "Socket error: the UDP socket is closed (port" port")"))
     m~joinGroup("239.255.42.98")
   finally

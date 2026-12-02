@@ -506,6 +506,44 @@ done:
     peer~close
   end
 
+-- A readTimeout of 0 is a read that does not wait, not a poll: its NOTREADY
+-- has its description; chars and lines, which only look, leave the state.
+::method test_a_read_timeout_of_0_has_its_description
+  peer = .Peer~new
+  s = .nil
+  do
+    msg = peer~start("silentThenLine", 0.6, "late")
+    s = oo:Socket~new("127.0.0.1", peer~port)
+    self~assertSame(1, s~chars)
+    self~assertSame(1, s~lines)
+    self~assertSame("READY:", s~description)
+    s~readTimeout = 0
+    raised = .false
+    do
+      call on notready name noLine
+      line = s~lineIn
+      call off notready
+    end
+    self~assertSame("", line)
+    self~assertTrue(raised, "NOTREADY was not raised")
+    self~assertSame("NOTREADY:TIMEOUT", s~description)
+    self~assertSame("NOTREADY", s~state)
+    self~assertSame("", s~read)
+    self~assertSame("NOTREADY:TIMEOUT", s~description)
+    s~readTimeout = .nil
+    self~assertSame("late", s~lineIn)
+    self~assertSame("READY", s~state)
+    s~close
+    msg~result
+  finally
+    if s \== .nil then s~close
+    peer~close
+  end
+  return
+noLine:
+  raised = .true
+  return
+
 ::method test_connect_timeout_argument
   peer = .Peer~new
   s = .nil

@@ -87,9 +87,11 @@ client~close; srv~close
   looking up a host name cannot be halted.
 - `rxsock`, `socket.cls` and `streamsocket.cls` are untouched. A program
   that requires both `socket.cls` (or `smtp.cls`, which requires it) and
-  `oosockets.cls` should require `oosockets.cls` first, or refer to the classes
-  through a namespace (`::requires "oosockets.cls" namespace oo`, then
-  `oo:Socket`).
+  `oosockets.cls` should refer to the classes of `oosockets.cls` through a
+  namespace (`::requires "oosockets.cls" namespace oo`, then `oo:Socket`):
+  both packages have a public class `Socket`, and which of the two `.Socket`
+  is depends on what else the process has loaded, not only on the order of
+  the program's own `::requires`.
 
 ### A protocol in a class of its own: THROW
 
