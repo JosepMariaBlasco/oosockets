@@ -1227,6 +1227,12 @@ and nothing is lost by a timeout: the system goes on sending, as it does
 without <methodname>linger</methodname>.  What the peer still sends while
 <methodname>close</methodname> waits is dropped.</para>
 
+<para>On a TLS connection, a peer that closes without reading this
+end&apos;s <literal>close_notify</literal>, as many servers do, answers it
+with a reset; <methodname>close</methodname> takes a reset there as the
+peer&apos;s close, since it cannot tell it from that of a peer that
+failed.</para>
+
 <para>The wait is the same on every system, and a <literal>HALT</literal>
 condition interrupts it (the socket is closed then).  It is made by
 <literal>oosockets.cls</literal> itself and not by the system&apos;s

@@ -128,12 +128,12 @@ return testResult
     reader = .Other~new
     msg = reader~start("readAllSlowly", p~theirs)
     s~linger = 30
-    s~charOut("y"~copies(300000))
     started = time("E")
+    s~charOut("y"~copies(300000))            -- may wait for the peer itself, where buffers are small
     self~assertSame("READY:", s~close)
     took = time("E") - started
     self~assertSame(300000, reader~count, "what the peer had read when close returned")
-    self~assertTrue(took >= 0.4 & took < 15, "close took" took "s")
+    self~assertTrue(took >= 0.4 & took < 15, "the write and close took" took "s")
     self~assertSame(300000, msg~result)
   finally
     p~close

@@ -4394,6 +4394,12 @@ RexxMethod3(RexxArrayObject, socket_keepalive, CSELF, cself, int, value, int, id
 // close and, when the time is over, resets the connection, so that the peer
 // loses what it has not read yet. This wait is the same everywhere, HALT
 // interrupts it, and nothing is lost when its time is over.
+//
+// TLS: a peer that closes without reading our close_notify, as many do,
+// answers it with a reset. Linux then still gives the end of the stream
+// that came before the reset; Windows gives WSAECONNABORTED and drops it
+// (measured, CI: test_tls_options). The reset cannot be told from that of a
+// peer that died, so on a TLS connection it is taken as the peer's close.
 RexxMethod2(RexxArrayObject, socket_linger_wait, CSELF, cself, double, timeout)
 {
     Sock *s = (Sock *)cself;
@@ -4427,6 +4433,15 @@ RexxMethod2(RexxArrayObject, socket_linger_wait, CSELF, cself, double, timeout)
         }
         if (!wouldBlock(e))
         {
+#ifdef _WIN32
+            bool reset = e == WSAECONNRESET || e == WSAECONNABORTED;
+#else
+            bool reset = e == ECONNRESET || e == ECONNABORTED;
+#endif
+            if (reset && isTls(s))
+            {
+                return statusResult(context, "OK");
+            }
             return errorResult(context, e);
         }
         int err = 0;
