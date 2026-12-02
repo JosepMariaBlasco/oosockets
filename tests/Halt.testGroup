@@ -104,6 +104,18 @@ return testResult
     srv~close
   end
 
+::method test_select_and_readable
+  srv = .ServerSocket~new(0, "127.0.0.1")
+  u = .UDPSocket~new(0, "127.0.0.1")
+  do
+    r = self~halted(.Waiter~new, "select", .array~of(srv, u))
+    self~assertSame("HALT at" .Waiter~line("select"), r[1])
+    r = self~halted(.Waiter~new, "readable", u)
+    self~assertSame("HALT at" .Waiter~line("readable"), r[1])
+  finally
+    srv~close; u~close
+  end
+
 ::method test_accept
   srv = .ServerSocket~new(0, "127.0.0.1")
   c = .nil; peer = .nil
@@ -299,6 +311,26 @@ return testResult
     return "HALT at" sigl
   end
   return "read" data
+
+::method select
+  use arg sockets
+  do
+    -- waits:
+    ready = oo:Socket~select(sockets)
+  catch halt
+    return "HALT at" sigl
+  end
+  return "ready" ready~items
+
+::method readable
+  use arg s
+  do
+    -- waits:
+    ready = s~readable
+  catch halt
+    return "HALT at" sigl
+  end
+  return "ready" ready
 
 ::method accept
   use arg srv
