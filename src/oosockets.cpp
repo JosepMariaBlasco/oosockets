@@ -229,9 +229,16 @@ struct Sock : PeerCheck
 // asks the system for every datagram's destination, and receive drops the
 // datagrams of a group that was not joined on this MulticastSocket. A
 // MulticastSocket with an address is one socket, and drops them the same
-// way. (OOSOCKETS_MCAST_SPLIT: to compile this elsewhere, for a check.)
+// way: MCAST_FILTER. FreeBSD 14 needs only that, for IPv6 groups: there a
+// socket of IPv6 gets the IPv6 groups other sockets on its port joined,
+// and is told where a datagram was sent to (measured: platforms.yml,
+// test_only_the_ipv6_groups_joined). (OOSOCKETS_MCAST_SPLIT: to compile
+// all of this elsewhere, for a check.)
 #if defined(__NetBSD__) || defined(OOSOCKETS_MCAST_SPLIT)
   #define MCAST_SPLIT 1
+#endif
+#if defined(MCAST_SPLIT) || defined(__FreeBSD__)
+  #define MCAST_FILTER 1
 #endif
 
 // The socket a connected UDPSocket's peer is on: fd, or the IPv4 half of
@@ -4802,7 +4809,7 @@ static int ensureHelper(Sock *s);
 #endif
 static int socketFamily(sock_t fd);
 
-#ifdef MCAST_SPLIT
+#ifdef MCAST_FILTER
 // Asks the system for the destination of every datagram the socket gets.
 static void wantDestination(sock_t fd)
 {
@@ -4902,10 +4909,10 @@ static long receiveFiltered(Sock *s, sock_t fd, char *buf, size_t size, struct s
 }
 #endif
 
-// A group was joined (or left) on the socket: see MCAST_SPLIT.
+// A group was joined (or left) on the socket: see MCAST_FILTER.
 static void noteGroup(Sock *s, const struct sockaddr_storage &g, bool join)
 {
-#ifdef MCAST_SPLIT
+#ifdef MCAST_FILTER
     std::string key;
     if (g.ss_family == AF_INET)
     {
@@ -4974,6 +4981,8 @@ RexxMethod3(RexxArrayObject, udp_open, CSTRING, port, CSTRING, address, logical_
             }
             s->split = true;
         }
+#endif
+#ifdef MCAST_FILTER
         if (shared)
         {
             s->filter = true;
@@ -5239,7 +5248,7 @@ static long receiveOne(Sock *s, sock_t fd, std::vector<char> &buf, struct sockad
                        socklen_type &fromLen, bool &dropped)
 {
     dropped = false;
-#ifdef MCAST_SPLIT
+#ifdef MCAST_FILTER
     if (s->filter)
     {
         return receiveFiltered(s, fd, buf.data(), buf.size(), from, fromLen, dropped);
@@ -5296,7 +5305,7 @@ RexxMethod2(RexxArrayObject, udp_receive, CSELF, cself, double, timeout)
         }
         if (n >= 0 && dropped)
         {
-            // Not for this socket (MCAST_SPLIT): as if it had not come. The
+            // Not for this socket (MCAST_FILTER): as if it had not come. The
             // deadline still counts, and HALT is looked at now and then.
             if (hasDeadline && msLeft(hasDeadline, deadline) <= 0)
             {
@@ -5653,7 +5662,7 @@ static int ensureHelper(Sock *s)
         setsockopt(h, IPPROTO_IP, IP_MULTICAST_TTL, (const char *)&s->mcTtl, sizeof(s->mcTtl));
         setsockopt(h, IPPROTO_IP, IP_MULTICAST_LOOP, (const char *)&s->mcLoop, sizeof(s->mcLoop));
         setIf4(h, s->mcIf);
-#ifdef MCAST_SPLIT
+#ifdef MCAST_FILTER
         wantDestination(h);
 #endif
         s->helper = h;
