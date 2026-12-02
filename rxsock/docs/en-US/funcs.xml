@@ -59,6 +59,7 @@ are invoked from the Rexx programming environment:
    <listitem><para><xref linkend="sockgethostbyaddr" /></para></listitem>
    <listitem><para><xref linkend="sockgethostbyname" /></para></listitem>
    <listitem><para><xref linkend="sockgethostid" /></para></listitem>
+   <listitem><para><xref linkend="sockgethostname" /></para></listitem>
    <listitem><para><xref linkend="sockgetpeername" /></para></listitem>
    <listitem><para><xref linkend="sockgetsockname" /></para></listitem>
    <listitem><para><xref linkend="sockgetsockopt" /></para></listitem>
@@ -633,6 +634,29 @@ error.</para>
 </para>
 <note><para>SockGetHostId() interfaces with the C functions gethostname() and gethostbyname() for Windows platforms and with the C function getifaddrs() for non-Windows platforms (Unix, Linux, macOS). For non-Windows platforms lacking getifaddrs() there is a fallback to using
 gethostname() and gethostbyname().
+</para></note>
+</section>
+
+<section id="sockgethostname"><title>SockGetHostName</title>
+<indexterm><primary>SockGetHostName</primary></indexterm>
+<indexterm><primary>function</primary>
+<secondary>SockGetHostName</secondary></indexterm>
+<indexterm><primary>lookup local host name</primary></indexterm>
+<indexterm><primary>local host name, lookup</primary></indexterm>
+<para>The SockGetHostName() call retrieves the name of the local host.
+</para>
+<para><emphasis role="bold">Syntax:</emphasis></para>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/funcs/funcs_sockgethostname.svg" scale="50" />
+</imageobject>
+</mediaobject>
+
+<para>The return value is the name of the local host, or a null string if it
+cannot be retrieved.
+</para>
+<note><para>SockGetHostName() interfaces with the C function gethostname().
 </para></note>
 </section>
 
@@ -1404,8 +1428,7 @@ readiness for writing, and pending exceptional conditions.
    <varlistentry>
       <term>timeout</term>
       <listitem><para>is the maximum number of seconds the system waits for the selection to
-      complete. Set the timeout parameter to 0 for a blocking operation. If the socket
-      is ready, the return will be immediate.
+      complete. If a socket is ready, the return will be immediate.
       </para></listitem>
    </varlistentry>
 </variablelist>
@@ -1416,16 +1439,18 @@ Upon return, the stem variables are reset to the sockets that are ready. If any 
 stem variables are empty (), or no parameter is passed, no sockets for that type
 are checked.
 </para>
-<para>The timeout value must be integral (no fractional values). Nonnumeric and
-negative numbers are considered to be 0. If no timeout value is passed, an empty
-string () is assumed.
+<para>The timeout value is a number of seconds; fractions of a second are
+allowed. Negative numbers are considered to be 0.
 </para>
-<para>If the timeout value is 0, SockSelect() does not wait before returning. If the timeout
-value is an empty string (), SockSelect() does not time out, but returns when a
-socket becomes ready. If the timeout value is in seconds, SockSelect() waits for the
+<para>If the timeout value is 0, SockSelect() does not wait before returning. If no
+timeout value is passed, SockSelect() does not time out, but returns when a
+socket becomes ready. Otherwise SockSelect() waits for the
 specified interval before returning. It checks all indicated sockets at the same time
 and returns as soon as one of them is ready.
 </para>
+<note><para>On Windows, at most 64 sockets can be checked in each of the three
+stem variables.
+</para></note>
 <para><emphasis role="bold">Return values:</emphasis></para>
 <para>The number of ready sockets is returned. The value 0 indicates an expired time
 limit. In this case, the stem variables are not modified. The value -1 indicates an

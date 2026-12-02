@@ -403,6 +403,12 @@ information of the remote machine.
 cmd</emphasis> and the <emphasis role="italic">data</emphasis> are not checked
 for valid values.
 </para>
+<para>For the command <computeroutput>FIONREAD</computeroutput> this method
+returns the number of bytes that can be read from the socket without waiting;
+<emphasis role="italic">data</emphasis> is ignored. For any other command it
+returns <computeroutput>0</computeroutput>. If the command fails, it returns
+<computeroutput>.nil</computeroutput>.
+</para>
 </section>
 
 <section id="mthSocketListen"><title>listen</title>
@@ -481,7 +487,11 @@ received, which could be less than the maximum length specified.
 
 <para>This method monitors activity on a set of sockets. It returns the number
 of sockets ready for activity. Upon return the input argument arrays will be
-reset to only the sockets that are ready.
+reset to only the sockets that are ready: each array then contains those of its
+socket instances that are ready, and is empty if none of them is. If the
+time limit expires before any socket is ready, the method returns
+<computeroutput>0</computeroutput> and all three arrays are empty. If an
+error occurs, it returns <computeroutput>.nil</computeroutput>.
 </para>
 <variablelist>
    <varlistentry>
@@ -503,8 +513,10 @@ reset to only the sockets that are ready.
    </varlistentry>
    <varlistentry>
       <term><emphasis role="bold">timeout</emphasis></term>
-      <listitem><para>The timeout in seconds. This must be a whole number (no
-                   fractions allowed).
+      <listitem><para>The timeout in seconds; fractions of a second are
+                   allowed. With <computeroutput>0</computeroutput> the method
+                   does not wait: it returns at once with the sockets that are
+                   ready.
       </para></listitem>
    </varlistentry>
 </variablelist>
@@ -839,7 +851,8 @@ can be either a valid DNS host name or an IP address.
 </imageobject>
 </mediaobject>
 
-<para>This method returns the main IP address of the host.
+<para>This method returns the main IP address of the host, or a null string
+if the host is not known.
 </para>
 </section>
 
@@ -891,7 +904,9 @@ instance. This method has limited usefulness to the programmer.
 </imageobject>
 </mediaobject>
 
-<para>This method returns the main host name of the host.
+<para>This method returns the main host name of the host. If the host is
+not known, it returns the name or the address the
+<classname>HostInfo</classname> instance was created with.
 </para>
 </section>
 

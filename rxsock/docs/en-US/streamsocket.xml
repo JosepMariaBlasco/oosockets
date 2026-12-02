@@ -233,6 +233,11 @@ not to be persistent streams.
 If the stream is not already open, the stream attempts to open for reading and writing. If that
 fails, the stream opens for input only.
 </para>
+<para>If the connection ends before <emphasis role="italic">length</emphasis>
+characters have arrived, <methodname>charIn</methodname> returns the characters
+that have arrived (possibly none) and raises the
+<computeroutput>NOTREADY</computeroutput> condition.
+</para>
 </section>
 
 <section id="mthStreamSocketCharOut"><title>charOut</title>
@@ -346,6 +351,12 @@ number may be given but it will be ignored since sockets are not considered to b
 a persistent stream.
 If the stream is not already
 open, the it tries to open the stream for reading and writing.
+</para>
+<para>A line ends with a line feed, with or without a carriage return before
+it; neither is part of the line returned. What has arrived when the connection
+ends, without a line end, is returned as the last line. After it,
+<methodname>lineIn</methodname> returns a null string and raises the
+<computeroutput>NOTREADY</computeroutput> condition.
 </para>
 </section>
 

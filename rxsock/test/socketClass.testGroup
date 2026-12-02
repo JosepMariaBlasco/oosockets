@@ -264,6 +264,122 @@ return testResult
    call syssleep 1
 
 
+::method test_hostinfo_unknown_host
+   -- a host that does not exist has no address
+   info = .HostInfo~new('no-such-host.invalid')
+   self~assertSame('', info~address)
+   self~assertSame(0, info~addr~items)
+   self~assertSame('no-such-host.invalid', info~name)
+
+::method test_hostinfo_name
+   -- the name is the host's, not the string given
+   if SockGetHostByAddr('127.0.0.1', 'h.!') = 1 then do
+      info = .HostInfo~new('127.0.0.1')
+      self~assertSame(h.!name, info~name)
+      self~assertSame('127.0.0.1', info~address)
+      end
+   info = .socket~getHostByName('localhost')
+   self~assertSame('127.0.0.1', info~address)
+   self~assertSame(1, SockGetHostByName('localhost', 'h.!'))
+   self~assertSame(h.!name, info~name)
+
+::method test_select_time_limit
+   -- nothing is ready: 0, and the arrays are empty
+   pair = connectedPair(self)
+   reads = .array~of(pair[2])
+   writes = .array~new
+   excepts = .array~of(pair[2])
+   self~assertSame(0, pair[2]~select(reads, writes, excepts, 0))
+   self~assertSame(0, reads~items)
+   self~assertSame(0, excepts~items)
+   reads = .array~of(pair[1], pair[2])
+   self~assertSame(0, pair[2]~select(reads, writes, excepts, 0.2))
+   self~assertSame(0, reads~items)
+   do s over pair
+      s~close
+      end
+
+::method test_select_returns_the_sockets
+   -- the arrays come back with the socket instances that are ready
+   first = connectedPair(self)
+   second = connectedPair(self)
+   self~assertSame(4, second[1]~send('data'))
+   reads = .array~of(first[2], second[2])
+   writes = .array~of(first[1])
+   excepts = .array~new
+   self~assertSame(2, first[2]~select(reads, writes, excepts, 5))
+   self~assertSame(1, reads~items)
+   self~assertSame(second[2], reads[1])
+   self~assertSame(1, writes~items)
+   self~assertSame(first[1], writes[1])
+   self~assertSame(0, excepts~items)
+   self~assertSame('data', reads[1]~recv(100))
+   do s over first~~appendAll(second)
+      s~close
+      end
+
+::method test_ioctl_fionread
+   -- the number of bytes that can be read
+   pair = connectedPair(self)
+   self~assertSame(0, pair[2]~ioctl('FIONREAD', 'ignored'))
+   self~assertSame(5, pair[1]~send('12345'))
+   reads = .array~of(pair[2])
+   self~assertSame(1, pair[2]~select(reads, .array~new, .array~new, 5))
+   self~assertSame(5, pair[2]~ioctl('FIONREAD', 'ignored'))
+   self~assertSame('12345', pair[2]~recv(100))
+   do s over pair
+      s~close
+      end
+
+::method test_send_while_receiving
+   -- a recv waiting in another activity does not hold up a send
+   pair = connectedPair(self)
+   receiving = .receiver~new~start('receive', pair[1])
+   call syssleep 0.5
+   self~assertSame(4, pair[1]~send('ping'))
+   self~assertSame('ping', pair[2]~recv(100))
+   self~assertSame('0', pair[1]~errno)
+   self~assertNotSame(.nil, pair[1]~getSockName)
+   self~assertSame(4, pair[2]~send('pong'))
+   self~assertSame('pong', receiving~result)
+   do s over pair
+      s~close
+      end
+
+::method test_close_while_receiving
+   -- a close ends a recv waiting in another activity
+   pair = connectedPair(self)
+   receiving = .receiver~new~start('receive', pair[1])
+   call syssleep 0.5
+   self~assertSame(0, pair[1]~close)
+   got = receiving~result
+   self~assertTrue(got == .nil | got == '', 'recv returned' got)
+   pair[2]~close
+
+
+-- a connected pair of sockets: the client's and the one accepted
+
+::routine connectedPair
+   use strict arg self
+   listener = .socket~new()
+   self~assertSame(0, listener~bind(.inetaddress~new('127.0.0.1', 0)))
+   self~assertSame(0, listener~listen(1))
+   client = .socket~new()
+   self~assertSame(0, client~connect(listener~getSockName))
+   accepted = listener~accept
+   self~assertNotSame(.nil, accepted)
+   listener~close
+   return .array~of(client, accepted)
+
+
+-- receives in another activity
+
+::class receiver
+::method receive
+   use strict arg s
+   return s~recv(100)
+
+
 -- the client routine
 
 ::routine client
