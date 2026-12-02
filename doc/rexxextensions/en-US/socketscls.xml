@@ -1153,7 +1153,9 @@ Windows before Windows 10), setting it raises a
 has turned the probes on, and does not turn them on itself; see there for
 an example.  Where the system cannot set it for one socket (OpenBSD),
 setting it raises a <literal>SYNTAX</literal> condition with code
-<literal>48.900</literal> (<literal>ENOPROTOOPT</literal>).</para>
+<literal>48.900</literal> (<literal>ENOPROTOOPT</literal>); so does a
+number the system does not take (<literal>EINVAL</literal>: Solaris 11.4
+refuses one second, Linux more than 32767).</para>
 </section>
 
 

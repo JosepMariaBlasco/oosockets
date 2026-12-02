@@ -75,10 +75,13 @@ return testResult
       end
       if c == .nil then self~assertSame(pair[2], s~send(pair[1]))
       else do
-        say "  ("pair[1] "cannot be set on this system:" c~additional[1]")"
+        -- the system has no such option, or (Solaris 11.4, one second
+        -- before the first probe) takes no value that small
+        say "  ("pair[1] "=" pair[2] "cannot be set on this system:" c~additional[1]")"
         self~assertSame(48.900, c~code)
-        self~assertSame("ENOPROTOOPT", c~additional[2])
-        self~assertSame(.nil, s~send(pair[1]))
+        if pair[2] == 1 then self~assertTrue(c~additional[2] == "ENOPROTOOPT" | c~additional[2] == "EINVAL", c~additional[2])
+        else self~assertSame("ENOPROTOOPT", c~additional[2])
+        if pair[2] \== 1 then self~assertSame(.nil, s~send(pair[1]))
         self~assertSame("READY", s~state, "the stream is as good as it was")
       end
       self~assertSame(.false, s~keepAlive, pair[1] "does not turn the probes on")
