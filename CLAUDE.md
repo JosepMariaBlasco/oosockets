@@ -20,3 +20,10 @@ This repository is ooSockets: object oriented sockets for ooRexx.
   `patch`), and the branch goes into `main` once it is in SVN, so that
   `main` and SVN are the same (the *SVN drift* workflow checks `main`).
   No releases from this repository.
+
+- **`rxsock/`** (the user, 2/12/2026) is a working copy of a few files of
+  ooRexx's old RxSock classes (`socket.cls`, `streamsocket.cls`,
+  `smtp.cls`, their tests, files of the RxSock book), kept to test changes
+  to them on three systems (`rxsock/README.md`, the workflow *RxSock
+  classes*). The same rules: SVN is the original, the drift check covers
+  them, a change goes on a branch and to the user as complete files.

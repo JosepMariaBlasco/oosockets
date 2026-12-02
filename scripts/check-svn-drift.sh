@@ -6,7 +6,8 @@
 #   scripts/check-svn-drift.sh [revision]        (default HEAD; needs svn)
 # src/ against main/trunk/extensions/sockets, tests/ (its groups, peer.cls,
 # certs/) against test/trunk/ooRexx/extensions/sockets, the chapter and its
-# diagrams against docs/trunk/rexxextensions. Exit status 1 and the
+# diagrams against docs/trunk/rexxextensions; and the files of ooRexx's old
+# RxSock classes kept in rxsock/ against theirs. Exit status 1 and the
 # differences if they are not ("<" ooRexx's SVN, ">" this repository).
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -41,8 +42,28 @@ cmp_dir "tests/ and test/trunk/ooRexx/extensions/sockets" "$tmp/test" "$root/tes
 cmp_dir "the chapter (socketscls.xml)" "$tmp/socketscls.xml" "$doc/socketscls.xml"
 cmp_dir "the diagrams' grammar (sockets.ebnf)" "$tmp/sockets.ebnf" "$doc/images/sockets.ebnf"
 cmp_dir "the diagrams (images/sockets)" "$tmp/diagrams" "$doc/images/sockets"
+# rxsock/: the files of ooRexx's RxSock classes kept here (rxsock/README.md),
+# each against its own in SVN; what SVN has besides is not looked at.
+get main/trunk/extensions/rxsock rxsock-main
+get test/trunk/ooRexx/extensions/rxsock rxsock-test
+get docs/trunk/rxsock/en-US rxsock-docs
+cmp_files() {  # cmp_files <what> <theirs> <ours>
+  local what="$1" theirs="$2" ours="$3" f bad=0
+  : > "$tmp/diff.txt"
+  while IFS= read -r f; do
+    diff --strip-trailing-cr "$theirs/$f" "$ours/$f" >> "$tmp/diff.txt" 2>&1 || { echo "  differs: $f" >> "$tmp/diff.txt"; bad=1; }
+  done < <(cd "$ours" && find . -type f | sed 's|^\./||' | sort)
+  if [ $bad -eq 0 ]; then
+    echo "same: $what"
+  else
+    echo "DIFFERENT: $what"; head -60 "$tmp/diff.txt"; rc=1
+  fi
+}
+cmp_files "rxsock/main and main/trunk/extensions/rxsock (our files)" "$tmp/rxsock-main" "$root/rxsock/main"
+cmp_files "rxsock/test and test/trunk/ooRexx/extensions/rxsock (our files)" "$tmp/rxsock-test" "$root/rxsock/test"
+cmp_files "rxsock/docs and docs/trunk/rxsock (our files)" "$tmp/rxsock-docs" "$root/rxsock/docs/en-US"
 if [ $rc -eq 0 ]; then
-  echo "This repository and ooRexx's SVN ($(svn info --show-item revision "$base" 2>/dev/null || echo "$rev")) have the same ooSockets."
+  echo "This repository and ooRexx's SVN ($(svn info --show-item revision "$base" 2>/dev/null || echo "$rev")) have the same ooSockets and RxSock files."
 else
   echo "This repository and ooRexx's SVN differ: either a change here is still to be committed to SVN, or someone changed ooRexx's copy and it is to be brought here." >&2
 fi
