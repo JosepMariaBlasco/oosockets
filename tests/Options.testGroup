@@ -36,42 +36,11 @@ return testResult
     p~close
   end
 
--- The seconds before the first probe: where the system can set them for
--- one socket, they read back, and stay; where it cannot (OpenBSD), SYNTAX
--- 48.900 with ENOPROTOOPT, and nothing has changed.
-::method test_keepAlive_seconds
-  p = .Pair~new
-  do
-    s = p~theirs                               -- an accepted socket, this time
-    c = .nil
-    do
-      s~keepAlive = 60
-    catch c = syntax
-    end
-    if c == .nil then do
-      self~assertSame(60, s~keepAlive)
-      s~keepAlive = .false
-      self~assertSame(.false, s~keepAlive)
-      s~keepAlive = .true                      -- on again: the seconds are still set
-      self~assertSame(60, s~keepAlive)
-      s~keepAlive = 120
-      self~assertSame(120, s~keepAlive)
-    end
-    else do
-      say "  (keepAlive's seconds cannot be set on this system:" c~additional[1]")"
-      self~assertSame(48.900, c~code)
-      self~assertSame("ENOPROTOOPT", c~additional[2])
-      self~assertSame(.false, s~keepAlive)
-      self~assertSame("READY", s~state, "the stream is as good as it was")
-    end
-  finally
-    p~close
-  end
-
+-- keepAlive is logical only: the seconds have their own attribute.
 ::method test_bad_keepAlive
   p = .Pair~new
   do
-    do value over .array~of(-5, 1.5, "soon", .nil, .array~new)
+    do value over .array~of(60, 2, -5, 1.5, "soon", .nil, .array~new)
       c = .nil
       do
         p~mine~keepAlive = value
@@ -85,16 +54,20 @@ return testResult
     p~close
   end
 
--- The time between two probes without an answer, and how many of them end
--- the connection: where the system can set them for one socket, they read
--- back; where it cannot, SYNTAX 48.900 with ENOPROTOOPT.
-::method test_keepAliveInterval_and_keepAliveCount
+-- The time before the first probe, the time between two probes without an
+-- answer, and how many of them end the connection: where the system can set
+-- them for one socket, they read back; where it cannot (OpenBSD), SYNTAX
+-- 48.900 with ENOPROTOOPT. One second is a value like any other.
+::method test_keepAliveIdle_keepAliveInterval_and_keepAliveCount
   p = .Pair~new
   do
     s = p~mine
+    self~assertSame(.nil, s~keepAliveIdle)
     self~assertSame(.nil, s~keepAliveInterval)
     self~assertSame(.nil, s~keepAliveCount)
-    do pair over .array~of(.array~of("keepAliveInterval", 10), .array~of("keepAliveCount", 5))
+    do pair over .array~of(.array~of("keepAliveIdle", 60), .array~of("keepAliveIdle", 1),         -
+                           .array~of("keepAliveInterval", 10), .array~of("keepAliveInterval", 1), -
+                           .array~of("keepAliveCount", 5), .array~of("keepAliveCount", 1))
       c = .nil
       do
         s~sendWith(pair[1]"=", .array~of(pair[2]))
@@ -108,8 +81,8 @@ return testResult
         self~assertSame(.nil, s~send(pair[1]))
         self~assertSame("READY", s~state, "the stream is as good as it was")
       end
+      self~assertSame(.false, s~keepAlive, pair[1] "does not turn the probes on")
     end
-    self~assertSame(.false, s~keepAlive, "neither turns the probes on")
     s~keepAlive = .true
     self~assertSame(.true, s~keepAlive)
     s~lineOut("still works")
@@ -119,10 +92,10 @@ return testResult
     p~close
   end
 
-::method test_bad_keepAliveInterval_and_keepAliveCount
+::method test_bad_keepAliveIdle_keepAliveInterval_and_keepAliveCount
   p = .Pair~new
   do
-    do name over .array~of("keepAliveInterval", "keepAliveCount")
+    do name over .array~of("keepAliveIdle", "keepAliveInterval", "keepAliveCount")
       do value over .array~of(0, -1, 1.5, "often", .nil, .array~new)
         c = .nil
         do
@@ -136,7 +109,7 @@ return testResult
     end
     -- on a closed socket: 48.900
     p~mine~close
-    do name over .array~of("keepAliveInterval", "keepAliveCount")
+    do name over .array~of("keepAliveIdle", "keepAliveInterval", "keepAliveCount")
       c = .nil
       do
         p~mine~sendWith(name"=", .array~of(5))
@@ -505,7 +478,7 @@ return testResult
     s~linger = 5                             -- no option of the system's: nothing to refuse
     self~assertSame(5, s~linger)
     self~assertSame("READY:", s~close)
-    do pair over .array~of(.array~of("keepAlive=", .true), .array~of("keepAlive=", 60),      -
+    do pair over .array~of(.array~of("keepAlive=", .true), .array~of("keepAliveIdle=", 60),  -
                            .array~of("receiveBufferSize=", 40000),                          -
                            .array~of("sendBufferSize=", 40000))
       c = .nil

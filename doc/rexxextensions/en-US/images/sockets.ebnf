@@ -79,10 +79,13 @@ socket_flush
          ::= 'flush'
 
 socket_keepAlive
-         ::= 'keepAlive' ( '=' ( '.true' | '.false' | seconds ) )?
+         ::= 'keepAlive' ( '=' ( '.true' | '.false' ) )?
 
 socket_keepAliveCount
          ::= 'keepAliveCount' ( '=' probes )?
+
+socket_keepAliveIdle
+         ::= 'keepAliveIdle' ( '=' seconds )?
 
 socket_keepAliveInterval
          ::= 'keepAliveInterval' ( '=' seconds )?

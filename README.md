@@ -80,12 +80,13 @@ client~close; srv~close
   not send it: there, call `flush`.) 100,000 `lineOut`s of 50 bytes over
   loopback: about 3 s unbuffered, 0.3 s buffered (Linux). `noDelay =
   .true` turns off the system's joining of small segments (TCP_NODELAY).
-- TCP's everyday options are attributes: `s~keepAlive = .true` (or the
-  seconds of silence before the first probe: a peer that has gone without
-  closing then ends a waiting read with NOTREADY, `ERROR:ETIMEDOUT timed
-  out`; `keepAliveInterval` and `keepAliveCount` say how far apart and how
-  often a probe without an answer is repeated before that: 2, 1 and 3 ended
-  the read after 5.07 s, Linux), `s~linger = 5` (`close` waits, at most that long, until the peer
+- TCP's everyday options are attributes: `s~keepAlive = .true` makes the
+  system probe a connection without traffic, so that a peer that has gone
+  without closing ends a waiting read with NOTREADY, `ERROR:ETIMEDOUT timed
+  out`; `keepAliveIdle`, `keepAliveInterval` and `keepAliveCount` say after
+  how many seconds of silence, how far apart and how often (2, 1 and 3
+  ended the read after 5.07 s, Linux; the system's own are hours),
+  `s~linger = 5` (`close` waits, at most that long, until the peer
   has read everything and closed its end, and says whether it did: a wait
   of ooSockets' own, the same on every system, not SO_LINGER's:
   `probes/linger/README.md`), `receiveBufferSize` and `sendBufferSize`

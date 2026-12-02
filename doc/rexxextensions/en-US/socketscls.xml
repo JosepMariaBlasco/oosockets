@@ -638,6 +638,8 @@ s = oo:Socket~new("localhost", 8888)    -- oosockets.cls's Socket
 <indexterm><primary>Socket class</primary>
 <secondary>keepAliveCount attribute</secondary></indexterm>
 <indexterm><primary>Socket class</primary>
+<secondary>keepAliveIdle attribute</secondary></indexterm>
+<indexterm><primary>Socket class</primary>
 <secondary>keepAliveInterval attribute</secondary></indexterm>
 <indexterm><primary>Socket class</primary>
 <secondary>lineEnd attribute</secondary></indexterm>
@@ -717,6 +719,7 @@ pieces can ask for them to be kept and sent together, with
 
 <para>The options of TCP that programs use are attributes:
 <methodname>noDelay</methodname>, <methodname>keepAlive</methodname> (with
+<methodname>keepAliveIdle</methodname>,
 <methodname>keepAliveInterval</methodname> and
 <methodname>keepAliveCount</methodname>),
 <methodname>linger</methodname>, <methodname>receiveBufferSize</methodname>
@@ -772,6 +775,7 @@ methods it inherits read and write lines with
    <member><xref linkend="mthSocketFlush" xrefstyle="select:title"/></member>
    <member><xref linkend="mthSocketKeepAlive" xrefstyle="select:title"/></member>
    <member><xref linkend="mthSocketKeepAliveCount" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthSocketKeepAliveIdle" xrefstyle="select:title"/></member>
    <member><xref linkend="mthSocketKeepAliveInterval" xrefstyle="select:title"/></member>
    <member><xref linkend="mthSocketLineEnd" xrefstyle="select:title"/></member>
    <member><xref linkend="mthSocketLineIn" xrefstyle="select:title"/></member>
@@ -1056,15 +1060,10 @@ or the description of the failure.</para>
   <varlistentry><term><emphasis role="bold">keepAlive get:</emphasis></term>
   <listitem><para>Returns <literal>.false</literal> (the default) when the
   system never checks a connection without traffic,
-  <literal>.true</literal> when it does, and the seconds before the first
-  check if a number was set on this socket.</para></listitem></varlistentry>
+  <literal>.true</literal> when it does.</para></listitem></varlistentry>
   <varlistentry><term><emphasis role="bold">keepAlive set:</emphasis></term>
   <listitem><para><literal>.true</literal> turns TCP&apos;s keep-alive on,
-  with the system&apos;s timings; a whole number greater than 1 turns it
-  on with the first probe after that many seconds without traffic;
-  <literal>.false</literal> turns it off.  <literal>1</literal> and
-  <literal>0</literal> are <literal>.true</literal> and
-  <literal>.false</literal>.</para></listitem></varlistentry>
+  <literal>.false</literal> turns it off.</para></listitem></varlistentry>
 </variablelist>
 
 <para>With keep-alive, the system sends a probe now and then over a
@@ -1074,26 +1073,27 @@ machine switched off, a cable unplugged, a router that forgot the
 connection), the probes get no answer, and a read that is waiting, or the
 next read or write, fails with <literal>NOTREADY</literal>
 (<literal>ERROR:ETIMEDOUT timed out</literal>) instead of waiting for
-ever.  The system&apos;s own timings are long, on most systems two hours
-before the first probe: a program that wants to know sooner sets the
-seconds.  A probe that gets no answer is repeated, as often and as far
-apart as the system is set up to (on Linux, nine probes 75 seconds apart
-unless the administrator changed it), before the connection is given
-up: the seconds set here are the time to the first probe, not to the
-failure.  The <methodname>keepAliveInterval</methodname> and
-<methodname>keepAliveCount</methodname> attributes set the rest.</para>
+ever.</para>
 
-<para>Where the system cannot set the seconds for one socket (OpenBSD), a
-number raises a <literal>SYNTAX</literal> condition with code
-<literal>48.900</literal> (<literal>ENOPROTOOPT</literal>) and changes
-nothing; <literal>.true</literal> works everywhere.  The seconds, once
-set, stay set on that socket: after <literal>.false</literal>,
-<literal>.true</literal> turns keep-alive on with them again.</para>
+<para>Three more attributes say when: the first probe is sent after
+<link linkend="mthSocketKeepAliveIdle">keepAliveIdle</link> seconds without
+traffic; a probe that gets no answer is repeated every
+<link linkend="mthSocketKeepAliveInterval">keepAliveInterval</link>
+seconds; and after
+<link linkend="mthSocketKeepAliveCount">keepAliveCount</link> probes
+without an answer the connection is given up.  Each is the system&apos;s
+own until it is set, and the system&apos;s own are long: on most systems
+two hours before the first probe (and on Linux nine probes 75 seconds
+apart after it).  A program that wants to know sooner sets them.</para>
 
 <para><emphasis role="bold">Example:</emphasis></para>
 <programlisting language="rexx">
 s = .Socket~new("server.example.com", 7000)
-s~keepAlive = 60      -- probe the peer after 60 seconds of silence
+s~keepAlive = .true
+s~keepAliveIdle = 60          -- the first probe after 60 seconds of silence,
+s~keepAliveInterval = 10      -- the next ones 10 seconds apart,
+s~keepAliveCount = 5          -- and after 5 without an answer the connection ends:
+                              -- a peer that is gone is noticed after 110 seconds
 </programlisting>
 </section>
 
@@ -1119,19 +1119,41 @@ s~keepAlive = 60      -- probe the peer after 60 seconds of silence
   connection: a whole number, 1 or more.</para></listitem></varlistentry>
 </variablelist>
 
-<para>It counts once <methodname>keepAlive</methodname> has turned the
-probes on, and does not turn them on itself.  Where the system cannot set
-it for one socket (OpenBSD, Windows before Windows 10), setting it raises a
+<para>It counts once <link linkend="mthSocketKeepAlive">keepAlive</link>
+has turned the probes on, and does not turn them on itself; see there for
+an example.  Where the system cannot set it for one socket (OpenBSD,
+Windows before Windows 10), setting it raises a
 <literal>SYNTAX</literal> condition with code <literal>48.900</literal>
 (<literal>ENOPROTOOPT</literal>).</para>
+</section>
 
-<para><emphasis role="bold">Example:</emphasis></para>
-<programlisting language="rexx">
-s~keepAlive = 60              -- the first probe after 60 seconds of silence,
-s~keepAliveInterval = 10      -- the next ones 10 seconds apart,
-s~keepAliveCount = 5          -- and after 5 without an answer the connection ends:
-                              -- a peer that is gone is noticed after 110 seconds
-</programlisting>
+
+<!-- keepAliveIdle attribute -->
+<section id="mthSocketKeepAliveIdle"><title>&added53; keepAliveIdle (Attribute)</title>
+<indexterm><primary>keepAliveIdle attribute</primary>
+<secondary>of Socket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/socket_keepAliveIdle.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<variablelist>
+  <varlistentry><term><emphasis role="bold">keepAliveIdle get:</emphasis></term>
+  <listitem><para>Returns the seconds that were set on this socket, or
+  <literal>.nil</literal> (the default) while they are the
+  system&apos;s own.</para></listitem></varlistentry>
+  <varlistentry><term><emphasis role="bold">keepAliveIdle set:</emphasis></term>
+  <listitem><para>Sets the seconds without traffic before the first
+  keep-alive probe is sent: a whole number, 1 or more.</para></listitem></varlistentry>
+</variablelist>
+
+<para>It counts once <link linkend="mthSocketKeepAlive">keepAlive</link>
+has turned the probes on, and does not turn them on itself; see there for
+an example.  Where the system cannot set it for one socket (OpenBSD),
+setting it raises a <literal>SYNTAX</literal> condition with code
+<literal>48.900</literal> (<literal>ENOPROTOOPT</literal>).</para>
 </section>
 
 
@@ -1156,11 +1178,10 @@ s~keepAliveCount = 5          -- and after 5 without an answer the connection en
   no answer: a whole number, 1 or more.</para></listitem></varlistentry>
 </variablelist>
 
-<para>As <link linkend="mthSocketKeepAliveCount">keepAliveCount</link>,
-where there is an example: it counts once
-<methodname>keepAlive</methodname> has turned the probes on, and where the
-system cannot set it for one socket, setting it raises a
-<literal>SYNTAX</literal> condition with code
+<para>As <link linkend="mthSocketKeepAliveCount">keepAliveCount</link>: it
+counts once <link linkend="mthSocketKeepAlive">keepAlive</link> has turned
+the probes on, and where the system cannot set it for one socket, setting
+it raises a <literal>SYNTAX</literal> condition with code
 <literal>48.900</literal>.</para>
 </section>
 

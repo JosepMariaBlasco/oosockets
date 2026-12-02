@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="367" height="157">
+<svg xmlns="http://www.w3.org/2000/svg" width="351" height="113">
          <defs>
             <style type="text/css">
                @namespace "http://www.w3.org/2000/svg";
@@ -42,16 +42,11 @@
          <rect x="227" y="79" width="56" height="32" rx="10"/>
          <rect x="225" y="77" width="56" height="32" class="terminal" rx="10"/>
          <text class="terminal" x="235" y="97">.false</text>
-         <a xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#seconds" xlink:title="seconds">
-            <rect x="227" y="123" width="72" height="32"/>
-            <rect x="225" y="121" width="72" height="32" class="nonterminal"/>
-            <text class="nonterminal" x="235" y="141">seconds</text></a>
-         <polygon points="357 17 365 13 365 21"/>
-         <polygon points="357 17 349 13 349 21"/>
-         <path class="line" d="M17 17 h2 M19 17 h10 M115 17 h10 M125 17 h20 M145 17 h202
+         <polygon points="341 17 349 13 349 21"/>
+         <polygon points="341 17 333 13 333 21"/>
+         <path class="line" d="M17 17 h2 M19 17 h10 M115 17 h10 M125 17 h20 M145 17 h186
             M125 17 q10 0 10 10 v12 q0 10 10 10 M145 49 h10 M185 49 h10 M195 49 h20 M215 49 h10
-            M277 49 h10 M287 49 h40 M195 49 q10 0 10 10 v24 q0 10 10 10 M215 93 h10 M281 93 h10
-            M291 93 h16 M307 93 q10 0 10 -10 v-24 q0 -10 10 -10 M195 49 q10 0 10 10 v68 q0 10 10 10
-            M215 137 h10 M297 137 h10 M307 137 q10 0 10 -10 v-68 q0 -10 10 -10
-            M327 49 q10 0 10 -10 v-12 q0 -10 10 -10 M347 17 h3"/>
+            M277 49 h10 M287 49 h24 M195 49 q10 0 10 10 v24 q0 10 10 10 M215 93 h10 M281 93 h10
+            M291 93 q10 0 10 -10 v-24 q0 -10 10 -10 M311 49 q10 0 10 -10 v-12 q0 -10 10 -10
+            M331 17 h3"/>
 </svg>
