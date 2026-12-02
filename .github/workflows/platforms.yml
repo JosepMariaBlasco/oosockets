@@ -101,9 +101,8 @@ jobs:
           prepare: sh scripts/platform-tools.sh || pkg install -y cmake bash curl unzip
           run: bash scripts/platform-test.sh freebsd14.amd64
 
-  # Known (1/12/2026): one test fails, test_only_the_groups_joined: a member also gets the groups other sockets on its port joined, and NetBSD does not say where an IPv4 datagram was sent to on a socket of IPv6 (probes/platforms). Asked to Rony: say so in the chapter, or two sockets there.
+  # A MulticastSocket without an address is two sockets here (IPv6, IPv4): oosockets.cpp, MCAST_SPLIT.
   netbsd:
-    continue-on-error: true
     name: netbsd
     runs-on: ubuntu-24.04
     steps:
