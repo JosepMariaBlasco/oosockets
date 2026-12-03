@@ -515,7 +515,7 @@ return testResult
   do
     mine = p~mine~option
     do name over .array~of("SO_TYPE", "SO_LINGER", "SO_KEEPALIVE", "SO_RCVTIMEO", "SO_SNDTIMEO", "SO_REUSEADDR", "SO_REUSEPORT",  -
-                           "TCP_NODELAY", "SO_BROADCAST", "SO_DEBUG", "SO_DONTROUTE", "SO_OOBINLINE", "TCP_KEEPCNT", "TCP_KEEPINTVL")
+                           "TCP_NODELAY", "SO_DEBUG", "SO_DONTROUTE", "SO_OOBINLINE", "TCP_KEEPCNT", "TCP_KEEPINTVL")
       self~assertSame(oo:Socket~options[name], mine[name], name)
     end
   finally

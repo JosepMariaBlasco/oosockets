@@ -568,9 +568,8 @@ linger time of 0),
 <row><entry><literal>SockSetSockOpt</literal> and
 <literal>SockGetSockOpt</literal> with any other option</entry>
 <entry><literal>option(name [, value])</literal>;
-<literal>.Socket~allOptions</literal> for the names,
-<literal>.Socket~options</literal> for those that work on this
-system</entry></row>
+<literal>.Socket~options</literal> for the names, and what this system
+has of them</entry></row>
 <row><entry>Return codes and <literal>errno</literal></entry>
 <entry>Conditions: SYNTAX when a connection cannot be made, NOTREADY once
 connected (see <xref linkend="socketsErrors" xrefstyle="select:title"/>)</entry></row>
@@ -778,7 +777,6 @@ methods it inherits read and write lines with
  <row><entry>
   <simplelist columns="3">
    <member><xref linkend="mthSocketAbort" xrefstyle="select:title"/></member>
-   <member><xref linkend="mthSocketAllOptions" xrefstyle="select:title"/></member>
    <member><xref linkend="mthSocketBufferOutput" xrefstyle="select:title"/></member>
    <member><xref linkend="mthSocketCharIn" xrefstyle="select:title"/></member>
    <member><xref linkend="mthSocketCharOut" xrefstyle="select:title"/></member>
@@ -856,41 +854,6 @@ closed has no effect.</para>
 if \valid(request) then s~abort   -- not worth an answer, nor a wait
 else s~close
 </programlisting>
-</section>
-
-
-<!-- allOptions class method -->
-<section id="mthSocketAllOptions"><title>&added53; allOptions (Class Method)</title>
-<indexterm><primary>allOptions method</primary>
-<secondary>of Socket class</secondary></indexterm>
-
-<mediaobject>
-<imageobject>
-<imagedata fileref="images/sockets/socket_allOptions.svg" scale="55" />
-</imageobject>
-</mediaobject>
-
-<para>Returns an array with every name that the
-<link linkend="mthSocketOption">option</link> method knows, in
-alphabetical order.  The names are the same on every system, whether the
-system has the option or not, so that a program that uses one of them is
-right everywhere; the <link linkend="mthSocketOptions">options</link>
-class method returns those that work on this system.</para>
-
-<para>The names:
-<literal>IPV6_TCLASS</literal>, <literal>IPV6_V6ONLY</literal>,
-<literal>IP_TOS</literal>, <literal>IP_TTL</literal>,
-<literal>SO_BROADCAST</literal>, <literal>SO_DEBUG</literal>,
-<literal>SO_DONTROUTE</literal>, <literal>SO_ERROR</literal>,
-<literal>SO_KEEPALIVE</literal>, <literal>SO_LINGER</literal>,
-<literal>SO_OOBINLINE</literal>, <literal>SO_RCVBUF</literal>,
-<literal>SO_RCVLOWAT</literal>, <literal>SO_RCVTIMEO</literal>,
-<literal>SO_REUSEADDR</literal>, <literal>SO_REUSEPORT</literal>,
-<literal>SO_SNDBUF</literal>, <literal>SO_SNDLOWAT</literal>,
-<literal>SO_SNDTIMEO</literal>, <literal>SO_TYPE</literal>,
-<literal>SO_USELOOPBACK</literal>, <literal>TCP_KEEPCNT</literal>,
-<literal>TCP_KEEPIDLE</literal>, <literal>TCP_KEEPINTVL</literal> and
-<literal>TCP_NODELAY</literal>.</para>
 </section>
 
 
@@ -1538,21 +1501,20 @@ attributes (<methodname>noDelay</methodname>,
 <methodname>keepAlive</methodname>, <methodname>linger</methodname>,
 <methodname>receiveBufferSize</methodname> and the others);
 <methodname>option</methodname> is for the rest, and reaches those too.
-The names are the same on every system: the
-<link linkend="mthSocketAllOptions">allOptions</link> class method returns
-them, and the <link linkend="mthSocketOptions">options</link> class method
-those that work on this system.</para>
+The names are the same on every system: they are the indexes of the
+table that the <link linkend="mthSocketOptions">options</link> class method
+returns, which also tells what this system has of them.</para>
 
 <para>Without arguments, <methodname>option</methodname> returns a
 <classname>StringTable</classname> with every name and its value for this
 socket, so that a program can find out what a system offers:
 <literal>.nil</literal> is the value of an option that cannot be read
 here, because the system has no such option or has none for a socket of
-this kind (<literal>IPV6_TCLASS</literal> for a connection over IPv4,
-<literal>TCP_NODELAY</literal> for a <classname>UDPSocket</classname>).
-The names in the table are the same on every system and for every socket:
-all those of <methodname>allOptions</methodname> but
-<literal>SO_ERROR</literal>, which is cleared when it is read.</para>
+this kind (<literal>TCP_NODELAY</literal> for a <classname>UDPSocket</classname>).
+The indexes of the table are the same on every system and for every
+socket, those of <literal>.Socket~options</literal>.
+<literal>SO_ERROR</literal> is always <literal>.nil</literal> there: it
+is cleared when it is read, so it is read by name only.</para>
 
 <para><emphasis role="bold">Arguments:</emphasis></para>
 <variablelist>
@@ -1576,8 +1538,32 @@ a whole number (which is not always the number that was set: see
 <varlistentry><term><literal>SO_TYPE</literal></term>
  <listitem><para><literal>STREAM</literal>, <literal>DGRAM</literal> or
  <literal>RAW</literal>.  It can only be read, as
- <literal>SO_ERROR</literal> and
  <literal>IPV6_V6ONLY</literal>.</para></listitem></varlistentry>
+<varlistentry><term><literal>SO_ERROR</literal></term>
+ <listitem><para><literal>0</literal>, or the name of the error that is
+ pending on the socket, the same on every system
+ (<literal>ECONNREFUSED</literal>; the numbers differ between systems: see
+ <xref linkend="socketsErrors" xrefstyle="select:title"/>).  It can only
+ be read, and reading it clears it.</para></listitem></varlistentry>
+<varlistentry><term><literal>IP_TOS</literal> and
+<literal>IPV6_TCLASS</literal>; <literal>IP_TTL</literal> and
+<literal>IPV6_UNICAST_HOPS</literal></term>
+ <listitem><para>The systems have one option for a socket over IPv4 and
+ another for a socket over IPv6, and which of the two a connection is
+ depends on the addresses of the host and on the system.  So each pair is
+ one option here: either name reads and sets the one this socket has, and
+ a program need not know which that is.</para></listitem></varlistentry>
+<varlistentry><term><literal>SO_REUSEADDR</literal>,
+<literal>SO_REUSEPORT</literal></term>
+ <listitem><para>They can only be read, and tell what ooSockets does for
+ this socket, the same on every system, not which option of the system it
+ used for that: <literal>SO_REUSEADDR</literal> is <literal>1</literal>
+ for a <classname>ServerSocket</classname> (its port can be taken again
+ as soon as it is closed) and for a
+ <classname>MulticastSocket</classname>, and <literal>0</literal> for the
+ others; <literal>SO_REUSEPORT</literal> is <literal>1</literal> for a
+ <classname>MulticastSocket</classname>, which shares its port, and
+ <literal>0</literal> for the others.</para></listitem></varlistentry>
 <varlistentry><term><literal>SO_LINGER</literal></term>
  <listitem><para>Two numbers, as in the system&apos;s structure: on or off
  and the seconds, <literal>&quot;1 5&quot;</literal> or
@@ -1601,17 +1587,17 @@ a whole number (which is not always the number that was set: see
  <literal>.nil</literal>.</para></listitem></varlistentry>
 </variablelist>
 
-<para>A name that is not one of
-<link linkend="mthSocketAllOptions">allOptions</link>, a value of the
+<para>A name that is not an index of
+<link linkend="mthSocketOptions">.Socket~options</link>, a value of the
 wrong kind, and setting what can only be read are mistakes of the program
 on every system, and raise a <literal>SYNTAX</literal> condition with code
 <literal>88.900</literal>.  If the system refuses the option for this
 socket or with this value, or the socket is closed, a
 <literal>SYNTAX</literal> condition with code <literal>48.900</literal>
 is raised, with the option&apos;s name and the system&apos;s error
-(<literal>Socket error: IPV6_TCLASS: option not supported (192.0.2.7,
-port 7000)</literal>, <literal>ENOPROTOOPT</literal>, for a connection
-over IPv4; see
+(<literal>Socket error: TCP_NODELAY: operation not supported
+(port 7000)</literal>, <literal>EOPNOTSUPP</literal>, for a
+<classname>UDPSocket</classname> on Linux; see
 <xref linkend="socketsErrors" xrefstyle="select:title"/>).  A name that
 this system has no option for raises the same condition
 (<literal>Socket error: SO_USELOOPBACK: not supported on this system
@@ -1662,26 +1648,120 @@ say all~so_rcvbuf                    -- a StringTable answers a name as a messag
 </imageobject>
 </mediaobject>
 
-<para>Returns an array with the names of the options that work on this
-system, in alphabetical order: those of
-<link linkend="mthSocketAllOptions">allOptions</link> that the system
-answers when it is asked for their value, which ooSockets asks once, of
-sockets of each kind (TCP and UDP, over IPv4 and IPv6).  They are the same
-for the <classname>Socket</classname>, <classname>ServerSocket</classname>
-and <classname>UDPSocket</classname> classes; whether the system has an
-option for a given socket (TCP&apos;s for a UDP socket, IPv6&apos;s for
-an IPv4 socket) is what the <link linkend="mthSocketOption">option</link>
-method, without arguments, tells for that socket.</para>
+<para>Returns a <classname>StringTable</classname> whose indexes are
+the names that the <link linkend="mthSocketOption">option</link> method
+knows, the same on every system and for the
+<classname>Socket</classname>, <classname>ServerSocket</classname> and
+<classname>UDPSocket</classname> classes.  The item of each is the value
+the option has for a new <classname>Socket</classname> on this system, so
+that a program can find out, without a socket, what a system offers.  A
+new table is returned at every call.</para>
 
-<para>The <methodname>option</methodname> method takes the other names of
-<methodname>allOptions</methodname> too: for those, it raises the
-condition of an option that the system refuses.</para>
+<para>The names:
+<literal>IPV6_TCLASS</literal>,
+<literal>IPV6_UNICAST_HOPS</literal>, <literal>IPV6_V6ONLY</literal>,
+<literal>IP_TOS</literal>, <literal>IP_TTL</literal>,
+<literal>SO_BROADCAST</literal>, <literal>SO_DEBUG</literal>,
+<literal>SO_DONTROUTE</literal>, <literal>SO_ERROR</literal>,
+<literal>SO_KEEPALIVE</literal>, <literal>SO_LINGER</literal>,
+<literal>SO_OOBINLINE</literal>, <literal>SO_RCVBUF</literal>,
+<literal>SO_RCVLOWAT</literal>, <literal>SO_RCVTIMEO</literal>,
+<literal>SO_REUSEADDR</literal>, <literal>SO_REUSEPORT</literal>,
+<literal>SO_SNDBUF</literal>, <literal>SO_SNDLOWAT</literal>,
+<literal>SO_SNDTIMEO</literal>, <literal>SO_TYPE</literal>,
+<literal>SO_USELOOPBACK</literal>, <literal>TCP_KEEPCNT</literal>,
+<literal>TCP_KEEPIDLE</literal>, <literal>TCP_KEEPINTVL</literal> and
+<literal>TCP_NODELAY</literal>.</para>
+
+<para>The values:</para>
+<itemizedlist>
+<listitem><para>For the names that are attributes, what a new
+<classname>Socket</classname> has: <literal>SO_KEEPALIVE</literal> and
+<literal>TCP_NODELAY</literal> <literal>0</literal>,
+<literal>SO_LINGER</literal> <literal>&quot;0 0&quot;</literal>,
+<literal>SO_RCVTIMEO</literal> and <literal>SO_SNDTIMEO</literal>
+<literal>0</literal>; <literal>SO_REUSEADDR</literal> and
+<literal>SO_REUSEPORT</literal> <literal>0</literal>, and
+<literal>SO_TYPE</literal>
+<literal>STREAM</literal>.</para></listitem>
+<listitem><para>For the others, the system&apos;s own value, which
+ooSockets asks at every call of a new socket of each kind and takes from
+the first that answers: TCP over IPv4, TCP over IPv6, UDP over IPv4, UDP
+over IPv6.</para></listitem>
+<listitem><para><literal>.nil</literal> if none answers: the system has
+no such option, as it is configured (the options of IPv6, on a machine
+without IPv6).  Two names are <literal>.nil</literal> although the option
+is there, because no value is known: <literal>SO_ERROR</literal>, always,
+and <literal>TCP_KEEPIDLE</literal> on a Windows system that can set it
+and cannot read it.  For every other name, an item that is not
+<literal>.nil</literal> means that this system has the
+option.</para></listitem>
+</itemizedlist>
+
+<para>Whether the system has an option for a given socket
+(TCP&apos;s for a UDP socket) is what the
+<methodname>option</methodname> method, without arguments, tells for that
+socket, in a table with the same indexes.</para>
+
+<para>Most of the names are options of every system.
+<xref linkend="ooRexxSocketsOptionsBySystem"/> shows those that are not,
+on the systems ooSockets is tested on: where a system has not the option
+(<emphasis role="italic">no</emphasis>), its item in <literal>.Socket~options</literal> is
+<literal>.nil</literal>, and the <methodname>option</methodname> method
+raises the condition of an option the system refuses.  A system can also
+accept an option and do nothing with it; what is read back cannot tell
+that.</para>
+
+<table id="ooRexxSocketsOptionsBySystem" frame="all" pgwide="1">
+<title>Socket options that are not the same on every system</title>
+<tgroup cols="6" align="left" colsep="1" rowsep="1">
+<colspec colname="c1" colwidth="22*"/>
+<colspec colname="c2" colwidth="12*"/>
+<colspec colname="c3" colwidth="24*"/>
+<colspec colname="c4" colwidth="12*"/>
+<colspec colname="c5" colwidth="15*"/>
+<colspec colname="c6" colwidth="15*"/>
+<thead>
+<row><entry>Option</entry><entry>Linux</entry><entry>Windows</entry>
+<entry>macOS</entry><entry>FreeBSD, NetBSD</entry>
+<entry>Solaris, illumos</entry></row>
+</thead>
+<tbody>
+<row><entry><literal>SO_USELOOPBACK</literal></entry><entry>no</entry><entry>no</entry><entry>yes</entry><entry>yes</entry><entry>yes</entry></row>
+<row><entry><literal>SO_RCVLOWAT</literal></entry><entry>yes</entry><entry>no</entry><entry>yes</entry><entry>yes</entry><entry>no</entry></row>
+<row><entry><literal>SO_SNDLOWAT</literal></entry><entry>read only</entry><entry>no</entry><entry>yes</entry><entry>yes</entry><entry>no</entry></row>
+<row><entry><literal>IP_TOS</literal>, <literal>IPV6_TCLASS</literal></entry><entry>yes</entry><entry>over IPv4 only, and without effect</entry><entry>yes</entry><entry>yes</entry><entry>yes</entry></row>
+<row><entry><literal>SO_DONTROUTE</literal></entry><entry>yes</entry><entry>without effect over IPv4</entry><entry>yes</entry><entry>yes</entry><entry>yes</entry></row>
+<row><entry><literal>SO_BROADCAST</literal></entry><entry>yes</entry><entry>UDP sockets only</entry><entry>yes</entry><entry>yes</entry><entry>yes</entry></row>
+</tbody>
+</tgroup>
+</table>
+
+<para>On Windows, <literal>IP_TOS</literal> is accepted and read back, but
+the system does not mark the packets with it unless it is configured to
+(Microsoft documents the option as one not to use), and over IPv6 there
+is no such option; <literal>SO_DONTROUTE</literal> is accepted there and
+ignored.  On Linux, <literal>SO_SNDLOWAT</literal> can be read and not
+set, and <literal>SO_DEBUG</literal> can be set only by a privileged
+program.  The keep-alive options <literal>TCP_KEEPIDLE</literal>,
+<literal>TCP_KEEPINTVL</literal> and <literal>TCP_KEEPCNT</literal> are
+not in every older system: Windows has them by name since Windows 10
+(versions 1709 and 1703).</para>
 
 <para><emphasis role="bold">Example:</emphasis></para>
 <programlisting language="rexx">
-do name over .Socket~options
+do with index name item value over .Socket~options   -- every name and its value
+  say name~left(18) value~string
+end
+
+do name over .Socket~options~allIndexes~sort         -- the names, in order
   say name
 end
+
+all = .Socket~options
+if \all~hasIndex(name) then say name "is not an option"       -- option(name) raises 88.900
+else if all[name] == .nil then say name "is not available on this system"
+say all~so_rcvbuf                                    -- the size of a new socket's buffer
 </programlisting>
 </section>
 
@@ -1835,9 +1915,19 @@ smallest size, and Linux reports twice what was set (it counts its own
 bookkeeping in).  A bigger buffer can make a transfer of much data over a
 fast, long connection quicker; most programs never need to set it.</para>
 
+<para>Leaving the sizes alone is usually best, on every system.  The
+systems size the buffers of a connection themselves as it goes, and on
+Linux a size set by the program replaces that automatic sizing for the
+socket: a size set &quot;to be safe&quot; can make a connection slower
+than the default.</para>
+
 <para>A <classname>Socket</classname> is connected from the moment it is
-made, so the size is set on a connection that exists.  For the connections
-a server accepts, the sizes can be set before they are made: see the
+made, so the size is set on a connection that exists, and that is later
+than the systems intend (Linux&apos;s manual asks for the size to be set
+before the socket connects or listens): how much of a large buffer a
+connection can use, TCP&apos;s window scale, is settled when the
+connection is made, so a size set afterwards may have only part of its
+effect.  For the connections a server accepts, the sizes are those of the
 <link linkend="mthServerSocketReceiveBufferSize">receiveBufferSize</link>
 attribute of the <classname>ServerSocket</classname> class.</para>
 
@@ -2454,7 +2544,7 @@ first, and returns the value it has then.  The names, the values and the
 conditions raised are those of the
 <link linkend="mthSocketOption">option</link> method of the
 <classname>Socket</classname> class, and
-<literal>.Socket~allOptions</literal> returns the names; without
+<literal>.Socket~options</literal> has the names; without
 arguments, a <classname>StringTable</classname> with every name and its
 value, as there.  For a
 <classname>ServerSocket</classname>:</para>
@@ -2552,6 +2642,12 @@ attribute of the <classname>Socket</classname> class).  If the system
 refuses the size, or the server socket is closed, a
 <literal>SYNTAX</literal> condition with code <literal>48.900</literal>
 is raised.</para>
+
+<para>A <classname>ServerSocket</classname> listens from the moment it is
+made, so the size is set on a socket that already listens, which is later
+than the systems intend, and may have only part of its effect; and, as
+for a <classname>Socket</classname>, leaving the sizes alone is usually
+best.</para>
 
 <para><emphasis role="bold">Example:</emphasis></para>
 <programlisting language="rexx">
@@ -3269,7 +3365,7 @@ first, and returns the value it has then.  The names, the values and the
 conditions raised are those of the
 <link linkend="mthSocketOption">option</link> method of the
 <classname>Socket</classname> class, and
-<literal>.Socket~allOptions</literal> returns the names; without
+<literal>.Socket~options</literal> has the names; without
 arguments, a <classname>StringTable</classname> with every name and its
 value, as there.  For a
 <classname>UDPSocket</classname>:</para>

@@ -57,9 +57,6 @@ socket_select
 socket_abort
          ::= 'abort'
 
-socket_allOptions
-         ::= 'allOptions'
-
 socket_bufferOutput
          ::= 'bufferOutput' ( '=' ( '.true' | '.false' | size ) )?
 
