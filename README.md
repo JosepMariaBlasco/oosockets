@@ -65,8 +65,7 @@ client~close; srv~close
   `Socket`, a `ServerSocket` and a `UDPSocket`. The names are the same on
   every system: the indexes of the StringTable `.Socket~options`, whose
   items are the values of a new Socket here (`.nil`: this system has no
-  such option); `s~option`, without arguments, returns the same table for
-  that socket. `IP_TOS` and `IPV6_TCLASS` are one option, by the socket's
+  such option); `s~options` is the same table for that socket. `IP_TOS` and `IPV6_TCLASS` are one option, by the socket's
   family, and so are `IP_TTL` and `IPV6_UNICAST_HOPS`; `SO_ERROR` is 0 or
   the error's name. The names that are attributes go through them
   (`SO_LINGER` is `linger`, `"1 5"`; `SO_RCVTIMEO` the `readTimeout` in

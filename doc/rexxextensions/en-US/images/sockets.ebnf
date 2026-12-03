@@ -121,7 +121,7 @@ socket_noDelay
          ::= 'noDelay' ( '=' ( '.true' | '.false' ) )?
 
 socket_option
-         ::= 'option' ( '(' name ( ',' value )? ')' )?
+         ::= 'option(' name ( ',' value )? ')'
 
 socket_protocol
          ::= 'protocol'
@@ -179,7 +179,10 @@ serverSocket_new
          ::= 'new(' port ( ',' address? ( ',' backlog )? )? ')'
 
 serverSocket_option
-         ::= 'option' ( '(' name ( ',' value )? ')' )?
+         ::= 'option(' name ( ',' value )? ')'
+
+serverSocket_options
+         ::= 'options'
 
 serverSocket_accept
          ::= 'accept'
@@ -248,7 +251,10 @@ udpSocket_new
          ::= 'new' ( '(' port? ( ',' address )? ')' )?
 
 udpSocket_option
-         ::= 'option' ( '(' name ( ',' value )? ')' )?
+         ::= 'option(' name ( ',' value )? ')'
+
+udpSocket_options
+         ::= 'options'
 
 udpSocket_available
          ::= 'available'

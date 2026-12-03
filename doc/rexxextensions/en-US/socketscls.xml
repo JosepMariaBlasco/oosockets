@@ -804,6 +804,7 @@ methods it inherits read and write lines with
    <member><xref linkend="mthSocketNew" xrefstyle="select:title"/></member>
    <member><xref linkend="mthSocketNoDelay" xrefstyle="select:title"/></member>
    <member><xref linkend="mthSocketOption" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthSocketOptionsOfOne" xrefstyle="select:title"/></member>
    <member><xref linkend="mthSocketOptions" xrefstyle="select:title"/></member>
    <member><xref linkend="mthSocketProtocol" xrefstyle="select:title"/></member>
    <member><xref linkend="mthSocketRead" xrefstyle="select:title"/></member>
@@ -1570,18 +1571,13 @@ attributes (<methodname>noDelay</methodname>,
 <methodname>option</methodname> is for the rest, and reaches those too.
 The names are the same on every system: they are the indexes of the
 table that the <link linkend="mthSocketOptions">options</link> class method
-returns, which also tells what this system has of them.</para>
-
-<para>Without arguments, <methodname>option</methodname> returns a
-<classname>StringTable</classname> with every name and its value for this
-socket, so that a program can find out what a system offers:
-<literal>.nil</literal> is the value of an option that cannot be read
-here, because the system has no such option or has none for a socket of
-this kind (<literal>TCP_NODELAY</literal> for a <classname>UDPSocket</classname>).
-The indexes of the table are the same on every system and for every
-socket, those of <literal>.Socket~options</literal>.
-<literal>SO_ERROR</literal> is always <literal>.nil</literal> there: it
-is cleared when it is read, so it is read by name only.</para>
+returns, which also tells what this system has of them.  The
+<link linkend="mthSocketOptionsOfOne">options</link> method returns all
+the options of this socket at once, as
+<methodname>annotation</methodname> and
+<methodname>annotations</methodname> do for a class or a method:
+<methodname>option</methodname> is one, by its name, and the name is
+required.</para>
 
 <para><emphasis role="bold">Arguments:</emphasis></para>
 <variablelist>
@@ -1693,13 +1689,50 @@ system answers.</para>
 s~option("SO_DONTROUTE", 1)          -- only to hosts on a network this machine is on
 say s~option("SO_RCVLOWAT")          -- 1
 say s~option("TCP_KEEPIDLE")         -- 7200 on Linux: the system's own
+</programlisting>
+</section>
 
-all = s~option                       -- every option of this socket
-do name over all~allIndexes~sort
-  if all[name] == .nil then say name~left(16) "(not available here)"
-  else say name~left(16) all[name]
+
+<!-- options method -->
+<section id="mthSocketOptionsOfOne"><title>&added53; options</title>
+<indexterm><primary>options method</primary>
+<secondary>of Socket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/socket_options.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns a <classname>StringTable</classname> with every option and
+its value for this socket, so that a program can find out what a system
+and a socket offer.  The indexes are the names that the
+<link linkend="mthSocketOption">option</link> method knows, the same on
+every system and for every socket: those of the table that the
+<link linkend="mthSocketOptions">options</link> class method returns.
+Each item is what <methodname>option</methodname> returns for that name,
+or <literal>.nil</literal> if the option cannot be read here, because the
+system has no such option or has none for a socket of this kind
+(<literal>TCP_NODELAY</literal> for a
+<classname>UDPSocket</classname>).  <literal>SO_ERROR</literal> is always
+<literal>.nil</literal>: it is cleared when it is read, so it is read by
+name only.  A new table is returned at every call.</para>
+
+<para>No condition is raised for a closed socket: the names that are
+attributes have what the attributes are then, and the others
+<literal>.nil</literal>.</para>
+
+<para><emphasis role="bold">Returns:</emphasis> a
+<classname>StringTable</classname>.</para>
+
+<para><emphasis role="bold">Example:</emphasis></para>
+<programlisting language="rexx">
+do with index name item value over s~options     -- this socket: every name and its value
+  say name~left(18) value~string
 end
-say all~so_rcvbuf                    -- a StringTable answers a name as a message
+if s~options["TCP_NODELAY"] == .nil then say "not for this socket"
+say s~options~so_rcvbuf                          -- a StringTable answers a name as a message
+say s~option("SO_RCVBUF")                        -- one option, by name
 </programlisting>
 </section>
 
@@ -1767,8 +1800,51 @@ option.</para></listitem>
 
 <para>Whether the system has an option for a given socket
 (TCP&apos;s for a UDP socket) is what the
-<methodname>option</methodname> method, without arguments, tells for that
-socket, in a table with the same indexes.</para>
+<link linkend="mthSocketOptionsOfOne">options</link> method of that
+socket tells, in a table with the same indexes.
+<xref linkend="ooRexxSocketsOptionsByClass"/> shows what the options are
+for, whatever the system.</para>
+
+<table id="ooRexxSocketsOptionsByClass" frame="all" pgwide="1">
+<title>Socket options and the classes they are for</title>
+<tgroup cols="3" align="left" colsep="1" rowsep="1">
+<colspec colname="c1" colwidth="50*"/>
+<colspec colname="c2" colwidth="25*"/>
+<colspec colname="c3" colwidth="25*"/>
+<thead>
+<row><entry>Option</entry>
+<entry>Socket, ServerSocket (TCP)</entry>
+<entry>UDPSocket, MulticastSocket</entry></row>
+</thead>
+<tbody>
+<row><entry><literal>TCP_NODELAY</literal>, <literal>TCP_KEEPIDLE</literal>,
+<literal>TCP_KEEPINTVL</literal>, <literal>TCP_KEEPCNT</literal></entry>
+<entry>yes</entry><entry>no</entry></row>
+<row><entry><literal>SO_KEEPALIVE</literal>, <literal>SO_OOBINLINE</literal>,
+<literal>SO_LINGER</literal> (a <classname>Socket</classname>)</entry>
+<entry>yes</entry><entry>no effect</entry></row>
+<row><entry><literal>SO_BROADCAST</literal></entry>
+<entry>no effect</entry><entry>yes</entry></row>
+<row><entry><literal>IP_TOS</literal> and <literal>IPV6_TCLASS</literal>,
+<literal>IP_TTL</literal> and <literal>IPV6_UNICAST_HOPS</literal></entry>
+<entry>yes, over IPv4 and IPv6</entry><entry>yes, over IPv4 and IPv6</entry></row>
+<row><entry><literal>IPV6_V6ONLY</literal></entry>
+<entry>a socket of IPv6</entry><entry>a socket of IPv6</entry></row>
+<row><entry><literal>SO_REUSEADDR</literal>, <literal>SO_REUSEPORT</literal></entry>
+<entry>read only: <literal>SO_REUSEADDR</literal> is <literal>1</literal>
+for a <classname>ServerSocket</classname></entry>
+<entry>read only: both are <literal>1</literal> for a
+<classname>MulticastSocket</classname></entry></row>
+<row><entry>The others: <literal>SO_DEBUG</literal>,
+<literal>SO_DONTROUTE</literal>, <literal>SO_ERROR</literal>,
+<literal>SO_RCVBUF</literal>, <literal>SO_SNDBUF</literal>,
+<literal>SO_RCVLOWAT</literal>, <literal>SO_SNDLOWAT</literal>,
+<literal>SO_RCVTIMEO</literal>, <literal>SO_SNDTIMEO</literal>,
+<literal>SO_TYPE</literal>, <literal>SO_USELOOPBACK</literal></entry>
+<entry>yes</entry><entry>yes</entry></row>
+</tbody>
+</tgroup>
+</table>
 
 <para>Most of the names are options of every system.
 <xref linkend="ooRexxSocketsOptionsBySystem"/> shows those that are not,
@@ -2460,6 +2536,7 @@ clients.</para>
    <member><xref linkend="mthServerSocketLocalPort" xrefstyle="select:title"/></member>
    <member><xref linkend="mthServerSocketNew" xrefstyle="select:title"/></member>
    <member><xref linkend="mthServerSocketOption" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthServerSocketOptions" xrefstyle="select:title"/></member>
    <member><xref linkend="mthServerSocketReadable" xrefstyle="select:title"/></member>
    <member><xref linkend="mthServerSocketReceiveBufferSize" xrefstyle="select:title"/></member>
    <member><xref linkend="mthServerSocketSendBufferSize" xrefstyle="select:title"/></member>
@@ -2620,9 +2697,7 @@ first, and returns the value it has then.  The names, the values and the
 conditions raised are those of the
 <link linkend="mthSocketOption">option</link> method of the
 <classname>Socket</classname> class, and
-<literal>.Socket~options</literal> has the names; without
-arguments, a <classname>StringTable</classname> with every name and its
-value, as there.  For a
+<literal>.Socket~options</literal> has the names.  For a
 <classname>ServerSocket</classname>:</para>
 <itemizedlist>
 <listitem><para><literal>SO_RCVTIMEO</literal> is the
@@ -2652,6 +2727,28 @@ connections accepted from then on.</para></listitem>
 
 <para><emphasis role="bold">Returns:</emphasis> the value of the option,
 as the system says it is.</para>
+</section>
+
+
+<!-- options method -->
+<section id="mthServerSocketOptions"><title>&added53; options</title>
+<indexterm><primary>options method</primary>
+<secondary>of ServerSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/serverSocket_options.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns a <classname>StringTable</classname> with every option and
+its value for this socket, or <literal>.nil</literal> where the system
+has no such option for it, as the
+<link linkend="mthSocketOptionsOfOne">options</link> method of the
+<classname>Socket</classname> class does.</para>
+
+<para><emphasis role="bold">Returns:</emphasis> a
+<classname>StringTable</classname>.</para>
 </section>
 
 
@@ -3261,6 +3358,7 @@ sent.</para>
    <member><xref linkend="mthUDPSocketLocalPort" xrefstyle="select:title"/></member>
    <member><xref linkend="mthUDPSocketNew" xrefstyle="select:title"/></member>
    <member><xref linkend="mthUDPSocketOption" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthUDPSocketOptions" xrefstyle="select:title"/></member>
    <member><xref linkend="mthUDPSocketReadable" xrefstyle="select:title"/></member>
    <member><xref linkend="mthUDPSocketReceive" xrefstyle="select:title"/></member>
    <member><xref linkend="mthUDPSocketReceiveBufferSize" xrefstyle="select:title"/></member>
@@ -3470,9 +3568,7 @@ first, and returns the value it has then.  The names, the values and the
 conditions raised are those of the
 <link linkend="mthSocketOption">option</link> method of the
 <classname>Socket</classname> class, and
-<literal>.Socket~options</literal> has the names; without
-arguments, a <classname>StringTable</classname> with every name and its
-value, as there.  For a
+<literal>.Socket~options</literal> has the names.  For a
 <classname>UDPSocket</classname>:</para>
 <itemizedlist>
 <listitem><para><literal>SO_RCVTIMEO</literal> is the
@@ -3504,6 +3600,28 @@ them.</para></listitem>
 
 <para><emphasis role="bold">Returns:</emphasis> the value of the option,
 as the system says it is.</para>
+</section>
+
+
+<!-- options method -->
+<section id="mthUDPSocketOptions"><title>&added53; options</title>
+<indexterm><primary>options method</primary>
+<secondary>of UDPSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/udpSocket_options.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns a <classname>StringTable</classname> with every option and
+its value for this socket, or <literal>.nil</literal> where the system
+has no such option for it, as the
+<link linkend="mthSocketOptionsOfOne">options</link> method of the
+<classname>Socket</classname> class does.</para>
+
+<para><emphasis role="bold">Returns:</emphasis> a
+<classname>StringTable</classname>.</para>
 </section>
 
 

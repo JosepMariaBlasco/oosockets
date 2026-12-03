@@ -1273,32 +1273,36 @@ halted:
 
 ::class OptionsByName mixinclass Object
 
+/** options: a StringTable of every name with its value for this socket,
+    .nil where this system or this socket has no such option; the indexes
+    are those of .Socket~options, the same on every system (SO_ERROR is
+    .nil: reading it clears it, so it is read by name only). On a closed
+    socket, a name that is an attribute is what the attribute is then, and
+    the others .nil. As annotation and annotations: option is one, by its
+    name; options is all. */
+::method options unguarded
+  closed = self~nOption("SO_TYPE", 0, 0)[1] \== "OK"
+  all = .StringTable~new
+  do n over .Socket~options~allIndexes
+    all[n] = .nil
+    if n == "SO_ERROR" then iterate
+    v = self~optionOfMine(n, .false, .nil)
+    if v == .nil then do
+      r = self~nOption(n, 0, 0)
+      if r[1] == "OK" then v = r[2]
+      else if closed then v = self~optionOfClosed(n)
+    end
+    all[n] = v
+  end
+  return all
+
 /** option(name [, value]): the value of an option of the system's; with a
-    value, sets it first. option, without arguments: a StringTable of every
-    name with its value, .nil where this system or this socket has no such
-    option; the names of .Socket~options (SO_ERROR is .nil: reading it
-    clears it, so it is read by name only). Read on a closed socket, a name that is an attribute is
-    what the attribute is then; the others, 48.900 (.nil in the table). */
+    value, sets it first. Read on a closed socket, a name that is an
+    attribute is what the attribute is then; the others, 48.900. */
 ::method option unguarded
-  use strict arg name = .nil, value = .nil
+  use strict arg name, value = .nil
   set = arg(2, "E")
   who = self~optionWho
-  if arg() == 0 then do
-    closed = self~nOption("SO_TYPE", 0, 0)[1] \== "OK"
-    all = .StringTable~new
-    do n over .Socket~options~allIndexes
-      all[n] = .nil
-      if n == "SO_ERROR" then iterate
-      v = self~optionOfMine(n, .false, .nil)
-      if v == .nil then do
-        r = self~nOption(n, 0, 0)
-        if r[1] == "OK" then v = r[2]
-        else if closed then v = self~optionOfClosed(n)
-      end
-      all[n] = v
-    end
-    return all
-  end
   if \name~isA(.String) then
     raise syntax 88.900 array(who"~option: the option's name must be a string; found" name)
   name = name~upper

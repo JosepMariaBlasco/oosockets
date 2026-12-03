@@ -513,7 +513,7 @@ return testResult
   -- a new Socket has them so
   p = .Pair~new
   do
-    mine = p~mine~option
+    mine = p~mine~options
     do name over .array~of("SO_TYPE", "SO_LINGER", "SO_KEEPALIVE", "SO_RCVTIMEO", "SO_SNDTIMEO", "SO_REUSEADDR", "SO_REUSEPORT",  -
                            "TCP_NODELAY", "SO_DEBUG", "SO_DONTROUTE", "SO_OOBINLINE", "TCP_KEEPCNT", "TCP_KEEPINTVL")
       self~assertSame(oo:Socket~options[name], mine[name], name)
@@ -654,11 +654,11 @@ return testResult
     if u \== .nil then u~close
   end
 
--- option without arguments: a StringTable with the indexes of
--- .Socket~options, the same on every system and for every socket (SO_ERROR
--- is .nil: it is read by name only); .nil where there is no such
+-- A socket's options: a StringTable with the indexes of .Socket~options,
+-- the same on every system and for every socket (SO_ERROR is .nil: it is
+-- read by name only); .nil where there is no such
 -- option here; an attribute's name has the attribute's value.
-::method test_option_without_arguments
+::method test_options_of_a_socket
   p = .Pair~new
   srv = .nil; u = .nil
   do
@@ -670,7 +670,7 @@ return testResult
     known = oo:Socket~options
     expected = self~allNames
     do o over .array~of(s, srv, u)
-      all = o~option
+      all = o~options
       self~assertTrue(all~isA(.StringTable), o~string)
       self~assertSame(expected, all~allIndexes~sort~makeString("L", " "), o~string)
       do name over all~allIndexes
@@ -688,26 +688,26 @@ return testResult
         end
       end
     end
-    all = s~option
+    all = s~options
     self~assertSame("STREAM", all~so_type)
     self~assertSame("1 5", all["SO_LINGER"])
     self~assertSame(1500, all["SO_RCVTIMEO"])
     self~assertSame(s~receiveBufferSize, all~so_rcvbuf)
     self~assertSame(0, all["TCP_NODELAY"])
-    self~assertSame("DGRAM", u~option~so_type)
-    self~assertSame(.nil, u~option["TCP_NODELAY"])
-    self~assertSame("0 0", srv~option["SO_LINGER"])
-    self~assertSame(.nil, s~option["SO_ERROR"])
-    self~assertTrue(s~option~hasIndex("SO_ERROR"))
-    self~assertSame("0 0", s~option["SO_REUSEADDR"] s~option["SO_REUSEPORT"])
-    self~assertSame("1 0", srv~option["SO_REUSEADDR"] srv~option["SO_REUSEPORT"])
-    self~assertSame("0 0", u~option["SO_REUSEADDR"] u~option["SO_REUSEPORT"])
+    self~assertSame("DGRAM", u~options~so_type)
+    self~assertSame(.nil, u~options["TCP_NODELAY"])
+    self~assertSame("0 0", srv~options["SO_LINGER"])
+    self~assertSame(.nil, s~options["SO_ERROR"])
+    self~assertTrue(s~options~hasIndex("SO_ERROR"))
+    self~assertSame("0 0", s~options["SO_REUSEADDR"] s~options["SO_REUSEPORT"])
+    self~assertSame("1 0", srv~options["SO_REUSEADDR"] srv~options["SO_REUSEPORT"])
+    self~assertSame("0 0", u~options["SO_REUSEADDR"] u~options["SO_REUSEPORT"])
     -- a closed socket: the names that are attributes, as the attributes
     -- are then; .nil for the others
     s~keepAliveIdle = 60
     do o over .array~of(s, srv, u)
       o~close
-      all = o~option
+      all = o~options
       self~assertSame(expected, all~allIndexes~sort~makeString("L", " "), o~string)
       self~assertSame(0, all["SO_RCVBUF"], o~string)
       self~assertSame(0, all["SO_SNDBUF"], o~string)
@@ -715,15 +715,15 @@ return testResult
       self~assertSame(.nil, all["SO_DEBUG"], o~string)
       self~assertSame(.nil, all["IP_TTL"], o~string)
     end
-    all = s~option
+    all = s~options
     self~assertSame("1 5", all["SO_LINGER"])
     self~assertSame(1500, all["SO_RCVTIMEO"])
     self~assertSame(0, all["SO_KEEPALIVE"])
     self~assertSame(0, all["TCP_NODELAY"])
     self~assertSame(60, all["TCP_KEEPIDLE"])
     self~assertSame(.nil, all["TCP_KEEPCNT"])
-    self~assertSame(0, u~option["SO_BROADCAST"])
-    self~assertSame(.nil, srv~option["SO_KEEPALIVE"])
+    self~assertSame(0, u~options["SO_BROADCAST"])
+    self~assertSame(.nil, srv~options["SO_KEEPALIVE"])
   finally
     if u \== .nil then u~close
     if srv \== .nil then srv~close
@@ -749,6 +749,29 @@ return testResult
         if c \== .nil then self~assertSame(48.900, c~code, o~string name":" c~additional[1])
         else self~assertTrue(value~isA(.String), o~string name)
       end
+    end
+  finally
+    if u \== .nil then u~close
+    if srv \== .nil then srv~close
+    p~close
+  end
+
+-- option is one option, and needs its name: as any argument that is
+-- missing (options is the table).
+::method test_option_needs_a_name
+  p = .Pair~new
+  srv = .nil; u = .nil
+  do
+    srv = oo:ServerSocket~new(0, "127.0.0.1")
+    u = oo:UDPSocket~new(0, "127.0.0.1")
+    do o over .array~of(p~mine, srv, u)
+      c = .nil
+      do
+        all = o~option
+      catch c = syntax
+      end
+      if c == .nil then self~fail(o~string "option without a name returned" all)
+      self~assertSame(93.901, c~code, o~string)
     end
   finally
     if u \== .nil then u~close
