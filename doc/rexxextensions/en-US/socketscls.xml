@@ -1462,8 +1462,12 @@ string if the socket is closed.</para>
 addresses, they are tried until one accepts the connection.  If
 none does, a <literal>SYNTAX</literal> condition is raised
 (<literal>48.900</literal>, <literal>Socket error: connection refused
-(localhost, port 8888)</literal>), with the error of the address that
-failed last.</para>
+(localhost, port 8888)</literal>), with the error of the attempt that got
+furthest: that of an address where a host answered and refused the
+connection, before that of one that did not answer in time, before that
+of one there is no way to; among equals, the first.  So the error does
+not depend on the order of the addresses, which is the system&apos;s and
+differs from one system to another.</para>
 
 <para>The addresses are tried as RFC 8305 (<quote>Happy Eyeballs</quote>)
 recommends, so that an address that does not answer, typically an IPv6
@@ -1476,23 +1480,42 @@ on together.  The first connection made is the one the
 <classname>Socket</classname> has, and the other attempts are given
 up.</para>
 
+<para>In place of the host, a program can give the addresses themselves,
+in an array or another collection: a list of servers to fall back on,
+addresses it found by other means, or the addresses of a host that it
+chose among.  They are tried in the same way, in the order given (IPv6
+and IPv4 are not made to alternate), and the
+<classname>Socket</classname> is known by the address that answered
+(<methodname>remoteAddress</methodname>).</para>
+
 <para><emphasis role="bold">Arguments:</emphasis></para>
 <variablelist>
  <varlistentry><term><emphasis role="italic">host</emphasis></term>
  <listitem><para>A host name or an address (see
- <xref linkend="socketsAddresses" xrefstyle="select:title"/>).</para></listitem></varlistentry>
+ <xref linkend="socketsAddresses" xrefstyle="select:title"/>); or an
+ <classname>Array</classname>, or any other collection, of addresses or
+ host names, which must not be empty.</para></listitem></varlistentry>
  <varlistentry><term><emphasis role="italic">port</emphasis></term>
  <listitem><para>A port number, or a service name such as
  <literal>"http"</literal>.</para></listitem></varlistentry>
  <varlistentry><term><emphasis role="italic">connectTimeout</emphasis></term>
  <listitem><para>The seconds the connection may take, for all the
- addresses of the host together; fractions are allowed.  If omitted or
+ addresses together; fractions are allowed.  If omitted or
  <literal>.nil</literal>, each attempt lasts as long as the system lets
  it.</para></listitem></varlistentry>
 </variablelist>
 
 <para><emphasis role="bold">Returns:</emphasis> a new, connected
 <classname>Socket</classname>.</para>
+
+<para><emphasis role="bold">Example:</emphasis></para>
+<programlisting language="rexx">
+s = .Socket~new("www.example.org", 80, 10)
+
+-- the first of two servers that answers
+s = .Socket~new(.array~of("192.0.2.10", "192.0.2.11"), 7000, 10)
+say s~remoteAddress
+</programlisting>
 </section>
 
 
@@ -2836,7 +2859,12 @@ the handshake fails, a <literal>SYNTAX</literal> condition is raised
 <para><emphasis role="bold">Arguments:</emphasis></para>
 <variablelist>
  <varlistentry><term><emphasis role="italic">host</emphasis></term>
- <listitem><para>A host name or an address.</para></listitem></varlistentry>
+ <listitem><para>A host name or an address: the name the
+ server&apos;s certificate must have.  A collection of addresses is not
+ taken here, since none of them need be that name: make a
+ <classname>Socket</classname> with it, and then
+ <link linkend="mthSocketStartTLS">startTLS</link> with the
+ name.</para></listitem></varlistentry>
  <varlistentry><term><emphasis role="italic">port</emphasis></term>
  <listitem><para>A port number, or a service name such as
  <literal>"https"</literal>.</para></listitem></varlistentry>

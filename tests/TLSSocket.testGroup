@@ -349,6 +349,28 @@ return testResult
     peer~close
   end
 
+-- A Socket made with a collection of addresses is known by the address
+-- that answered; startTLS is given the name the certificate has.
+::method test_startTLS_after_a_collection_of_addresses
+  peer = .Peer~new
+  s = .nil
+  do
+    msg = peer~start("startTLSEcho")
+    s = oo:Socket~new(.array~of("::1", "127.0.0.1"), peer~port, 10)
+    self~assertSame("220 ready", s~lineIn)
+    s~lineOut("STARTTLS")
+    self~assertSame("220 go ahead", s~lineIn)
+    self~assertSame(s, s~startTLS("localhost", trustCA()))
+    self~assertTrue(s~secure)
+    s~lineOut("now encrypted")
+    self~assertSame("now encrypted", s~lineIn)
+    s~close
+    self~assertSame(0, msg~result)
+  finally
+    if s \== .nil then s~close
+    peer~close
+  end
+
 -- Bytes that arrived in clear before the handshake would be taken as if
 -- they had come over TLS: refused, and the socket closed.
 ::method test_startTLS_refuses_data_that_came_before

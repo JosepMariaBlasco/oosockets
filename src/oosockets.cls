@@ -249,7 +249,9 @@ halted:
 
 /** new(host, port [, connectTimeout]): connects. port is a number, or a
     service name ("http"). connectTimeout in seconds (fractions allowed);
-    without it, the system's. */
+    without it, the system's. In place of host, an array (or another
+    collection) of addresses or names: they are tried in the order given,
+    and the first that answers is the connection. */
 ::method init
   expose buffer atEnd closed st desc name lineEnd readTimeout writeTimeout peerHost peerPort tls keepIdle keepInterval keepCount linger
   signal on halt name halted          -- to the caller: see "halted" below
@@ -270,6 +272,20 @@ halted:
   end
 
   use strict arg host, port, connectTimeout = .nil
+  -- In place of the host, a collection of addresses (or names): tried in
+  -- the order given.
+  addresses = .nil
+  if host~isA(.Collection) then do
+    addresses = host~makeArray
+    if addresses~items == 0 then raise syntax 88.900 array("Socket~new: the collection of addresses must not be empty")
+    do i = 1 to addresses~items
+      a = addresses[i]
+      if a~isA(.String) then
+        if a \== "", a~verify(" " || "09"x, "M") == 0 then iterate
+      raise syntax 88.900 array("Socket~new: address" i "must be an address or a name; found" a)
+    end
+    host = addresses~makeString("L", ", ")
+  end
   host = host~string; port = port~string
   if host == "" then raise syntax 88.900 array("Socket~new: the host must not be empty")
   if port~dataType("W") then do
@@ -283,16 +299,17 @@ halted:
 
   name = hostAndPort(host, port)
   peerHost = host; peerPort = port
-  -- For the tests of how several addresses are tried (oosockets.cpp,
-  -- connectStep): the addresses to try instead of host's, in this order.
-  addresses = .local["OOSOCKETS.TEST.ADDRESSES"]
   if addresses == .nil then r = self~nConnect(host, port, timeout, 0)
-  else r = self~nConnect(addresses~string, port, timeout, 1)
+  else r = self~nConnect(addresses~makeString("L", " "), port, timeout, 1)
   loop while r[1] == "AGAIN"                 -- see "HALT" in oosockets.cpp
     r = self~nConnectMore(r[2])
   end
   select
-    when r[1] == "OK" then nop
+    when r[1] == "OK" then
+      if addresses \== .nil then do           -- the one that answered
+        peerHost = self~remoteAddress
+        name = hostAndPort(peerHost, port)
+      end
     when r[1] == "TIMEOUT" then
       raise syntax 48.900 array(errorPrefix(self) "timed out (" || host || ", port" port")", "ETIMEDOUT", 0, "", "SOCKET")
     otherwise
@@ -1384,6 +1401,8 @@ badValue:
   use strict arg host, port, options = .nil, connectTimeout = .nil
   if options \== .nil, \options~isA(.TLSOptions) then
     raise syntax 88.900 array("TLSSocket~new: options must be a TLSOptions; found" options)
+  if host~isA(.Collection) then
+    raise syntax 88.900 array("TLSSocket~new: the host must be the name the server's certificate has; for a collection of addresses, Socket~new and then startTLS with that name")
   timeout = checkTimeout(connectTimeout, "TLSSocket~new", "connectTimeout")
   started = .DateTime~new
   self~init:super(host, port, timeout)

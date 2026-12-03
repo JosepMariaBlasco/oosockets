@@ -686,18 +686,83 @@ noLine:
   c = r[1]
   self~assertFalse(c~isA(oo:Socket), "it connected:" r[1]~string)
   self~assertSame(48.900, c~code)
-  self~assertSame("Socket error: timed out (the.name.given, port 9)", c~additional[1])
+  self~assertSame("Socket error: timed out (192.0.2.1, 192.0.2.2, port 9)", c~additional[1])
   self~assertSame("ETIMEDOUT", c~additional[2])
   self~assertTrue(r[2] >= 0.6 & r[2] < 3, "timed out after" r[2] "s")
 
--- When every address fails, the error is the last one's.
+-- When every address fails, the error is that of the attempt that got
+-- furthest (a host that answered and refused, before an address there is
+-- no way to), whatever the order of the addresses: that order is the
+-- resolver's, and differs between systems. 2001:db8::1 is of the
+-- documentation's network (RFC 3849): there is no way to it, or nothing
+-- answers there.
+::method test_the_error_does_not_depend_on_the_order
+  port = freePort()
+  names = .array~new
+  do addresses over .array~of("127.0.0.1 2001:db8::1", "2001:db8::1 127.0.0.1")
+    r = connectTo(addresses, port, 2)
+    c = r[1]
+    self~assertFalse(c~isA(oo:Socket), "it connected:" r[1]~string)
+    self~assertSame(48.900, c~code)
+    names~append(c~additional[2])
+  end
+  self~assertSame(names[1], names[2])
+  if names[1] \== "ETIMEDOUT" then self~assertSame("ECONNREFUSED", names[1])
+  else say "  (2001:db8::1 does not answer here: the connectTimeout came first)"
+
+-- In place of the host, a collection of addresses or names: they are
+-- tried in the order given, and the socket is known by the one that
+-- answered.
+::method test_a_collection_of_addresses
+  srv = oo:ServerSocket~new(0, "127.0.0.1")
+  port = srv~localPort
+  made = .array~new
+  do
+    do addresses over .array~of(.array~of("127.0.0.1"), .list~of("127.0.0.1"), .array~of("localhost", "127.0.0.1"), -
+                                .array~of("::1", "127.0.0.1"))
+      s = oo:Socket~new(addresses, port, 10)
+      made~append(s)
+      self~assertSame("127.0.0.1", s~remoteAddress, addresses~makeArray~makeString("L", " "))
+      self~assertSame(port, s~remotePort)
+      self~assertTrue(s~string~pos("127.0.0.1") > 0, s~string)
+    end
+  finally
+    do s over made; s~close; end
+    srv~close
+  end
+  do bad over .array~of(.array~new, .array~of(""), .array~of("127.0.0.1 127.0.0.2"), .array~of("127.0.0.1", .nil), -
+                        .array~of(.array~of("127.0.0.1")), .array~of("127.0.0.1", 7))
+    c = .nil
+    do
+      s = oo:Socket~new(bad, port)
+      if bad~items == 2, bad[2] == 7 then do       -- 7 is a string: an address that is not one
+        s~close
+        iterate
+      end
+    catch c = syntax
+    end
+    if c == .nil then self~fail("Socket~new took a bad collection of" bad~items "items")
+    if bad~items == 2, bad[2] == 7 then self~assertSame(48.900, c~code)
+    else self~assertSame(88.900, c~code, c~additional[1])
+  end
+  -- a TLSSocket needs the name the certificate has
+  c = .nil
+  do
+    s = oo:TLSSocket~new(.array~of("127.0.0.1"), port)
+  catch c = syntax
+  end
+  if c == .nil then self~fail("TLSSocket~new took a collection")
+  self~assertSame(88.900, c~code)
+  self~assertTrue(c~additional[1]~pos("startTLS") > 0, c~additional[1])
+
+-- When every address fails by the same error, it is the first one's.
 ::method test_every_address_fails
   r = connectTo("::1 127.0.0.1", freePort(), 10)
   c = r[1]
   self~assertFalse(c~isA(oo:Socket), "it connected:" r[1]~string)
   self~assertSame(48.900, c~code)
   self~assertSame("ECONNREFUSED", c~additional[2])
-  self~assertTrue(c~additional[1]~startsWith("Socket error: connection refused (the.name.given, port"), c~additional[1])
+  self~assertTrue(c~additional[1]~startsWith("Socket error: connection refused (::1, 127.0.0.1, port"), c~additional[1])
   self~assertTrue(r[2] < 3)
 
 /* ---- write buffering ---------------------------------------------------- */
@@ -949,13 +1014,10 @@ noLine:
 -- the seconds it took.
 ::routine connectTo
   use arg addresses, port, timeout = .nil
-  .local["OOSOCKETS.TEST.ADDRESSES"] = addresses
   started = time("E")
   do
-    r = oo:Socket~new("the.name.given", port, timeout)
+    r = oo:Socket~new(addresses~makeArray(" "), port, timeout)
   catch r = syntax
-  finally
-    .local~removeEntry("OOSOCKETS.TEST.ADDRESSES")
   end
   return .array~of(r, time("E") - started)
 
