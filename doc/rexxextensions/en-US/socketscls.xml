@@ -405,10 +405,32 @@ returns <literal>.nil</literal>; an expired read or write of a
 blocks only the activity that called it.  A server can serve each client
 in an activity of its own (Example 2 above), and on one
 <classname>Socket</classname> one activity can read while another writes.
-A <methodname>close</methodname> from another activity ends a
-<methodname>receive</methodname> waiting on a UDP or DTLS socket, which
-then raises a <literal>SYNTAX</literal> condition (<literal>Socket error:
-the UDP socket is closed</literal>).</para>
+Reads of one <classname>Socket</classname> are made one at a time, and so
+are writes, each in the order in which they come: a second read waits
+until the first has returned, and a second write until the first has been
+sent (or has failed).  The same holds for <methodname>accept</methodname>
+on a server socket.  A UDP or DTLS socket can be waited on by several
+<methodname>receive</methodname> calls at once, each with its own timeout;
+each datagram goes to one of them.</para>
+
+<para>Some methods never wait for a read, a write, an
+<methodname>accept</methodname> or a <methodname>receive</methodname> that
+is under way in another activity: <methodname>select</methodname> and
+<methodname>readable</methodname>, <methodname>chars</methodname>,
+<methodname>lines</methodname> and <methodname>available</methodname>,
+<methodname>close</methodname> and <methodname>abort</methodname>.  What
+arrives while a read waits is that read&apos;s, so while it waits
+<methodname>select</methodname> and <methodname>readable</methodname> do
+not count the socket as ready (unless it is closed),
+<methodname>chars</methodname> and <methodname>lines</methodname> return
+<literal>1</literal>, and <methodname>available</methodname> returns
+<literal>0</literal>.  A <methodname>close</methodname> or an
+<methodname>abort</methodname> from another activity ends a read or a
+write that waits on a <classname>Socket</classname>, which then raises
+<literal>NOTREADY</literal>, and ends a <methodname>receive</methodname>
+waiting on a UDP or DTLS socket, which then raises a
+<literal>SYNTAX</literal> condition (<literal>Socket error: the UDP socket
+is closed</literal>).</para>
 
 <para><emphasis role="bold">Several sockets in one activity.</emphasis>
 A program that would rather not start an activity for each socket waits on
@@ -879,8 +901,9 @@ those that <methodname>read</methodname> and
 <methodname>charIn</methodname> can return without waiting.  It returns
 <literal>0</literal> if none have arrived, and when the connection has
 ended and everything has been read.  It never waits, not for a read that
-is waiting in another activity either: what arrives then is that
-read&apos;s.</para>
+is under way in another activity either: what arrives then is that
+read&apos;s, and <methodname>available</methodname> returns
+<literal>0</literal>.</para>
 
 <para>For a <classname>TLSSocket</classname> the bytes are those of the
 data, decrypted: what has arrived of a record that is not complete yet
@@ -1006,7 +1029,7 @@ otherwise, the number of bytes not written, and
 <para>Returns the number of bytes that have arrived and not been read.  If
 none have, it returns <literal>1</literal> while the connection is open
 (more may come) and <literal>0</literal> when it has ended.  It never
-waits, not for a read that is waiting in another activity either: what
+waits, not for a read that is under way in another activity either: what
 arrives then is that read&apos;s, and <methodname>chars</methodname>
 returns <literal>1</literal>.  The
 <link linkend="mthSocketAvailable">available</link> method returns
@@ -1058,6 +1081,12 @@ set, <methodname>close</methodname> waits, at most that many seconds, until
 the peer has closed its end too, and raises <literal>NOTREADY</literal> if
 it has not.  To drop a connection instead, see
 <methodname>abort</methodname>.</para>
+
+<para><methodname>close</methodname> does not wait for a read or a write
+that is under way in another activity: it closes the socket, and that
+read or write ends with <literal>NOTREADY</literal>.  What was kept is then
+sent by that write, not by <methodname>close</methodname>, and that
+write&apos;s result says whether it went out.</para>
 
 <para><emphasis role="bold">Returns:</emphasis> <literal>READY:</literal>,
 or the description of the failure.</para>
@@ -1342,8 +1371,9 @@ raised.</para>
 <para>Returns <literal>1</literal> while a line can still be read: when
 bytes have arrived and not been read, or while the connection is open.
 Returns <literal>0</literal> when the connection has ended and everything
-has been read.  It never waits, not for a read that is waiting in another
-activity either.  The <emphasis role="italic">option</emphasis>
+has been read.  It never waits, not for a read that is under way in
+another activity either: <methodname>lines</methodname> then returns
+<literal>1</literal>.  The <emphasis role="italic">option</emphasis>
 argument is accepted, as for streams, and has no effect.</para>
 
 <para><emphasis role="bold">Returns:</emphasis> <literal>1</literal> or
@@ -1487,7 +1517,12 @@ addresses it found by other means, or the addresses of a host that it
 chose among.  They are tried in the same way, in the order given (IPv6
 and IPv4 are not made to alternate), and the
 <classname>Socket</classname> is known by the address that answered
-(<methodname>remoteAddress</methodname>).</para>
+(<methodname>remoteAddress</methodname>).  A host name in the collection
+stands, in its place, for its addresses, in the order in which the system
+returns them; a collection may mix names and addresses, and have several
+names.  Every name is looked up before the first attempt: one that cannot
+be looked up is a <literal>SYNTAX</literal> condition, and nothing is
+tried.</para>
 
 <para><emphasis role="bold">Arguments:</emphasis></para>
 <variablelist>
@@ -2210,15 +2245,17 @@ while <methodname>select</methodname> waits, is ready.</para>
 <xref linkend="mthSocketBufferOutput" xrefstyle="select:title"/>) is sent
 before the wait, as before a read: it may be the request whose reply is
 waited for.  Only as much of it as goes without waiting is sent then; the
-rest goes before the next read.</para>
+rest goes before the next read.  While a write is under way in another
+activity, <methodname>select</methodname> sends nothing: that write sends
+what was kept.</para>
 
 <para><methodname>select</methodname> never waits longer than its
-<emphasis role="italic">timeout</emphasis>.  A
-<classname>Socket</classname> on which a read is waiting in another
-activity is left to that read: what arrives for it is the read&apos;s, so
-the socket is not ready (unless it is closed), and
+<emphasis role="italic">timeout</emphasis>.  A socket on which a read, an
+<methodname>accept</methodname> or a <methodname>receive</methodname> is
+under way in another activity is left to it: what arrives for the socket
+is that read&apos;s, so the socket is not ready (unless it is closed), and
 <methodname>select</methodname> does not wait for the read to
-return.</para>
+return.  Nor does it wait for a write that is under way.</para>
 
 <para><emphasis role="bold">Arguments:</emphasis></para>
 <variablelist>
@@ -3391,7 +3428,9 @@ received, or <literal>0</literal> if none does, or the socket is closed.
 An empty datagram is <literal>0</literal> too:
 <link linkend="mthUDPSocketReadable">readable</link> tells whether a
 datagram waits.  It never waits, and the datagram stays where it
-is.</para>
+is.  While a <methodname>receive</methodname> is under way in another
+activity, it returns <literal>0</literal>: the next datagram is that
+receive&apos;s.</para>
 
 <para><emphasis role="bold">Returns:</emphasis> a non-negative whole
 number.</para>

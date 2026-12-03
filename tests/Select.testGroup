@@ -460,6 +460,154 @@ return testResult
     srv~close; u~close
   end
 
+/* ---- never behind a read or a write ------------------------------------ */
+
+-- A read that has just been started in another activity: at once, in a
+-- tight loop, select, readable, chars, lines and available. None may wait
+-- for the read (it waits up to 5 s for a line that comes only after them).
+-- Many times, so that the moment right after the read begins is hit: a
+-- window of a few clauses there was closed on 3/12/2026 (ReadGate). 300
+-- times, not 1000: on ooRexx r13704 select often loses 50 ms here to the
+-- interpreter (an activity that yields its time slice does not wake the
+-- one waiting in line, which waits for its 50 ms timeout).
+::method test_never_behind_a_read_that_has_just_begun
+  p = .Pair~new
+  do
+    s = p~mine
+    s~readTimeout = 5
+    worst = 0
+    loop i = 1 to 300
+      msg = .Other~new~start("readLine", s)
+      t = .DateTime~new
+      self~assertSame(0, oo:Socket~select(.array~of(s), 0)~items)
+      self~assertFalse(s~readable(0))
+      self~assertSame(1, s~chars)
+      self~assertSame(1, s~lines)
+      self~assertSame(0, s~available)
+      worst = max(worst, seconds(t))
+      p~theirs~lineOut("line" i)
+      self~assertSame("line" i, msg~result)
+    end
+    self~assertTrue(worst < 1, "a call waited" worst "s for a read")
+  finally
+    p~close
+  end
+
+-- A writer blocked by a peer that does not read, with what bufferOutput
+-- kept: select, readable, close and abort from another activity do not
+-- wait for it, and the write ends with the close.
+::method test_never_behind_a_blocked_writer
+  do how over .array~of("close", "abort")
+    p = .Pair~new
+    do
+      s = p~mine
+      s~bufferOutput = 1000
+      w = .Writer~new
+      msg = w~start("flood", s)
+      w~waitBlocked
+      t = .DateTime~new
+      self~assertSame(0, oo:Socket~select(.array~of(s), 0)~items, how)
+      self~assertSame(0, oo:Socket~select(.array~of(s), 0.2, "W")~items, how)
+      self~assertFalse(s~readable(0), how)
+      self~assertSame(1, s~chars, how)
+      self~assertSame(0, s~available, how)
+      if how == "close" then self~assertSame("READY:", s~close)
+      else self~assertSame("READY:", s~abort)
+      self~assertTrue(seconds(t) < 1.5, how "waited" seconds(t) "s for the writer")
+      t = .DateTime~new
+      self~assertSame(1, msg~result, how": the write ends with NOTREADY")
+      self~assertTrue(seconds(t) < 5, how": the write took" seconds(t) "s to end")
+    finally
+      p~mine~abort; p~theirs~close
+    end
+  end
+
+-- The same for accept: select and readable leave the server socket to it
+-- (fewer times: each needs a connection).
+::method test_never_behind_an_accept_that_has_just_begun
+  srv = .ServerSocket~new(0, "127.0.0.1")
+  do
+    srv~acceptTimeout = 5
+    worst = 0
+    loop 300
+      msg = .Other~new~start("acceptOne", srv)
+      t = .DateTime~new
+      self~assertSame(0, oo:Socket~select(.array~of(srv), 0)~items)
+      self~assertFalse(srv~readable(0))
+      worst = max(worst, seconds(t))
+      c = oo:Socket~new("127.0.0.1", srv~localPort)
+      self~assertSame(1, msg~result)
+      c~close
+    end
+    self~assertTrue(worst < 1, "a call waited" worst "s for an accept")
+  finally
+    srv~close
+  end
+
+-- And for receive: the datagram is the receive's, available is 0.
+::method test_never_behind_a_receive_that_has_just_begun
+  u = .UDPSocket~new(0, "127.0.0.1")
+  v = .UDPSocket~new(0, "127.0.0.1")
+  do
+    u~receiveTimeout = 5
+    worst = 0
+    loop i = 1 to 1000
+      msg = .Other~new~start("receiveOne", u)
+      t = .DateTime~new
+      self~assertSame(0, oo:Socket~select(.array~of(u), 0)~items)
+      self~assertFalse(u~readable(0))
+      self~assertSame(0, u~available)
+      worst = max(worst, seconds(t))
+      v~send("datagram" i, "127.0.0.1", u~localPort)
+      self~assertSame("datagram" i, msg~result)
+    end
+    self~assertTrue(worst < 1, "a call waited" worst "s for a receive")
+  finally
+    u~close; v~close
+  end
+
+-- And for a DTLSSocket's receive, and a DTLSServerSocket's accept (fewer
+-- times: each needs a handshake).
+::method test_never_behind_a_dtls_read_that_has_just_begun
+  if \dtlsAvailable() then return
+  srv = .DTLSServerSocket~new(0, serverOptions("server.pem"), "127.0.0.1")
+  a = .nil; c = .nil
+  do
+    srv~acceptTimeout = 10
+    worst = 0
+    loop 50
+      msg = .Other~new~start("acceptDtls", srv)
+      t = .DateTime~new
+      self~assertSame(0, oo:Socket~select(.array~of(srv), 0)~items)
+      self~assertFalse(srv~readable(0))
+      worst = max(worst, seconds(t))
+      x = .Other~new~start("dtlsHello", srv~localPort)
+      self~assertSame("hello", msg~result)
+      x~result
+    end
+    -- one connection, and a receive started on it 1000 times
+    msg = .Other~new~start("dtlsConnect", srv~localPort)
+    a = srv~accept
+    a~receiveTimeout = 10
+    self~assertSame("hello", a~receive~data)
+    c = msg~result
+    c~receiveTimeout = 5
+    loop i = 1 to 1000
+      msg = .Other~new~start("receiveOne", c)
+      t = .DateTime~new
+      self~assertSame(0, oo:Socket~select(.array~of(c), 0)~items)
+      self~assertFalse(c~readable(0))
+      worst = max(worst, seconds(t))
+      a~send("datagram" i)
+      self~assertSame("datagram" i, msg~result)
+    end
+    self~assertTrue(worst < 1, "a call waited" worst "s for a read")
+  finally
+    if c \== .nil then c~close
+    if a \== .nil then a~close
+    srv~close
+  end
+
 /* ---- wrong arguments ---------------------------------------------------- */
 
 ::method test_not_a_collection
@@ -544,6 +692,54 @@ return testResult
   end
   return 0
 
+::method readLine
+  use arg s
+  return s~lineIn
+
+-- 1 when a client was accepted (and closed), 0 when none came.
+::method acceptOne
+  use arg srv
+  c = srv~accept
+  if c == .nil then return 0
+  c~close
+  return 1
+
+::method receiveOne
+  use arg u
+  d = u~receive
+  if d == .nil then return .nil
+  return d~data
+
+-- Accepts a DTLS client, and receives its first datagram (the handshake).
+::method acceptDtls
+  use arg srv
+  c = srv~accept
+  if c == .nil then return .nil
+  do
+    c~receiveTimeout = 10
+    return c~receive~data
+  finally
+    c~close
+  end
+
+-- A DTLS client that sends "hello" and goes.
+::method dtlsHello
+  use arg port
+  s = .DTLSSocket~new("localhost", port, trustCA(), 10)
+  do
+    s~send("hello")
+  finally
+    s~close
+  end
+  return 1
+
+-- A DTLSSocket whose handshake is made (the server receives "hello").
+::method dtlsConnect
+  use arg port
+  s = .DTLSSocket~new("localhost", port, trustCA(), 10)
+  s~send("hello")
+  return s
+
 ::method tlsClient
   use arg port
   c = .TLSSocket~new("localhost", port, trustCA(), 10)
@@ -577,3 +773,30 @@ return testResult
   parse source os .
   if os~upper == "SUNOS" then return ""
   return "127.0.0.1"
+
+-- Writes lines until a write fails (NOTREADY: lineOut returns 1).
+::class Writer
+::method flood unguarded
+  expose count
+  use arg s
+  count = 0
+  line = copies("x", 1000)
+  loop while s~lineOut(line) == 0
+    count += 1
+  end
+  return 1
+
+-- Until the count stands still: the writer waits for the peer.
+::method waitBlocked unguarded
+  expose count
+  last = -1
+  loop 200
+    call sysSleep 0.3
+    if var("count"), count == last then return
+    if var("count") then last = count
+  end
+
+-- Seconds since t.
+::routine seconds
+  use arg t
+  return (.DateTime~new - t)~microseconds / 1000000

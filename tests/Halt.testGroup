@@ -60,6 +60,15 @@ return testResult
   do
     r = self~halted(.Waiter~new, "receive", s)
     self~assertSame("HALT at" .Waiter~line("receive"), r[1])
+    -- the halted receive is over: select sees the next datagram
+    t = .UDPSocket~new(0, "127.0.0.1")
+    do
+      t~send("after the HALT", "127.0.0.1", s~localPort)
+      self~assertTrue(s~readable(5))
+      self~assertTrue(s~available > 0)
+    finally
+      t~close
+    end
   finally
     s~close
   end
@@ -81,8 +90,11 @@ return testResult
     peer = srv~accept
     r = self~halted(.Waiter~new, "lineIn", c)
     self~assertSame("HALT at" .Waiter~line("lineIn"), r[1])
-    -- the socket goes on working: nothing that arrives later is lost
+    -- the socket goes on working: nothing that arrives later is lost, and
+    -- the halted read is over (select sees what arrives: ReadGate)
     peer~lineOut("after the HALT")
+    self~assertTrue(c~readable(5, "L"))
+    self~assertTrue(c~available > 0)
     c~readTimeout = 5
     self~assertSame("after the HALT", c~lineIn)
   finally
@@ -140,9 +152,10 @@ return testResult
   do
     r = self~halted(.Waiter~new, "accept", srv)
     self~assertSame("HALT at" .Waiter~line("accept"), r[1])
-    -- the server goes on accepting
+    -- the server goes on accepting, and select sees the client waiting
     srv~acceptTimeout = 5
     c = oo:Socket~new("127.0.0.1", srv~localPort)
+    self~assertTrue(srv~readable(5))
     peer = srv~accept
     self~assertTrue(peer~isA(oo:Socket))
   finally
