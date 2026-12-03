@@ -644,7 +644,7 @@ return testResult
       if c == .nil then self~fail("option on a closed socket raised nothing")
       self~assertSame(48.900, c~code)
       self~assertTrue(c~additional[1]~startsWith("Socket error: SO_KEEPALIVE: socket is closed (127.0.0.1, port"), c~additional[1])
-      self~assertSame("EBADF", c~additional[2])
+      self~assertTrue(c~additional[2] == "EBADF" | c~additional[2] == "ENOTSOCK", c~additional[2])   -- Windows: ENOTSOCK
     end
     self~assertSame("UNKNOWN", s~state)
   finally
