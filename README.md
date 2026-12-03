@@ -60,6 +60,13 @@ client~close; srv~close
   refused`), and where it failed: `SOCKET` or `TLS`. Once connected, the
   end of the connection, a timeout or an error is **NOTREADY**, as for
   any stream.
+- The system's other socket options are reached by name:
+  `s~option("SO_DONTROUTE", 1)`, `say s~option("SO_RCVLOWAT")`, on a
+  `Socket`, a `ServerSocket` and a `UDPSocket`; `.Socket~options` lists the
+  names this system has. The names that are attributes go through them
+  (`SO_LINGER` is `linger`, `"1 5"`; `SO_RCVTIMEO` the `readTimeout` in
+  milliseconds). What the system refuses is SYNTAX 48.900 with the
+  option's name and the system's error.
 - A host with several addresses, IPv6 and IPv4, is tried as RFC 8305
   ("Happy Eyeballs") says: the families alternate, an address that fails
   makes the next one start at once, and one that does not answer within

@@ -565,6 +565,10 @@ of its own for the peer&apos;s close; <literal>abort</literal> for a
 linger time of 0),
 <literal>receiveBufferSize</literal>,
 <literal>sendBufferSize</literal></entry></row>
+<row><entry><literal>SockSetSockOpt</literal> and
+<literal>SockGetSockOpt</literal> with any other option</entry>
+<entry><literal>option(name [, value])</literal>;
+<literal>.Socket~options</literal> for the names</entry></row>
 <row><entry>Return codes and <literal>errno</literal></entry>
 <entry>Conditions: SYNTAX when a connection cannot be made, NOTREADY once
 connected (see <xref linkend="socketsErrors" xrefstyle="select:title"/>)</entry></row>
@@ -574,15 +578,15 @@ connected (see <xref linkend="socketsErrors" xrefstyle="select:title"/>)</entry>
 
 <para>What <literal>oosockets.cls</literal> does not offer:</para>
 <itemizedlist>
-<listitem><para><literal>SockSetSockOpt</literal>,
-<literal>SockGetSockOpt</literal> and <literal>SockIoctl</literal> as
-general calls.  The options that matter are attributes
+<listitem><para><literal>SockIoctl</literal> as a general call, and
+socket options by number: the options that matter are attributes
 (<literal>noDelay</literal>, <literal>keepAlive</literal>,
 <literal>linger</literal>, <literal>receiveBufferSize</literal>,
 <literal>sendBufferSize</literal>, <literal>readTimeout</literal>,
 <literal>writeTimeout</literal>, <literal>broadcast</literal>,
-<literal>timeToLive</literal>, <literal>loopback</literal>); no others can
-be reached.</para></listitem>
+<literal>timeToLive</literal>, <literal>loopback</literal>), and
+<literal>option</literal> reaches the others by
+name.</para></listitem>
 <listitem><para>Looking up a name from an address
 (<literal>SockGetHostByAddr</literal>) and finding the host's own address
 (<literal>SockGetHostId</literal>).</para></listitem>
@@ -660,6 +664,10 @@ s = oo:Socket~new("localhost", 8888)    -- oosockets.cls's Socket
 <indexterm><primary>Socket class</primary>
 <secondary>noDelay attribute</secondary></indexterm>
 <indexterm><primary>Socket class</primary>
+<secondary>option method</secondary></indexterm>
+<indexterm><primary>Socket class</primary>
+<secondary>options method</secondary></indexterm>
+<indexterm><primary>Socket class</primary>
 <secondary>protocol method</secondary></indexterm>
 <indexterm><primary>Socket class</primary>
 <secondary>read method</secondary></indexterm>
@@ -734,6 +742,9 @@ attributes and the two sizes raise a
 xrefstyle="select:title"/>), and the state of the stream does not
 change.  Reading an option of a closed socket raises nothing.</para>
 
+<para>The other options of the system, the rare ones, are reached by
+their names with the <methodname>option</methodname> method.</para>
+
 <para>The <classname>Socket</classname> class is a subclass of the
 <classname>InputOutputStream</classname> class.  The
 <methodname>arrayIn</methodname> and <methodname>arrayOut</methodname>
@@ -786,6 +797,8 @@ methods it inherits read and write lines with
    <member><xref linkend="mthSocketLocalPort" xrefstyle="select:title"/></member>
    <member><xref linkend="mthSocketNew" xrefstyle="select:title"/></member>
    <member><xref linkend="mthSocketNoDelay" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthSocketOption" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthSocketOptions" xrefstyle="select:title"/></member>
    <member><xref linkend="mthSocketProtocol" xrefstyle="select:title"/></member>
    <member><xref linkend="mthSocketRead" xrefstyle="select:title"/></member>
    <member><xref linkend="mthSocketReadable" xrefstyle="select:title"/></member>
@@ -1468,6 +1481,145 @@ write to the socket would; reading it then returns
 </section>
 
 
+<!-- option method -->
+<section id="mthSocketOption"><title>&added53; option</title>
+<indexterm><primary>option method</primary>
+<secondary>of Socket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/socket_option.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns the value of one of the system&apos;s socket options, by the
+name the systems give it; with a
+<emphasis role="italic">value</emphasis>, sets the option first, and
+returns the value it has then.  The options a program usually needs are
+attributes (<methodname>noDelay</methodname>,
+<methodname>keepAlive</methodname>, <methodname>linger</methodname>,
+<methodname>receiveBufferSize</methodname> and the others);
+<methodname>option</methodname> is for the rest, and reaches those too.
+The <link linkend="mthSocketOptions">options</link> class method returns
+the names this system has.</para>
+
+<para><emphasis role="bold">Arguments:</emphasis></para>
+<variablelist>
+<varlistentry><term><emphasis role="italic">name</emphasis></term>
+ <listitem><para>The name of the option, in upper or lower case:
+ <literal>SO_DONTROUTE</literal>, <literal>TCP_NODELAY</literal>,
+ <literal>IP_TOS</literal>.</para></listitem></varlistentry>
+<varlistentry><term><emphasis role="italic">value</emphasis></term>
+ <listitem><para>The value to set: <literal>1</literal> or
+ <literal>0</literal> for an option that is on or off, a whole number for
+ the others.</para></listitem></varlistentry>
+</variablelist>
+
+<para><emphasis role="bold">Returns:</emphasis> the value of the option,
+as the system says it is: <literal>1</literal> or <literal>0</literal>, or
+a whole number (which is not always the number that was set: see
+<link linkend="mthSocketReceiveBufferSize">receiveBufferSize</link>).</para>
+
+<para>Some names have values of their own:</para>
+<variablelist>
+<varlistentry><term><literal>SO_TYPE</literal></term>
+ <listitem><para><literal>STREAM</literal>, <literal>DGRAM</literal> or
+ <literal>RAW</literal>.  It can only be read, as
+ <literal>SO_ERROR</literal> and
+ <literal>IPV6_V6ONLY</literal>.</para></listitem></varlistentry>
+<varlistentry><term><literal>SO_LINGER</literal></term>
+ <listitem><para>Two numbers, as in the system&apos;s structure: on or off
+ and the seconds, <literal>&quot;1 5&quot;</literal> or
+ <literal>&quot;0 0&quot;</literal>.  It is the
+ <link linkend="mthSocketLinger">linger</link> attribute, with its wait:
+ the system&apos;s own option is not used.  On with 0 seconds, which for
+ the system means dropping the connection at close, is refused: that is
+ the <methodname>abort</methodname> method.</para></listitem></varlistentry>
+<varlistentry><term><literal>SO_RCVTIMEO</literal>,
+<literal>SO_SNDTIMEO</literal></term>
+ <listitem><para>The <methodname>readTimeout</methodname> and the
+ <methodname>writeTimeout</methodname> attributes, in milliseconds
+ (<literal>0</literal>: none).  They can only be read here; the
+ attributes set them.</para></listitem></varlistentry>
+<varlistentry><term><literal>TCP_KEEPIDLE</literal>,
+<literal>TCP_KEEPINTVL</literal>, <literal>TCP_KEEPCNT</literal></term>
+ <listitem><para>The <methodname>keepAliveIdle</methodname>,
+ <methodname>keepAliveInterval</methodname> and
+ <methodname>keepAliveCount</methodname> attributes.  Read here, they are
+ the system&apos;s own numbers while the attributes are
+ <literal>.nil</literal>.</para></listitem></varlistentry>
+</variablelist>
+
+<para>A name that is not one of the
+<link linkend="mthSocketOptions">options</link>, a value of the wrong
+kind, and setting what can only be read raise a <literal>SYNTAX</literal>
+condition with code <literal>88.900</literal>.  If the system refuses the
+option for this socket or with this value, or the socket is closed, a
+<literal>SYNTAX</literal> condition with code <literal>48.900</literal>
+is raised, with the option&apos;s name and the system&apos;s error
+(<literal>Socket error: IPV6_TCLASS: option not supported (192.0.2.7,
+port 7000)</literal>, <literal>ENOPROTOOPT</literal>, for a connection
+over IPv4; see
+<xref linkend="socketsErrors" xrefstyle="select:title"/>).  The state of
+the stream does not change.</para>
+
+<para>What an option does, and whether a system has it for a given socket,
+is the system&apos;s business and is described in its documentation:
+<methodname>option</methodname> passes the value on and reports what the
+system answers.</para>
+
+<para><emphasis role="bold">Example:</emphasis></para>
+<programlisting language="rexx">
+s~option("SO_DONTROUTE", 1)          -- only to hosts on a network this machine is on
+say s~option("SO_RCVLOWAT")          -- 1
+say s~option("TCP_KEEPIDLE")         -- 7200 on Linux: the system's own
+</programlisting>
+</section>
+
+
+<!-- options class method -->
+<section id="mthSocketOptions"><title>&added53; options (Class Method)</title>
+<indexterm><primary>options method</primary>
+<secondary>of Socket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/socket_options.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns an array with the names that the
+<link linkend="mthSocketOption">option</link> method takes on this system,
+in alphabetical order.  They are the same for the
+<classname>Socket</classname>, <classname>ServerSocket</classname> and
+<classname>UDPSocket</classname> classes; whether the system then has an
+option for a given socket (TCP&apos;s for a UDP socket, IPv6&apos;s for
+an IPv4 socket) is known only when it is used.</para>
+
+<para>The names, where the system has them:
+<literal>IPV6_TCLASS</literal>, <literal>IPV6_V6ONLY</literal>,
+<literal>IP_TOS</literal>, <literal>IP_TTL</literal>,
+<literal>SO_BROADCAST</literal>, <literal>SO_DEBUG</literal>,
+<literal>SO_DONTROUTE</literal>, <literal>SO_ERROR</literal>,
+<literal>SO_KEEPALIVE</literal>, <literal>SO_LINGER</literal>,
+<literal>SO_OOBINLINE</literal>, <literal>SO_RCVBUF</literal>,
+<literal>SO_RCVLOWAT</literal>, <literal>SO_RCVTIMEO</literal>,
+<literal>SO_REUSEADDR</literal>, <literal>SO_REUSEPORT</literal>,
+<literal>SO_SNDBUF</literal>, <literal>SO_SNDLOWAT</literal>,
+<literal>SO_SNDTIMEO</literal>, <literal>SO_TYPE</literal>,
+<literal>SO_USELOOPBACK</literal>, <literal>TCP_KEEPCNT</literal>,
+<literal>TCP_KEEPIDLE</literal>, <literal>TCP_KEEPINTVL</literal> and
+<literal>TCP_NODELAY</literal>.</para>
+
+<para><emphasis role="bold">Example:</emphasis></para>
+<programlisting language="rexx">
+do name over .Socket~options
+  say name
+end
+</programlisting>
+</section>
+
+
 <!-- protocol method -->
 <section id="mthSocketProtocol"><title>&added53; protocol</title>
 <indexterm><primary>protocol method</primary>
@@ -2044,6 +2196,8 @@ its data may have been sent.</para>
 <indexterm><primary>ServerSocket class</primary>
 <secondary>new method</secondary></indexterm>
 <indexterm><primary>ServerSocket class</primary>
+<secondary>option method</secondary></indexterm>
+<indexterm><primary>ServerSocket class</primary>
 <secondary>readable method</secondary></indexterm>
 <indexterm><primary>ServerSocket class</primary>
 <secondary>receiveBufferSize attribute</secondary></indexterm>
@@ -2073,6 +2227,7 @@ clients.</para>
    <member><xref linkend="mthServerSocketLocalAddress" xrefstyle="select:title"/></member>
    <member><xref linkend="mthServerSocketLocalPort" xrefstyle="select:title"/></member>
    <member><xref linkend="mthServerSocketNew" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthServerSocketOption" xrefstyle="select:title"/></member>
    <member><xref linkend="mthServerSocketReadable" xrefstyle="select:title"/></member>
    <member><xref linkend="mthServerSocketReceiveBufferSize" xrefstyle="select:title"/></member>
    <member><xref linkend="mthServerSocketSendBufferSize" xrefstyle="select:title"/></member>
@@ -2213,6 +2368,56 @@ it), a <literal>SYNTAX</literal> condition is raised
 
 <para><emphasis role="bold">Returns:</emphasis> a new
 <classname>ServerSocket</classname>.</para>
+</section>
+
+
+<!-- option method -->
+<section id="mthServerSocketOption"><title>&added53; option</title>
+<indexterm><primary>option method</primary>
+<secondary>of ServerSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/serverSocket_option.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns the value of one of the system&apos;s socket options, by its
+name; with a <emphasis role="italic">value</emphasis>, sets the option
+first, and returns the value it has then.  The names, the values and the
+conditions raised are those of the
+<link linkend="mthSocketOption">option</link> method of the
+<classname>Socket</classname> class, and
+<literal>.Socket~options</literal> returns the names.  For a
+<classname>ServerSocket</classname>:</para>
+<itemizedlist>
+<listitem><para><literal>SO_RCVTIMEO</literal> is the
+<methodname>acceptTimeout</methodname> attribute in milliseconds, and
+<literal>SO_SNDTIMEO</literal> is <literal>0</literal>; neither can be
+set.</para></listitem>
+<listitem><para><literal>SO_LINGER</literal> is
+<literal>&quot;0 0&quot;</literal> and cannot be set: there is no
+connection to close.</para></listitem>
+<listitem><para><literal>SO_RCVBUF</literal> and
+<literal>SO_SNDBUF</literal> are the
+<methodname>receiveBufferSize</methodname> and
+<methodname>sendBufferSize</methodname> attributes: the sizes of the
+connections accepted from then on.</para></listitem>
+</itemizedlist>
+
+<para><emphasis role="bold">Arguments:</emphasis></para>
+<variablelist>
+<varlistentry><term><emphasis role="italic">name</emphasis></term>
+ <listitem><para>The name of the option, in upper or lower
+ case.</para></listitem></varlistentry>
+<varlistentry><term><emphasis role="italic">value</emphasis></term>
+ <listitem><para>The value to set: <literal>1</literal> or
+ <literal>0</literal> for an option that is on or off, a whole number for
+ the others.</para></listitem></varlistentry>
+</variablelist>
+
+<para><emphasis role="bold">Returns:</emphasis> the value of the option,
+as the system says it is.</para>
 </section>
 
 
@@ -2759,6 +2964,8 @@ The array is empty when the system decides.</para>
 <indexterm><primary>UDPSocket class</primary>
 <secondary>new method</secondary></indexterm>
 <indexterm><primary>UDPSocket class</primary>
+<secondary>option method</secondary></indexterm>
+<indexterm><primary>UDPSocket class</primary>
 <secondary>readable method</secondary></indexterm>
 <indexterm><primary>UDPSocket class</primary>
 <secondary>receive method</secondary></indexterm>
@@ -2807,6 +3014,7 @@ sent.</para>
    <member><xref linkend="mthUDPSocketLocalAddress" xrefstyle="select:title"/></member>
    <member><xref linkend="mthUDPSocketLocalPort" xrefstyle="select:title"/></member>
    <member><xref linkend="mthUDPSocketNew" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthUDPSocketOption" xrefstyle="select:title"/></member>
    <member><xref linkend="mthUDPSocketReadable" xrefstyle="select:title"/></member>
    <member><xref linkend="mthUDPSocketReceive" xrefstyle="select:title"/></member>
    <member><xref linkend="mthUDPSocketReceiveBufferSize" xrefstyle="select:title"/></member>
@@ -2973,6 +3181,58 @@ the port cannot be used, a <literal>SYNTAX</literal> condition is raised
 
 <para><emphasis role="bold">Returns:</emphasis> a new
 <classname>UDPSocket</classname>.</para>
+</section>
+
+
+<!-- option method -->
+<section id="mthUDPSocketOption"><title>&added53; option</title>
+<indexterm><primary>option method</primary>
+<secondary>of UDPSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/udpSocket_option.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns the value of one of the system&apos;s socket options, by its
+name; with a <emphasis role="italic">value</emphasis>, sets the option
+first, and returns the value it has then.  The names, the values and the
+conditions raised are those of the
+<link linkend="mthSocketOption">option</link> method of the
+<classname>Socket</classname> class, and
+<literal>.Socket~options</literal> returns the names.  For a
+<classname>UDPSocket</classname>:</para>
+<itemizedlist>
+<listitem><para><literal>SO_RCVTIMEO</literal> is the
+<methodname>receiveTimeout</methodname> attribute in milliseconds, and
+<literal>SO_SNDTIMEO</literal> is <literal>0</literal>; neither can be
+set.</para></listitem>
+<listitem><para><literal>SO_LINGER</literal> is
+<literal>&quot;0 0&quot;</literal> and cannot be set: there is no
+connection to close.</para></listitem>
+<listitem><para><literal>SO_RCVBUF</literal> and
+<literal>SO_SNDBUF</literal> are the
+<methodname>receiveBufferSize</methodname> and
+<methodname>sendBufferSize</methodname> attributes.  A
+<classname>MulticastSocket</classname> that is two sockets underneath
+(see there) sets these two on both, and any other option on one of
+them.</para></listitem>
+</itemizedlist>
+
+<para><emphasis role="bold">Arguments:</emphasis></para>
+<variablelist>
+<varlistentry><term><emphasis role="italic">name</emphasis></term>
+ <listitem><para>The name of the option, in upper or lower
+ case.</para></listitem></varlistentry>
+<varlistentry><term><emphasis role="italic">value</emphasis></term>
+ <listitem><para>The value to set: <literal>1</literal> or
+ <literal>0</literal> for an option that is on or off, a whole number for
+ the others.</para></listitem></varlistentry>
+</variablelist>
+
+<para><emphasis role="bold">Returns:</emphasis> the value of the option,
+as the system says it is.</para>
 </section>
 
 

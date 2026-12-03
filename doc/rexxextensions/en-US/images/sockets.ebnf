@@ -45,6 +45,9 @@
 socket_new
          ::= 'new(' host ',' port ( ',' connectTimeout )? ')'
 
+socket_options
+         ::= 'options'
+
 socket_resolve
          ::= 'resolve(' host ')'
 
@@ -114,6 +117,9 @@ socket_localPort
 socket_noDelay
          ::= 'noDelay' ( '=' ( '.true' | '.false' ) )?
 
+socket_option
+         ::= 'option(' name ( ',' value )? ')'
+
 socket_protocol
          ::= 'protocol'
 
@@ -168,6 +174,9 @@ socket_writeTimeout
 
 serverSocket_new
          ::= 'new(' port ( ',' address? ( ',' backlog )? )? ')'
+
+serverSocket_option
+         ::= 'option(' name ( ',' value )? ')'
 
 serverSocket_accept
          ::= 'accept'
@@ -234,6 +243,9 @@ tlsOptions_trusted
 
 udpSocket_new
          ::= 'new' ( '(' port? ( ',' address )? ')' )?
+
+udpSocket_option
+         ::= 'option(' name ( ',' value )? ')'
 
 udpSocket_broadcast
          ::= 'broadcast' ( '=' ( '.true' | '.false' ) )?

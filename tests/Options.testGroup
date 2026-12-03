@@ -1,6 +1,7 @@
 #!/usr/bin/env rexx
 /* The everyday options, as attributes: keepAlive, linger, receiveBufferSize
-   and sendBufferSize; and Socket~abort. The TLS tests need OpenSSL 3
+   and sendBufferSize; Socket~abort; and option, for the system's options by
+   name. The TLS tests need OpenSSL 3
    (peer.cls) and check nothing where it is missing.                     */
 
   parse source . . fileSpec
@@ -466,6 +467,272 @@ return testResult
     m~close
   end
 
+/* ---- option ------------------------------------------------------------- */
+
+-- The names: strings in alphabetical order, with those every system has;
+-- and each can be read, or the system says why not (48.900, never 88.900).
+::method test_options
+  names = oo:Socket~options
+  self~assertTrue(names~isA(.Array))
+  self~assertTrue(names~items > 10, names~items "names")
+  do name over .array~of("SO_BROADCAST", "SO_ERROR", "SO_KEEPALIVE", "SO_LINGER", "SO_RCVBUF", "SO_RCVTIMEO",  -
+                         "SO_REUSEADDR", "SO_SNDBUF", "SO_SNDTIMEO", "SO_TYPE", "TCP_NODELAY")
+    self~assertTrue(names~hasItem(name), name "is not in .Socket~options")
+  end
+  self~assertSame(names~makeString("L", " "), names~copy~sort~makeString("L", " "), "in alphabetical order")
+  self~assertSame(names~makeString("L", " "), oo:TLSSocket~options~makeString("L", " "))
+  p = .Pair~new
+  srv = .nil; u = .nil
+  do
+    srv = oo:ServerSocket~new(0, "127.0.0.1")
+    u = oo:UDPSocket~new(0, "127.0.0.1")
+    do o over .array~of(p~mine, srv, u)
+      do name over names
+        c = .nil
+        do
+          value = o~option(name)
+        catch c = syntax
+        end
+        if c \== .nil then self~assertSame(48.900, c~code, o~string name":" c~additional[1])
+        else self~assertTrue(value~isA(.String), o~string name)
+      end
+    end
+  finally
+    if u \== .nil then u~close
+    if srv \== .nil then srv~close
+    p~close
+  end
+
+-- Reading and setting, by any case of the name; what is set is what the
+-- attributes of the same options show.
+::method test_option
+  p = .Pair~new
+  do
+    s = p~mine
+    self~assertSame("STREAM", s~option("SO_TYPE"))
+    self~assertSame(0, s~option("SO_ERROR"))
+    self~assertSame(0, s~option("SO_KEEPALIVE"))
+    self~assertSame(1, s~option("SO_KEEPALIVE", 1), "setting returns the new value")
+    self~assertSame(1, s~option("so_keepalive"))
+    self~assertSame(.true, s~keepAlive)
+    self~assertSame(0, s~option("So_KeepAlive", .false))
+    self~assertSame(.false, s~keepAlive)
+    self~assertSame(1, s~option("TCP_NODELAY", .true))
+    self~assertSame(.true, s~noDelay)
+    s~noDelay = .false
+    self~assertSame(0, s~option("TCP_NODELAY"))
+    got = s~option("SO_RCVBUF", 40000)
+    self~assertTrue(got >= 40000 & got <= 80000, "SO_RCVBUF:" got)
+    self~assertSame(got, s~receiveBufferSize)
+    self~assertSame(got, s~option("SO_RCVBUF"))
+    self~assertSame(1, s~option("SO_OOBINLINE", 1))
+    self~assertSame(0, s~option("SO_OOBINLINE", 0))
+    s~lineOut("still works")
+    p~theirs~readTimeout = 10
+    self~assertSame("still works", p~theirs~lineIn)
+  finally
+    p~close
+  end
+
+-- The names whose attributes are ooSockets' own: SO_LINGER is linger,
+-- SO_RCVTIMEO and SO_SNDTIMEO the timeouts in milliseconds, and keep-alive's
+-- numbers, set by name, are what the attributes read back.
+::method test_option_and_the_attributes
+  p = .Pair~new
+  do
+    s = p~mine
+    self~assertSame("0 0", s~option("SO_LINGER"))
+    self~assertSame("1 5", s~option("SO_LINGER", "1 5"))
+    self~assertSame(5, s~linger)
+    s~linger = 2.5
+    self~assertSame("1 2.5", s~option("SO_LINGER"))
+    self~assertSame("0 0", s~option("SO_LINGER", "0 30"))
+    self~assertSame(.nil, s~linger)
+
+    self~assertSame(0, s~option("SO_RCVTIMEO"))
+    self~assertSame(0, s~option("SO_SNDTIMEO"))
+    s~readTimeout = 2.5; s~writeTimeout = 0.25
+    self~assertSame(2500, s~option("SO_RCVTIMEO"))
+    self~assertSame(250, s~option("SO_SNDTIMEO"))
+
+    do pair over .array~of(.array~of("TCP_KEEPIDLE", "keepAliveIdle", 60), .array~of("TCP_KEEPINTVL", "keepAliveInterval", 10), -
+                           .array~of("TCP_KEEPCNT", "keepAliveCount", 5))
+      if \oo:Socket~options~hasItem(pair[1]) then do
+        say "  ("pair[1] "is not an option of this system)"
+        iterate
+      end
+      c = .nil
+      do
+        self~assertSame(pair[3], s~option(pair[1], pair[3]))
+      catch c = syntax
+      end
+      if c == .nil then do
+        self~assertSame(pair[3], s~send(pair[2]))
+        self~assertSame(pair[3], s~option(pair[1]), "and the system has it")
+      end
+      else do
+        say "  ("pair[1] "cannot be set on this system:" c~additional[1]")"
+        self~assertSame(48.900, c~code)
+      end
+    end
+  finally
+    p~close
+  end
+
+-- 88.900: a name that is not one, a value of the wrong kind, setting what
+-- can only be read.
+::method test_bad_options
+  p = .Pair~new
+  do
+    s = p~mine
+    do args over .array~of(.array~of("SO_NOSUCHOPTION"), .array~of("SO_NOSUCHOPTION", 1), .array~of(.array~new), -
+                           .array~of("SO_KEEPALIVE", "yes"), .array~of("SO_KEEPALIVE", 2), .array~of("SO_KEEPALIVE", .nil), -
+                           .array~of("SO_RCVBUF", 1.5), .array~of("SO_RCVBUF", .array~new),                -
+                           .array~of("SO_TYPE", 1), .array~of("SO_ERROR", 0),                                -
+                           .array~of("SO_RCVTIMEO", 500), .array~of("SO_SNDTIMEO", 500),                     -
+                           .array~of("SO_LINGER", "1 0"), .array~of("SO_LINGER", "1"), .array~of("SO_LINGER", "on 5"), -
+                           .array~of("SO_LINGER", "1 5 7"), .array~of("SO_LINGER", "1 -5"),                  -
+                           .array~of("TCP_KEEPIDLE", 0))
+      c = .nil
+      do
+        s~sendWith("option", args)
+      catch c = syntax
+      end
+      if c == .nil then self~fail("option("args~makeString("L", ", ")") was taken")
+      self~assertSame(88.900, c~code, args~makeString("L", ", ") c~message)
+    end
+    self~assertSame(0, s~option("SO_KEEPALIVE"))
+    self~assertSame(.nil, s~linger)
+    c = .nil
+    do
+      s~option
+    catch c = syntax
+    end
+    if c == .nil then self~fail("option without a name was taken")
+  finally
+    p~close
+  end
+
+-- 48.900 with the option's name and the system's error: an option the
+-- system refuses for this socket (TCP's, on a UDP socket), and a closed
+-- socket. The socket is as good as it was.
+::method test_option_the_system_refuses
+  u = oo:UDPSocket~new(0, "127.0.0.1")
+  p = .Pair~new
+  do
+    c = .nil
+    do
+      u~option("TCP_NODELAY", 1)
+    catch c = syntax
+    end
+    if c == .nil then self~fail("TCP_NODELAY was set on a UDP socket")
+    self~assertSame(48.900, c~code)
+    self~assertTrue(c~additional[1]~startsWith("Socket error: TCP_NODELAY: "), c~additional[1])
+    self~assertTrue(c~additional[1]~endsWith("(port" u~localPort")"), c~additional[1])
+    self~assertTrue(c~additional[2] \== "", "the error's name")
+    self~assertSame("SOCKET", c~additional[5])
+    self~assertSame("DGRAM", u~option("SO_TYPE"))
+
+    s = p~mine
+    s~close
+    do args over .array~of(.array~of("SO_KEEPALIVE"), .array~of("SO_KEEPALIVE", 1))
+      c = .nil
+      do
+        s~sendWith("option", args)
+      catch c = syntax
+      end
+      if c == .nil then self~fail("option on a closed socket raised nothing")
+      self~assertSame(48.900, c~code)
+      self~assertTrue(c~additional[1]~startsWith("Socket error: SO_KEEPALIVE: socket is closed (127.0.0.1, port"), c~additional[1])
+      self~assertSame("EBADF", c~additional[2])
+    end
+    self~assertSame("UNKNOWN", s~state)
+  finally
+    p~close
+    u~close
+  end
+
+-- A ServerSocket: the sizes set by name are those of the sockets it accepts
+-- too; SO_RCVTIMEO is its acceptTimeout; it has no linger.
+::method test_option_of_a_server_socket
+  srv = oo:ServerSocket~new(0, "127.0.0.1")
+  s = .nil; a = .nil
+  do
+    self~assertSame("STREAM", srv~option("SO_TYPE"))
+    got = srv~option("SO_RCVBUF", 40000)
+    self~assertTrue(got >= 40000 & got <= 80000, "SO_RCVBUF:" got)
+    self~assertSame(got, srv~receiveBufferSize)
+    got = srv~option("SO_SNDBUF", 50000)
+    self~assertTrue(got >= 50000 & got <= 100000, "SO_SNDBUF:" got)
+    self~assertSame(0, srv~option("SO_RCVTIMEO"))
+    srv~acceptTimeout = 10
+    self~assertSame(10000, srv~option("SO_RCVTIMEO"))
+    self~assertSame(0, srv~option("SO_SNDTIMEO"))
+    self~assertSame("0 0", srv~option("SO_LINGER"))
+    do args over .array~of(.array~of("SO_LINGER", "1 5"), .array~of("SO_RCVTIMEO", 5), .array~of("SO_SNDTIMEO", 5), -
+                           .array~of("SO_NOSUCHOPTION"))
+      c = .nil
+      do
+        srv~sendWith("option", args)
+      catch c = syntax
+      end
+      if c == .nil then self~fail("option("args~makeString("L", ", ")") was taken")
+      self~assertSame(88.900, c~code, args~makeString("L", ", "))
+      self~assertTrue(c~additional[1]~startsWith("ServerSocket~option:"), c~additional[1])
+    end
+    s = oo:Socket~new("127.0.0.1", srv~localPort)
+    a = srv~accept
+    got = a~option("SO_RCVBUF")
+    self~assertTrue(got >= 40000 & got <= 80000, "the accepted socket's SO_RCVBUF:" got)
+    got = a~option("SO_SNDBUF")
+    self~assertTrue(got >= 50000 & got <= 100000, "the accepted socket's SO_SNDBUF:" got)
+    srv~close
+    c = .nil
+    do
+      srv~option("SO_TYPE")
+    catch c = syntax
+    end
+    if c == .nil then self~fail("option on a closed server socket raised nothing")
+    self~assertSame(48.900, c~code)
+    self~assertTrue(c~additional[1]~startsWith("Socket error: SO_TYPE: socket is closed (port"), c~additional[1])
+  finally
+    if a \== .nil then a~close
+    if s \== .nil then s~close
+    srv~close
+  end
+
+-- A UDPSocket, and a MulticastSocket, which is one.
+::method test_option_of_a_udp_socket
+  u = oo:UDPSocket~new(0, "127.0.0.1")
+  m = oo:MulticastSocket~new
+  do
+    self~assertSame("DGRAM", u~option("SO_TYPE"))
+    self~assertSame(0, u~option("SO_BROADCAST"))
+    self~assertSame(1, u~option("SO_BROADCAST", 1))
+    self~assertSame(.true, u~broadcast)
+    u~broadcast = .false
+    self~assertSame(0, u~option("SO_BROADCAST"))
+    self~assertSame(0, u~option("SO_RCVTIMEO"))
+    u~receiveTimeout = 1.5
+    self~assertSame(1500, u~option("SO_RCVTIMEO"))
+    self~assertSame("0 0", u~option("SO_LINGER"))
+    got = u~option("SO_RCVBUF", 100000)
+    self~assertTrue(got >= 100000 & got <= 200000, "SO_RCVBUF:" got)
+    self~assertSame(got, u~receiveBufferSize)
+    c = .nil
+    do
+      u~option("SO_LINGER", "1 5")
+    catch c = syntax
+    end
+    if c == .nil then self~fail("SO_LINGER was set on a UDP socket")
+    self~assertSame(88.900, c~code)
+    self~assertTrue(c~additional[1]~startsWith("UDPSocket~option:"), c~additional[1])
+    self~assertSame("DGRAM", m~option("SO_TYPE"))
+    self~assertSame(1, m~option("SO_REUSEADDR"), "a MulticastSocket shares its port")
+  finally
+    u~close; m~close
+  end
+
 /* ---- closed sockets ----------------------------------------------------- */
 
 -- Reading an option of a closed socket raises nothing; setting one is
@@ -531,6 +798,8 @@ return testResult
     s~readTimeout = 10
     s~keepAlive = .true
     self~assertSame(.true, s~keepAlive)
+    self~assertSame(1, s~option("SO_KEEPALIVE"))
+    self~assertSame("STREAM", s~option("SO_TYPE"))
     s~receiveBufferSize = 40000
     self~assertTrue(s~receiveBufferSize >= 40000)
     s~sendBufferSize = 40000
