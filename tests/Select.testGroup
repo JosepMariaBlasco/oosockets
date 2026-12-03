@@ -196,8 +196,9 @@ return testResult
     line = copies("x", 1000)
     loop 100000 while s~lineOut(line) == 0       -- until the peer's buffers are full
     end
-    s~writeTimeout = .nil                        -- a send would now wait for ever
-    s~charOut("more")                            -- kept
+    -- what did not go out is still kept, and a send of it would now
+    -- wait for ever
+    s~writeTimeout = .nil
     do timeout over .array~of(0, 0.3)
       t = .DateTime~new
       ready = .Socket~select(.array~of(s), timeout)
