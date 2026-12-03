@@ -586,18 +586,28 @@ return testResult
     self~assertSame("DGRAM", u~option~so_type)
     self~assertSame(.nil, u~option["TCP_NODELAY"])
     self~assertSame("0 0", srv~option["SO_LINGER"])
-    -- a closed socket: as for one name
+    -- a closed socket: the names that are attributes, as the attributes
+    -- are then; .nil for the others
+    s~keepAliveIdle = 60
     do o over .array~of(s, srv, u)
       o~close
-      c = .nil
-      do
-        o~option
-      catch c = syntax
-      end
-      if c == .nil then self~fail(o~string "option on a closed socket raised nothing")
-      self~assertSame(48.900, c~code, o~string)
-      self~assertTrue(c~additional[1]~pos("error: socket is closed (") > 0, c~additional[1])
+      all = o~option
+      self~assertSame(expected, all~allIndexes~sort~makeString("L", " "), o~string)
+      self~assertSame(0, all["SO_RCVBUF"], o~string)
+      self~assertSame(0, all["SO_SNDBUF"], o~string)
+      self~assertSame(.nil, all["SO_TYPE"], o~string)
+      self~assertSame(.nil, all["SO_DEBUG"], o~string)
+      self~assertSame(.nil, all["IP_TTL"], o~string)
     end
+    all = s~option
+    self~assertSame("1 5", all["SO_LINGER"])
+    self~assertSame(1500, all["SO_RCVTIMEO"])
+    self~assertSame(0, all["SO_KEEPALIVE"])
+    self~assertSame(0, all["TCP_NODELAY"])
+    self~assertSame(60, all["TCP_KEEPIDLE"])
+    self~assertSame(.nil, all["TCP_KEEPCNT"])
+    self~assertSame(0, u~option["SO_BROADCAST"])
+    self~assertSame(.nil, srv~option["SO_KEEPALIVE"])
   finally
     if u \== .nil then u~close
     if srv \== .nil then srv~close
@@ -765,18 +775,36 @@ return testResult
 
     s = p~mine
     s~close
-    do args over .array~of(.array~of("SO_KEEPALIVE"), .array~of("SO_KEEPALIVE", 1))
+    do args over .array~of(.array~of("SO_DEBUG"), .array~of("SO_DEBUG", 1), .array~of("SO_TYPE"),  -
+                           .array~of("SO_KEEPALIVE", 1), .array~of("TCP_NODELAY", 1), .array~of("SO_RCVBUF", 40000))
       c = .nil
       do
         s~sendWith("option", args)
       catch c = syntax
       end
-      if c == .nil then self~fail("option on a closed socket raised nothing")
-      self~assertSame(48.900, c~code)
-      self~assertTrue(c~additional[1]~startsWith("Socket error: SO_KEEPALIVE: socket is closed (127.0.0.1, port"), c~additional[1])
+      if c == .nil then self~fail("option("args~makeString("L", ", ")") on a closed socket raised nothing")
+      self~assertSame(48.900, c~code, args[1])
+      self~assertTrue(c~additional[1]~pos("socket is closed (127.0.0.1, port") > 0, c~additional[1])
       self~assertTrue(c~additional[2] == "EBADF" | c~additional[2] == "ENOTSOCK", c~additional[2])   -- Windows: ENOTSOCK
     end
+    -- read, a name that is an attribute is what the attribute is then
+    self~assertSame(0, s~option("SO_KEEPALIVE"))
+    self~assertSame(0, s~option("TCP_NODELAY"))
+    self~assertSame(0, s~option("SO_RCVBUF"))
+    self~assertSame(0, s~option("so_sndbuf"))
+    self~assertSame(.nil, s~option("TCP_KEEPIDLE"))
+    self~assertSame("0 0", s~option("SO_LINGER"))
     self~assertSame("UNKNOWN", s~state)
+    u~close
+    self~assertSame(0, u~option("SO_RCVBUF"))
+    self~assertSame(0, u~option("SO_BROADCAST"))
+    c = .nil
+    do
+      u~option("SO_TYPE")
+    catch c = syntax
+    end
+    if c == .nil then self~fail("SO_TYPE of a closed UDPSocket was read")
+    self~assertSame(48.900, c~code)
   finally
     p~close
     u~close
@@ -879,7 +907,6 @@ return testResult
     self~assertSame(5, s~linger)
     self~assertSame("READY:", s~close)
     do pair over .array~of(.array~of("keepAlive=", .true), .array~of("keepAliveIdle=", 60),  -
-                           .array~of("noDelay=", .true),                                    -
                            .array~of("receiveBufferSize=", 40000),                          -
                            .array~of("sendBufferSize=", 40000))
       c = .nil

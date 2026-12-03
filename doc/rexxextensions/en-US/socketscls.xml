@@ -736,13 +736,13 @@ pieces can ask for them to be kept and sent together, with
 and <methodname>sendBufferSize</methodname>.  Setting one to a value that
 is not allowed raises a <literal>SYNTAX</literal> condition with code
 <literal>88.900</literal>.  If the system refuses the value, or the socket
-is closed, setting any of them raises a
+is closed, <methodname>noDelay</methodname> raises
+<literal>NOTREADY</literal>, as a write does, and the keep-alive
+attributes and the two sizes raise a
 <literal>SYNTAX</literal> condition with code
 <literal>48.900</literal> (see <xref linkend="socketsErrors"
 xrefstyle="select:title"/>), and the state of the stream does not
-change: <literal>NOTREADY</literal> is for reading and writing data.
-Reading one of these attributes of a closed socket raises
-nothing.</para>
+change.  Reading an option of a closed socket raises nothing.</para>
 
 <para>The other options of the system, the rare ones, are reached by
 their names with the <methodname>option</methodname> method.</para>
@@ -1513,10 +1513,9 @@ up.</para>
 
 <para>Any other value raises a <literal>SYNTAX</literal> condition with
 code <literal>88.900</literal>.  If the socket is closed, or the system
-refuses the option, setting it raises a <literal>SYNTAX</literal>
-condition with code <literal>48.900</literal>, as every setting of a
-socket does, and the state of the stream does not change; reading it then
-returns <literal>.false</literal>.</para>
+refuses the option, setting it raises <literal>NOTREADY</literal>, as a
+write to the socket would; reading it then returns
+<literal>.false</literal>.</para>
 </section>
 
 
@@ -1619,6 +1618,17 @@ this system has no option for raises the same condition
 (192.0.2.7, port 7000)</literal>, <literal>ENOPROTOOPT</literal>), so
 that a program written for several systems has one condition to catch.
 The state of the stream does not change.</para>
+
+<para>Read on a closed socket, a name that is an attribute returns what
+the attribute is then (<literal>SO_KEEPALIVE</literal> and
+<literal>TCP_NODELAY</literal> <literal>0</literal>,
+<literal>SO_RCVBUF</literal> and <literal>SO_SNDBUF</literal>
+<literal>0</literal>, <literal>TCP_KEEPIDLE</literal>,
+<literal>TCP_KEEPINTVL</literal> and <literal>TCP_KEEPCNT</literal> what
+was set or <literal>.nil</literal>, <literal>SO_LINGER</literal> and the
+two timeouts as before), so that the two ways of reading agree; the other
+names raise the condition, and are <literal>.nil</literal> in the
+table.</para>
 
 <para>What an option does, and whether a system has it for a given socket,
 is the system&apos;s business and is described in its documentation:

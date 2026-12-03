@@ -599,11 +599,15 @@ halted:
   if r[1] == "OK" then return r[2] == 1
   return .false
 ::attribute noDelay set unguarded
+  expose name
   use strict arg value
   if value \== .true & value \== .false then
     raise syntax 88.900 array("Socket~noDelay=: the value must be .true or .false; found" value)
   r = self~nNoDelay(value)
-  if r[1] \== "OK" then self~optionFailed(r)
+  if r[1] \== "OK" then do
+    self~failed(r)
+    raise notready description(name) additional(self)
+  end
 
 /** .false (the default): a connection without traffic is never checked.
     .true: the system probes the peer now and then (TCP keep-alive), and a
@@ -1032,6 +1036,21 @@ halted:
 badLinger:
   raise syntax 88.900 array("Socket~option: the value of SO_LINGER must be two whole numbers, on or off (1 or 0) and the seconds; found" value)
 
+-- The attribute an option's name is (read on a closed socket, the name
+-- answers as the attribute); "" for the others.
+::method optionAttribute private unguarded
+  use arg name
+  select case name
+    when "SO_KEEPALIVE" then return "keepAlive"
+    when "TCP_NODELAY" then return "noDelay"
+    when "SO_RCVBUF" then return "receiveBufferSize"
+    when "SO_SNDBUF" then return "sendBufferSize"
+    when "TCP_KEEPIDLE" then return "keepAliveIdle"
+    when "TCP_KEEPINTVL" then return "keepAliveInterval"
+    when "TCP_KEEPCNT" then return "keepAliveCount"
+    otherwise return ""
+  end
+
 ::method optionWhere private unguarded
   expose peerHost peerPort
   return "(" || peerHost || ", port" peerPort")"
@@ -1155,7 +1174,8 @@ halted:
    A class that inherits this has the methods nOption (the native one:
    it needs the class's own socket), optionOfMine(name, set, value), which
    answers the names that are its own attributes (.nil for the others),
-   and optionWho and optionWhere, for the messages of the errors.          */
+   optionAttribute(name), the attribute a name is ("" for the others), and
+   optionWho and optionWhere, for the messages of the errors.              */
 
 ::class OptionsByName mixinclass Object
 
@@ -1163,14 +1183,14 @@ halted:
     value, sets it first. option, without arguments: a StringTable of every
     name with its value, .nil where this system or this socket has no such
     option; the same names on every system (all but SO_ERROR: reading it
-    clears it). */
+    clears it). Read on a closed socket, a name that is an attribute is
+    what the attribute is then; the others, 48.900 (.nil in the table). */
 ::method option unguarded
   use strict arg name = .nil, value = .nil
   set = arg(2, "E")
   who = self~optionWho
   if arg() == 0 then do
-    r = self~nOption("SO_TYPE", 0, 0)                -- a closed socket: as for one name
-    if r[1] \== "OK" then self~optionRefused("", r)
+    closed = self~nOption("SO_TYPE", 0, 0)[1] \== "OK"
     all = .StringTable~new
     do n over .Socket~allOptions
       if n == "SO_ERROR" then iterate
@@ -1178,6 +1198,7 @@ halted:
       if v == .nil then do
         r = self~nOption(n, 0, 0)
         if r[1] == "OK" then v = r[2]
+        else if closed then v = self~optionOfClosed(n)
       end
       all[n] = v
     end
@@ -1202,7 +1223,11 @@ halted:
       raise syntax 88.900 array(who"~option:" name "cannot be set")
     when "BOOLEAN" then
       raise syntax 88.900 array(who"~option: the value of" name "must be 1 or 0; found" value)
-    otherwise self~optionRefused(name, r)
+    otherwise
+      -- a closed socket: a name that is an attribute reads as the attribute does
+      if \set, r[1] \== "MISSING", self~optionAttribute(name) \== "" then
+        if self~nOption("SO_TYPE", 0, 0)[1] \== "OK" then return self~optionOfClosed(name)
+      self~optionRefused(name, r)
   end
 badValue:
   raise syntax 88.900 array(who"~option: the value of" name "must be a whole number; found" value)
@@ -1213,9 +1238,19 @@ badValue:
   use arg name, r
   if r[1] == "MISSING" then
     raise syntax 48.900 array(errorPrefix(self) name || ": not supported on this system" self~optionWhere, "ENOPROTOOPT", r[2], "", "SOCKET")
-  what = r[2]
-  if name \== "" then what = name || ":" what
-  raise syntax 48.900 array(errorPrefix(self) what self~optionWhere, r[3], r[4], r[5], r[6])
+  raise syntax 48.900 array(errorPrefix(self) name || ":" r[2] self~optionWhere, r[3], r[4], r[5], r[6])
+
+-- A closed socket's option whose name is an attribute (optionAttribute):
+-- what the attribute answers then, .true and .false as 1 and 0; .nil for
+-- the other names.
+::method optionOfClosed private unguarded
+  use arg name
+  attribute = self~optionAttribute(name)
+  if attribute == "" then return .nil
+  value = self~sendWith(attribute, .array~new)      -- not send: a UDPSocket has its own
+  if value == .true then return 1
+  if value == .false then return 0
+  return value
 
 -- SO_RCVTIMEO, SO_SNDTIMEO: a timeout attribute's seconds, as milliseconds.
 ::routine optionMilliseconds
@@ -1491,6 +1526,12 @@ halted:
     otherwise nop
   end
   return .nil
+
+::method optionAttribute private unguarded
+  use arg name
+  if name == "SO_RCVBUF" then return "receiveBufferSize"
+  if name == "SO_SNDBUF" then return "sendBufferSize"
+  return ""
 
 ::method optionWhere private unguarded
   expose port
@@ -1781,6 +1822,13 @@ halted:
     otherwise nop
   end
   return .nil
+
+::method optionAttribute private unguarded
+  use arg name
+  if name == "SO_RCVBUF" then return "receiveBufferSize"
+  if name == "SO_SNDBUF" then return "sendBufferSize"
+  if name == "SO_BROADCAST" then return "broadcast"
+  return ""
 
 ::method optionWhere private unguarded
   expose port peer
