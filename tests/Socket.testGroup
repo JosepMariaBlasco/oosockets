@@ -879,7 +879,8 @@ noLine:
   end
 
 -- A value that is not allowed is SYNTAX 88.900; on a closed socket,
--- setting it is NOTREADY, as a write, and reading it .false.
+-- setting it is SYNTAX 48.900, as every setting (the stream's state is not
+-- touched), and reading it .false.
 ::method test_noDelay_bad_value_and_closed_socket
   peer = .Peer~new
   s = .nil
@@ -900,11 +901,12 @@ noLine:
     c = .nil
     do
       s~noDelay = .true
-    catch c = notready
+    catch c = syntax
     end
     if c == .nil then self~fail("noDelay= on a closed socket raised nothing")
-    self~assertSame(s, c~additional)
-    self~assertSame("ERROR", s~state)
+    self~assertSame(48.900, c~code)
+    self~assertTrue(c~additional[1]~startsWith("Socket error: socket is closed (127.0.0.1, port"), c~additional[1])
+    self~assertSame("UNKNOWN", s~state)
   finally
     if s \== .nil then s~close
     peer~close

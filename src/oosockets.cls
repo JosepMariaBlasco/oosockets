@@ -116,9 +116,18 @@
   if self == .TLSSocket | self~isSubclassOf(.TLSSocket) then prefix = "TLS error:"
   raise syntax 48.900 array(prefix r[2] "("host")", r[3], r[4], r[5], r[6])
 
-/** The names option takes on this system, in alphabetical order (see
-    OptionsByName, below). */
-::method options class external "LIBRARY oosockets socket_options"
+/** The names of the options that work on this system, in alphabetical
+    order: those the system answers when asked (see OptionsByName, below).
+    option takes more names, the same on every system. */
+::method options class
+  return self~nOptions(0)
+
+/** Every name option knows, in alphabetical order: the same on every
+    system, whether the system has the option or not. */
+::method allOptions class
+  return self~nOptions(1)
+
+::method nOptions class private external "LIBRARY oosockets socket_options"
 
 ::method nPoll class private external "LIBRARY oosockets sockets_poll"
 
@@ -590,15 +599,11 @@ halted:
   if r[1] == "OK" then return r[2] == 1
   return .false
 ::attribute noDelay set unguarded
-  expose name
   use strict arg value
   if value \== .true & value \== .false then
     raise syntax 88.900 array("Socket~noDelay=: the value must be .true or .false; found" value)
   r = self~nNoDelay(value)
-  if r[1] \== "OK" then do
-    self~failed(r)
-    raise notready description(name) additional(self)
-  end
+  if r[1] \== "OK" then self~optionFailed(r)
 
 /** .false (the default): a connection without traffic is never checked.
     .true: the system probes the peer now and then (TCP keep-alive), and a
@@ -1155,11 +1160,29 @@ halted:
 ::class OptionsByName mixinclass Object
 
 /** option(name [, value]): the value of an option of the system's; with a
-    value, sets it first. */
+    value, sets it first. option, without arguments: a StringTable of every
+    name with its value, .nil where this system or this socket has no such
+    option; the same names on every system (all but SO_ERROR: reading it
+    clears it). */
 ::method option unguarded
-  use strict arg name, value = .nil
+  use strict arg name = .nil, value = .nil
   set = arg(2, "E")
   who = self~optionWho
+  if arg() == 0 then do
+    r = self~nOption("SO_TYPE", 0, 0)                -- a closed socket: as for one name
+    if r[1] \== "OK" then self~optionRefused("", r)
+    all = .StringTable~new
+    do n over .Socket~allOptions
+      if n == "SO_ERROR" then iterate
+      v = self~optionOfMine(n, .false, .nil)
+      if v == .nil then do
+        r = self~nOption(n, 0, 0)
+        if r[1] == "OK" then v = r[2]
+      end
+      all[n] = v
+    end
+    return all
+  end
   if \name~isA(.String) then
     raise syntax 88.900 array(who"~option: the option's name must be a string; found" name)
   name = name~upper
@@ -1174,16 +1197,25 @@ halted:
   select case r[1]
     when "OK" then return r[2]
     when "UNKNOWN" then
-      raise syntax 88.900 array(who"~option: the option's name must be one of .Socket~options; found" name)
+      raise syntax 88.900 array(who"~option: the option's name must be one of .Socket~allOptions; found" name)
     when "READONLY" then
       raise syntax 88.900 array(who"~option:" name "cannot be set")
     when "BOOLEAN" then
       raise syntax 88.900 array(who"~option: the value of" name "must be 1 or 0; found" value)
-    otherwise
-      raise syntax 48.900 array(errorPrefix(self) name || ":" r[2] self~optionWhere, r[3], r[4], r[5], r[6])
+    otherwise self~optionRefused(name, r)
   end
 badValue:
   raise syntax 88.900 array(who"~option: the value of" name "must be a whole number; found" value)
+
+-- 48.900: the system refuses the option, or has none of that name
+-- ("MISSING": the same condition, so that a program has one to catch).
+::method optionRefused private unguarded
+  use arg name, r
+  if r[1] == "MISSING" then
+    raise syntax 48.900 array(errorPrefix(self) name || ": not supported on this system" self~optionWhere, "ENOPROTOOPT", r[2], "", "SOCKET")
+  what = r[2]
+  if name \== "" then what = name || ":" what
+  raise syntax 48.900 array(errorPrefix(self) what self~optionWhere, r[3], r[4], r[5], r[6])
 
 -- SO_RCVTIMEO, SO_SNDTIMEO: a timeout attribute's seconds, as milliseconds.
 ::routine optionMilliseconds
