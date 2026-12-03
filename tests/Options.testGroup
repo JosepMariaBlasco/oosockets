@@ -481,6 +481,8 @@ return testResult
   do name over oo:Socket~options
     self~assertTrue(self~allNames~wordPos(name) > 0, name "is in options and not in allOptions")
   end
+  lacks = oo:Socket~allOptions~difference(oo:Socket~options)
+  if lacks~items > 0 then say "  (options that do not work on this system:" lacks~makeString("L", " ")")"
 
 -- A name of allOptions is never the program's mistake: where the system
 -- has no such option, or not for this socket, reading it is 48.900, with
