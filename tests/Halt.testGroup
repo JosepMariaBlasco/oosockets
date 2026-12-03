@@ -25,6 +25,7 @@ return testResult
   use arg waiter, method, arg1 = .nil, arg2 = .nil
   msg = waiter~start(method, arg1, arg2)
   call sysSleep 0.5                          -- it is waiting by now
+  if method == "flood" then self~assertTrue(self~standsStill(waiter), "the flood did not come to wait")
   self~assertFalse(msg~completed, "the call did not wait")
   started = time("E")
   msg~halt
@@ -36,6 +37,23 @@ return testResult
   if \msg~completed then return .array~of("still waiting", took)
   self~assertTrue(took < 2, "the HALT took" took "s")
   return .array~of(msg~result, took)
+
+-- A flood waits only once the buffers of both ends are full, and how long
+-- that takes is the machine's business: a HALT that comes before that is
+-- seen wherever the activity is then, also at the clause after a lineOut
+-- that has returned (measured: 152 of 600). So: until the count of lines
+-- written has been the same for three slices of a wait. .false if it is
+-- still moving after 30 s.
+::method standsStill private
+  use arg waiter
+  last = -1
+  do 100
+    now = waiter~written
+    if now > 0, now == last then return .true
+    last = now
+    call sysSleep 0.3
+  end
+  return .false
 
 ::method test_udp_receive
   s = .UDPSocket~new(0, "127.0.0.1")
@@ -373,10 +391,19 @@ return testResult
   end
   return "closed" r
 
+-- written: the lines flood has given to lineOut so far.
+::method written unguarded
+  expose written
+  if var("written") == 0 then return 0
+  return written
+
 ::method flood
+  expose written
   use arg s
   line = copies("x", 1000)
+  written = 0
   loop 1000000                               -- 1 GB: the buffers fill long before
+    written += 1
     -- waits:
     s~lineOut(line)
   catch halt
