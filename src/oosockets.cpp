@@ -6390,6 +6390,40 @@ RexxMethod2(RexxArrayObject, udp_receive, CSELF, cself, double, timeout)
     }
 }
 
+// nAvailable: "OK" and the size of the next datagram, 0 if none waits (or
+// the socket is closed). Looked at, not taken: the system's own count
+// (FIONREAD) is of every datagram that waits on Windows, and has the
+// addresses in it on macOS.
+RexxMethod1(RexxArrayObject, udp_available, CSELF, cself)
+{
+    Sock *s = (Sock *)cself;
+    if (s == nullptr || s->fd == BAD_SOCKET || s->closing)
+    {
+        return statusResult(context, "OK", context->WholeNumber(0));
+    }
+    std::vector<char> buf(65536);
+    sock_t fds[2] = {peerSocket(s), s->helper};
+#ifdef MCAST_SPLIT
+    if (s->only != 0)
+    {
+        fds[1] = BAD_SOCKET;
+    }
+#endif
+    for (sock_t fd : fds)
+    {
+        if (fd == BAD_SOCKET)
+        {
+            continue;
+        }
+        long n = (long)recv(fd, buf.data(), (int)buf.size(), MSG_PEEK);
+        if (n > 0)
+        {
+            return statusResult(context, "OK", context->WholeNumber(n));
+        }
+    }
+    return statusResult(context, "OK", context->WholeNumber(0));
+}
+
 // nBroadcast(value): SO_BROADCAST. value 1 or 0 sets it, -1 only asks.
 RexxMethod2(RexxArrayObject, udp_broadcast, CSELF, cself, int, value)
 {
@@ -9140,6 +9174,7 @@ static RexxMethodEntry oosockets_methods[] =
     REXX_METHOD(udp_connect,     udp_connect),
     REXX_METHOD(udp_send,        udp_send),
     REXX_METHOD(udp_receive,     udp_receive),
+    REXX_METHOD(udp_available,   udp_available),
     REXX_METHOD(udp_broadcast,   udp_broadcast),
     REXX_METHOD(mcast_group,     mcast_group),
     REXX_METHOD(mcast_option,    mcast_option),

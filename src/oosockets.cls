@@ -186,9 +186,11 @@ halted:
   -- A Socket is ready by what its own buffer has. First, without
   -- waiting, what was kept to send goes out (it may be the request whose
   -- reply is waited for) and what has arrived comes in, TLS's too.
+  -- A Socket that a read in another activity is waiting on is left to
+  -- that read: it is not ready, and select does not wait for it.
   if reading then
     do o over list
-      if o~isA(.Socket) then o~fillNow(.true)
+      if o~isA(.Socket) then if \o~readBusy then o~fillNow(.true)
     end
   loop
     -- Those ready by what oosockets.cls itself knows, and then the
@@ -200,7 +202,17 @@ halted:
     end
     wait = left
     if some then wait = 0
-    r = self~nPoll(list, kinds, nativeMode, wait)
+    asked = list; askedKinds = kinds; at = .nil
+    if reading then do
+      -- not asked of the system: it would say "ready" for what is the
+      -- other read's, time and again
+      asked = .array~new; askedKinds = ""; at = .array~new
+      do i = 1 to list~items
+        if list[i]~isA(.Socket) then if list[i]~readBusy then iterate
+        asked~append(list[i]); askedKinds ||= kinds~subchar(i); at~append(i)
+      end
+    end
+    r = self~nPoll(asked, askedKinds, nativeMode, wait)
     flagged = .array~new(list~items)
     select
       when r[1] == "TIMEOUT" then if \some then return .array~new
@@ -211,9 +223,12 @@ halted:
         -- its buffer says whether that made it ready (a part of a line,
         -- or of a TLS record, does not); the others are ready.
         do i over r[2]
-          o = list[i]
-          if reading, o~isA(.Socket) then o~fillNow(.false)
-          else flagged[i] = .true
+          o = asked[i]
+          if reading, o~isA(.Socket) then do
+            if \o~readBusy then o~fillNow(.false)
+          end
+          else if at == .nil then flagged[i] = .true
+          else flagged[at[i]] = .true
         end
       end
       otherwise
@@ -383,21 +398,45 @@ halted:
   raise propagate
 
 /** chars: the bytes that have arrived; 1 if none have yet but the
-    connection is open (more may come); 0 at its end. Never waits. */
-::method chars
-  expose buffer atEnd closed st
-  if buffer == "", \(atEnd | closed), st \== "ERROR" then self~fill(0, .true)
+    connection is open (more may come); 0 at its end. Never waits: not
+    for a read that waits in another activity either (what arrives then
+    is that read's, and the answer is 1). */
+::method chars unguarded
+  expose buffer atEnd closed st busy
   if buffer \== "" then return buffer~length
   if atEnd | closed | st == "ERROR" then return 0
-  return 1
+  if busy == .true then return 1
+  return self~look("C")
 
 /** lines: 1 while the connection can still deliver a line, 0 at its end.
-    Never waits. */
-::method lines
-  expose buffer atEnd closed st
+    Never waits, as chars. */
+::method lines unguarded
+  expose buffer atEnd closed st busy
   use strict arg option = "N"
-  if buffer == "", \(atEnd | closed), st \== "ERROR" then self~fill(0, .true)
   if buffer \== "" then return 1
+  if atEnd | closed | st == "ERROR" then return 0
+  if busy == .true then return 1
+  return self~look("L")
+
+/** available: the bytes read and charIn can return without waiting; 0 if
+    none have arrived, and at the end. Never waits, as chars. */
+::method available unguarded
+  expose buffer busy
+  if busy == .true then return buffer~length
+  return self~look("A")
+
+-- chars, lines and available: what has arrived comes into the buffer,
+-- without waiting, and then the answer.
+::method look private
+  expose buffer atEnd closed st
+  use arg what
+  if \(atEnd | closed), st \== "ERROR" then
+    if what == "A" | buffer == "" then self~fill(0, .true)
+  if what == "A" then return buffer~length
+  if buffer \== "" then do
+    if what == "C" then return buffer~length
+    return 1
+  end
   if atEnd | closed | st == "ERROR" then return 0
   return 1
 
@@ -818,22 +857,36 @@ halted:
 
 -- select: ready without asking the system?
 ::method readyNow package unguarded
-  expose buffer atEnd closed st
+  expose buffer atEnd closed st busy
   use arg mode
   if atEnd | closed | st == "ERROR" then return .true
+  if busy == .true then return .false        -- what arrives is that read's
   if mode == "R" then return buffer \== ""
   if mode == "L" then return buffer~pos("0a"x) > 0
   return .false
 
+-- select: is a read of this socket waiting, in another activity? Then
+-- select leaves the socket to it: it would have to wait for that read
+-- (fillNow is guarded), longer than its own timeout.
+::method readBusy package unguarded
+  expose busy
+  return busy == .true
+
 -- select: what has arrived comes into the buffer, without waiting;
--- before that (first), what was kept to send goes out.
+-- before that (first), what was kept to send goes out, as much of it as
+-- goes without waiting (the rest, before the next read).
 ::method fillNow package
   expose atEnd closed st
   signal on halt name halted
   use arg first
   if atEnd | closed | st == "ERROR" then return
-  if first, self~keptLength > 0 then
-    if \self~sendKept then return
+  if first, self~keptLength > 0 then do
+    r = self~sendAllKept(0)
+    if r[1] \== "OK", r[1] \== "TIMEOUT" then do
+      self~failed(r)
+      return
+    end
+  end
   self~fill(0, .true)
   return
 halted:
@@ -899,9 +952,25 @@ halted:
 -- A read whose readTimeout is 0 is not a poll: its NOTREADY has its
 -- description, as with any other timeout.
 ::method fill private
+  expose busy
+  signal on halt name halted
+  signal on syntax name halted
+  use arg timeout, poll = .false
+  -- busy: this read may wait (select, chars and lines in another activity
+  -- do not wait for it)
+  busy = \poll
+  if busy, timeout \== .nil then busy = timeout > 0
+  r = self~fillWaiting(timeout, poll)
+  busy = .false
+  return r
+halted:
+  busy = .false
+  raise propagate
+
+::method fillWaiting private
   expose buffer atEnd closed st desc
   signal on halt name halted
-  use arg timeout, poll = .false
+  use arg timeout, poll
   if closed then do
     st = "NOTREADY"; desc = "NOTREADY:closed"
     return "ERROR"
@@ -1628,6 +1697,7 @@ halted:
 ::method nSend      private unguarded external "LIBRARY oosockets udp_send"
 ::method nReceive   private unguarded external "LIBRARY oosockets udp_receive"
 ::method nBroadcast private unguarded external "LIBRARY oosockets udp_broadcast"
+::method nAvailable private unguarded external "LIBRARY oosockets udp_available"
 ::method nBufferSize private unguarded external "LIBRARY oosockets sock_buffer_size"
 ::method nOption    private unguarded external "LIBRARY oosockets sock_option"
 ::method optionWho  private unguarded
@@ -1735,6 +1805,11 @@ halted:
   expose receiveTimeout
   use strict arg value
   receiveTimeout = checkTimeout(value, "UDPSocket~receiveTimeout=", "value")
+
+/** available: the size in bytes of the next datagram that waits, 0 if
+    none does (an empty datagram is 0 too). Never waits. */
+::method available unguarded
+  return self~nAvailable[2]
 
 /** .true when datagrams may be sent to broadcast addresses
     (255.255.255.255, or a network's own); .false, the default. */

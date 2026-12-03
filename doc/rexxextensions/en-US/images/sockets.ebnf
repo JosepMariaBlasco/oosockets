@@ -57,6 +57,9 @@ socket_select
 socket_abort
          ::= 'abort'
 
+socket_available
+         ::= 'available'
+
 socket_bufferOutput
          ::= 'bufferOutput' ( '=' ( '.true' | '.false' | size ) )?
 
@@ -246,6 +249,9 @@ udpSocket_new
 
 udpSocket_option
          ::= 'option' ( '(' name ( ',' value )? ')' )?
+
+udpSocket_available
+         ::= 'available'
 
 udpSocket_broadcast
          ::= 'broadcast' ( '=' ( '.true' | '.false' ) )?

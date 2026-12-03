@@ -556,6 +556,9 @@ What carries over:</para>
 <row><entry><literal>SockSelect</literal></entry>
 <entry><literal>Socket~select</literal>, and <literal>readable</literal>
 for one socket</entry></row>
+<row><entry><literal>SockIoctl</literal> with
+<literal>FIONREAD</literal></entry>
+<entry><literal>available</literal></entry></row>
 <row><entry><literal>SockSetSockOpt</literal> and
 <literal>SockGetSockOpt</literal> with <literal>SO_KEEPALIVE</literal>,
 <literal>SO_LINGER</literal>, <literal>SO_RCVBUF</literal>,
@@ -579,7 +582,8 @@ connected (see <xref linkend="socketsErrors" xrefstyle="select:title"/>)</entry>
 
 <para>What <literal>oosockets.cls</literal> does not offer:</para>
 <itemizedlist>
-<listitem><para><literal>SockIoctl</literal> as a general call, and
+<listitem><para><literal>SockIoctl</literal> as a general call
+(<literal>available</literal> is its <literal>FIONREAD</literal>), and
 socket options by number: the options that matter are attributes
 (<literal>noDelay</literal>, <literal>keepAlive</literal>,
 <literal>linger</literal>, <literal>receiveBufferSize</literal>,
@@ -777,6 +781,7 @@ methods it inherits read and write lines with
  <row><entry>
   <simplelist columns="3">
    <member><xref linkend="mthSocketAbort" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthSocketAvailable" xrefstyle="select:title"/></member>
    <member><xref linkend="mthSocketBufferOutput" xrefstyle="select:title"/></member>
    <member><xref linkend="mthSocketCharIn" xrefstyle="select:title"/></member>
    <member><xref linkend="mthSocketCharOut" xrefstyle="select:title"/></member>
@@ -853,6 +858,39 @@ closed has no effect.</para>
 <programlisting language="rexx">
 if \valid(request) then s~abort   -- not worth an answer, nor a wait
 else s~close
+</programlisting>
+</section>
+
+
+<!-- available method -->
+<section id="mthSocketAvailable"><title>&added53; available</title>
+<indexterm><primary>available method</primary>
+<secondary>of Socket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/socket_available.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns the number of bytes that have arrived and not been read:
+those that <methodname>read</methodname> and
+<methodname>charIn</methodname> can return without waiting.  It returns
+<literal>0</literal> if none have arrived, and when the connection has
+ended and everything has been read.  It never waits, not for a read that
+is waiting in another activity either: what arrives then is that
+read&apos;s.</para>
+
+<para>For a <classname>TLSSocket</classname> the bytes are those of the
+data, decrypted: what has arrived of a record that is not complete yet
+does not count.</para>
+
+<para><emphasis role="bold">Returns:</emphasis> a non-negative whole
+number.</para>
+
+<para><emphasis role="bold">Example:</emphasis></para>
+<programlisting language="rexx">
+if s~available > 0 then data = s~read      -- what there is, without waiting
 </programlisting>
 </section>
 
@@ -967,7 +1005,12 @@ otherwise, the number of bytes not written, and
 <para>Returns the number of bytes that have arrived and not been read.  If
 none have, it returns <literal>1</literal> while the connection is open
 (more may come) and <literal>0</literal> when it has ended.  It never
-waits.</para>
+waits, not for a read that is waiting in another activity either: what
+arrives then is that read&apos;s, and <methodname>chars</methodname>
+returns <literal>1</literal>.  The
+<link linkend="mthSocketAvailable">available</link> method returns
+<literal>0</literal> instead of <literal>1</literal> when nothing has
+arrived.</para>
 
 <para><emphasis role="bold">Returns:</emphasis> a non-negative whole
 number.</para>
@@ -1298,7 +1341,8 @@ raised.</para>
 <para>Returns <literal>1</literal> while a line can still be read: when
 bytes have arrived and not been read, or while the connection is open.
 Returns <literal>0</literal> when the connection has ended and everything
-has been read.  It never waits.  The <emphasis role="italic">option</emphasis>
+has been read.  It never waits, not for a read that is waiting in another
+activity either.  The <emphasis role="italic">option</emphasis>
 argument is accepted, as for streams, and has no effect.</para>
 
 <para><emphasis role="bold">Returns:</emphasis> <literal>1</literal> or
@@ -2066,7 +2110,16 @@ while <methodname>select</methodname> waits, is ready.</para>
 <para>What a <classname>Socket</classname> kept to send (see
 <xref linkend="mthSocketBufferOutput" xrefstyle="select:title"/>) is sent
 before the wait, as before a read: it may be the request whose reply is
-waited for.</para>
+waited for.  Only as much of it as goes without waiting is sent then; the
+rest goes before the next read.</para>
+
+<para><methodname>select</methodname> never waits longer than its
+<emphasis role="italic">timeout</emphasis>.  A
+<classname>Socket</classname> on which a read is waiting in another
+activity is left to that read: what arrives for it is the read&apos;s, so
+the socket is not ready (unless it is closed), and
+<methodname>select</methodname> does not wait for the read to
+return.</para>
 
 <para><emphasis role="bold">Arguments:</emphasis></para>
 <variablelist>
@@ -3171,6 +3224,7 @@ sent.</para>
  </row>
  <row><entry>
   <simplelist columns="3">
+   <member><xref linkend="mthUDPSocketAvailable" xrefstyle="select:title"/></member>
    <member><xref linkend="mthUDPSocketBroadcast" xrefstyle="select:title"/></member>
    <member><xref linkend="mthUDPSocketClose" xrefstyle="select:title"/></member>
    <member><xref linkend="mthUDPSocketConnect" xrefstyle="select:title"/></member>
@@ -3193,6 +3247,29 @@ sent.</para>
 </tbody>
 </tgroup>
 </table>
+
+
+<!-- available method -->
+<section id="mthUDPSocketAvailable"><title>&added53; available</title>
+<indexterm><primary>available method</primary>
+<secondary>of UDPSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/udpSocket_available.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns the size in bytes of the next datagram that waits to be
+received, or <literal>0</literal> if none does, or the socket is closed.
+An empty datagram is <literal>0</literal> too:
+<link linkend="mthUDPSocketReadable">readable</link> tells whether a
+datagram waits.  It never waits, and the datagram stays where it
+is.</para>
+
+<para><emphasis role="bold">Returns:</emphasis> a non-negative whole
+number.</para>
+</section>
 
 
 <!-- broadcast attribute -->

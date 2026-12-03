@@ -150,6 +150,135 @@ return testResult
     p~close
   end
 
+-- select does not wait longer than its timeout: not for a Socket that a
+-- read in another activity is waiting on. That socket is the read's, and
+-- is not ready; the others are answered as ever.
+::method test_a_socket_another_activity_reads
+  a = .Pair~new; b = .Pair~new
+  do
+    msg = .Other~new~start("answer", a~mine)       -- waits in lineIn, up to 10 s
+    call sysSleep 0.3
+    do timeout over .array~of(0, 0.3)
+      t = .DateTime~new
+      ready = .Socket~select(.array~of(a~mine, b~mine), timeout)
+      took = (.DateTime~new - t)~microseconds / 1000000
+      self~assertSame(0, ready~items, "timeout" timeout)
+      self~assertTrue(took < timeout + 1, "select took" took "s with timeout" timeout)
+    end
+    t = .DateTime~new
+    self~assertFalse(a~mine~readable(0))
+    self~assertFalse(a~mine~readable(0.2, "L"))
+    self~assertTrue((.DateTime~new - t)~microseconds < 1500000, "readable waited")
+    b~theirs~lineOut("for b")
+    ready = .Socket~select(.array~of(a~mine, b~mine), 5)
+    self~assertSame(1, ready~items)
+    self~assertSame(b~mine, ready[1])
+    -- what arrives for the socket that is read is the read's
+    a~theirs~lineOut("for the reader")
+    self~assertSame("FOR THE READER", a~theirs~lineIn)
+    self~assertSame(0, msg~result)
+    -- and once that read is over, the socket is select's again
+    a~theirs~lineOut("again")
+    ready = .Socket~select(.array~of(a~mine, b~mine), 5, "L")
+    self~assertSame(2, ready~items)
+  finally
+    a~close; b~close
+  end
+
+-- Nor for what bufferOutput kept, when the peer does not read: before the
+-- wait, select sends of it what goes without waiting, and no more.
+::method test_what_was_kept_and_cannot_be_sent
+  p = .Pair~new
+  do
+    s = p~mine
+    s~bufferOutput = .true
+    s~writeTimeout = 0.2
+    line = copies("x", 1000)
+    loop 100000 while s~lineOut(line) == 0       -- until the peer's buffers are full
+    end
+    s~writeTimeout = .nil                        -- a send would now wait for ever
+    s~charOut("more")                            -- kept
+    do timeout over .array~of(0, 0.3)
+      t = .DateTime~new
+      ready = .Socket~select(.array~of(s), timeout)
+      took = (.DateTime~new - t)~microseconds / 1000000
+      self~assertSame(0, ready~items, "timeout" timeout)
+      self~assertTrue(took < timeout + 1, "select took" took "s with timeout" timeout)
+    end
+    self~assertFalse(s~readable(0))
+  finally
+    p~mine~abort; p~theirs~close
+  end
+
+-- chars, lines and available never wait: not for a read that waits in
+-- another activity either. What arrives then is that read's.
+::method test_chars_and_lines_while_another_activity_reads
+  p = .Pair~new
+  do
+    s = p~mine
+    msg = .Other~new~start("answer", s)            -- waits in lineIn, up to 10 s
+    call sysSleep 0.3
+    t = .DateTime~new
+    self~assertSame(1, s~chars)
+    self~assertSame(1, s~lines)
+    self~assertSame(0, s~available)
+    self~assertTrue((.DateTime~new - t)~microseconds < 1500000, "chars, lines or available waited")
+    p~theirs~lineOut("now")
+    self~assertSame("NOW", p~theirs~lineIn)
+    self~assertSame(0, msg~result)
+  finally
+    p~close
+  end
+
+-- available: the bytes a read returns without waiting.
+::method test_available
+  p = .Pair~new
+  do
+    s = p~mine
+    self~assertSame(0, s~available)
+    p~theirs~charOut("12345")
+    self~assertTrue(s~readable(5))
+    self~assertSame(5, s~available)
+    self~assertSame(5, s~chars)
+    self~assertSame("123", s~charIn(, 3))
+    self~assertSame(2, s~available)
+    p~theirs~charOut("67")
+    do 50 while s~available < 4; call sysSleep 0.1; end
+    self~assertSame(4, s~available)                -- what is in the buffer and what has arrived since
+    self~assertSame("4567", s~read)
+    self~assertSame(0, s~available)
+    self~assertSame(1, s~chars)                    -- chars: more may come
+    p~theirs~close
+    self~assertTrue(s~readable(5))
+    self~assertSame(0, s~available)
+    self~assertSame(0, s~chars)
+    s~close
+    self~assertSame(0, s~available)
+  finally
+    p~close
+  end
+
+-- A UDPSocket's available: the size of the next datagram.
+::method test_available_of_a_udp_socket
+  a = .UDPSocket~new(0, "127.0.0.1"); b = .UDPSocket~new(0, "127.0.0.1")
+  do
+    self~assertSame(0, a~available)
+    b~send("12345", "127.0.0.1", a~localPort)
+    b~send("1234567", "127.0.0.1", a~localPort)
+    self~assertTrue(a~readable(5))
+    self~assertSame(5, a~available)
+    self~assertSame(5, a~available, "looked at, not taken")
+    self~assertSame("12345", a~receive~data)
+    self~assertTrue(a~readable(5))
+    self~assertSame(7, a~available)
+    self~assertSame("1234567", a~receive~data)
+    self~assertSame(0, a~available)
+    a~close
+    self~assertSame(0, a~available)
+  finally
+    a~close; b~close
+  end
+
 ::method test_mode_W
   p = .Pair~new
   do
