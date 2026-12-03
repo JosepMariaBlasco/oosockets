@@ -4960,8 +4960,8 @@ static const OptInfo optionTable[] =
     {"SO_RCVBUF",       SOL_SOCKET,   OO_SO_RCVBUF,       OPT_INT},
     {"SO_RCVLOWAT",     SOL_SOCKET,   OO_SO_RCVLOWAT,     OPT_INT},
     {"SO_RCVTIMEO",     0,            0,                  OPT_REXX},
-    {"SO_REUSEADDR",    SOL_SOCKET,   OO_SO_REUSEADDR,    OPT_BOOL},
-    {"SO_REUSEPORT",    SOL_SOCKET,   OO_SO_REUSEPORT,    OPT_BOOL},
+    {"SO_REUSEADDR",    0,            0,                  OPT_REXX},
+    {"SO_REUSEPORT",    0,            0,                  OPT_REXX},
     {"SO_SNDBUF",       SOL_SOCKET,   OO_SO_SNDBUF,       OPT_INT},
     {"SO_SNDLOWAT",     SOL_SOCKET,   OO_SO_SNDLOWAT,     OPT_INT},
     {"SO_SNDTIMEO",     0,            0,                  OPT_REXX},
@@ -5074,70 +5074,63 @@ static int setPair(sock_t fd, const OptPair &p, int value)
     return setsockopt(fd, p.level, p.option, (const char *)&value, sizeof(value)) == 0 ? 0 : lastError();
 }
 
-// Which options of the table can be read here: asked once, of a scratch
-// socket of each kind (TCP and UDP, IPv4 and IPv6). The headers alone do
-// not say: Windows' define SO_RCVLOWAT, which it does not have, and an
-// older Windows 10 has not the keep-alive options its SDK names.
-static std::once_flag optionsProbed;
-static bool optionWorks[sizeof(optionTable) / sizeof(optionTable[0])];
-
-static void probeOptions()
+// nOptions (.Socket~options): a StringTable of every name of the table,
+// the same on every system, with the value the system gives the option of
+// a new socket: asked, at every call, of a scratch socket of each kind,
+// and taken from the first that answers, in the order TCP over IPv4, TCP
+// over IPv6, UDP over IPv4, UDP over IPv6. .nil: no socket of this system
+// (as it is configured) answers. The headers alone do not say: Windows'
+// define SO_RCVLOWAT, which it does not have, and an older Windows 10 has
+// not the keep-alive options its SDK names. The names oosockets.cls
+// answers, SO_TYPE and SO_ERROR are .nil here: oosockets.cls sets them.
+RexxMethod0(RexxObjectPtr, socket_options)
 {
     sock_t scratch[4];
     scratch[0] = socket(AF_INET, SOCK_STREAM, 0);
     scratch[1] = socket(AF_INET6, SOCK_STREAM, 0);
     scratch[2] = socket(AF_INET, SOCK_DGRAM, 0);
     scratch[3] = socket(AF_INET6, SOCK_DGRAM, 0);
-    size_t i = 0;
+    RexxStringTableObject all = context->NewStringTable();
     for (const OptInfo &o : optionTable)
     {
-        bool works = false;
-        if (o.kind == OPT_REXX)
-        {
-            works = true;                    // an attribute of ours
-        }
-        else if (o.option == NO_OPTION)
-        {
-            works = false;
-        }
-        else if (o.kind == OPT_KEEPIDLE)
-        {
-#ifdef _WIN32
-            works = true;                    // set in Windows' older way, if not by name
-#else
-            int seconds = 0;
-            works = (scratch[0] != BAD_SOCKET && getKeepIdle(scratch[0], &seconds) == 0) ||
-                    (scratch[1] != BAD_SOCKET && getKeepIdle(scratch[1], &seconds) == 0);
-#endif
-        }
-        else if (o.kind == OPT_TOS || o.kind == OPT_HOPS)
+        RexxObjectPtr value = context->Nil();
+        if (o.kind != OPT_REXX && o.kind != OPT_TYPE && o.kind != OPT_ERROR && o.option != NO_OPTION)
         {
             for (sock_t fd : scratch)
             {
-                OptPair first, second;
-                int value = 0;
-                optionPairs(o.kind, fd, false, first, second);
-                if (fd != BAD_SOCKET && (getPair(fd, first, &value) == 0 || getPair(fd, second, &value) == 0))
+                if (fd == BAD_SOCKET)
                 {
-                    works = true;
+                    continue;
+                }
+                int now = 0;
+                bool read;
+                if (o.kind == OPT_KEEPIDLE)
+                {
+                    read = getKeepIdle(fd, &now) == 0;
+                }
+                else if (o.kind == OPT_TOS || o.kind == OPT_HOPS)
+                {
+                    OptPair first, second;
+                    optionPairs(o.kind, fd, false, first, second);
+                    read = getPair(fd, first, &now) == 0 || getPair(fd, second, &now) == 0;
+                }
+                else
+                {
+                    socklen_type len = sizeof(now);
+                    read = getsockopt(fd, o.level, o.option, (char *)&now, &len) == 0;
+                }
+                if (read)
+                {
+                    if (o.kind == OPT_BOOL || o.kind == OPT_BOOL_GET)
+                    {
+                        now = now ? 1 : 0;
+                    }
+                    value = context->WholeNumber(now);
                     break;
                 }
             }
         }
-        else
-        {
-            for (sock_t fd : scratch)
-            {
-                int value = 0;
-                socklen_type len = sizeof(value);
-                if (fd != BAD_SOCKET && getsockopt(fd, o.level, o.option, (char *)&value, &len) == 0)
-                {
-                    works = true;
-                    break;
-                }
-            }
-        }
-        optionWorks[i++] = works;
+        context->StringTablePut(all, value, o.name);
     }
     for (sock_t fd : scratch)
     {
@@ -5146,24 +5139,7 @@ static void probeOptions()
             closesock(fd);
         }
     }
-}
-
-// nOptions (.Socket~options): the names of the table that work on this
-// system, in alphabetical order. all 1: every name, the same everywhere.
-RexxMethod1(RexxArrayObject, socket_options, OPTIONAL_int, all)
-{
-    std::call_once(optionsProbed, probeOptions);
-    RexxArrayObject names = context->NewArray(sizeof(optionTable) / sizeof(optionTable[0]));
-    size_t i = 0;
-    for (const OptInfo &o : optionTable)
-    {
-        if (all || optionWorks[i])
-        {
-            context->ArrayAppend(names, context->String(o.name));
-        }
-        i++;
-    }
-    return names;
+    return (RexxObjectPtr)all;
 }
 
 // nOption(name, set, value): one option of the table, of the socket of a

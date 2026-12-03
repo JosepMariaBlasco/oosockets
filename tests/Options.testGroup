@@ -469,22 +469,60 @@ return testResult
 
 /* ---- option ------------------------------------------------------------- */
 
--- allOptions: the names option knows, the same on every system.
+-- The names option knows, the same on every system.
 ::method allNames private
-  return "IPV6_TCLASS IPV6_UNICAST_HOPS IPV6_V6ONLY IP_TOS IP_TTL SO_BROADCAST SO_DEBUG SO_DONTROUTE SO_ERROR SO_KEEPALIVE SO_LINGER"  -
-         "SO_OOBINLINE SO_RCVBUF SO_RCVLOWAT SO_RCVTIMEO SO_REUSEADDR SO_REUSEPORT SO_SNDBUF SO_SNDLOWAT SO_SNDTIMEO" -
-         "SO_TYPE SO_USELOOPBACK TCP_KEEPCNT TCP_KEEPIDLE TCP_KEEPINTVL TCP_NODELAY"
+  return "IPV6_TCLASS IPV6_UNICAST_HOPS IPV6_V6ONLY IP_TOS IP_TTL SO_BROADCAST SO_DEBUG SO_DONTROUTE SO_ERROR SO_KEEPALIVE" -
+         "SO_LINGER SO_OOBINLINE SO_RCVBUF SO_RCVLOWAT SO_RCVTIMEO SO_REUSEADDR SO_REUSEPORT SO_SNDBUF SO_SNDLOWAT"       -
+         "SO_SNDTIMEO SO_TYPE SO_USELOOPBACK TCP_KEEPCNT TCP_KEEPIDLE TCP_KEEPINTVL TCP_NODELAY"
 
-::method test_allOptions
-  self~assertSame(self~allNames, oo:Socket~allOptions~makeString("L", " "))
-  self~assertSame(self~allNames, oo:TLSSocket~allOptions~makeString("L", " "))
-  do name over oo:Socket~options
-    self~assertTrue(self~allNames~wordPos(name) > 0, name "is in options and not in allOptions")
+-- .Socket~options: a StringTable with those names as its indexes, on every
+-- system, and the value the option of a new Socket has here; .nil for what
+-- this system has not, and for SO_ERROR. A new table at every call.
+::method test_options
+  all = oo:Socket~options
+  self~assertTrue(all~isA(.StringTable))
+  self~assertSame(self~allNames, all~allIndexes~sort~makeString("L", " "))
+  self~assertSame(self~allNames, oo:TLSSocket~options~allIndexes~sort~makeString("L", " "))
+  self~assertSame("STREAM", all["SO_TYPE"])
+  self~assertSame("STREAM", all~so_type)
+  self~assertSame("0 0", all["SO_LINGER"])
+  self~assertSame(.nil, all["SO_ERROR"])
+  do name over .array~of("SO_KEEPALIVE", "SO_RCVTIMEO", "SO_SNDTIMEO", "SO_REUSEADDR", "SO_REUSEPORT", "TCP_NODELAY", "SO_BROADCAST")
+    self~assertSame(0, all[name], name)
   end
-  lacks = oo:Socket~allOptions~difference(oo:Socket~options)
-  if lacks~items > 0 then say "  (options that do not work on this system:" lacks~makeString("L", " ")")"
+  self~assertTrue(all~so_rcvbuf > 0, all~so_rcvbuf)
+  self~assertTrue(all~so_sndbuf > 0, all~so_sndbuf)
+  self~assertTrue(all["IP_TTL"] > 0, all["IP_TTL"])
+  self~assertSame(all["IP_TTL"], all["IPV6_UNICAST_HOPS"])
+  self~assertSame(all["IP_TOS"], all["IPV6_TCLASS"])
+  count = 0
+  do with index name item value over all
+    count += 1
+    if value \== .nil then self~assertTrue(value~isA(.String), name)
+  end
+  self~assertSame(26, count)
+  -- the program's own copy
+  all["SO_TYPE"] = "mine"; all~remove("SO_LINGER")
+  self~assertSame("STREAM", oo:Socket~options["SO_TYPE"])
+  self~assertTrue(oo:Socket~options~hasIndex("SO_LINGER"))
+  lacks = .array~new
+  do name over all~allIndexes~sort
+    if all[name] == .nil, name \== "SO_ERROR" then lacks~append(name)
+  end
+  if lacks~items > 0 then say "  (options this system has not:" lacks~makeString("L", " ")")"
+  -- a new Socket has them so
+  p = .Pair~new
+  do
+    mine = p~mine~option
+    do name over .array~of("SO_TYPE", "SO_LINGER", "SO_KEEPALIVE", "SO_RCVTIMEO", "SO_SNDTIMEO", "SO_REUSEADDR", "SO_REUSEPORT",  -
+                           "TCP_NODELAY", "SO_BROADCAST", "SO_DEBUG", "SO_DONTROUTE", "SO_OOBINLINE", "TCP_KEEPCNT", "TCP_KEEPINTVL")
+      self~assertSame(oo:Socket~options[name], mine[name], name)
+    end
+  finally
+    p~close
+  end
 
--- A name of allOptions is never the program's mistake: where the system
+-- A name of .Socket~options is never the program's mistake: where the system
 -- has no such option, or not for this socket, reading it is 48.900, with
 -- the name; a value of the wrong kind is 88.900 everywhere.
 ::method test_option_this_system_lacks
@@ -493,9 +531,9 @@ return testResult
   do
     srv = oo:ServerSocket~new(0, "127.0.0.1")
     u = oo:UDPSocket~new(0, "127.0.0.1")
-    works = oo:Socket~options
+    known = oo:Socket~options
     do o over .array~of(p~mine, srv, u)
-      do name over oo:Socket~allOptions
+      do name over known~allIndexes~sort
         c = .nil
         do
           value = o~option(name)
@@ -507,8 +545,9 @@ return testResult
           self~assertTrue(c~additional[1]~pos("error:" name": ") > 0, c~additional[1])
           self~assertSame("SOCKET", c~additional[5])
         end
-        if \works~hasItem(name), c == .nil then self~fail(o~string name "is not in .Socket~options, and was read")
-        if name~startsWith("SO_"), "SO_ERROR SO_TYPE SO_LINGER SO_RCVTIMEO SO_SNDTIMEO"~wordPos(name) == 0 then do
+        if known[name] == .nil, c == .nil, "SO_ERROR TCP_KEEPIDLE"~wordPos(name) == 0 then
+          self~fail(o~string name "is .nil in .Socket~options, and was read")
+        if name~startsWith("SO_"), "SO_ERROR SO_TYPE SO_LINGER SO_RCVTIMEO SO_SNDTIMEO SO_REUSEADDR SO_REUSEPORT"~wordPos(name) == 0 then do
           c = .nil
           do
             o~option(name, "much")
@@ -615,8 +654,9 @@ return testResult
     if u \== .nil then u~close
   end
 
--- option without arguments: a StringTable of every name but SO_ERROR, the
--- same on every system and for every socket; .nil where there is no such
+-- option without arguments: a StringTable with the indexes of
+-- .Socket~options, the same on every system and for every socket (SO_ERROR
+-- is .nil: it is read by name only); .nil where there is no such
 -- option here; an attribute's name has the attribute's value.
 ::method test_option_without_arguments
   p = .Pair~new
@@ -627,17 +667,17 @@ return testResult
     s = p~mine
     s~linger = 5
     s~readTimeout = 1.5
-    works = oo:Socket~options
-    expected = self~allNames~changeStr("SO_ERROR ", "")
+    known = oo:Socket~options
+    expected = self~allNames
     do o over .array~of(s, srv, u)
       all = o~option
       self~assertTrue(all~isA(.StringTable), o~string)
       self~assertSame(expected, all~allIndexes~sort~makeString("L", " "), o~string)
       do name over all~allIndexes
         value = all[name]
-        if \works~hasItem(name) then self~assertSame(.nil, value, o~string name)
+        if known[name] == .nil, name \== "TCP_KEEPIDLE" then self~assertSame(.nil, value, o~string name)
         if value \== .nil then self~assertSame(o~option(name), value, o~string name)
-        else do
+        else if name \== "SO_ERROR" then do
           c = .nil
           do
             o~option(name)
@@ -657,6 +697,11 @@ return testResult
     self~assertSame("DGRAM", u~option~so_type)
     self~assertSame(.nil, u~option["TCP_NODELAY"])
     self~assertSame("0 0", srv~option["SO_LINGER"])
+    self~assertSame(.nil, s~option["SO_ERROR"])
+    self~assertTrue(s~option~hasIndex("SO_ERROR"))
+    self~assertSame("0 0", s~option["SO_REUSEADDR"] s~option["SO_REUSEPORT"])
+    self~assertSame("1 0", srv~option["SO_REUSEADDR"] srv~option["SO_REUSEPORT"])
+    self~assertSame("0 0", u~option["SO_REUSEADDR"] u~option["SO_REUSEPORT"])
     -- a closed socket: the names that are attributes, as the attributes
     -- are then; .nil for the others
     s~keepAliveIdle = 60
@@ -685,19 +730,10 @@ return testResult
     p~close
   end
 
--- The names that work here: strings in alphabetical order, with those every
--- system has; and each can be read, or the system says why not for this
--- socket (48.900, never 88.900).
-::method test_options
-  names = oo:Socket~options
-  self~assertTrue(names~isA(.Array))
-  self~assertTrue(names~items > 10, names~items "names")
-  do name over .array~of("SO_BROADCAST", "SO_ERROR", "SO_KEEPALIVE", "SO_LINGER", "SO_RCVBUF", "SO_RCVTIMEO",  -
-                         "SO_REUSEADDR", "SO_SNDBUF", "SO_SNDTIMEO", "SO_TYPE", "TCP_NODELAY")
-    self~assertTrue(names~hasItem(name), name "is not in .Socket~options")
-  end
-  self~assertSame(names~makeString("L", " "), names~copy~sort~makeString("L", " "), "in alphabetical order")
-  self~assertSame(names~makeString("L", " "), oo:TLSSocket~options~makeString("L", " "))
+-- Each name can be read, or the system says why not for this socket
+-- (48.900, never 88.900).
+::method test_every_option_can_be_asked
+  names = oo:Socket~options~allIndexes~sort
   p = .Pair~new
   srv = .nil; u = .nil
   do
@@ -774,7 +810,7 @@ return testResult
 
     do pair over .array~of(.array~of("TCP_KEEPIDLE", "keepAliveIdle", 60), .array~of("TCP_KEEPINTVL", "keepAliveInterval", 10), -
                            .array~of("TCP_KEEPCNT", "keepAliveCount", 5))
-      if \oo:Socket~options~hasItem(pair[1]) then do
+      if oo:Socket~options[pair[1]] == .nil then do
         say "  ("pair[1] "is not an option of this system)"
         iterate
       end
@@ -806,6 +842,7 @@ return testResult
                            .array~of("SO_KEEPALIVE", "yes"), .array~of("SO_KEEPALIVE", 2), .array~of("SO_KEEPALIVE", .nil), -
                            .array~of("SO_RCVBUF", 1.5), .array~of("SO_RCVBUF", .array~new),                -
                            .array~of("SO_TYPE", 1), .array~of("SO_ERROR", 0),                                -
+                           .array~of("SO_REUSEADDR", 1), .array~of("SO_REUSEPORT", 0),                       -
                            .array~of("SO_RCVTIMEO", 500), .array~of("SO_SNDTIMEO", 500),                     -
                            .array~of("SO_LINGER", "1 0"), .array~of("SO_LINGER", "1"), .array~of("SO_LINGER", "on 5"), -
                            .array~of("SO_LINGER", "1 5 7"), .array~of("SO_LINGER", "1 -5"),                  -
@@ -958,6 +995,7 @@ return testResult
     self~assertTrue(c~additional[1]~startsWith("UDPSocket~option:"), c~additional[1])
     self~assertSame("DGRAM", m~option("SO_TYPE"))
     self~assertSame(1, m~option("SO_REUSEADDR"), "a MulticastSocket shares its port")
+    self~assertSame(1, m~option("SO_REUSEPORT"))
   finally
     u~close; m~close
   end
