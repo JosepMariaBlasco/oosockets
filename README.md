@@ -62,11 +62,15 @@ client~close; srv~close
   any stream.
 - The system's other socket options are reached by name:
   `s~option("SO_DONTROUTE", 1)`, `say s~option("SO_RCVLOWAT")`, on a
-  `Socket`, a `ServerSocket` and a `UDPSocket`; `.Socket~options` lists the
-  names this system has. The names that are attributes go through them
+  `Socket`, a `ServerSocket` and a `UDPSocket`. The names are the same on
+  every system (`.Socket~allOptions`); `.Socket~options` lists those that
+  work on this one, and `s~option`, without arguments, returns a
+  StringTable of every name with its value for that socket, `.nil` where
+  there is no such option. The names that are attributes go through them
   (`SO_LINGER` is `linger`, `"1 5"`; `SO_RCVTIMEO` the `readTimeout` in
-  milliseconds). What the system refuses is SYNTAX 48.900 with the
-  option's name and the system's error.
+  milliseconds). What the system refuses, or does not have, is SYNTAX
+  48.900 with the option's name and the system's error; so is any setting
+  of a closed socket.
 - A host with several addresses, IPv6 and IPv4, is tried as RFC 8305
   ("Happy Eyeballs") says: the families alternate, an address that fails
   makes the next one start at once, and one that does not answer within
