@@ -471,7 +471,7 @@ return testResult
 
 -- allOptions: the names option knows, the same on every system.
 ::method allNames private
-  return "IPV6_TCLASS IPV6_V6ONLY IP_TOS IP_TTL SO_BROADCAST SO_DEBUG SO_DONTROUTE SO_ERROR SO_KEEPALIVE SO_LINGER"  -
+  return "IPV6_TCLASS IPV6_UNICAST_HOPS IPV6_V6ONLY IP_TOS IP_TTL SO_BROADCAST SO_DEBUG SO_DONTROUTE SO_ERROR SO_KEEPALIVE SO_LINGER"  -
          "SO_OOBINLINE SO_RCVBUF SO_RCVLOWAT SO_RCVTIMEO SO_REUSEADDR SO_REUSEPORT SO_SNDBUF SO_SNDLOWAT SO_SNDTIMEO" -
          "SO_TYPE SO_USELOOPBACK TCP_KEEPCNT TCP_KEEPIDLE TCP_KEEPINTVL TCP_NODELAY"
 
@@ -542,6 +542,77 @@ return testResult
     if u \== .nil then u~close
     if srv \== .nil then srv~close
     p~close
+  end
+
+-- IP_TOS and IPV6_TCLASS are one option, and IP_TTL and IPV6_UNICAST_HOPS
+-- another: which of the two the system has for a socket depends on the
+-- socket's family, and a program does not choose that. Either name sets
+-- and reads the one of the socket's family, over IPv4 and over IPv6.
+::method test_options_of_either_family
+  hosts = .array~of("127.0.0.1")
+  srv6 = .nil
+  do
+    srv6 = oo:ServerSocket~new(0, "::1")
+    hosts~append("::1")
+  catch syntax
+    say "  (no IPv6 here: the options of either family, over IPv4 only)"
+  end
+  if srv6 \== .nil then srv6~close
+  do host over hosts
+    srv = oo:ServerSocket~new(0, host)
+    s = .nil; u = .nil
+    do
+      s = oo:Socket~new(host, srv~localPort)
+      u = oo:UDPSocket~new(0, host)
+      do o over .array~of(s, srv, u)
+        do names over .array~of(.array~of("IP_TTL", "IPV6_UNICAST_HOPS", 33, 44), .array~of("IP_TOS", "IPV6_TCLASS", 16, 8))
+          c = .nil
+          do
+            before = o~option(names[1])
+            self~assertSame(before, o~option(names[2]), o~string host names[2])
+            self~assertSame(names[3], o~option(names[1], names[3]), o~string host names[1])
+            self~assertSame(names[3], o~option(names[2]), o~string host names[2])
+            self~assertSame(names[4], o~option(names[2], names[4]), o~string host names[2])
+            self~assertSame(names[4], o~option(names[1]), o~string host names[1])
+          catch c = syntax
+          end
+          if c \== .nil then do
+            -- what a system does not have at all (Windows: no traffic class)
+            self~assertSame(48.900, c~code, o~string host names[1]":" c~additional[1])
+            say "  ("names[1] "and" names[2] "over" host":" c~additional[2]")"
+          end
+        end
+      end
+    finally
+      if u \== .nil then u~close
+      if s \== .nil then s~close
+      srv~close
+    end
+  end
+
+-- SO_ERROR: 0, or the error's name, the same on every system; never its
+-- number. A UDP socket that sent to a port nobody has is told so by most
+-- systems (Linux: ECONNREFUSED).
+::method test_option_SO_ERROR
+  u = .nil; none = .nil
+  do
+    none = oo:UDPSocket~new(0, "127.0.0.1")
+    port = none~localPort
+    none~close
+    u = oo:UDPSocket~new(0, "127.0.0.1")
+    self~assertSame(0, u~option("SO_ERROR"))
+    u~connect("127.0.0.1", port)
+    u~send("x")
+    call sysSleep 0.2
+    e = u~option("SO_ERROR")
+    if e \== 0 then do
+      self~assertFalse(e~dataType("W"), "SO_ERROR as a number:" e)
+      self~assertTrue(e~startsWith("E"), e)
+    end
+    if .RexxInfo~platform~upper == "LINUX" then self~assertSame("ECONNREFUSED", e)
+    self~assertSame(0, u~option("SO_ERROR"))         -- read, it is cleared
+  finally
+    if u \== .nil then u~close
   end
 
 -- option without arguments: a StringTable of every name but SO_ERROR, the
