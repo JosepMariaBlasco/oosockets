@@ -1,7 +1,7 @@
 #!/usr/bin/env rexx
 /* With no OpenSSL 3 to be found (the CI hides Homebrew's on macOS, or
    points OOSOCKETS_OPENSSL at a directory without one): every way into
-   OpenSSL's TLS and DTLS must raise SYNTAX 48.900 saying what to do, and
+   OpenSSL's TLS and DTLS must raise SYNTAX 48.4 saying what to do, and
    nothing else may break (the plain sockets' tests run after this). Needs
    oosockets.cls and its library on REXX_PATH and the library path.
      rexx no-openssl.rex <tests/certs> [windows]
@@ -72,7 +72,7 @@ schannelDTLS: procedure expose failures want
     x = .DTLSSocket~new("127.0.0.1", port, , 2)
   catch c = syntax
     a = c~additional
-    if c~code == 48.900, a[1]~pos("OpenSSL") == 0 then
+    if c~code == 48.4, a[1]~pos("OpenSSL") == 0 then
       say "ok: DTLSSocket~new (Schannel) without OpenSSL:" a[1]
     else do
       say "FAILED: DTLSSocket~new (Schannel) without OpenSSL:" c~code a[1]; failures += 1
@@ -99,7 +99,7 @@ try: procedure expose want failures s opts
     interpret code
   catch c = syntax
     a = c~additional
-    if c~code == 48.900, a[1]~pos(want) > 0, a[1]~startsWith("TLS error: ") then
+    if c~code == 48.4, a[1]~pos(want) > 0 then   -- 48.4: "TLS error: ..."
       say "ok:" what":" a[1]
     else do
       say "FAILED:" what":" c~code a[1]; failures += 1

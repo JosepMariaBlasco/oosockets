@@ -645,13 +645,13 @@ return testResult
 /* ---- wrong arguments ---------------------------------------------------- */
 
 ::method test_not_a_collection
-  self~expectSyntax(.array~of(88.900, "Socket~select: the sockets must be in an array or another collection; found a socket"))
+  self~expectSyntax(.array~of(88.917, "sockets", "must be an array or another collection; found a socket"))
   x = oo:Socket~select("a socket")
 
 ::method test_not_a_socket
   u = .UDPSocket~new(0, "127.0.0.1")
   do
-    self~expectSyntax(.array~of(88.900, "Socket~select: item 2 is not a socket; found 42"))
+    self~expectSyntax(.array~of(88.917, "sockets", "item 2 must be a socket; found 42"))
     x = oo:Socket~select(.array~of(u, 42))
   finally
     u~close
@@ -660,7 +660,7 @@ return testResult
 ::method test_a_bad_mode
   u = .UDPSocket~new(0, "127.0.0.1")
   do
-    self~expectSyntax(.array~of(88.900, 'UDPSocket~readable: the mode must be "R", "L" or "W"; found X'))
+    self~expectSyntax(.array~of(88.916, "mode", '"R", "L", "W"', "X"))
     u~readable(0, "x")
   finally
     u~close
@@ -669,7 +669,7 @@ return testResult
 ::method test_a_bad_timeout
   u = .UDPSocket~new(0, "127.0.0.1")
   do
-    self~expectSyntax(.array~of(88.900, "Socket~select: the timeout must not be negative; found -1"))
+    self~expectSyntax(.array~of(88.925, "timeout", -1))
     x = oo:Socket~select(.array~of(u), -1)
   finally
     u~close

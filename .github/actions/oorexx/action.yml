@@ -50,7 +50,7 @@ runs:
       uses: actions/cache/restore@v4
       with:
         path: ${{ steps.rev.outputs.dest }}/oorexx-5.3.0-${{ steps.rev.outputs.rev }}.${{ inputs.build }}-svn
-        key: oorexx-svn-r${{ steps.rev.outputs.rev }}-${{ inputs.build }}-${{ runner.os }}-v2
+        key: oorexx-svn-r${{ steps.rev.outputs.rev }}-${{ inputs.build }}-${{ runner.os }}-v2-${{ hashFiles('integration/messages/r*/**') }}
 
     - name: Tools to build ooRexx
       if: (inputs.version == 'svn' || steps.get.outputs.svn == 'needed') && steps.cache.outputs.cache-hit != 'true'
@@ -88,4 +88,4 @@ runs:
       uses: actions/cache/save@v4
       with:
         path: ${{ steps.rev.outputs.dest }}/oorexx-5.3.0-${{ steps.rev.outputs.rev }}.${{ inputs.build }}-svn
-        key: oorexx-svn-r${{ steps.rev.outputs.rev }}-${{ inputs.build }}-${{ runner.os }}-v2
+        key: oorexx-svn-r${{ steps.rev.outputs.rev }}-${{ inputs.build }}-${{ runner.os }}-v2-${{ hashFiles('integration/messages/r*/**') }}

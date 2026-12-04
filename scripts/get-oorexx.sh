@@ -16,6 +16,9 @@
 #            for this platform (builds appear there as trunk moves, platform
 #            by platform), or trunk if that build is older than our
 #            revision; or "5.2.0"
+#   While integration/messages/r<revision> exists (the messages ooSockets
+#   adds to rexxmsg.xml, not in SVN yet), trunk and svn build that revision
+#   from SVN with those files copied over it: SourceForge's builds lack them.
 #   build:   SourceForge's platform name, e.g. ubuntu2204.x86_64,
 #            macos.arm64.x86_64, windows.x86_64 (for trunk, only a name)
 # Prints the ooRexx home directory (with bin/, lib/, include/), and nothing
@@ -42,6 +45,12 @@ from_svn() {
   done
   [ -f "$src/CMakeLists.txt" ] || { echo "no ooRexx source from SVN" >&2; exit 1; }
   [ -z "$intree" ] || "$here/../integration/apply.sh" "$src"
+  # The messages ooSockets adds to rexxmsg.xml, while SVN does not have them
+  # (scripts/add-messages.py made these files for this revision).
+  if [ -d "$here/../integration/messages/r$rev" ]; then
+    echo "ooRexx: with ooSockets' new messages (integration/messages/r$rev)" >&2
+    cp -R "$here/../integration/messages/r$rev/." "$src/"
+  fi
   case "$(uname -s)" in
     Darwin) extra=(-DBUILD_OSX_UNIVERSAL_BINARIES=ON) ;;
     # OpenIndiana's make (dmake) takes no "-j 4": GNU make's
@@ -102,7 +111,8 @@ download() {
 
 # trunk: SourceForge's build of our revision, else SVN's.
 from_family() {
-  if portable "$OOREXX_REV"; then
+  # SourceForge's builds lack the messages ooSockets adds: SVN's, with them.
+  if [ ! -d "$here/../integration/messages/r$OOREXX_REV" ] && portable "$OOREXX_REV"; then
     echo "ooRexx 5.3.0 beta r$OOREXX_REV, SourceForge's build for $build" >&2; return
   fi
   if [ "${OOREXX_SVN_FALLBACK:-yes}" = no ]; then

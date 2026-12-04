@@ -431,14 +431,14 @@ done:
   self~assertSame("192.0.2.1", oo:Socket~resolve("192.0.2.1")[1])
 
 ::method test_resolve_unknown_host
-  self~expectSyntax(48.900)
+  self~expectSyntax(48.3)
   ignore = oo:Socket~resolve("no-such-host.invalid")
 
 /* ---- errors ------------------------------------------------------------- */
 
 ::method test_refused_is_syntax_48_900
   port = freePort()
-  self~expectSyntax(.array~of(48.900, "Socket error: connection refused (127.0.0.1, port" port")"))
+  self~expectSyntax(.array~of(48.3, "connection refused (127.0.0.1, port" port")"))
   s = oo:Socket~new("127.0.0.1", port)
 
 ::method test_refused_carries_the_system_error
@@ -455,15 +455,15 @@ done:
   self~assertSame("SOCKET", c~additional[5])
 
 ::method test_unknown_host
-  self~expectSyntax(.array~of(48.900, "Socket error: unknown host (no-such-host.invalid, port 80)"))
+  self~expectSyntax(.array~of(48.3, "unknown host (no-such-host.invalid, port 80)"))
   s = oo:Socket~new("no-such-host.invalid", 80)
 
 ::method test_bad_port
-  self~expectSyntax(88.900)
+  self~expectSyntax(88.907)
   s = oo:Socket~new("127.0.0.1", 70000)
 
 ::method test_bad_timeout
-  self~expectSyntax(88.900)
+  self~expectSyntax(88.925)
   s = oo:Socket~new("127.0.0.1", 80, -1)
 
 ::method test_after_close_reads_are_notready
@@ -670,7 +670,7 @@ noLine:
         r[1]~close
         self~fail("connected to ::1, where nobody listens:" said)
       end
-      self~assertSame(48.900, r[1]~code)
+      self~assertSame(48.3, r[1]~code)
     finally
       srv~close
     end
@@ -685,8 +685,8 @@ noLine:
   r = connectTo("192.0.2.1 192.0.2.2", 9, 0.7)
   c = r[1]
   self~assertFalse(c~isA(oo:Socket), "it connected:" r[1]~string)
-  self~assertSame(48.900, c~code)
-  self~assertSame("Socket error: timed out (192.0.2.1, 192.0.2.2, port 9)", c~additional[1])
+  self~assertSame(48.3, c~code)
+  self~assertSame("timed out (192.0.2.1, 192.0.2.2, port 9)", c~additional[1])
   self~assertSame("ETIMEDOUT", c~additional[2])
   self~assertTrue(r[2] >= 0.6 & r[2] < 3, "timed out after" r[2] "s")
 
@@ -703,7 +703,7 @@ noLine:
     r = connectTo(addresses, port, 2)
     c = r[1]
     self~assertFalse(c~isA(oo:Socket), "it connected:" r[1]~string)
-    self~assertSame(48.900, c~code)
+    self~assertSame(48.3, c~code)
     names~append(c~additional[2])
   end
   self~assertSame(names[1], names[2])
@@ -742,8 +742,8 @@ noLine:
     catch c = syntax
     end
     if c == .nil then self~fail("Socket~new took a bad collection of" bad~items "items")
-    if bad~items == 2, bad[2] == 7 then self~assertSame(48.900, c~code)
-    else self~assertSame(88.900, c~code, c~additional[1])
+    if bad~items == 2, bad[2] == 7 then self~assertSame(48.3, c~code)
+    else self~assertSame(88.917, c~code, c~additional[1])
   end
   -- a TLSSocket needs the name the certificate has
   c = .nil
@@ -752,8 +752,8 @@ noLine:
   catch c = syntax
   end
   if c == .nil then self~fail("TLSSocket~new took a collection")
-  self~assertSame(88.900, c~code)
-  self~assertTrue(c~additional[1]~pos("startTLS") > 0, c~additional[1])
+  self~assertSame(88.936, c~code)
+  self~assertTrue(c~message~pos("startTLS") > 0, c~message)
 
 -- A list of servers to fall back on (Rony, 4/12/2026, R13): a name that
 -- cannot be looked up is skipped; its error is raised only when no entry
@@ -776,7 +776,7 @@ noLine:
   c = r[1]
   self~assertFalse(c~isA(oo:Socket), "it connected")
   self~assertSame("ECONNREFUSED", c~additional[2])
-  self~assertTrue(c~additional[1]~startsWith("Socket error: connection refused (no-such-host.invalid, 127.0.0.1, port"), c~additional[1])
+  self~assertTrue(c~additional[1]~startsWith("connection refused (no-such-host.invalid, 127.0.0.1, port"), c~additional[1])
   -- no entry can be looked up: the first one's error
   do names over .array~of(.array~of("no-such-host.invalid", "other-host.invalid"), .array~of("no-such-host.invalid"))
     c = .nil
@@ -786,8 +786,8 @@ noLine:
     catch c = syntax
     end
     if c == .nil then self~fail("connected to" names~makeString("L", " "))
-    self~assertSame(48.900, c~code)
-    self~assertSame("Socket error: unknown host (" || names~makeString("L", ", ") || ", port 80)", c~additional[1])
+    self~assertSame(48.3, c~code)
+    self~assertSame("unknown host (" || names~makeString("L", ", ") || ", port 80)", c~additional[1])
   end
 
 -- When every address fails by the same error, it is the first one's.
@@ -795,9 +795,9 @@ noLine:
   r = connectTo("::1 127.0.0.1", freePort(), 10)
   c = r[1]
   self~assertFalse(c~isA(oo:Socket), "it connected:" r[1]~string)
-  self~assertSame(48.900, c~code)
+  self~assertSame(48.3, c~code)
   self~assertSame("ECONNREFUSED", c~additional[2])
-  self~assertTrue(c~additional[1]~startsWith("Socket error: connection refused (::1, 127.0.0.1, port"), c~additional[1])
+  self~assertTrue(c~additional[1]~startsWith("connection refused (::1, 127.0.0.1, port"), c~additional[1])
   self~assertTrue(r[2] < 3)
 
 /* ---- write buffering ---------------------------------------------------- */
@@ -954,7 +954,7 @@ noLine:
     msg = peer~start("acceptAndClose")
     s = oo:Socket~new("127.0.0.1", peer~port)
     msg~result
-    self~expectSyntax(88.900)
+    self~expectSyntax(88.917)
     s~bufferOutput = -5
   finally
     if s \== .nil then s~close
@@ -978,7 +978,7 @@ noLine:
     peer~close
   end
 
--- A value that is not allowed is SYNTAX 88.900; on a closed socket,
+-- A value that is not allowed is SYNTAX 88.9xx; on a closed socket,
 -- setting it is NOTREADY, as a write, and reading it .false.
 ::method test_noDelay_bad_value_and_closed_socket
   peer = .Peer~new
@@ -993,7 +993,7 @@ noLine:
     catch c = syntax
     end
     if c == .nil then self~fail("noDelay = 'fast' was taken")
-    self~assertSame(88.900, c~code)
+    self~assertSame(88.927, c~code)
     s~noDelay = .true
     s~close
     self~assertFalse(s~noDelay)

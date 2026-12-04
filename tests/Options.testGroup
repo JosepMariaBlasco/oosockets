@@ -48,7 +48,7 @@ return testResult
       catch c = syntax
       end
       if c == .nil then self~fail("keepAlive =" value~string "was taken")
-      self~assertSame(88.900, c~code, value~string)
+      self~assertSame(88.927, c~code, value~string)
     end
     self~assertSame(.false, p~mine~keepAlive)
   finally
@@ -58,7 +58,7 @@ return testResult
 -- The time before the first probe, the time between two probes without an
 -- answer, and how many of them end the connection: where the system can set
 -- them for one socket, they read back; where it cannot (OpenBSD), SYNTAX
--- 48.900 with ENOPROTOOPT. One second is a value like any other.
+-- 48.3 with ENOPROTOOPT. One second is a value like any other.
 ::method test_keepAliveIdle_keepAliveInterval_and_keepAliveCount
   p = .Pair~new
   do
@@ -79,7 +79,7 @@ return testResult
         -- the system has no such option, or (Solaris 11.4, one second
         -- before the first probe) takes no value that small
         say "  ("pair[1] "=" pair[2] "cannot be set on this system:" c~additional[1]")"
-        self~assertSame(48.900, c~code)
+        self~assertSame(48.3, c~code)
         if pair[2] == 1 then self~assertTrue(c~additional[2] == "ENOPROTOOPT" | c~additional[2] == "EINVAL", c~additional[2])
         else self~assertSame("ENOPROTOOPT", c~additional[2])
         if pair[2] \== 1 then self~assertSame(.nil, s~send(pair[1]))
@@ -107,11 +107,11 @@ return testResult
         catch c = syntax
         end
         if c == .nil then self~fail(name "=" value~string "was taken")
-        self~assertSame(88.900, c~code, name value~string)
+        self~assertSame(88.905, c~code, name value~string)
       end
       self~assertSame(.nil, p~mine~send(name))
     end
-    -- on a closed socket: 48.900
+    -- on a closed socket: 48.3
     p~mine~close
     do name over .array~of("keepAliveIdle", "keepAliveInterval", "keepAliveCount")
       c = .nil
@@ -120,8 +120,8 @@ return testResult
       catch c = syntax
       end
       if c == .nil then self~fail(name "= on a closed socket raised nothing")
-      self~assertSame(48.900, c~code, name)
-      self~assertTrue(c~additional[1]~startsWith("Socket error: socket is closed (127.0.0.1, port"), c~additional[1])
+      self~assertSame(48.3, c~code, name)
+      self~assertTrue(c~additional[1]~startsWith("socket is closed (127.0.0.1, port"), c~additional[1])
     end
   finally
     p~close
@@ -154,7 +154,7 @@ return testResult
       catch c = syntax
       end
       if c == .nil then self~fail("linger =" value~string "was taken")
-      self~assertSame(88.900, c~code, value~string)
+      self~assertSame(88.917, c~code, value~string)
     end
     self~assertSame(.nil, p~mine~linger)
   finally
@@ -400,7 +400,7 @@ return testResult
           catch c = syntax
           end
           if c == .nil then self~fail(o~string name value~string "was taken")
-          self~assertSame(88.900, c~code, o~string name value~string)
+          self~assertSame(88.905, c~code, o~string name value~string)
         end
       end
     end
@@ -523,8 +523,9 @@ return testResult
   end
 
 -- A name of .Socket~options is never the program's mistake: where the system
--- has no such option, or not for this socket, reading it is 48.900, with
--- the name; a value of the wrong kind is 88.900 everywhere.
+-- has no such option, or not for this socket, reading it is 48.3 (48.4 for
+-- a TLS class), with the name; a value of the wrong kind is 88.9xx
+-- everywhere.
 ::method test_option_this_system_lacks
   p = .Pair~new
   srv = .nil; u = .nil
@@ -541,8 +542,8 @@ return testResult
         end
         if c == .nil then self~assertTrue(value~isA(.String), o~string name)
         else do
-          self~assertSame(48.900, c~code, o~string name":" c~additional[1])
-          self~assertTrue(c~additional[1]~pos("error:" name": ") > 0, c~additional[1])
+          self~assertSame(failCode(o), c~code, o~string name":" c~additional[1])
+          self~assertTrue(c~additional[1]~startsWith(name": "), c~additional[1])
           self~assertSame("SOCKET", c~additional[5])
         end
         if known[name] == .nil, c == .nil, "SO_ERROR TCP_KEEPIDLE"~wordPos(name) == 0 then
@@ -554,7 +555,7 @@ return testResult
           catch c = syntax
           end
           if c == .nil then self~fail(o~string name "took 'much'")
-          self~assertSame(88.900, c~code, o~string name)
+          self~assertTrue("88.903 88.905 88.927"~wordPos(c~code) > 0, o~string name c~code)
         end
       end
     end
@@ -565,7 +566,7 @@ return testResult
     catch c = syntax
     end
     if c \== .nil, c~additional[1]~pos("not supported on this system") > 0 then do
-      self~assertTrue(c~additional[1]~startsWith("Socket error: SO_USELOOPBACK: not supported on this system (127.0.0.1, port"), c~additional[1])
+      self~assertTrue(c~additional[1]~startsWith("SO_USELOOPBACK: not supported on this system (127.0.0.1, port"), c~additional[1])
       self~assertSame("ENOPROTOOPT", c~additional[2])
       self~assertTrue(c~additional[3] > 0, c~additional[3])
       c = .nil
@@ -574,7 +575,7 @@ return testResult
       catch c = syntax
       end
       if c == .nil then self~fail("SO_USELOOPBACK was set")
-      self~assertSame(48.900, c~code)
+      self~assertSame(48.3, c~code)
       self~assertSame("ENOPROTOOPT", c~additional[2])
     end
   finally
@@ -617,7 +618,7 @@ return testResult
           end
           if c \== .nil then do
             -- what a system does not have at all (Windows: no traffic class)
-            self~assertSame(48.900, c~code, o~string host names[1]":" c~additional[1])
+            self~assertSame(failCode(o), c~code, o~string host names[1]":" c~additional[1])
             say "  ("names[1] "and" names[2] "over" host":" c~additional[2]")"
           end
         end
@@ -684,7 +685,7 @@ return testResult
           catch c = syntax
           end
           if c == .nil then self~fail(o~string name "is .nil, and can be read")
-          self~assertSame(48.900, c~code, o~string name)
+          self~assertSame(failCode(o), c~code, o~string name)
         end
       end
     end
@@ -731,7 +732,7 @@ return testResult
   end
 
 -- Each name can be read, or the system says why not for this socket
--- (48.900, never 88.900).
+-- (48.3 or 48.4, never 88.9xx).
 ::method test_every_option_can_be_asked
   names = oo:Socket~options~allIndexes~sort
   p = .Pair~new
@@ -746,7 +747,7 @@ return testResult
           value = o~option(name)
         catch c = syntax
         end
-        if c \== .nil then self~assertSame(48.900, c~code, o~string name":" c~additional[1])
+        if c \== .nil then self~assertSame(failCode(o), c~code, o~string name":" c~additional[1])
         else self~assertTrue(value~isA(.String), o~string name)
       end
     end
@@ -848,19 +849,24 @@ return testResult
       end
       else do
         say "  ("pair[1] "cannot be set on this system:" c~additional[1]")"
-        self~assertSame(48.900, c~code)
+        self~assertSame(48.3, c~code)
       end
     end
   finally
     p~close
   end
 
--- 88.900: a name that is not one, a value of the wrong kind, setting what
+-- 88.9xx: a name that is not one, a value of the wrong kind, setting what
 -- can only be read.
 ::method test_bad_options
   p = .Pair~new
   do
     s = p~mine
+    -- the code each one raises, in order
+    codes = "88.917 88.917 88.909 88.903 88.927 88.903 88.903 88.903" -
+            "88.934 88.934 88.934 88.934 88.935 88.935" -
+            "88.935 88.917 88.917 88.917 88.917 88.905"
+    n = 0
     do args over .array~of(.array~of("SO_NOSUCHOPTION"), .array~of("SO_NOSUCHOPTION", 1), .array~of(.array~new), -
                            .array~of("SO_KEEPALIVE", "yes"), .array~of("SO_KEEPALIVE", 2), .array~of("SO_KEEPALIVE", .nil), -
                            .array~of("SO_RCVBUF", 1.5), .array~of("SO_RCVBUF", .array~new),                -
@@ -870,13 +876,14 @@ return testResult
                            .array~of("SO_LINGER", "1 0"), .array~of("SO_LINGER", "1"), .array~of("SO_LINGER", "on 5"), -
                            .array~of("SO_LINGER", "1 5 7"), .array~of("SO_LINGER", "1 -5"),                  -
                            .array~of("TCP_KEEPIDLE", 0))
+      n += 1
       c = .nil
       do
         s~sendWith("option", args)
       catch c = syntax
       end
       if c == .nil then self~fail("option("args~makeString("L", ", ")") was taken")
-      self~assertSame(88.900, c~code, args~makeString("L", ", ") c~message)
+      self~assertSame(codes~word(n), c~code, args~makeString("L", ", ") c~message)
     end
     self~assertSame(0, s~option("SO_KEEPALIVE"))
     self~assertSame(.nil, s~linger)
@@ -884,7 +891,7 @@ return testResult
     p~close
   end
 
--- 48.900 with the option's name and the system's error: an option the
+-- 48.3 with the option's name and the system's error: an option the
 -- system refuses for this socket (TCP's, on a UDP socket), and a closed
 -- socket. The socket is as good as it was.
 ::method test_option_the_system_refuses
@@ -897,8 +904,8 @@ return testResult
     catch c = syntax
     end
     if c == .nil then self~fail("TCP_NODELAY was set on a UDP socket")
-    self~assertSame(48.900, c~code)
-    self~assertTrue(c~additional[1]~startsWith("Socket error: TCP_NODELAY: "), c~additional[1])
+    self~assertSame(48.3, c~code)
+    self~assertTrue(c~additional[1]~startsWith("TCP_NODELAY: "), c~additional[1])
     self~assertTrue(c~additional[1]~endsWith("(port" u~localPort")"), c~additional[1])
     self~assertTrue(c~additional[2] \== "", "the error's name")
     self~assertSame("SOCKET", c~additional[5])
@@ -914,7 +921,7 @@ return testResult
       catch c = syntax
       end
       if c == .nil then self~fail("option("args~makeString("L", ", ")") on a closed socket raised nothing")
-      self~assertSame(48.900, c~code, args[1])
+      self~assertSame(48.3, c~code, args[1])
       self~assertTrue(c~additional[1]~pos("socket is closed (127.0.0.1, port") > 0, c~additional[1])
       self~assertTrue(c~additional[2] == "EBADF" | c~additional[2] == "ENOTSOCK", c~additional[2])   -- Windows: ENOTSOCK
     end
@@ -935,7 +942,7 @@ return testResult
     catch c = syntax
     end
     if c == .nil then self~fail("SO_TYPE of a closed UDPSocket was read")
-    self~assertSame(48.900, c~code)
+    self~assertSame(48.3, c~code)
   finally
     p~close
     u~close
@@ -958,16 +965,18 @@ return testResult
     self~assertSame(10000, srv~option("SO_RCVTIMEO"))
     self~assertSame(0, srv~option("SO_SNDTIMEO"))
     self~assertSame("0 0", srv~option("SO_LINGER"))
+    codes = "88.936 88.935 88.934 88.917"
+    n = 0
     do args over .array~of(.array~of("SO_LINGER", "1 5"), .array~of("SO_RCVTIMEO", 5), .array~of("SO_SNDTIMEO", 5), -
                            .array~of("SO_NOSUCHOPTION"))
+      n += 1
       c = .nil
       do
         srv~sendWith("option", args)
       catch c = syntax
       end
       if c == .nil then self~fail("option("args~makeString("L", ", ")") was taken")
-      self~assertSame(88.900, c~code, args~makeString("L", ", "))
-      self~assertTrue(c~additional[1]~startsWith("ServerSocket~option:"), c~additional[1])
+      self~assertSame(codes~word(n), c~code, args~makeString("L", ", "))
     end
     s = oo:Socket~new("127.0.0.1", srv~localPort)
     a = srv~accept
@@ -982,8 +991,8 @@ return testResult
     catch c = syntax
     end
     if c == .nil then self~fail("option on a closed server socket raised nothing")
-    self~assertSame(48.900, c~code)
-    self~assertTrue(c~additional[1]~startsWith("Socket error: SO_TYPE: socket is closed (port"), c~additional[1])
+    self~assertSame(48.3, c~code)
+    self~assertTrue(c~additional[1]~startsWith("SO_TYPE: socket is closed (port"), c~additional[1])
   finally
     if a \== .nil then a~close
     if s \== .nil then s~close
@@ -1014,8 +1023,8 @@ return testResult
     catch c = syntax
     end
     if c == .nil then self~fail("SO_LINGER was set on a UDP socket")
-    self~assertSame(88.900, c~code)
-    self~assertTrue(c~additional[1]~startsWith("UDPSocket~option:"), c~additional[1])
+    self~assertSame(88.936, c~code)
+    self~assertSame("SO_LINGER cannot be used with a UDPSocket; use a Socket.", c~message)
     self~assertSame("DGRAM", m~option("SO_TYPE"))
     self~assertSame(1, m~option("SO_REUSEADDR"), "a MulticastSocket shares its port")
     self~assertSame(1, m~option("SO_REUSEPORT"))
@@ -1026,7 +1035,7 @@ return testResult
 /* ---- closed sockets ----------------------------------------------------- */
 
 -- Reading an option of a closed socket raises nothing; setting one is
--- SYNTAX 48.900, as any use of a closed socket that is not a read or a write.
+-- SYNTAX 48.3, as any use of a closed socket that is not a read or a write.
 ::method test_options_of_a_closed_socket
   p = .Pair~new
   do
@@ -1047,8 +1056,8 @@ return testResult
       catch c = syntax
       end
       if c == .nil then self~fail(pair[1] pair[2] "on a closed socket raised nothing")
-      self~assertSame(48.900, c~code, pair[1])
-      self~assertTrue(c~additional[1]~startsWith("Socket error: socket is closed (127.0.0.1, port"), c~additional[1])
+      self~assertSame(48.3, c~code, pair[1])
+      self~assertTrue(c~additional[1]~startsWith("socket is closed (127.0.0.1, port"), c~additional[1])
       self~assertSame("SOCKET", c~additional[5])
     end
     self~assertSame("UNKNOWN", s~state)
@@ -1070,7 +1079,7 @@ return testResult
       catch c = syntax
       end
       if c == .nil then self~fail(o~string name "on a closed socket raised nothing")
-      self~assertSame(48.900, c~code, o~string name)
+      self~assertSame(failCode(o), c~code, o~string name)
       self~assertTrue(c~additional[1]~pos("socket is closed (port") > 0, c~additional[1])
     end
   end
@@ -1109,7 +1118,8 @@ return testResult
     catch c = syntax
     end
     if c == .nil then self~fail("keepAlive= on a closed TLSSocket raised nothing")
-    self~assertTrue(c~additional[1]~startsWith("TLS error: socket is closed (localhost, port"), c~additional[1])
+    self~assertSame(48.4, c~code)
+    self~assertTrue(c~additional[1]~startsWith("socket is closed (localhost, port"), c~additional[1])
   finally
     if s \== .nil then s~close
     peer~close
@@ -1204,6 +1214,13 @@ return testResult
     c~close
   end
   return 45
+
+-- The code of a failure of o: 48.4 for a TLS class, 48.3 for the others.
+::routine failCode
+  use arg o
+  if o~isA(oo:TLSSocket) | o~isA(oo:TLSServerSocket) then return 48.4
+  if o~isA(oo:DTLSSocket) | o~isA(oo:DTLSServerSocket) then return 48.4
+  return 48.3
 
 ::routine trustCA
   return oo:TLSOptions~new~trust(certFile("ca.pem"))

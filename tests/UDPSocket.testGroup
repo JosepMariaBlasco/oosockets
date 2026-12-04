@@ -186,7 +186,7 @@ return testResult
   do
     c = .UDPSocket~new
     port = srv~localPort
-    self~expectSyntax(.array~of(48.900, "Socket error: message too long (127.0.0.1, port" port")"))
+    self~expectSyntax(.array~of(48.3, "message too long (127.0.0.1, port" port")"))
     c~send(copies("x", 65508), "127.0.0.1", port)
   finally
     if c \== .nil then c~close
@@ -204,7 +204,7 @@ return testResult
   do
     c = .UDPSocket~new
     port = srv~localPort
-    self~expectSyntax(.array~of(48.900, "Socket error: message too long (::1, port" port")"))
+    self~expectSyntax(.array~of(48.3, "message too long (::1, port" port")"))
     c~send(copies("x", 65528), "::1", port)
   finally
     if c \== .nil then c~close
@@ -218,7 +218,7 @@ return testResult
     c = .UDPSocket~new
     port = srv~localPort
     c~connect("127.0.0.1", port)
-    self~expectSyntax(.array~of(48.900, "Socket error: message too long (127.0.0.1, port" port")"))
+    self~expectSyntax(.array~of(48.3, "message too long (127.0.0.1, port" port")"))
     c~send(copies("x", 65508))
   finally
     if c \== .nil then c~close
@@ -239,7 +239,7 @@ return testResult
 ::method test_bad_receive_timeout
   s = .UDPSocket~new(0, "127.0.0.1")
   do
-    self~expectSyntax(88.900)
+    self~expectSyntax(88.925)
     s~receiveTimeout = -1
   finally
     s~close
@@ -250,7 +250,7 @@ return testResult
   other = .nil
   do
     port = s~localPort
-    self~expectSyntax(.array~of(48.900, "Socket error: address already in use (127.0.0.1, port" port")"))
+    self~expectSyntax(.array~of(48.3, "address already in use (127.0.0.1, port" port")"))
     other = .UDPSocket~new(port, "127.0.0.1")
   finally
     if other \== .nil then other~close
@@ -258,17 +258,17 @@ return testResult
   end
 
 ::method test_bad_port
-  self~expectSyntax(88.900)
+  self~expectSyntax(88.907)
   s = .UDPSocket~new(65536)
 
 ::method test_bad_address
-  self~expectSyntax(48.900)
+  self~expectSyntax(48.3)
   s = .UDPSocket~new(0, "no-such-host.invalid")
 
 ::method test_send_to_unknown_host
   s = .UDPSocket~new
   do
-    self~expectSyntax(.array~of(48.900, "Socket error: unknown host (no-such-host.invalid, port 9)"))
+    self~expectSyntax(.array~of(48.3, "unknown host (no-such-host.invalid, port 9)"))
     s~send("x", "no-such-host.invalid", 9)
   finally
     s~close
@@ -334,7 +334,7 @@ return testResult
   do
     c = .UDPSocket~new
     c~connect("127.0.0.1", srv~localPort)
-    self~expectSyntax(88.900)
+    self~expectSyntax(88.936)
     c~send("x", "127.0.0.1", srv~localPort)
   finally
     if c \== .nil then c~close
@@ -351,7 +351,7 @@ return testResult
     c~receiveTimeout = 5
     c~connect("127.0.0.1", port)
     c~send("anyone?")
-    self~expectSyntax(.array~of(48.900, "Socket error: connection refused (127.0.0.1, port" port")"))
+    self~expectSyntax(.array~of(48.3, "connection refused (127.0.0.1, port" port")"))
     c~receive
   finally
     if c \== .nil then c~close
@@ -364,7 +364,7 @@ return testResult
     port = s~localPort
     self~assertSame("READY:", s~close)
     self~assertSame("READY:", s~close)        -- closing twice is harmless
-    self~expectSyntax(.array~of(48.900, "Socket error: the UDP socket is closed (port" port")"))
+    self~expectSyntax(.array~of(48.3, "the UDP socket is closed (port" port")"))
     s~receive
   finally
     s~close
@@ -382,7 +382,7 @@ return testResult
       call sysSleep 0.1
     end
     self~assertTrue(msg~completed)
-    self~assertSame("48.900 Socket error: the UDP socket is closed (port" port").", msg~result)
+    self~assertSame("48.3 Socket error: the UDP socket is closed (port" port").", msg~result)
   finally
     s~close
   end
@@ -402,7 +402,7 @@ return testResult
 ::method test_bad_broadcast_value
   s = .UDPSocket~new
   do
-    self~expectSyntax(88.900)
+    self~expectSyntax(88.927)
     s~broadcast = "yes"
   finally
     s~close

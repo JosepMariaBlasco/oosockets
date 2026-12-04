@@ -285,30 +285,34 @@ host and port, with brackets around an IPv6 address:
 
 <para><emphasis role="bold">Making a connection.</emphasis>  Failing to
 connect, to listen, or to make a TLS handshake raises a
-<literal>SYNTAX</literal> condition with code <literal>48.900</literal>
-(<emphasis role="italic">Failure in system service</emphasis>), whose
-message says what failed and where:</para>
+<literal>SYNTAX</literal> condition, error 48 (<emphasis
+role="italic">Failure in system service</emphasis>): code
+<literal>48.3</literal>, <literal>Socket error:</literal>, or
+<literal>48.4</literal>, <literal>TLS error:</literal>, whose message says
+what failed and where:</para>
 
 <programlisting>
-Socket error: connection refused (localhost, port 8888)
-Socket error: unknown host (no-such-host.invalid, port 80)
-TLS error: certificate has expired (expired.badssl.com, port 443)
-TLS error: certificate is not trusted: self-signed certificate (localhost, port 4433)
-TLS error: connection refused (localhost, port 4433)
+Socket error: connection refused (localhost, port 8888).
+Socket error: unknown host (no-such-host.invalid, port 80).
+TLS error: certificate has expired (expired.badssl.com, port 443).
+TLS error: certificate is not trusted: self-signed certificate (localhost, port 4433).
+TLS error: connection refused (localhost, port 4433).
 </programlisting>
 
 <para>Every error that a TLS or DTLS class raises
 (<classname>TLSSocket</classname>, <classname>TLSServerSocket</classname>,
 <classname>DTLSSocket</classname>, <classname>DTLSServerSocket</classname>,
-and <methodname>startTLS</methodname>) begins with <literal>TLS
-error:</literal>, also when what failed was the socket underneath; the
-other classes say <literal>Socket error:</literal>.  The message is the
-same on every system for the common errors; when the system&apos;s own
-reason says more than that, it follows after a colon
-(<literal>self-signed certificate</literal> above).</para>
+and <methodname>startTLS</methodname>) is <literal>48.4</literal>,
+<literal>TLS error:</literal>, also when what failed was the socket
+underneath; the other classes raise <literal>48.3</literal>,
+<literal>Socket error:</literal>.  The message is the same on every system
+for the common errors; when the system&apos;s own reason says more than
+that, it follows after a colon (<literal>self-signed certificate</literal>
+above).</para>
 
 <para>The additional information of the condition is an array of five
-items: the message; the name of the system&apos;s error
+items: what follows <literal>Socket error:</literal> or <literal>TLS
+error:</literal> in the message; the name of the system&apos;s error
 (<literal>ECONNREFUSED</literal>, <literal>EAI_NONAME</literal>, the name of
 a Windows, macOS or OpenSSL error); its number; the system&apos;s own text
 for it; and where it failed, <literal>SOCKET</literal> or
@@ -320,8 +324,9 @@ signal on syntax
 s = .Socket~new("localhost", 1)
 ...
 syntax:
+  say condition("O")~code   -- 48.3
   info = condition("A")
-  say info[1]      -- Socket error: connection refused (localhost, port 1)
+  say info[1]      -- connection refused (localhost, port 1)
   say info[2]      -- ECONNREFUSED
   say info[3]      -- 111 (on Linux)
   say info[4]      -- Connection refused (on Linux)
@@ -331,10 +336,59 @@ syntax:
 </programlisting>
 
 <para>Every error of the UDP, multicast and DTLS classes, which are not
-streams, is such a <literal>SYNTAX</literal> condition too.  Invalid
-arguments (a port out of range, a negative timeout) raise
-<literal>SYNTAX</literal> conditions with code
-<literal>88.900</literal>.</para>
+streams, is such a <literal>SYNTAX</literal> condition too.</para>
+
+<para><emphasis role="bold">Mistakes of the program.</emphasis>  An
+argument that is not valid raises a <literal>SYNTAX</literal> condition
+with one of ooRexx&apos;s own codes for it, the same on every system
+(<literal>Argument port must be in the range 0 to 65535; found
+"70000".</literal>), and a missing one <literal>93.901</literal>:</para>
+
+<variablelist>
+ <varlistentry><term><literal>88.903</literal>, <literal>88.904</literal>, <literal>88.905</literal></term>
+ <listitem><para>Not a whole number; a negative one
+ (<literal>backlog</literal>); not a positive one (the buffer sizes,
+ <methodname>keepAliveIdle</methodname>,
+ <methodname>keepAliveInterval</methodname>,
+ <methodname>keepAliveCount</methodname>).</para></listitem></varlistentry>
+ <varlistentry><term><literal>88.907</literal>, <literal>88.908</literal></term>
+ <listitem><para>Out of range (a port, <methodname>timeToLive</methodname>);
+ empty (a host, a port, a group).</para></listitem></varlistentry>
+ <varlistentry><term><literal>88.909</literal>, <literal>88.914</literal>, <literal>88.916</literal></term>
+ <listitem><para>An option&apos;s name that is not a string; options that
+ are not a <classname>TLSOptions</classname>; not one of the values
+ allowed (<methodname>select</methodname>&apos;s mode,
+ <methodname>minVersion</methodname>).</para></listitem></varlistentry>
+ <varlistentry><term><literal>88.917</literal></term>
+ <listitem><para>Any other value that is not valid, saying what is
+ expected: an empty collection of addresses, a name that is not an index
+ of <literal>.Socket~options</literal>, a <methodname>linger</methodname>
+ that is not <literal>.nil</literal> or a number of seconds, a
+ <classname>TLSOptions</classname> without the server&apos;s
+ certificate.</para></listitem></varlistentry>
+ <varlistentry><term><literal>88.925</literal>, <literal>88.927</literal></term>
+ <listitem><para>A negative timeout; a value that is not
+ <literal>.true</literal> or <literal>.false</literal> (<literal>1</literal>
+ or <literal>0</literal>).</para></listitem></varlistentry>
+ <varlistentry><term><literal>88.934</literal>, <literal>88.935</literal></term>
+ <listitem><para>An option that can only be read
+ (<literal>SO_TYPE cannot be set.</literal>), or that is set some other
+ way (<literal>SO_RCVTIMEO cannot be set; use the readTimeout
+ attribute.</literal>).</para></listitem></varlistentry>
+ <varlistentry><term><literal>88.936</literal></term>
+ <listitem><para>Something this object cannot take, and what to use
+ instead: the options of an accepted <classname>DTLSSocket</classname>, a
+ collection of addresses for <methodname>TLSSocket~new</methodname>, a host
+ and port for a connected <classname>UDPSocket</classname>,
+ <literal>SO_LINGER</literal> of a socket that has no connection to
+ close.</para></listitem></varlistentry>
+ <varlistentry><term><literal>93.906</literal>, <literal>93.907</literal>, <literal>93.914</literal>, <literal>93.958</literal></term>
+ <listitem><para>The stream methods: a length (<methodname>charIn</methodname>)
+ or a maximum (<methodname>read</methodname>) that is not valid, a
+ <methodname>lineIn</methodname> count other than <literal>0</literal> or
+ <literal>1</literal>, and a position, which a socket does not
+ have.</para></listitem></varlistentry>
+</variablelist>
 
 <para><emphasis role="bold">Once connected.</emphasis>  A
 <classname>Socket</classname> is a stream: the end of the connection, an
@@ -398,7 +452,7 @@ allowed): <methodname>new</methodname>&apos;s
 returns <literal>.nil</literal>; an expired read or write of a
 <classname>Socket</classname> raises <literal>NOTREADY</literal>
 (<literal>NOTREADY:TIMEOUT</literal>); an expired connection is a
-<literal>SYNTAX</literal> condition, <literal>48.900</literal>
+<literal>SYNTAX</literal> condition, <literal>48.3</literal>
 (<literal>Socket error: timed out</literal>).</para>
 
 <para><emphasis role="bold">Activities.</emphasis>  A method that waits
@@ -476,7 +530,7 @@ system decides, with its own trusted roots and rules: on Windows,
 <function>CertVerifyCertificateChainPolicy</function>; on macOS,
 <function>SecTrustEvaluateWithError</function>; on Linux, OpenSSL with the
 system&apos;s certificate store.  A certificate that does not verify is a
-<literal>SYNTAX</literal> condition, <literal>48.900</literal>; the most
+<literal>SYNTAX</literal> condition, <literal>48.4</literal>; the most
 common reasons read the same on every system: <literal>certificate has
 expired</literal>, <literal>certificate does not match the host
 name</literal>, <literal>certificate is not trusted</literal>.</para>
@@ -761,12 +815,13 @@ pieces can ask for them to be kept and sent together, with
 <methodname>linger</methodname>, <methodname>receiveBufferSize</methodname>
 and <methodname>sendBufferSize</methodname>.  Setting one to a value that
 is not allowed raises a <literal>SYNTAX</literal> condition with code
-<literal>88.900</literal>.  If the system refuses the value, or the socket
+<literal>88.927</literal>, <literal>88.905</literal> or <literal>88.917</literal>.  If the system refuses the value, or the socket
 is closed, <methodname>noDelay</methodname> raises
 <literal>NOTREADY</literal>, as a write does, and the keep-alive
 attributes and the two sizes raise a
 <literal>SYNTAX</literal> condition with code
-<literal>48.900</literal> (see <xref linkend="socketsErrors"
+<literal>48.3</literal> (<literal>48.4</literal> on a
+<classname>TLSSocket</classname>; see <xref linkend="socketsErrors"
 xrefstyle="select:title"/>), and the state of the stream does not
 change.  Reading an option of a closed socket raises nothing.</para>
 
@@ -1213,7 +1268,7 @@ s~keepAliveCount = 5          -- and after 5 without an answer the connection en
 has turned the probes on, and does not turn them on itself; see there for
 an example.  Where the system cannot set it for one socket (OpenBSD,
 Windows before Windows 10), setting it raises a
-<literal>SYNTAX</literal> condition with code <literal>48.900</literal>
+<literal>SYNTAX</literal> condition with code <literal>48.3</literal>
 (<literal>ENOPROTOOPT</literal>).</para>
 </section>
 
@@ -1243,7 +1298,7 @@ Windows before Windows 10), setting it raises a
 has turned the probes on, and does not turn them on itself; see there for
 an example.  Where the system cannot set it for one socket (OpenBSD),
 setting it raises a <literal>SYNTAX</literal> condition with code
-<literal>48.900</literal> (<literal>ENOPROTOOPT</literal>); so does a
+<literal>48.3</literal> (<literal>ENOPROTOOPT</literal>); so does a
 number the system does not take (<literal>EINVAL</literal>: Solaris 11.4
 refuses one second, Linux more than 32767).</para>
 </section>
@@ -1274,7 +1329,7 @@ refuses one second, Linux more than 32767).</para>
 counts once <link linkend="mthSocketKeepAlive">keepAlive</link> has turned
 the probes on, and where the system cannot set it for one socket, setting
 it raises a <literal>SYNTAX</literal> condition with code
-<literal>48.900</literal>.</para>
+<literal>48.3</literal>.</para>
 </section>
 
 
@@ -1496,8 +1551,8 @@ string if the socket is closed.</para>
 <emphasis role="italic">port</emphasis>.  If the host has several
 addresses, they are tried until one accepts the connection.  If
 none does, a <literal>SYNTAX</literal> condition is raised
-(<literal>48.900</literal>, <literal>Socket error: connection refused
-(localhost, port 8888)</literal>), with the error of the attempt that got
+(<literal>48.3</literal>, <literal>Socket error: connection refused
+(localhost, port 8888).</literal>), with the error of the attempt that got
 furthest: that of an address where a host answered and refused the
 connection, before that of one that did not answer in time, before that
 of one there is no way to; among equals, the first.  So the error does
@@ -1585,7 +1640,7 @@ say s~remoteAddress
 </variablelist>
 
 <para>Any other value raises a <literal>SYNTAX</literal> condition with
-code <literal>88.900</literal>.  If the socket is closed, or the system
+code <literal>88.927</literal>.  If the socket is closed, or the system
 refuses the option, setting it raises <literal>NOTREADY</literal>, as a
 write to the socket would; reading it then returns
 <literal>.false</literal>.</para>
@@ -1696,17 +1751,18 @@ a whole number (which is not always the number that was set: see
 <link linkend="mthSocketOptions">.Socket~options</link>, a value of the
 wrong kind, and setting what can only be read are mistakes of the program
 on every system, and raise a <literal>SYNTAX</literal> condition with code
-<literal>88.900</literal>.  If the system refuses the option for this
+one of the codes listed in <xref linkend="socketsErrors"
+xrefstyle="select:title"/>.  If the system refuses the option for this
 socket or with this value, or the socket is closed, a
-<literal>SYNTAX</literal> condition with code <literal>48.900</literal>
+<literal>SYNTAX</literal> condition with code <literal>48.3</literal> (<literal>48.4</literal> for a TLS class)
 is raised, with the option&apos;s name and the system&apos;s error
 (<literal>Socket error: TCP_NODELAY: operation not supported
-(port 7000)</literal>, <literal>EOPNOTSUPP</literal>, for a
+(port 7000).</literal>, <literal>EOPNOTSUPP</literal>, for a
 <classname>UDPSocket</classname> on Linux; see
 <xref linkend="socketsErrors" xrefstyle="select:title"/>).  A name that
 this system has no option for raises the same condition
 (<literal>Socket error: SO_USELOOPBACK: not supported on this system
-(192.0.2.7, port 7000)</literal>, <literal>ENOPROTOOPT</literal>), so
+(192.0.2.7, port 7000).</literal>, <literal>ENOPROTOOPT</literal>), so
 that a program written for several systems has one condition to catch.
 The state of the stream does not change.</para>
 
@@ -1944,7 +2000,7 @@ do name over .Socket~options~allIndexes~sort         -- the names, in order
 end
 
 all = .Socket~options
-if \all~hasIndex(name) then say name "is not an option"       -- option(name) raises 88.900
+if \all~hasIndex(name) then say name "is not an option"       -- option(name) raises 88.917
 else if all[name] == .nil then say name "is not available on this system"
 say all~so_rcvbuf                                    -- the size of a new socket's buffer
 </programlisting>
@@ -2168,8 +2224,8 @@ is closed.</para>
 </mediaobject>
 
 <para>Looks up a host name.  A name that cannot be found raises a
-<literal>SYNTAX</literal> condition (<literal>48.900</literal>,
-<literal>Socket error: unknown host (no-such-host.invalid)</literal>).</para>
+<literal>SYNTAX</literal> condition (<literal>48.3</literal>,
+<literal>Socket error: unknown host (no-such-host.invalid).</literal>).</para>
 
 <para><emphasis role="bold">Arguments:</emphasis></para>
 <variablelist>
@@ -2310,7 +2366,7 @@ they have in <emphasis role="italic">sockets</emphasis>; an empty one if
 <para>A <emphasis role="italic">sockets</emphasis> that is not a
 collection, an item of it that is not a socket, or an unknown
 <emphasis role="italic">mode</emphasis> raises a <literal>SYNTAX</literal>
-condition, <literal>88.900</literal>.</para>
+condition, <literal>88.917</literal> or <literal>88.916</literal>.</para>
 
 <programlisting language="rexx">
 /* One activity serves every client: it sends each line back in upper case */
@@ -2400,7 +2456,7 @@ begin in clear and switch to TLS, such as SMTP, IMAP and FTP after their
 verified as for a <classname>TLSSocket</classname>.  The handshake waits
 at most <methodname>readTimeout</methodname>.  If it fails, the socket is
 closed and a <literal>SYNTAX</literal> condition is raised
-(<literal>48.900</literal>).  Bytes that arrived in clear and were not
+(<literal>48.4</literal>).  Bytes that arrived in clear and were not
 read before the handshake are refused, with the same condition, as they
 would otherwise be taken as if they had come over TLS.</para>
 
@@ -2450,7 +2506,7 @@ protocol&apos;s own command (SMTP&apos;s <literal>STARTTLS</literal>).  The
 handshake is made at once and waits at most
 <methodname>readTimeout</methodname>.  If it fails, the socket is closed
 and a <literal>SYNTAX</literal> condition is raised
-(<literal>48.900</literal>).  As with <methodname>startTLS</methodname>,
+(<literal>48.4</literal>).  As with <methodname>startTLS</methodname>,
 bytes that arrived in clear and were not read are refused.</para>
 
 <para><emphasis role="bold">Arguments:</emphasis></para>
@@ -2700,8 +2756,8 @@ if it was made with port 0.</para>
 <para>Listens on <emphasis role="italic">port</emphasis>.  If the port
 cannot be used (another socket listens on it, or the program may not use
 it), a <literal>SYNTAX</literal> condition is raised
-(<literal>48.900</literal>, <literal>Socket error: address already in use
-(port 8888)</literal>).</para>
+(<literal>48.3</literal>, <literal>Socket error: address already in use
+(port 8888).</literal>).</para>
 
 <para><emphasis role="bold">Arguments:</emphasis></para>
 <variablelist>
@@ -2857,7 +2913,7 @@ back is the system&apos;s answer, which is not always what was set (see
 the <link linkend="mthSocketReceiveBufferSize">receiveBufferSize</link>
 attribute of the <classname>Socket</classname> class).  If the system
 refuses the size, or the server socket is closed, a
-<literal>SYNTAX</literal> condition with code <literal>48.900</literal>
+<literal>SYNTAX</literal> condition with code <literal>48.3</literal>
 is raised.</para>
 
 <para>A <classname>ServerSocket</classname> listens from the moment it is
@@ -2994,8 +3050,8 @@ supported.</para>
 server&apos;s certificate must be valid for
 <emphasis role="italic">host</emphasis> and trusted.  If the connection or
 the handshake fails, a <literal>SYNTAX</literal> condition is raised
-(<literal>48.900</literal>, <literal>TLS error: certificate has expired
-(expired.badssl.com, port 443)</literal>).</para>
+(<literal>48.4</literal>, <literal>TLS error: certificate has expired
+(expired.badssl.com, port 443).</literal>).</para>
 
 <para><emphasis role="bold">Arguments:</emphasis></para>
 <variablelist>
@@ -3210,7 +3266,7 @@ verification of certificates off.</para>
 <methodname>startTLSServer</methodname> needs.  A file that cannot be used
 (no private key, a wrong password, a key that is not the
 certificate&apos;s) raises a <literal>SYNTAX</literal> condition
-(<literal>48.900</literal>, <literal>TLS error: cannot use
+(<literal>48.4</literal>, <literal>TLS error: cannot use
 server.p12: ...</literal>).</para>
 
 <para><emphasis role="bold">Arguments:</emphasis></para>
@@ -3254,7 +3310,7 @@ server.p12: ...</literal>).</para>
   <classname>DTLSSocket</classname> or a
   <classname>DTLSServerSocket</classname> made with
   <literal>"1.3"</literal> raises a <literal>SYNTAX</literal> condition
-  (<literal>48.900</literal>, <literal>DTLS 1.3 is not
+  (<literal>48.4</literal>, <literal>DTLS 1.3 is not
   supported</literal>).</para></listitem></varlistentry>
 </variablelist>
 </section>
@@ -3294,7 +3350,7 @@ From then on, only the certificates trusted so count: the system&apos;s
 trusted roots no longer do (see <xref linkend="socketsTrust"
 xrefstyle="select:title"/>).  It may be called more than once, to trust the
 certificates of several files.  A file that cannot be used raises a
-<literal>SYNTAX</literal> condition (<literal>48.900</literal>).</para>
+<literal>SYNTAX</literal> condition (<literal>48.4</literal>).</para>
 
 <para><emphasis role="bold">Arguments:</emphasis></para>
 <variablelist>
@@ -3378,8 +3434,8 @@ datagram arrived, and datagrams may arrive in another order than they were
 sent.</para>
 
 <para>Every error is a <literal>SYNTAX</literal> condition,
-<literal>48.900</literal> (<literal>Socket error: message too long
-(localhost, port 5000)</literal>); there is no <literal>NOTREADY</literal>.</para>
+<literal>48.3</literal> (<literal>Socket error: message too long
+(localhost, port 5000).</literal>); there is no <literal>NOTREADY</literal>.</para>
 
 <table id="ooRexxUDPSocketClass" frame="all" pgwide="1">
 <title>UDPSocket Class</title>
@@ -3481,7 +3537,7 @@ number.</para>
 
 <para>Closes the socket.  A <methodname>receive</methodname> waiting in
 another activity ends with a <literal>SYNTAX</literal> condition
-(<literal>Socket error: the UDP socket is closed (port 5000)</literal>).</para>
+(<literal>Socket error: the UDP socket is closed (port 5000).</literal>).</para>
 
 <para><emphasis role="bold">Returns:</emphasis> <literal>READY:</literal>.</para>
 </section>
@@ -3578,8 +3634,8 @@ made without a port.</para>
 
 <para>Makes a UDP socket on <emphasis role="italic">port</emphasis>.  If
 the port cannot be used, a <literal>SYNTAX</literal> condition is raised
-(<literal>48.900</literal>, <literal>Socket error: address already in use
-(port 5000)</literal>).</para>
+(<literal>48.3</literal>, <literal>Socket error: address already in use
+(port 5000).</literal>).</para>
 
 <para><emphasis role="bold">Arguments:</emphasis></para>
 <variablelist>
@@ -3998,9 +4054,9 @@ interface is <literal>127.0.0.1</literal>).</para>
 <para>Makes the socket a member of <emphasis role="italic">group</emphasis>:
 from then on, <methodname>receive</methodname> returns the datagrams sent to
 the group too.  An address that is not a multicast group raises a
-<literal>SYNTAX</literal> condition (<literal>48.900</literal>,
+<literal>SYNTAX</literal> condition (<literal>48.3</literal>,
 <literal>Socket error: not a multicast address (10.0.0.1, port
-5000)</literal>).</para>
+5000).</literal>).</para>
 
 <para><emphasis role="bold">Arguments:</emphasis></para>
 <variablelist>
@@ -4217,7 +4273,7 @@ them.  The version of DTLS is 1.2.</para>
 <methodname>new</methodname>; a server gets one for each client from
 <xref linkend="mthDTLSServerSocketAccept" xrefstyle="select:title"/>.
 Every error is a <literal>SYNTAX</literal> condition,
-<literal>48.900</literal>, whose message begins with <literal>TLS
+<literal>48.4</literal>, whose message begins with <literal>TLS
 error:</literal>; the fifth item of its additional information says
 whether TLS or the socket failed (see <xref linkend="socketsErrors"
 xrefstyle="select:title"/>).</para>
@@ -4347,8 +4403,8 @@ s~close
 <para>Makes a UDP socket that sends to <emphasis role="italic">host</emphasis>
 and <emphasis role="italic">port</emphasis> only, and makes the DTLS
 handshake.  If the handshake fails, a <literal>SYNTAX</literal> condition
-is raised (<literal>48.900</literal>, <literal>TLS error: certificate has
-expired (localhost, port 4433)</literal>).</para>
+is raised (<literal>48.4</literal>, <literal>TLS error: certificate has
+expired (localhost, port 4433).</literal>).</para>
 
 <para><emphasis role="bold">Arguments:</emphasis></para>
 <variablelist>
@@ -4401,9 +4457,9 @@ that a <classname>DTLSServerSocket</classname> accepted shares the
 server&apos;s socket with every other client of it, so its options are the
 server&apos;s, and are set there: on an accepted
 <classname>DTLSSocket</classname>, this raises a <literal>SYNTAX</literal>
-condition, <literal>88.900</literal> (<literal>DTLSSocket~option: an accepted
-DTLSSocket shares the socket of its DTLSServerSocket; set the options
-there</literal>).</para>
+condition, <literal>88.936</literal> (<literal>option cannot be used with an accepted
+DTLSSocket; use its DTLSServerSocket, whose socket it
+shares.</literal>).</para>
 
 <para><emphasis role="bold">Arguments:</emphasis></para>
 <variablelist>
@@ -4509,12 +4565,12 @@ if the socket is ready, <literal>.false</literal> if
 <para>Waits for the next datagram from the peer, at most
 <methodname>receiveTimeout</methodname>, and decrypts it.  Once the peer
 has closed the connection, it raises a <literal>SYNTAX</literal> condition
-(<literal>48.900</literal>, <literal>TLS error: the peer closed the
-connection (localhost, port 4433)</literal>).  On a socket a
+(<literal>48.4</literal>, <literal>TLS error: the peer closed the
+connection (localhost, port 4433).</literal>).  On a socket a
 <classname>DTLSServerSocket</classname> accepted, the first
 <methodname>receive</methodname> (or <methodname>send</methodname>) also
 ends the handshake; if it fails, it raises a <literal>SYNTAX</literal>
-condition (<literal>48.900</literal>, <literal>TLS error: handshake failed:
+condition (<literal>48.4</literal>, <literal>TLS error: handshake failed:
 ...</literal>).</para>
 
 <para><emphasis role="bold">Returns:</emphasis> a
@@ -4550,7 +4606,7 @@ datagram or a <literal>SYNTAX</literal> condition.</para>
 <para>As the <link linkend="mthUDPSocketReceiveBufferSize">receiveBufferSize</link>
 attribute of the <classname>UDPSocket</classname> class.  On an accepted
 <classname>DTLSSocket</classname>, getting or setting it raises a
-<literal>SYNTAX</literal> condition, <literal>88.900</literal>: the
+<literal>SYNTAX</literal> condition, <literal>88.936</literal>: the
 buffer is the <classname>DTLSServerSocket</classname>&apos;s (see
 <link linkend="mthDTLSServerSocketReceiveBufferSize">receiveBufferSize</link>
 there).</para>
@@ -4645,7 +4701,7 @@ message too long</literal>).  On a socket a
 <methodname>send</methodname> (or <methodname>receive</methodname>) waits
 for the handshake to end, at most <methodname>receiveTimeout</methodname>;
 if it fails or the time runs out, it raises a <literal>SYNTAX</literal>
-condition (<literal>48.900</literal>, <literal>TLS error: handshake failed:
+condition (<literal>48.4</literal>, <literal>TLS error: handshake failed:
 ...</literal>).</para>
 
 <para><emphasis role="bold">Arguments:</emphasis></para>
@@ -4742,8 +4798,8 @@ its first <methodname>receive</methodname> or
 <classname>TLSServerSocket</classname>.  A client that fails the
 handshake, or never finishes it, makes that <methodname>receive</methodname>
 or <methodname>send</methodname> raise a <literal>SYNTAX</literal>
-condition (<literal>48.900</literal>, <literal>TLS error: handshake
-failed: tlsv1 alert unknown ca (127.0.0.1, port 50123)</literal>), and the
+condition (<literal>48.4</literal>, <literal>TLS error: handshake
+failed: tlsv1 alert unknown ca (127.0.0.1, port 50123).</literal>), and the
 server goes on.</para>
 
 <para>The server answers the messages of the handshakes while something

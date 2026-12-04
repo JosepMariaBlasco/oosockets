@@ -175,8 +175,8 @@ return testResult
   do
     msg = peer~start("twoLinesAtOnce")                      -- and waits
     c = connectFails("localhost", peer~port, trustCA())
-    self~assertSame(48.900, c~code)
-    self~assertTrue(c~additional[1]~startsWith("TLS error: handshake failed:"), c~additional[1])
+    self~assertSame(48.4, c~code)
+    self~assertTrue(c~additional[1]~startsWith("handshake failed:"), c~additional[1])
     msg~result
   finally
     peer~close
@@ -191,7 +191,7 @@ return testResult
     -- connection there takes it about two seconds.
     c = connectFails("127.0.0.1", peer~port, trustCA(), 1)
     elapsed = (.DateTime~new - start)~totalSeconds
-    self~assertSame("TLS error: timed out (127.0.0.1, port" peer~port")", c~additional[1])
+    self~assertSame("timed out (127.0.0.1, port" peer~port")", c~additional[1])
     self~assertTrue(elapsed < 2.5, "timed out after" elapsed "seconds")
     msg~result
   finally
@@ -206,7 +206,7 @@ return testResult
     port = srv~localPort
     srv~close                                  -- nobody there now
     c = connectFails("127.0.0.1", port, trustCA(), 5)
-    self~assertSame("TLS error: connection refused (127.0.0.1, port" port")", c~additional[1])
+    self~assertSame("connection refused (127.0.0.1, port" port")", c~additional[1])
     self~assertSame("ECONNREFUSED", c~additional[2])
     self~assertTrue(c~additional[4] \== "", "the system's text")
     self~assertSame("SOCKET", c~additional[5])
@@ -216,7 +216,7 @@ return testResult
 
 ::method test_unknown_host_is_a_tls_error
   c = connectFails("no-such-host.invalid", 443, trustCA(), 5)
-  self~assertSame("TLS error: unknown host (no-such-host.invalid, port 443)", c~additional[1])
+  self~assertSame("unknown host (no-such-host.invalid, port 443)", c~additional[1])
   self~assertSame("SOCKET", c~additional[5])
 
 -- connection, refusal, and the peer's side: all in one. names: OpenSSL's
@@ -226,7 +226,7 @@ return testResult
   peer = .Peer~new
   msg = peer~start("tlsEcho", file)
   c = connectFails("localhost", peer~port, trustCA())
-  self~assertSame(48.900, c~code)
+  self~assertSame(48.4, c~code)
   self~assertTrustError(c, text, "(localhost, port" peer~port")")
   self~assertTrue(wordpos(c~additional[2], names) > 0, c~additional[2])
   got = msg~result
@@ -238,7 +238,7 @@ return testResult
 ::method assertTrustError private
   use arg c, text, where
   sys = c~additional[4]
-  self~assertTrue(c~additional[1] == "TLS error:" text where | c~additional[1] == "TLS error:" text":" sys where, -
+  self~assertTrue(c~additional[1] == text where | c~additional[1] == text":" sys where, -
                   "the message:" c~additional[1])
   self~assertSame("TLS", c~additional[5])
 
@@ -388,7 +388,7 @@ return testResult
     catch c = syntax
     end
     if c == .nil then self~fail("startTLS should have failed")
-    self~assertSame("TLS error: data arrived before the TLS handshake (localhost, port" peer~port")", c~additional[1])
+    self~assertSame("data arrived before the TLS handshake (localhost, port" peer~port")", c~additional[1])
     self~assertSame("UNKNOWN:", s~description)
     msg~result
   finally
@@ -408,7 +408,7 @@ return testResult
     catch c = syntax
     end
     if c == .nil then self~fail("a second startTLS should have failed")
-    self~assertSame("TLS error: TLS has already started on this connection (localhost, port" peer~port")", c~additional[1])
+    self~assertSame("TLS has already started on this connection (localhost, port" peer~port")", c~additional[1])
     s~lineOut("bye")
     s~close
     msg~result
@@ -421,8 +421,8 @@ return testResult
 
 ::method test_trust_a_file_that_is_not_there
   c = trustFails(certFile("nothere.pem"))
-  self~assertSame(48.900, c~code)
-  self~assertTrue(c~additional[1]~startsWith("TLS error: cannot use"), c~additional[1])
+  self~assertSame(48.4, c~code)
+  self~assertTrue(c~additional[1]~startsWith("cannot use"), c~additional[1])
 
 ::method test_trust_a_file_that_is_not_a_certificate
   c = trustFails(filespec("location", .context~package~name) || "peer.cls")
@@ -447,7 +447,7 @@ return testResult
   catch c = syntax
   end
   if c == .nil then self~fail("minVersion 1.1 should have been refused")
-  self~assertSame(88.900, c~code)
+  self~assertSame(88.916, c~code)
 
 ::method test_options_must_be_TLSOptions
   c = .nil
@@ -456,7 +456,7 @@ return testResult
   catch c = syntax
   end
   if c == .nil then self~fail("should have failed")
-  self~assertSame(88.900, c~code)
+  self~assertSame(88.914, c~code)
 
 /* ---- online: the system decides (OOSOCKETS_ONLINE=1) -------------------- */
 
@@ -504,7 +504,7 @@ return testResult
     return
   end
   say "  (revoked.badssl.com: refused:" r~additional[1] r~additional[2] r~additional[3]")"
-  self~assertTrue(r~additional[1]~startsWith("TLS error: certificate has been revoked"), r~additional[1])
+  self~assertTrue(r~additional[1]~startsWith("certificate has been revoked"), r~additional[1])
 
 ::method onlineRefused private
   use arg host, text

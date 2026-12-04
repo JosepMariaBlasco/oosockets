@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The messages ooSockets adds to main/trunk/interpreter/messages/rexxmsg.xml
+     (bug #2203: no .900 subcodes in what ships with ooRexx). Subcodes and
+     MessageNumbers are the next free ones in SVN when a delivery is prepared;
+     scripts/add-messages.py inserts these into a rexxmsg.xml. -->
+<NewMessages>
+      <SubMessage>
+        <Code>48</Code>
+        <Subcode>003</Subcode>
+        <MessageNumber>884</MessageNumber>
+        <Component>Rexx</Component>
+        <Severity>Warning</Severity>
+        <SymbolicName>Error_System_service_socket</SymbolicName>
+        <Text>Socket error: <Sub position="1" name="description"/>.</Text>
+      </SubMessage>
+      <SubMessage>
+        <Code>48</Code>
+        <Subcode>004</Subcode>
+        <MessageNumber>885</MessageNumber>
+        <Component>Rexx</Component>
+        <Severity>Warning</Severity>
+        <SymbolicName>Error_System_service_tls</SymbolicName>
+        <Text>TLS error: <Sub position="1" name="description"/>.</Text>
+      </SubMessage>
+      <SubMessage>
+        <Code>88</Code>
+        <Subcode>934</Subcode>
+        <MessageNumber>886</MessageNumber>
+        <Component>Rexx</Component>
+        <Severity>Warning</Severity>
+        <SymbolicName>Error_Invalid_argument_read_only</SymbolicName>
+        <Text><Sub position="1" name="item"/> cannot be set.</Text>
+      </SubMessage>
+      <SubMessage>
+        <Code>88</Code>
+        <Subcode>935</Subcode>
+        <MessageNumber>887</MessageNumber>
+        <Component>Rexx</Component>
+        <Severity>Warning</Severity>
+        <SymbolicName>Error_Invalid_argument_set_instead</SymbolicName>
+        <Text><Sub position="1" name="item"/> cannot be set; use <Sub position="2" name="alternative"/>.</Text>
+      </SubMessage>
+      <SubMessage>
+        <Code>88</Code>
+        <Subcode>936</Subcode>
+        <MessageNumber>888</MessageNumber>
+        <Component>Rexx</Component>
+        <Severity>Warning</Severity>
+        <SymbolicName>Error_Invalid_argument_use_instead</SymbolicName>
+        <Text><Sub position="1" name="item"/> cannot be used with <Sub position="2" name="target"/>; use <Sub position="3" name="alternative"/>.</Text>
+      </SubMessage>
+</NewMessages>

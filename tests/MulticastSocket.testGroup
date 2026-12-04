@@ -53,7 +53,7 @@ return testResult
     catch c = syntax
     end
     if c == .nil then self~fail("the UDPSocket took the port")
-    self~assertSame(48.900, c~code)
+    self~assertSame(48.3, c~code)
   finally
     if u \== .nil then u~close
     a~close
@@ -238,7 +238,7 @@ return testResult
 ::method test_bad_time_to_live
   m = .MulticastSocket~new
   do
-    self~expectSyntax(88.900)
+    self~expectSyntax(88.907)
     m~timeToLive = 256
   finally
     m~close
@@ -247,7 +247,7 @@ return testResult
 ::method test_bad_loopback
   m = .MulticastSocket~new
   do
-    self~expectSyntax(88.900)
+    self~expectSyntax(88.927)
     m~loopback = "no"
   finally
     m~close
@@ -266,7 +266,7 @@ return testResult
 ::method test_not_a_multicast_address
   m = .MulticastSocket~new
   do
-    self~expectSyntax(.array~of(48.900, "Socket error: not a multicast address (10.0.0.1, port" m~localPort")"))
+    self~expectSyntax(.array~of(48.3, "not a multicast address (10.0.0.1, port" m~localPort")"))
     m~joinGroup("10.0.0.1")
   finally
     m~close
@@ -275,7 +275,7 @@ return testResult
 ::method test_no_such_interface
   m = .MulticastSocket~new
   do
-    self~expectSyntax(.array~of(48.900, "Socket error: no such network interface: nosuch0 (239.255.42.98, port" m~localPort")"))
+    self~expectSyntax(.array~of(48.3, "no such network interface: nosuch0 (239.255.42.98, port" m~localPort")"))
     m~joinGroup("239.255.42.98", "nosuch0")
   finally
     m~close
@@ -350,7 +350,7 @@ return testResult
   do
     port = m~localPort
     self~assertSame("READY:", m~close)
-    self~expectSyntax(.array~of(48.900, "Socket error: the UDP socket is closed (port" port")"))
+    self~expectSyntax(.array~of(48.3, "the UDP socket is closed (port" port")"))
     m~joinGroup("239.255.42.98")
   finally
     m~close

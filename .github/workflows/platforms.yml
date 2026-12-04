@@ -61,7 +61,7 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: .oorexx/oorexx-5.3.0-${{ steps.rev.outputs.rev }}.linux.i386-svn
-          key: oorexx-svn-r${{ steps.rev.outputs.rev }}-linux.i386-v1
+          key: oorexx-svn-r${{ steps.rev.outputs.rev }}-linux.i386-v1-${{ hashFiles('integration/messages/r*/**') }}
       - run: scripts/platform-test.sh linux.i386 svn -DCMAKE_CXX_FLAGS=-m32
         timeout-minutes: 40
         env:

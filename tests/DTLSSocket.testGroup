@@ -97,7 +97,7 @@ return testResult
     self~assertSame(16384, d~data~length)
     c~send("ok")
     self~assertSame("ok DTLSv1.2", msg~result)
-    self~expectSyntax(.array~of(48.900, "TLS error: message too long (127.0.0.1, port" c~remotePort")"))
+    self~expectSyntax(.array~of(48.4, "message too long (127.0.0.1, port" c~remotePort")"))
     c~send("x"~copies(16385))
   finally
     if c \== .nil then c~close
@@ -137,13 +137,13 @@ return testResult
     catch co = syntax
     end
     if co == .nil then self~fail("the bad client's receive should have failed")
-    self~assertSame(48.900, co~code)
-    self~assertTrue(co~additional[1]~startsWith("TLS error: handshake failed: "), co~additional[1])
+    self~assertSame(48.4, co~code)
+    self~assertTrue(co~additional[1]~startsWith("handshake failed: "), co~additional[1])
     self~assertSame("TLS", co~additional[2])
     -- "certificate is not trusted"; macOS may first say "is valid for
     -- longer than the system allows" (the test CA's hundred years)
     r = bad~result
-    self~assertTrue(r~startsWith("TLS error: certificate "), r)
+    self~assertTrue(r~startsWith("48.4 certificate "), r)
     self~assertTrue(r~endsWith("(localhost, port" port")"), r)
     c~close
     c = srv~accept                             -- the next one is served
@@ -192,7 +192,7 @@ return testResult
       call sysSleep 0.1
     end
     self~assertTrue(msg~completed)
-    self~assertSame("48.900 TLS error: the DTLS server socket is closed (port" port").", msg~result)
+    self~assertSame("48.4 TLS error: the DTLS server socket is closed (port" port").", msg~result)
   finally
     srv~close
   end
@@ -214,14 +214,14 @@ return testResult
     catch co = syntax
     end
     if co == .nil then self~fail("expected send to fail: the handshake cannot end")
-    self~assertSame(48.900, co~code)
-    self~assertTrue(co~additional[1]~startsWith("TLS error: handshake failed: timed out ("), co~additional[1])
+    self~assertSame(48.4, co~code)
+    self~assertTrue(co~additional[1]~startsWith("handshake failed: timed out ("), co~additional[1])
     self~assertSame("ETIMEDOUT", co~additional[2])
     self~assertSame(5, co~additional~items)
     self~assertSame("TLS", co~additional[5])
     relay~close
     forwarding~result
-    self~assertTrue(client~result~startsWith("TLS error: "), client~result)
+    self~assertTrue(client~result~startsWith("48.4 "), client~result)
   finally
     if c \== .nil then c~close
     relay~close
@@ -238,7 +238,7 @@ return testResult
     s = .DTLSSocket~new("localhost", srv~localPort, trustCA(), 10)
     s~receiveTimeout = 10
     self~assertSame("closed", msg~result)
-    self~expectSyntax(.array~of(48.900, "TLS error: the peer closed the connection (localhost, port" srv~localPort")"))
+    self~expectSyntax(.array~of(48.4, "the peer closed the connection (localhost, port" srv~localPort")"))
     s~receive
   finally
     if s \== .nil then s~close
@@ -281,8 +281,8 @@ return testResult
     catch co = syntax
     end
     if co == .nil then self~fail("receive should have failed")
-    self~assertSame(48.900, co~code)
-    self~assertSame("TLS error: the peer closed the connection (127.0.0.1, port" c~remotePort")", co~additional[1])
+    self~assertSame(48.4, co~code)
+    self~assertSame("the peer closed the connection (127.0.0.1, port" c~remotePort")", co~additional[1])
     self~assertSame("connected", msg~result)
   finally
     if c \== .nil then c~close
@@ -359,8 +359,8 @@ return testResult
   do
     started = .DateTime~new
     c = connectFails("127.0.0.1", u~localPort, trustCA(), 1)
-    self~assertSame(48.900, c~code)
-    self~assertSame("TLS error: timed out (127.0.0.1, port" u~localPort")", c~additional[1])
+    self~assertSame(48.4, c~code)
+    self~assertSame("timed out (127.0.0.1, port" u~localPort")", c~additional[1])
     self~assertTrue((.DateTime~new - started)~totalSeconds < 5)
   finally
     u~close
@@ -372,7 +372,7 @@ return testResult
     port = u~localPort
     u~close                                    -- nobody there now
     c = connectFails("127.0.0.1", port, trustCA(), 5)
-    self~assertSame("TLS error: connection refused (127.0.0.1, port" port")", c~additional[1])
+    self~assertSame("connection refused (127.0.0.1, port" port")", c~additional[1])
     self~assertSame("SOCKET", c~additional[5])
   finally
     u~close
@@ -402,7 +402,7 @@ return testResult
 
 ::method test_unknown_host
   c = connectFails("no-such-host.invalid", 4433, trustCA(), 5)
-  self~assertSame("TLS error: unknown host (no-such-host.invalid, port 4433)", c~additional[1])
+  self~assertSame("unknown host (no-such-host.invalid, port 4433)", c~additional[1])
   self~assertSame("SOCKET", c~additional[5])
 
 ::method test_dtls_1_3
@@ -410,7 +410,7 @@ return testResult
   opts~minVersion = "1.3"
   c = connectFails("127.0.0.1", 9, opts, 1)
   -- OpenSSL 3 has no DTLS 1.3 yet
-  self~assertTrue(c~additional[1]~startsWith("TLS error: DTLS 1.3 is not supported"), c~additional[1])
+  self~assertTrue(c~additional[1]~startsWith("DTLS 1.3 is not supported"), c~additional[1])
 
 /* ---- options (Rony's R10) ------------------------------------------------- */
 
@@ -446,16 +446,16 @@ return testResult
     catch c = syntax
     end
     if c == .nil then self~fail("SO_LINGER was set on a DTLSSocket")
-    self~assertSame(88.900, c~code)
-    self~assertTrue(c~additional[1]~startsWith("DTLSSocket~option:"), c~additional[1])
+    self~assertSame(88.936, c~code)
+    self~assertSame("SO_LINGER cannot be used with a DTLSSocket; use a Socket.", c~message)
     c = .nil
     do
       s~option("SO_DEBUG", 1)
     catch c = syntax
     end
     if c \== .nil then do                   -- Linux: only root may
-      self~assertSame(48.900, c~code)
-      self~assertTrue(c~additional[1]~startsWith("TLS error: SO_DEBUG:"), c~additional[1])
+      self~assertSame(48.4, c~code)
+      self~assertTrue(c~additional[1]~startsWith("SO_DEBUG:"), c~additional[1])
       self~assertTrue(c~additional[1]~endsWith("(localhost, port" srv~localPort")"), c~additional[1])
     end
     s~send("still there")                    -- the options changed nothing else
@@ -492,8 +492,8 @@ return testResult
       catch c = syntax
       end
       if c == .nil then self~fail("receiveBufferSize =" bad "raised nothing")
-      self~assertSame(88.900, c~code, bad)
-      self~assertTrue(c~additional[1]~startsWith("DTLSServerSocket~receiveBufferSize="), c~additional[1])
+      self~assertSame(88.905, c~code, bad)
+      self~assertSame("receiveBufferSize", c~additional[1])
     end
     c = .nil
     do
@@ -501,7 +501,8 @@ return testResult
     catch c = syntax
     end
     if c == .nil then self~fail("SO_RCVTIMEO was set on a DTLSServerSocket")
-    self~assertSame("DTLSServerSocket~option: SO_RCVTIMEO cannot be set; the acceptTimeout attribute is the way", c~additional[1])
+    self~assertSame(88.935, c~code)
+    self~assertSame("SO_RCVTIMEO cannot be set; use the acceptTimeout attribute.", c~message)
     -- and it still serves
     msg = .Client~new~start("echoOnce", srv~localPort, "after the options")
     srv~acceptTimeout = 10
@@ -518,7 +519,7 @@ return testResult
     srv~close
   end
 
--- An accepted DTLSSocket shares its server's socket: 88.900, pointing there.
+-- An accepted DTLSSocket shares its server's socket: 88.936, pointing there.
 ::method test_an_accepted_socket_has_no_options
   srv = newServer()
   cl = .nil
@@ -540,8 +541,8 @@ return testResult
       catch c = syntax
       end
       if c == .nil then self~fail("an accepted DTLSSocket's" t[1] "raised nothing")
-      self~assertSame(88.900, c~code, t[1])
-      self~assertSame("DTLSSocket~"t[1]": an accepted DTLSSocket shares the socket of its DTLSServerSocket; set the options there", c~additional[1])
+      self~assertSame(88.936, c~code, t[1])
+      self~assertSame(t[1]~strip("T", "=") "cannot be used with an accepted DTLSSocket; use its DTLSServerSocket, whose socket it shares.", c~message)
     end
     cl~receiveTimeout = 10
     d = cl~receive
@@ -553,7 +554,7 @@ return testResult
   end
 
 -- Closed: reading raises nothing (the sizes are 0, option by the
--- attribute's name answers as the attribute); setting is 48.900.
+-- attribute's name answers as the attribute); setting is 48.4.
 ::method test_options_of_closed_dtls_sockets
   srv = newServer()
   s = .nil
@@ -576,8 +577,8 @@ return testResult
         catch c = syntax
         end
         if c == .nil then self~fail(o~string name "on a closed socket raised nothing")
-        self~assertSame(48.900, c~code, o~string name)
-        self~assertTrue(c~additional[1]~startsWith("TLS error: the DTLS"), c~additional[1])
+        self~assertSame(48.4, c~code, o~string name)
+        self~assertTrue(c~additional[1]~startsWith("the DTLS"), c~additional[1])
         self~assertTrue(c~additional[1]~pos("is closed (") > 0, c~additional[1])
       end
       c = .nil
@@ -586,8 +587,8 @@ return testResult
       catch c = syntax
       end
       if c == .nil then self~fail(o~string "option SO_TYPE on a closed socket raised nothing")
-      self~assertSame(48.900, c~code)
-      self~assertTrue(c~additional[1]~startsWith("TLS error: SO_TYPE:"), c~additional[1])
+      self~assertSame(48.4, c~code)
+      self~assertTrue(c~additional[1]~startsWith("SO_TYPE:"), c~additional[1])
     end
   finally
     if s \== .nil then s~close
@@ -597,11 +598,11 @@ return testResult
 /* ---- arguments ------------------------------------------------------------- */
 
 ::method test_the_server_needs_a_certificate
-  self~expectSyntax(88.900)
+  self~expectSyntax(88.917)
   .DTLSServerSocket~new(0, .TLSOptions~new)
 
 ::method test_options_must_be_tls_options
-  self~expectSyntax(88.900)
+  self~expectSyntax(88.914)
   .DTLSSocket~new("localhost", 4433, "options")
 
 ::method test_send_after_close
@@ -615,7 +616,7 @@ return testResult
     self~assertSame("done", msg~result)
     s~close
     srv~close
-    self~expectSyntax(.array~of(48.900, "TLS error: the DTLS socket is closed (localhost, port" port")"))
+    self~expectSyntax(.array~of(48.4, "the DTLS socket is closed (localhost, port" port")"))
     s~send("again")
   finally
     if s \== .nil then s~close
@@ -629,7 +630,7 @@ return testResult
 ::method assertTrustError private
   use arg c, text, where
   sys = c~additional[4]
-  self~assertTrue(c~additional[1] == "TLS error:" text where | c~additional[1] == "TLS error:" text":" sys where, -
+  self~assertTrue(c~additional[1] == text where | c~additional[1] == text":" sys where, -
                   "the message:" c~additional[1])
   self~assertSame("TLS", c~additional[5])
 
@@ -659,7 +660,7 @@ return testResult
   do
     s = .DTLSSocket~new("localhost", port, options, timeout)
   catch c = syntax
-    return c~additional[1]
+    return c~code c~additional[1]
   end
   s~close
   return "connected"

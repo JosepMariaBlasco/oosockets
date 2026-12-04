@@ -64,7 +64,7 @@ return testResult
   other = .nil
   do
     port = srv~localPort
-    self~expectSyntax(.array~of(48.900, "Socket error: address already in use (127.0.0.1, port" port")"))
+    self~expectSyntax(.array~of(48.3, "address already in use (127.0.0.1, port" port")"))
     other = .ServerSocket~new(port, "127.0.0.1")
   finally
     if other \== .nil then other~close
@@ -85,18 +85,18 @@ return testResult
   srv = .ServerSocket~new(0, "127.0.0.1")
   do
     srv~close
-    self~expectSyntax(48.900)
+    self~expectSyntax(48.3)
     srv~accept
   finally
     srv~close
   end
 
 ::method test_bad_port
-  self~expectSyntax(88.900)
+  self~expectSyntax(88.907)
   srv = .ServerSocket~new(-1)
 
 ::method test_bad_address
-  self~expectSyntax(48.900)
+  self~expectSyntax(48.3)
   srv = .ServerSocket~new(0, "no-such-host.invalid")
 
 ::method test_many_clients_each_in_its_own_activity
