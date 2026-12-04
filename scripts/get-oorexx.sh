@@ -27,6 +27,8 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 version="$1"; build="$2"; dest="$3"
 . "$here/oorexx-version.sh"
+# Probes only: another revision, and files copied over its checkout.
+OOREXX_REV="${OOREXX_REV_FORCE:-$OOREXX_REV}"
 intree=""
 
 # ooRexx has had ooSockets in its own tree since main/trunk r13722: its
@@ -36,6 +38,8 @@ intree=""
 # tests would load ooRexx's DLL (found on r13807, 4/12/2026).
 own_only() {
   [ -n "$intree" ] && return 0
+  # probes that run ooRexx's own test suite keep them (its sockets tests use them)
+  [ -n "${OOREXX_KEEP_OOSOCKETS:-}" ] && return 0
   rm -f "$1"/bin/oosockets.cls "$1"/bin/oosockets.dll "$1"/lib/oosockets.lib \
         "$1"/lib/liboosockets.* "$1"/bin/liboosockets.* 2>/dev/null || true
 }
@@ -56,6 +60,10 @@ from_svn() {
   done
   [ -f "$src/CMakeLists.txt" ] || { echo "no ooRexx source from SVN" >&2; exit 1; }
   [ -z "$intree" ] || "$here/../integration/apply.sh" "$src"
+  if [ -n "${OOREXX_OVERLAY:-}" ]; then
+    echo "ooRexx: with $OOREXX_OVERLAY copied over it" >&2
+    cp -R "$OOREXX_OVERLAY/." "$src/"
+  fi
   # The messages ooSockets adds to rexxmsg.xml, while SVN does not have them
   # (scripts/add-messages.py made these files for this revision).
   if [ -d "$here/../integration/messages/r$rev" ]; then

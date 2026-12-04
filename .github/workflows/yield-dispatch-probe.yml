@@ -1,0 +1,121 @@
+name: Yield dispatch probe
+
+# The 50 ms an activity loses at each yield (oorexx-bridges,
+# oorexx-bugs/2026-12-04-yield-does-not-wake-next-activity.md): ooRexx
+# main/trunk at one revision, built three times from SVN: as it is ("orig");
+# with ActivityManager::releaseAccess's default dispatch true, as before
+# r13007 ("fix1", probes/yield-dispatch/fix1); and with that plus a waiter
+# that keeps its place in a moving dispatch queue ("fix3",
+# probes/yield-dispatch/fix3). The probes with each (run.sh), and ooRexx's
+# own test suite with orig and fix3 (suite.sh): what Rony asked for before
+# the patch goes in.
+on:
+  workflow_dispatch:
+    inputs:
+      revision:
+        description: main/trunk revision
+        default: "13807"
+      suite:
+        description: Run ooRexx's test suite too (yes/no)
+        default: "yes"
+  push:
+    branches: [yield-dispatch]
+    paths:
+      - probes/yield-dispatch/**
+      - .github/workflows/yield-dispatch-probe.yml
+
+jobs:
+  probe:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04,     build: ubuntu2404.x86_64 }
+          - { os: ubuntu-24.04-arm, build: ubuntu2404.aarch64 }
+          - { os: macos-15,         build: macos.arm64.x86_64 }
+          - { os: macos-15-intel,   build: macos.arm64.x86_64 }
+          - { os: windows-2022,     build: windows.x86_64 }
+    defaults:
+      run:
+        shell: bash
+    env:
+      OOREXX_REV_FORCE: ${{ inputs.revision || '13807' }}
+      OOREXX_KEEP_OOSOCKETS: "1"
+      SUITE: ${{ inputs.suite || 'yes' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Tools to build ooRexx
+        run: |
+          case "$RUNNER_OS" in
+            Linux)
+              sudo apt-get update -qq
+              sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq subversion g++ cmake make libncurses-dev xsltproc > /dev/null ;;
+            macOS)
+              command -v svn > /dev/null || brew install subversion > /dev/null ;;
+            Windows)
+              command -v svn > /dev/null || choco install -y --no-progress sliksvn > /dev/null
+              echo "C:\\Program Files\\SlikSvn\\bin" >> "$GITHUB_PATH" ;;
+          esac
+
+      - name: MSVC environment (Windows)
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Build orig, fix1, fix3
+        run: |
+          for v in orig fix1 fix3; do
+            if [ "$v" = orig ]; then
+              h="$(scripts/get-oorexx.sh svn "${{ matrix.build }}" "$RUNNER_TEMP/$v")"
+            else
+              h="$(OOREXX_OVERLAY="$PWD/probes/yield-dispatch/$v" scripts/get-oorexx.sh svn "${{ matrix.build }}" "$RUNNER_TEMP/$v")"
+            fi
+            echo "HOME_$v=$h" >> "$GITHUB_ENV"
+          done
+
+      - name: Probes
+        if: always()
+        run: |
+          for v in orig fix1 fix3; do
+            h="HOME_$v"; probes/yield-dispatch/run.sh "$v" "${!h}"
+          done
+
+      - name: ooRexx's test suite (test/trunk)
+        if: always() && env.SUITE == 'yes'
+        run: |
+          . scripts/oorexx-version.sh
+          t="$RUNNER_TEMP/ootest"
+          for i in 1 2 3; do
+            svn checkout -q -r "$OOREXX_TEST_REV" https://svn.code.sf.net/p/oorexx/code-0/test/trunk "$t" && break
+            svn cleanup "$t" 2>/dev/null || true; sleep 10
+          done
+          for v in orig fix3; do
+            h="HOME_$v"; probes/yield-dispatch/suite.sh "$v" "${!h}" "$t"
+          done
+          echo "tests failing with fix3 only:"; comm -13 suite-orig-fails.txt suite-fix3-fails.txt | tee suite-new-fails.txt
+          echo "tests failing with orig only:"; comm -23 suite-orig-fails.txt suite-fix3-fails.txt
+
+      - name: Summary
+        if: always()
+        run: |
+          { echo "### ${{ matrix.os }}, main/trunk r$OOREXX_REV_FORCE"
+            echo '```'
+            for v in orig fix1 fix3; do echo "$v:"; cat "summary-$v.txt" 2>/dev/null; done
+            echo "suite:"; cat summary-suite.txt 2>/dev/null
+            echo "failing with fix3 only:"; cat suite-new-fails.txt 2>/dev/null
+            echo '```'; } | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: yield-dispatch-${{ matrix.os }}
+          path: |
+            yield-*.log
+            summary-*.txt
+            suite-*.log
+            suite-*.txt
+          if-no-files-found: ignore
