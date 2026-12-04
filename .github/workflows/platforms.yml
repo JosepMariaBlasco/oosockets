@@ -38,7 +38,7 @@ jobs:
           (command -v git > /dev/null) || true
           if command -v zypper > /dev/null; then zypper -q -n install tar gzip; fi
       - uses: actions/checkout@v4
-      - run: sh scripts/platform-tools.sh
+      - run: sh scripts/platform-tools.sh svn
       - run: scripts/platform-test.sh ${{ matrix.build }}
         timeout-minutes: 30
         env:
@@ -72,7 +72,7 @@ jobs:
     runs-on: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@v4
-      - run: sudo sh scripts/platform-tools.sh
+      - run: sudo sh scripts/platform-tools.sh svn
       - run: scripts/platform-test.sh ubuntu2204.aarch64
         timeout-minutes: 30
 
@@ -85,7 +85,7 @@ jobs:
       - uses: actions/checkout@v4
       - run: |
           docker run --rm --platform linux/arm/v7 -v "$PWD:/w" -w /w debian:13 \
-            sh -c 'sh scripts/platform-tools.sh && scripts/platform-test.sh raspberrypios32.armv7l'
+            sh -c 'sh scripts/platform-tools.sh svn && scripts/platform-test.sh raspberrypios32.armv7l'
         timeout-minutes: 40
 
   freebsd:
@@ -98,7 +98,7 @@ jobs:
         with:
           release: "14.3"
           usesh: true
-          prepare: sh scripts/platform-tools.sh || pkg install -y cmake bash curl unzip
+          prepare: sh scripts/platform-tools.sh svn || pkg install -y cmake bash curl unzip subversion
           run: bash scripts/platform-test.sh freebsd14.amd64
 
   # A MulticastSocket without an address is two sockets here (IPv6, IPv4): oosockets.cpp, MCAST_SPLIT.
@@ -111,9 +111,12 @@ jobs:
         timeout-minutes: 30
         with:
           usesh: true
-          prepare: /usr/sbin/pkg_add cmake bash curl unzip subversion-base mozilla-rootcerts-openssl
+          # ncurses: ooRexx's orxncurses does not build against NetBSD's own curses
+          prepare: /usr/sbin/pkg_add cmake bash curl unzip subversion-base mozilla-rootcerts-openssl ncurses
           run: |
             PATH="/usr/pkg/bin:$PATH"; export PATH
+            OOREXX_CMAKE_FLAGS="-DCURSES_INCLUDE_PATH=/usr/pkg/include/ncurses -DCURSES_LIBRARY=/usr/pkg/lib/libncurses.so -DCMAKE_CXX_FLAGS=-I/usr/pkg/include"
+            export OOREXX_CMAKE_FLAGS
             bash scripts/platform-test.sh netbsd11.x86_64
 
   openindiana:
@@ -125,7 +128,7 @@ jobs:
         timeout-minutes: 30
         with:
           usesh: true
-          prepare: pkg install -q --accept gcc-13 cmake bash curl unzip || true
+          prepare: pkg install -q --accept gcc-13 cmake bash curl unzip developer/versioning/subversion developer/build/gnu-make || true
           run: bash scripts/platform-test.sh openindiana.amd64
 
   solaris:
@@ -138,5 +141,5 @@ jobs:
         with:
           release: "11.4-gcc"
           usesh: true
-          prepare: pkg install -q --accept developer/build/cmake || true
+          prepare: pkg install -q --accept developer/build/cmake developer/versioning/subversion || true
           run: bash scripts/platform-test.sh solaris11.i386

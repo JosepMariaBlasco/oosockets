@@ -44,6 +44,8 @@ from_svn() {
   [ -z "$intree" ] || "$here/../integration/apply.sh" "$src"
   case "$(uname -s)" in
     Darwin) extra=(-DBUILD_OSX_UNIVERSAL_BINARIES=ON) ;;
+    # OpenIndiana's make (dmake) takes no "-j 4": GNU make's
+    SunOS) if command -v gmake > /dev/null; then extra=(-DCMAKE_MAKE_PROGRAM="$(command -v gmake)"); fi ;;
     MINGW*|MSYS*|CYGWIN*) extra=(-G "NMake Makefiles"); prefix="$dest/install-r$rev" ;;
   esac
   # OOREXX_CMAKE_FLAGS: more arguments for ooRexx's own build (32 bit on a
@@ -53,7 +55,7 @@ from_svn() {
   cmake -S "$src" -B "$bld" -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$prefix" "${extra[@]}" > "$dest/cmake-r$rev.log" 2>&1 \
     || { tail -40 "$dest/cmake-r$rev.log" >&2; exit 1; }
   cmake --build "$bld" --config Release --parallel 4 > "$dest/build-r$rev.log" 2>&1 \
-    || { grep -i -m20 -B2 -A5 'error' "$dest/build-r$rev.log" >&2; tail -20 "$dest/build-r$rev.log" >&2; exit 1; }
+    || { grep -i -B2 -A5 'error' "$dest/build-r$rev.log" | head -100 >&2; tail -20 "$dest/build-r$rev.log" >&2; exit 1; }
   cmake --install "$bld" --config Release > "$dest/install-r$rev.log" 2>&1 \
     || { tail -40 "$dest/install-r$rev.log" >&2; exit 1; }
   case "$(uname -s)" in
