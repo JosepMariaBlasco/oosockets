@@ -29,6 +29,17 @@ version="$1"; build="$2"; dest="$3"
 . "$here/oorexx-version.sh"
 intree=""
 
+# ooRexx has had ooSockets in its own tree since main/trunk r13722: its
+# builds carry their oosockets library and oosockets.cls. The tests are of
+# this working copy, so they go (not for intree, which tests ooRexx's own):
+# on Windows LoadLibrary looks in rexx.exe's directory before PATH, and the
+# tests would load ooRexx's DLL (found on r13807, 4/12/2026).
+own_only() {
+  [ -n "$intree" ] && return 0
+  rm -f "$1"/bin/oosockets.cls "$1"/bin/oosockets.dll "$1"/lib/oosockets.lib \
+        "$1"/lib/liboosockets.* "$1"/bin/liboosockets.* 2>/dev/null || true
+}
+
 # trunk: checked out (not exported, so that the build knows its revision
 # and "rexx -v" says it), built, installed in the portable builds' layout.
 from_svn() {
@@ -36,7 +47,7 @@ from_svn() {
   local home="$dest/oorexx-5.3.0-$OOREXX_REV.$build-svn${intree:+-intree}"
   src="$src${intree:+-intree}"; bld="$bld${intree:+-intree}"
   local extra=() prefix="$home"
-  if [ -x "$home/bin/rexx" ] || [ -f "$home/bin/rexx.exe" ]; then echo "$home"; return; fi
+  if [ -x "$home/bin/rexx" ] || [ -f "$home/bin/rexx.exe" ]; then own_only "$home"; echo "$home"; return; fi
   mkdir -p "$dest"
   echo "ooRexx: main/trunk r$rev from SourceForge's SVN, built for $build" >&2
   for i in 1 2 3; do
@@ -77,6 +88,7 @@ from_svn() {
       cp "$prefix"/api/*.h "$home/include/" ;;
   esac
   rm -rf "$bld"
+  own_only "$home"
   echo "$home"
 }
 
@@ -85,10 +97,10 @@ from_svn() {
 portable() {
   local rev="$1" name="oorexx-5.3.0-$1.$build-portable-release"
   local url="https://downloads.sourceforge.net/project/oorexx/oorexx/5.3.0beta/portable/$name.zip"
-  if [ -x "$dest/$name/bin/rexx" ] || [ -f "$dest/$name/bin/rexx.exe" ]; then echo "$dest/$name"; return 0; fi
+  if [ -x "$dest/$name/bin/rexx" ] || [ -f "$dest/$name/bin/rexx.exe" ]; then own_only "$dest/$name"; echo "$dest/$name"; return 0; fi
   # A build that does not exist is a 404, at once; then no retries.
   curl -fsSIL --retry 3 -o /dev/null "$url" 2>/dev/null || return 1
-  download "$url" "$name" && echo "$dest/$name"
+  download "$url" "$name" && own_only "$dest/$name" && echo "$dest/$name"
 }
 
 download() {
@@ -141,6 +153,6 @@ case "$version" in
     name="oorexx-5.2.0-13156.$build-portable-release"
     download "https://downloads.sourceforge.net/project/oorexx/oorexx/5.2.0/portable/$name.zip" "$name" \
       || { echo "no download of 5.2.0 for $build" >&2; exit 1; }
-    echo "$dest/$name" ;;
+    own_only "$dest/$name"; echo "$dest/$name" ;;
   *) echo "unknown ooRexx version: $version" >&2; exit 1 ;;
 esac
