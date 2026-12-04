@@ -128,7 +128,7 @@ jobs:
         timeout-minutes: 30
         with:
           usesh: true
-          prepare: pkg install -q --accept gcc-13 cmake bash curl unzip developer/versioning/subversion || true
+          prepare: pkg install -q --accept gcc-13 cmake bash curl unzip developer/versioning/subversion developer/build/gnu-make || true
           run: bash scripts/platform-test.sh openindiana.amd64
 
   solaris:

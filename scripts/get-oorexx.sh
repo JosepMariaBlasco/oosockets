@@ -44,6 +44,8 @@ from_svn() {
   [ -z "$intree" ] || "$here/../integration/apply.sh" "$src"
   case "$(uname -s)" in
     Darwin) extra=(-DBUILD_OSX_UNIVERSAL_BINARIES=ON) ;;
+    # OpenIndiana's make (dmake) takes no "-j 4": GNU make's
+    SunOS) if command -v gmake > /dev/null; then extra=(-DCMAKE_MAKE_PROGRAM="$(command -v gmake)"); fi ;;
     MINGW*|MSYS*|CYGWIN*) extra=(-G "NMake Makefiles"); prefix="$dest/install-r$rev" ;;
   esac
   # OOREXX_CMAKE_FLAGS: more arguments for ooRexx's own build (32 bit on a

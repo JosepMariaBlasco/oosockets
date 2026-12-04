@@ -17,7 +17,9 @@ elif command -v dnf > /dev/null 2>&1; then
   quiet dnf install -y -q gcc-c++ cmake make bash curl unzip ca-certificates openssl findutils diffutils \
     ${svn:+subversion ncurses-devel}
 elif command -v zypper > /dev/null 2>&1; then
-  quiet zypper -n install gcc-c++ cmake make bash curl unzip ca-certificates openssl-3 libopenssl3 findutils gzip \
+  # --force-resolution: ncurses-devel may want another libncurses6 than the image's
+  quiet zypper -n --gpg-auto-import-keys refresh
+  quiet zypper -n install --force-resolution gcc-c++ cmake make bash curl unzip ca-certificates openssl-3 libopenssl3 findutils gzip \
     ${svn:+subversion ncurses-devel}
 elif command -v pacman > /dev/null 2>&1; then
   quiet pacman -Syu --noconfirm --needed gcc cmake make bash curl unzip ca-certificates openssl \
