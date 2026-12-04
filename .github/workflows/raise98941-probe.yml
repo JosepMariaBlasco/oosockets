@@ -1,0 +1,90 @@
+name: 98.941 probe
+
+# The 98.941 ("Unknown error number specified on RAISE SYNTAX") seen once on
+# macOS 15 (ARM), 3/12/2026, where option("IPV6_V6ONLY") on a UDPSocket of
+# IPv4 raises 48.900. As Rony suggested (3/12/2026, evening): that call in
+# a loop, with other activities doing the same, on macOS ARM and Linux
+# aarch64 (and the two x86_64 for comparison), recording the whole
+# condition object of anything but 48.900 (probes/raise98941/loop.rex); then
+# Options.testGroup itself, again and again. Run by hand, or when the probe
+# changes.
+on:
+  workflow_dispatch:
+    inputs:
+      rounds:
+        description: Rounds of the main activity in loop.rex
+        default: "200000"
+      runs:
+        description: Runs of Options.testGroup
+        default: "50"
+  push:
+    paths:
+      - probes/raise98941/**
+      - .github/workflows/raise98941-probe.yml
+
+jobs:
+  probe:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-15,         build: macos.arm64.x86_64 }
+          - { os: ubuntu-24.04-arm, build: ubuntu2404.aarch64 }
+          - { os: macos-15-intel,   build: macos.arm64.x86_64 }
+          - { os: ubuntu-24.04,     build: ubuntu2404.x86_64 }
+    env:
+      ROUNDS: ${{ inputs.rounds || '200000' }}
+      RUNS: ${{ inputs.runs || '50' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install ooRexx
+        uses: ./.github/actions/oorexx
+        with:
+          build: ${{ matrix.build }}
+
+      - name: Build
+        run: |
+          uname -a
+          rexx -v
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DOOREXX_HOME="$OOREXX_HOME"
+          cmake --build build
+
+      - name: The call in a loop, with other activities
+        run: |
+          export REXX_PATH="$PWD/build"
+          export LD_LIBRARY_PATH="$PWD/build" DYLD_LIBRARY_PATH="$PWD/build"
+          rc=0
+          for workers in 0 4 16; do
+            rexx probes/raise98941/loop.rex "$ROUNDS" $workers 2>&1 | tee -a loop.log || rc=1
+          done
+          exit $rc
+
+      - name: Options.testGroup, again and again
+        if: always()
+        run: |
+          scripts/get-oorexxunit.sh
+          bad=0
+          for i in $(seq 1 "$RUNS"); do
+            if ! scripts/test.sh "$PWD/build" Options > run.log 2>&1 || grep -q "98\.941" run.log; then
+              bad=$((bad + 1))
+              echo "---- run $i" | tee -a options.log
+              cat run.log >> options.log
+              grep -n -B2 -A20 -E "98\.941|Failure|Error" run.log | head -80
+            fi
+          done
+          echo "$bad of $RUNS runs failed"
+          [ $bad -eq 0 ]
+
+      - name: Logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: raise98941-${{ matrix.os }}
+          path: |
+            loop.log
+            options.log
+          if-no-files-found: ignore
