@@ -45,6 +45,16 @@ usual nudge to the dispatch queue". That call became an explicit
   activity itself once it has it (`addWaitingApiActivity`). With fix1 and
   fix3, on Linux aarch64, the API callers made about 9,000 calls in 2 s
   instead of 65,000–75,000: the activity poked raced them for the lock.
+- **fix5** (`fix5/`): fix4, and the kernel lock goes to the activity
+  dispatched last (`ActivityManager::designated`): in `waitForKernel` the
+  others (not an API call) let it have the lock first, for at most
+  `MaxDispatchWait`. fix3 and fix4 still starved activities on macOS (0
+  rounds in 2 s): one dispatched, so out of the queue, lost the lock to
+  fresh ones again and again. Here (Linux x86_64) 64 activities take turns
+  in order (the longest wait 1.58 s = 64 × 24 ms); but 8 API threads that
+  call without pause leave the Rexx activities almost nothing (862 rounds
+  in 2 s in one run): how much priority an API call should have is a
+  question of design.
 
 ## The probes
 

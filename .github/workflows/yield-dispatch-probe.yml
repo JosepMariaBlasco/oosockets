@@ -7,9 +7,10 @@ name: Yield dispatch probe
 # r13007 ("fix1", probes/yield-dispatch/fix1); and with that plus a waiter
 # that keeps its place in a moving dispatch queue ("fix3",
 # probes/yield-dispatch/fix3); and fix3 without the poke while an API call
-# waits ("fix4", probes/yield-dispatch/fix4). The probes with each (run.sh),
-# and ooRexx's own test suite with orig and fix4 (suite.sh): what Rony asked
-# for before the patch goes in.
+# waits ("fix4", probes/yield-dispatch/fix4); and fix4 with the kernel lock
+# handed to the activity dispatched last ("fix5", probes/yield-dispatch/fix5).
+# The probes with each (run.sh), and ooRexx's own test suite with orig and
+# fix5 (suite.sh): what Rony asked for before the patch goes in.
 on:
   workflow_dispatch:
     inputs:
@@ -66,9 +67,9 @@ jobs:
         if: runner.os == 'Windows'
         uses: ilammy/msvc-dev-cmd@v1
 
-      - name: Build orig, fix1, fix3, fix4
+      - name: Build orig, fix1, fix3, fix4, fix5
         run: |
-          for v in orig fix1 fix3 fix4; do
+          for v in orig fix1 fix3 fix4 fix5; do
             if [ "$v" = orig ]; then
               h="$(scripts/get-oorexx.sh svn "${{ matrix.build }}" "$RUNNER_TEMP/$v")"
             else
@@ -80,7 +81,7 @@ jobs:
       - name: Probes
         if: always()
         run: |
-          for v in orig fix1 fix3 fix4; do
+          for v in orig fix1 fix3 fix4 fix5; do
             h="HOME_$v"; probes/yield-dispatch/run.sh "$v" "${!h}"
           done
 
@@ -93,20 +94,20 @@ jobs:
             svn checkout -q -r "$OOREXX_TEST_REV" https://svn.code.sf.net/p/oorexx/code-0/test/trunk "$t" && break
             svn cleanup "$t" 2>/dev/null || true; sleep 10
           done
-          for v in orig fix4; do
+          for v in orig fix5; do
             h="HOME_$v"; probes/yield-dispatch/suite.sh "$v" "${!h}" "$t"
           done
-          echo "tests failing with fix4 only:"; comm -13 suite-orig-fails.txt suite-fix4-fails.txt | tee suite-new-fails.txt
-          echo "tests failing with orig only:"; comm -23 suite-orig-fails.txt suite-fix4-fails.txt
+          echo "tests failing with fix5 only:"; comm -13 suite-orig-fails.txt suite-fix5-fails.txt | tee suite-new-fails.txt
+          echo "tests failing with orig only:"; comm -23 suite-orig-fails.txt suite-fix5-fails.txt
 
       - name: Summary
         if: always()
         run: |
           { echo "### ${{ matrix.os }}, main/trunk r$OOREXX_REV_FORCE"
             echo '```'
-            for v in orig fix1 fix3 fix4; do echo "$v:"; cat "summary-$v.txt" 2>/dev/null; done
+            for v in orig fix1 fix3 fix4 fix5; do echo "$v:"; cat "summary-$v.txt" 2>/dev/null; done
             echo "suite:"; cat summary-suite.txt 2>/dev/null
-            echo "failing with fix4 only:"; cat suite-new-fails.txt 2>/dev/null
+            echo "failing with fix5 only:"; cat suite-new-fails.txt 2>/dev/null
             echo '```'; } | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Logs
