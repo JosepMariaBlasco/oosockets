@@ -11,9 +11,10 @@ one() {  # one <name> <command...>
   echo "---- $name" >> "$out"
   "$@" > one.log 2>&1; local rc=$?
   cat one.log >> "$out"
-  local got; got="$(grep -E 'bad of 200|other than 48.900|Tests ran:|Failures:|Errors:' one.log | tr -s ' ' | tr '\n' ' ')"
+  local got; got="$(grep -E 'wrong|bad of 200|other than 48.900|Tests ran:|Failures:|Errors:' one.log | tr -s ' ' | tr '\n' ' ')"
   printf '%-14s exit %3s  %s\n' "$name" "$rc" "$got" | tee -a summary-"$label".txt
 }
+one raisegc       rexx "$here/raisegc.rex"
 one array1        rexx "$here/array1.rex"
 one description1  rexx "$here/description1.rex"
 one plain         rexx "$here/plain.rex" "$rounds" 16 0

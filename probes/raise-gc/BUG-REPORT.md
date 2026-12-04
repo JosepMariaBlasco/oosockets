@@ -1,8 +1,8 @@
 # Bug report (draft) for ooRexx's tracker
 
-**Title:** RAISE SYNTAX n ARRAY(...) can raise 98.941 instead: the RC is not protected from garbage collection
+**Title:** RAISE SYNTAX can raise 98.941 instead, or crash the interpreter: its RC and default ADDITIONAL array are not protected from garbage collection
 
-**Version:** ooRexx 5.3.0 beta, trunk r13704 to r13781 at least (the code is unchanged in trunk of 3 December 2026).
+**Version:** ooRexx 5.3.0 beta: r13704 and r13718, and trunk of 4 December 2026 (r13781 or later; `RaiseInstruction.cpp` unchanged since 3 December).
 
 **Platforms:** Linux x86_64 and aarch64, macOS ARM and Intel, FreeBSD 14; any platform should show it.
 
@@ -23,8 +23,17 @@ does not arrive as 48.900 but as 98.941 ("Unknown error number specified on RAIS
 
 ## Reproduction
 
-- **`plain.rex`** (attached, by Josep Maria Blasco): 16 activities each raise `SYNTAX 48.900 ARRAY(...)` 200,000 times, the items calling a routine and a method. On Linux x86_64 it reported 4 failures unguarded and 12 guarded.
-- **`RAISE_GC.testGroup`** (attached, ooRexxUnit) makes it likely in a single activity: an ARRAY item (or DESCRIPTION) calls a routine that allocates enough for a garbage collection, and then new numbers in the freed memory. *Written from the analysis below, not yet run.*
+All three were run on Ubuntu 24.04 x86_64 with ooRexx 5.3.0 r13718, and again with a build of trunk of 4 December 2026. Trunk without the fix behaves the same.
+
+**`raisegc.rex`** (attached; a single activity, no framework): an ARRAY item, or the DESCRIPTION, calls a routine that allocates enough for a garbage collection and then fills the freed memory with new numbers.
+- **ARRAY:** 47 and 51 of 200 rounds arrived as 98.941 ("Unknown error number specified on RAISE SYNTAX; found "0.0"").
+- **DESCRIPTION:** 98.941, a wrong ADDITIONAL (the number `19094` instead of an empty array), then a **segmentation fault**.
+
+**`RAISE_GC.testGroup`** (attached, ooRexxUnit, for `ooRexx/base/keyword`): the same as test cases. Without the fix the run ends in a segmentation fault.
+
+**`plain.rex`** (attached, by Josep Maria Blasco): 16 activities each raise `SYNTAX 48.900 ARRAY(...)`, the items calling a routine and a method.
+- His measurements: 200,000 rounds each on Linux x86_64 gave 4 failures unguarded and 12 guarded.
+- Here: 20,000 rounds each gave 1 on r13718; 200,000 rounds each gave 16 on trunk.
 
 ## Cause
 
@@ -56,6 +65,19 @@ context->raiseExit(conditionName, rc, _description, _additional, _result, condit
 **The default ADDITIONAL array (1)** has the same problem while DESCRIPTION and RESULT are evaluated (`RAISE SYNTAX n DESCRIPTION expr`). So does the array returned by `requestArray()`.
 
 ## Fix
+
+**Verified** with a build of trunk of 4 December 2026 with the fix (Ubuntu 24.04 x86_64, gcc 13):
+
+| Test | Trunk without the fix | Trunk with the fix |
+|---|---|---|
+| `raisegc.rex`, ARRAY, 200 rounds | 44 wrong | 0 wrong |
+| `raisegc.rex`, DESCRIPTION, 200 rounds | wrong, then a segmentation fault | 0 wrong |
+| `RAISE_GC.testGroup` | segmentation fault | 3 tests, 0 failures |
+| `plain.rex` 200000 16 | 16 wrong | 0 wrong |
+| `RAISE`, `THROW`, `CATCH`, `FINALLY`, `SIGNAL` test groups | | 36, 67, 162, 215, 35 tests, 0 failures |
+| ooSockets' test groups (all 10) | | 291 tests, 0 failures |
+
+The fix:
 
 Hold them in `ProtectedObject`s for the whole method:
 - `raise-gc-fix-crlf.patch` and `raise-gc-fix-lf.patch`, from the root of `main/trunk`;

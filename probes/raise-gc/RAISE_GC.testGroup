@@ -48,6 +48,10 @@
 
    churn() makes a garbage collection likely while the expressions are
    evaluated, and then fills the freed memory with new numbers.
+
+   Without the fix (checked on 5.3.0 r13718) the ARRAY test fails in about a
+   quarter of its rounds, and the DESCRIPTION test can crash the interpreter
+   (segmentation fault).
 */
 parse source . . fileSpec
 group = .TestGroup~new(fileSpec)
