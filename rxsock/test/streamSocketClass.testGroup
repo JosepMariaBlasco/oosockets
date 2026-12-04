@@ -60,7 +60,14 @@ return testResult
    self~assertSame(0, stream~charOut(''))
    self~assertSame(0, stream~charOut())
    self~assertSame('READY:', stream~description)
-   self~assertSame('hello' || '0D0A'x || 'world', pair[2]~recv(100))
+   -- two sends: TCP may hand them over in more than one recv
+   got = ''
+   do while got~length < 12
+      data = pair[2]~recv(100)
+      if data == .nil | data == '' then leave
+      got = got || data
+      end
+   self~assertSame('hello' || '0D0A'x || 'world', got)
    do s over pair
       s~close
       end
