@@ -42,7 +42,7 @@
   1. What `rxsock.pdf` (chapters 6 and 7) documents. Where it says nothing, what the original code did. Where the code contradicts its documentation, the documentation.
   2. IPv4 only, as before: names resolve to IPv4 addresses, `INADDR_ANY` means `0.0.0.0`. So addresses, peers and `getSockName` look exactly as old programs expect.
   3. Results as before: `0`/`-1`, a value or `.nil`. The reason is in `errno`, with RxSock's names (`ECONNREFUSED`, `EWOULDBLOCK`, `ENOTCONN`, ...): ooSockets already reports POSIX names, also on Windows.
-  4. ooRexx 5.3 is required anyway (ooSockets is not for 5.2), so the code uses `CATCH` (`catch syntax 48.900`, `catch notready`) where a failure becomes a result. It uses `CALL ON NOTREADY` where the value a stream method returns at the end must be kept.
+  4. ooRexx 5.3 is required anyway (ooSockets is not for 5.2), so the code uses `CATCH` (`catch syntax 48.3`, `catch notready`) where a failure becomes a result. It uses `CALL ON NOTREADY` where the value a stream method returns at the end must be kept.
 - **One addition, `Socket~ooSocket`:** returns the ooSockets object behind a socket. This lets a program move step by step, e.g. start TLS (`~ooSocket~startTLS`) on a connection made with `socket.cls`.
 
 ### Socket numbers
@@ -112,7 +112,7 @@
 | `SO_USELOOPBACK` | `.nil`, `ENOPROTOOPT` (as on Linux and Windows) | `.nil`, `ENOPROTOOPT` |
 
 - **Until P2 and P3 exist** (older ooSockets): a value for those options is kept and returned, but not passed on.
-- **A name this system lacks** (e.g. `SO_SNDLOWAT` on Windows): since review item R1 (in trunk, 3 December) ooSockets answers it with 48.900 `ENOPROTOOPT`, which `setOption` and `getOption` turn into `errno`, as RxSock did.
+- **A name this system lacks** (e.g. `SO_SNDLOWAT` on Windows): since review item R1 (in trunk, 3 December) ooSockets answers it with 48.3 `ENOPROTOOPT` (48.900 until main r13807, bug #2203), which `setOption` and `getOption` turn into `errno`, as RxSock did.
 - **`SO_RCVBUF` set before `connect`:** it is applied only after the connection is made, so it does not affect the window offered during the handshake.
 - **Argument checks** are the original's, so the error numbers the test group expects stay the same: 93.901, 93.902, 93.903, 93.907, 93.914.
 
@@ -120,7 +120,7 @@
 
 | ooSockets reports | `socket.cls` returns |
 |---|---|
-| SYNTAX 48.900 (connect, bind, listen, accept, UDP) | `-1` or `.nil`; `errno` = the condition's name (`condition("A")[2]`), else its number, else `EIO` |
+| SYNTAX 48.3 (connect, bind, listen, accept, UDP) | `-1` or `.nil`; `errno` = the condition's name (`condition("A")[2]`), else its number, else `EIO` |
 | NOTREADY, description `NOTREADY:EOF`, when reading | `recv` returns `""`, `errno` `"0"` |
 | NOTREADY, `NOTREADY:TIMEOUT` (or a 0 timeout, see F6) | `.nil`, `EWOULDBLOCK` |
 | NOTREADY, `ERROR:ECONNRESET ...` | `.nil` / `-1`, `errno` = `ECONNRESET` |

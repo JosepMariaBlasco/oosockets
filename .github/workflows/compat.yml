@@ -1,0 +1,43 @@
+name: socket.cls on ooSockets
+
+# Rony's compatibility draft (compat/): ooRexx's socket.cls and
+# streamsocket.cls rewritten on ooSockets, run with ooRexx's own test groups
+# for them (rxsock/test) and compatDemo.rex (compat/run.sh), on each system.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - compat/**
+      - .github/workflows/compat.yml
+
+jobs:
+  test:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04,   build: ubuntu2404.x86_64 }
+          - { os: macos-15,       build: macos.arm64.x86_64 }
+          - { os: windows-2022,   build: windows.x86_64 }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install ooRexx
+        uses: ./.github/actions/oorexx
+        with:
+          build: ${{ matrix.build }}
+      - name: Build ooSockets
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DOOREXX_HOME="$OOREXX_HOME"
+          cmake --build build --config Release
+      - name: ooRexxUnit
+        run: scripts/get-oorexxunit.sh
+      - name: The draft, its test groups and compatDemo.rex
+        timeout-minutes: 15
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then compat/run.sh "$PWD/build/Release"; else compat/run.sh "$PWD/build"; fi
