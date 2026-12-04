@@ -433,9 +433,11 @@ halted:
 /** chars: the bytes that have arrived; 1 if none have yet but the
     connection is open (more may come); 0 at its end. Never waits: not
     for a read that waits in another activity either (what arrives then
-    is that read's, and the answer is 1). */
+    is that read's, and the answer is 1; 0 once the socket is closed, as
+    select then says it is ready: Rony, 4/12/2026). */
 ::method chars unguarded
   expose buffer atEnd closed st
+  if closed, self~readBusy then return 0
   if buffer \== "" then return buffer~length
   if atEnd | closed | st == "ERROR" then return 0
   return self~look("C")
@@ -445,6 +447,7 @@ halted:
 ::method lines unguarded
   expose buffer atEnd closed st
   use strict arg option = "N"
+  if closed, self~readBusy then return 0
   if buffer \== "" then return 1
   if atEnd | closed | st == "ERROR" then return 0
   return self~look("L")
@@ -458,12 +461,12 @@ halted:
 -- chars, lines and available: what has arrived comes into the buffer,
 -- without waiting, and then the answer. While a read is under way in
 -- another activity the buffer is that read's: 1 for chars and lines (more
--- may come), 0 for available.
+-- may come; 0 if the socket is closed), 0 for available.
 ::method look private unguarded
   expose buffer atEnd closed st
   use arg what
   if \self~tryEnterRead then do
-    if what == "A" then return 0
+    if what == "A" | closed then return 0
     return 1
   end
   do

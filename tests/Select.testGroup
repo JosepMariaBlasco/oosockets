@@ -231,6 +231,38 @@ return testResult
     p~close
   end
 
+-- Closed while a read is under way: chars and lines answer 0, as select
+-- says the socket is ready (Rony, 4/12/2026). A real read ends as soon as
+-- close wakes it, so the test holds the read gate itself (HeldSocket), with
+-- part of a line in the buffer; released, the buffer is readable again.
+::method test_chars_and_lines_of_a_socket_closed_while_another_activity_reads
+  srv = oo:ServerSocket~new(0, "127.0.0.1")
+  s = .nil; c = .nil
+  do
+    s = .HeldSocket~new("127.0.0.1", srv~localPort)
+    c = srv~accept
+    c~charOut("abc")
+    loop 100 while s~available == 0                -- into the buffer
+      call sysSleep 0.05
+    end
+    self~assertSame(3, s~chars)
+    s~hold                                         -- as a read under way
+    self~assertSame(3, s~chars, "open, a read under way: what is in the buffer")
+    s~close
+    self~assertSame(0, s~chars)
+    self~assertSame(0, s~lines)
+    self~assertSame(0, s~available)
+    self~assertTrue(s~readable(0), "a closed socket is ready")
+    s~release
+    self~assertSame(3, s~chars, "what had arrived can still be read")
+    self~assertSame("abc", s~lineIn)
+    self~assertSame(0, s~chars)
+  finally
+    if s \== .nil then s~close
+    if c \== .nil then c~close
+    srv~close
+  end
+
 -- available: the bytes a read returns without waiting.
 ::method test_available
   p = .Pair~new
@@ -664,6 +696,13 @@ return testResult
   mine~close; theirs~close
 
 -- What happens in another activity.
+-- A Socket whose read gate the test holds, as a read under way would.
+::class HeldSocket subclass oo:Socket
+::method hold
+  self~enterRead
+::method release
+  self~leaveRead
+
 ::class Other
 ::method closeLater
   use arg s, after
