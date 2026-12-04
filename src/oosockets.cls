@@ -1187,7 +1187,7 @@ halted:
         select
           when onOff = 0 then self~linger = .nil
           when seconds = 0 then
-            raise syntax 88.935 array("SO_LINGER with 0 seconds", "the abort method")
+            raise syntax 88.937 array("SO_LINGER with 0 seconds", "the abort method")
           otherwise self~linger = seconds
         end
       end
@@ -1505,7 +1505,7 @@ halted:
     when "UNKNOWN" then
       raise syntax 88.917 array("name", "must be an index of .Socket~options; found" name)
     when "READONLY" then
-      raise syntax 88.934 array(name)
+      raise syntax 88.936 array(name)
     when "BOOLEAN" then
       raise syntax 88.927 array("value", value)
     otherwise
@@ -1546,8 +1546,8 @@ badValue:
 ::routine optionMilliseconds
   use arg who, name, set, seconds, attribute
   if set then do
-    if attribute == "" then raise syntax 88.934 array(name)
-    raise syntax 88.935 array(name, "the" attribute "attribute")
+    if attribute == "" then raise syntax 88.936 array(name)
+    raise syntax 88.937 array(name, "the" attribute "attribute")
   end
   if seconds == .nil then return 0
   return format(seconds * 1000, , 0) + 0
@@ -1558,13 +1558,13 @@ badValue:
 -- which option of the system was used for that.
 ::routine optionReuse
   use arg who, name, set, shares
-  if set then raise syntax 88.934 array(name)
+  if set then raise syntax 88.936 array(name)
   return shares
 
 -- SO_LINGER where there is no connection to close.
 ::routine optionNoLinger
   use arg who, set
-  if set then raise syntax 88.936 array("SO_LINGER", "a" who, "a Socket")
+  if set then raise syntax 88.938 array("SO_LINGER", "a" who, "a Socket")
   return "0 0"
 
 
@@ -1597,7 +1597,7 @@ badValue:
   if options \== .nil, \options~isA(.TLSOptions) then
     raise syntax 88.914 array("options", "TLSOptions")
   if host~isA(.Collection) then
-    raise syntax 88.936 array("A collection of addresses", "TLSSocket~new", "Socket~new, then startTLS with the name the server's certificate has")
+    raise syntax 88.938 array("A collection of addresses", "TLSSocket~new", "Socket~new, then startTLS with the name the server's certificate has")
   timeout = checkTimeout(connectTimeout, "TLSSocket~new", "connectTimeout")
   started = .DateTime~new
   self~init:super(host, port, timeout)
@@ -1962,7 +1962,7 @@ halted:
   end
   else do
     if arg() > 1 then
-      raise syntax 88.936 array("A host and port", "a UDPSocket connected to" hostAndPort(peer[1], peer[2]), "send(data)")
+      raise syntax 88.938 array("A host and port", "a UDPSocket connected to" hostAndPort(peer[1], peer[2]), "send(data)")
     use strict arg data
     host = ""; port = ""
   end
@@ -2422,7 +2422,7 @@ halted:
     and are not received yet (SO_RCVBUF), and for what is sent (SO_SNDBUF):
     as UDPSocket's. Only on a DTLSSocket made with new: an accepted one
     shares its DTLSServerSocket's socket, and its sizes are set there (a
-    SYNTAX condition, 88.936, says so). 0 on a closed DTLSSocket. */
+    SYNTAX condition, 88.938, says so). 0 on a closed DTLSSocket. */
 ::attribute receiveBufferSize get unguarded
   self~optionsHere("receiveBufferSize")
   r = self~nBufferSize("R", -1)
@@ -2521,7 +2521,7 @@ halted:
   expose accepted
   use arg how
   if accepted then
-    raise syntax 88.936 array(how~strip("T", "="), "an accepted DTLSSocket", "its DTLSServerSocket, whose socket it shares")
+    raise syntax 88.938 array(how~strip("T", "="), "an accepted DTLSSocket", "its DTLSServerSocket, whose socket it shares")
 
 -- option's names that are this class's attributes (OptionsByName).
 ::method optionOfMine private unguarded

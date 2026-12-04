@@ -864,8 +864,8 @@ return testResult
     s = p~mine
     -- the code each one raises, in order
     codes = "88.917 88.917 88.909 88.903 88.927 88.903 88.903 88.903" -
-            "88.934 88.934 88.934 88.934 88.935 88.935" -
-            "88.935 88.917 88.917 88.917 88.917 88.905"
+            "88.936 88.936 88.936 88.936 88.937 88.937" -
+            "88.937 88.917 88.917 88.917 88.917 88.905"
     n = 0
     do args over .array~of(.array~of("SO_NOSUCHOPTION"), .array~of("SO_NOSUCHOPTION", 1), .array~of(.array~new), -
                            .array~of("SO_KEEPALIVE", "yes"), .array~of("SO_KEEPALIVE", 2), .array~of("SO_KEEPALIVE", .nil), -
@@ -965,7 +965,7 @@ return testResult
     self~assertSame(10000, srv~option("SO_RCVTIMEO"))
     self~assertSame(0, srv~option("SO_SNDTIMEO"))
     self~assertSame("0 0", srv~option("SO_LINGER"))
-    codes = "88.936 88.935 88.934 88.917"
+    codes = "88.938 88.937 88.936 88.917"
     n = 0
     do args over .array~of(.array~of("SO_LINGER", "1 5"), .array~of("SO_RCVTIMEO", 5), .array~of("SO_SNDTIMEO", 5), -
                            .array~of("SO_NOSUCHOPTION"))
@@ -1023,7 +1023,7 @@ return testResult
     catch c = syntax
     end
     if c == .nil then self~fail("SO_LINGER was set on a UDP socket")
-    self~assertSame(88.936, c~code)
+    self~assertSame(88.938, c~code)
     self~assertSame("SO_LINGER cannot be used with a UDPSocket; use a Socket.", c~message)
     self~assertSame("DGRAM", m~option("SO_TYPE"))
     self~assertSame(1, m~option("SO_REUSEADDR"), "a MulticastSocket shares its port")

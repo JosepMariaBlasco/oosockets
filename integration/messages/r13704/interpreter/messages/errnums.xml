@@ -3201,21 +3201,21 @@ Say Enter A, B, or C
 </listitem>
 </varlistentry>
 <varlistentry>
-<term>934</term>
+<term>936</term>
 <listitem>
 <para>
 <emphasis role="italic">item</emphasis> cannot be set.</para>
 </listitem>
 </varlistentry>
 <varlistentry>
-<term>935</term>
+<term>937</term>
 <listitem>
 <para>
 <emphasis role="italic">item</emphasis> cannot be set; use <emphasis role="italic">alternative</emphasis>.</para>
 </listitem>
 </varlistentry>
 <varlistentry>
-<term>936</term>
+<term>938</term>
 <listitem>
 <para>
 <emphasis role="italic">item</emphasis> cannot be used with <emphasis role="italic">target</emphasis>; use <emphasis role="italic">alternative</emphasis>.</para>

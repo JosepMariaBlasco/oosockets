@@ -334,7 +334,7 @@ return testResult
   do
     c = .UDPSocket~new
     c~connect("127.0.0.1", srv~localPort)
-    self~expectSyntax(88.936)
+    self~expectSyntax(88.938)
     c~send("x", "127.0.0.1", srv~localPort)
   finally
     if c \== .nil then c~close

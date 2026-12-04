@@ -518,9 +518,9 @@
 #define Rexx_Error_Invalid_argument_no_reference                          88931
 #define Rexx_Error_Invalid_argument_date_template                         88932
 #define Rexx_Error_Invalid_argument_bad_date                              88933
-#define Rexx_Error_Invalid_argument_read_only                             88934
-#define Rexx_Error_Invalid_argument_set_instead                           88935
-#define Rexx_Error_Invalid_argument_use_instead                           88936
+#define Rexx_Error_Invalid_argument_read_only                             88936
+#define Rexx_Error_Invalid_argument_set_instead                           88937
+#define Rexx_Error_Invalid_argument_use_instead                           88938
 #define Rexx_Error_Variable_expected                                      89000
 #define Rexx_Error_Variable_expected_USE                                  89001
 #define Rexx_Error_Variable_expected_PARSE                                89002

@@ -446,7 +446,7 @@ return testResult
     catch c = syntax
     end
     if c == .nil then self~fail("SO_LINGER was set on a DTLSSocket")
-    self~assertSame(88.936, c~code)
+    self~assertSame(88.938, c~code)
     self~assertSame("SO_LINGER cannot be used with a DTLSSocket; use a Socket.", c~message)
     c = .nil
     do
@@ -501,7 +501,7 @@ return testResult
     catch c = syntax
     end
     if c == .nil then self~fail("SO_RCVTIMEO was set on a DTLSServerSocket")
-    self~assertSame(88.935, c~code)
+    self~assertSame(88.937, c~code)
     self~assertSame("SO_RCVTIMEO cannot be set; use the acceptTimeout attribute.", c~message)
     -- and it still serves
     msg = .Client~new~start("echoOnce", srv~localPort, "after the options")
@@ -519,7 +519,7 @@ return testResult
     srv~close
   end
 
--- An accepted DTLSSocket shares its server's socket: 88.936, pointing there.
+-- An accepted DTLSSocket shares its server's socket: 88.938, pointing there.
 ::method test_an_accepted_socket_has_no_options
   srv = newServer()
   cl = .nil
@@ -541,7 +541,7 @@ return testResult
       catch c = syntax
       end
       if c == .nil then self~fail("an accepted DTLSSocket's" t[1] "raised nothing")
-      self~assertSame(88.936, c~code, t[1])
+      self~assertSame(88.938, c~code, t[1])
       self~assertSame(t[1]~strip("T", "=") "cannot be used with an accepted DTLSSocket; use its DTLSServerSocket, whose socket it shares.", c~message)
     end
     cl~receiveTimeout = 10

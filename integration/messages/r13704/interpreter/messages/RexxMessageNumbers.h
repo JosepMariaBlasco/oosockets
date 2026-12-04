@@ -788,11 +788,11 @@
 #define Error_Expression_result_throw_msg                            868
 #define Error_Conversion_throw_msg                                   869
 #define Error_Execution_error_condition_throw_msg                    870
-#define Error_System_service_socket_msg                              884
-#define Error_System_service_tls_msg                                 885
-#define Error_Invalid_argument_read_only_msg                         886
-#define Error_Invalid_argument_set_instead_msg                       887
-#define Error_Invalid_argument_use_instead_msg                       888
+#define Error_System_service_socket_msg                              888
+#define Error_System_service_tls_msg                                 889
+#define Error_Invalid_argument_read_only_msg                         890
+#define Error_Invalid_argument_set_instead_msg                       891
+#define Error_Invalid_argument_use_instead_msg                       892
 
 
 #endif

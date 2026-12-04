@@ -752,7 +752,7 @@ noLine:
   catch c = syntax
   end
   if c == .nil then self~fail("TLSSocket~new took a collection")
-  self~assertSame(88.936, c~code)
+  self~assertSame(88.938, c~code)
   self~assertTrue(c~message~pos("startTLS") > 0, c~message)
 
 -- A list of servers to fall back on (Rony, 4/12/2026, R13): a name that
