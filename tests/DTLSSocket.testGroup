@@ -479,8 +479,8 @@ return testResult
     self~assertSame(2500, srv~option("SO_RCVTIMEO"))
     self~assertSame(0, srv~option("SO_REUSEADDR"))
     self~assertSame(0, srv~option("SO_REUSEPORT"))
-    srv~receiveBufferSize = 262144
-    self~assertTrue(srv~receiveBufferSize >= 262144 | srv~receiveBufferSize > 100000, "SO_RCVBUF:" srv~receiveBufferSize)
+    srv~receiveBufferSize = 150000               -- NetBSD refuses 262144 (ENOBUFS)
+    self~assertTrue(srv~receiveBufferSize >= 150000, "SO_RCVBUF:" srv~receiveBufferSize)
     self~assertSame(srv~receiveBufferSize, srv~option("SO_RCVBUF"))
     got = srv~option("SO_SNDBUF", 70000)
     self~assertSame(got, srv~sendBufferSize)
