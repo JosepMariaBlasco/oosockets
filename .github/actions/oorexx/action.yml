@@ -50,7 +50,7 @@ runs:
       uses: actions/cache/restore@v4
       with:
         path: ${{ steps.rev.outputs.dest }}/oorexx-5.3.0-${{ steps.rev.outputs.rev }}.${{ inputs.build }}-svn
-        key: oorexx-svn-r${{ steps.rev.outputs.rev }}-${{ inputs.build }}-${{ runner.os }}-v1
+        key: oorexx-svn-r${{ steps.rev.outputs.rev }}-${{ inputs.build }}-${{ runner.os }}-v2
 
     - name: Tools to build ooRexx
       if: (inputs.version == 'svn' || steps.get.outputs.svn == 'needed') && steps.cache.outputs.cache-hit != 'true'
@@ -71,6 +71,9 @@ runs:
     - name: MSVC environment (Windows)
       if: runner.os == 'Windows' && (inputs.version == 'svn' || steps.get.outputs.svn == 'needed') && steps.cache.outputs.cache-hit != 'true'
       uses: ilammy/msvc-dev-cmd@v1
+      with:
+        # x64 by default: windows.x86_32 must be built as 32 bit
+        arch: ${{ contains(inputs.build, 'x86_32') && 'x86' || 'x64' }}
 
     - id: svn
       if: inputs.version == 'svn' || steps.get.outputs.svn == 'needed'
@@ -85,4 +88,4 @@ runs:
       uses: actions/cache/save@v4
       with:
         path: ${{ steps.rev.outputs.dest }}/oorexx-5.3.0-${{ steps.rev.outputs.rev }}.${{ inputs.build }}-svn
-        key: oorexx-svn-r${{ steps.rev.outputs.rev }}-${{ inputs.build }}-${{ runner.os }}-v1
+        key: oorexx-svn-r${{ steps.rev.outputs.rev }}-${{ inputs.build }}-${{ runner.os }}-v2
