@@ -423,8 +423,9 @@ arrives while a read waits is that read&apos;s, so while it waits
 <methodname>select</methodname> and <methodname>readable</methodname> do
 not count the socket as ready (unless it is closed),
 <methodname>chars</methodname> and <methodname>lines</methodname> return
-<literal>1</literal>, and <methodname>available</methodname> returns
-<literal>0</literal>.  A <methodname>close</methodname> or an
+<literal>1</literal> (<literal>0</literal> once the socket is closed), and
+<methodname>available</methodname> returns <literal>0</literal>.  A
+<methodname>close</methodname> or an
 <methodname>abort</methodname> from another activity ends a read or a
 write that waits on a <classname>Socket</classname>, which then raises
 <literal>NOTREADY</literal>, and ends a <methodname>receive</methodname>
@@ -1031,7 +1032,9 @@ none have, it returns <literal>1</literal> while the connection is open
 (more may come) and <literal>0</literal> when it has ended.  It never
 waits, not for a read that is under way in another activity either: what
 arrives then is that read&apos;s, and <methodname>chars</methodname>
-returns <literal>1</literal>.  The
+returns <literal>1</literal>, or <literal>0</literal> if the socket has
+been closed, as <methodname>select</methodname> then counts it as
+ready.  The
 <link linkend="mthSocketAvailable">available</link> method returns
 <literal>0</literal> instead of <literal>1</literal> when nothing has
 arrived.</para>
@@ -1373,7 +1376,8 @@ bytes have arrived and not been read, or while the connection is open.
 Returns <literal>0</literal> when the connection has ended and everything
 has been read.  It never waits, not for a read that is under way in
 another activity either: <methodname>lines</methodname> then returns
-<literal>1</literal>.  The <emphasis role="italic">option</emphasis>
+<literal>1</literal>, or <literal>0</literal> if the socket has been
+closed.  The <emphasis role="italic">option</emphasis>
 argument is accepted, as for streams, and has no effect.</para>
 
 <para><emphasis role="bold">Returns:</emphasis> <literal>1</literal> or
@@ -1520,9 +1524,12 @@ and IPv4 are not made to alternate), and the
 (<methodname>remoteAddress</methodname>).  A host name in the collection
 stands, in its place, for its addresses, in the order in which the system
 returns them; a collection may mix names and addresses, and have several
-names.  Every name is looked up before the first attempt: one that cannot
-be looked up is a <literal>SYNTAX</literal> condition, and nothing is
-tried.</para>
+names.  Every name is looked up before the first attempt.  A name that
+cannot be looked up is skipped, so that the other entries are still
+tried; its error is raised only when no entry has an address, and then it
+is the first entry&apos;s.  When the attempts are made and all fail, the
+error is theirs, not a lookup&apos;s.  A collection with a single entry
+fails at once, as a single host does.</para>
 
 <para><emphasis role="bold">Arguments:</emphasis></para>
 <variablelist>

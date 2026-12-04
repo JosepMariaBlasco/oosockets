@@ -4357,9 +4357,13 @@ RexxMethod4(RexxArrayObject, socket_connect, CSTRING, host, CSTRING, port, doubl
     int rc = 0;
     if (list)
     {
+        // A list of servers to fall back on (Rony, 4/12/2026, R13): an
+        // entry that cannot be looked up is skipped. Its error counts only
+        // when no entry has an address: it comes after every connection
+        // error (connectRank), and of the lookups the first entry's.
         std::string all = host;
         size_t at = 0;
-        while (rc == 0 && at < all.size())
+        while (at < all.size())
         {
             size_t end = all.find(' ', at);
             if (end == std::string::npos)
@@ -4368,9 +4372,17 @@ RexxMethod4(RexxArrayObject, socket_connect, CSTRING, host, CSTRING, port, doubl
             }
             if (end > at)
             {
-                rc = addAddresses(s, all.substr(at, end - at).c_str(), port);
+                int e = addAddresses(s, all.substr(at, end - at).c_str(), port);
+                if (rc == 0)
+                {
+                    rc = e;
+                }
             }
             at = end + 1;
+        }
+        if (!s->addrs.empty())
+        {
+            rc = 0;
         }
     }
     else

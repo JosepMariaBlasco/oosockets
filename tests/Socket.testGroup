@@ -755,6 +755,41 @@ noLine:
   self~assertSame(88.900, c~code)
   self~assertTrue(c~additional[1]~pos("startTLS") > 0, c~additional[1])
 
+-- A list of servers to fall back on (Rony, 4/12/2026, R13): a name that
+-- cannot be looked up is skipped; its error is raised only when no entry
+-- has an address, and then it is the first entry's. A connection error
+-- comes before it. A single entry fails at once, as a single host does.
+::method test_a_name_that_cannot_be_looked_up_is_skipped
+  srv = oo:ServerSocket~new(0, "127.0.0.1")
+  port = srv~localPort
+  s = .nil
+  do
+    s = oo:Socket~new(.array~of("no-such-host.invalid", "127.0.0.1"), port, 10)
+    self~assertSame("127.0.0.1", s~remoteAddress)
+    self~assertSame(port, s~remotePort)
+  finally
+    if s \== .nil then s~close
+    srv~close
+  end
+  -- nobody answers on the address: its error, not the lookup's
+  r = connectTo("no-such-host.invalid 127.0.0.1", freePort(), 10)
+  c = r[1]
+  self~assertFalse(c~isA(oo:Socket), "it connected")
+  self~assertSame("ECONNREFUSED", c~additional[2])
+  self~assertTrue(c~additional[1]~startsWith("Socket error: connection refused (no-such-host.invalid, 127.0.0.1, port"), c~additional[1])
+  -- no entry can be looked up: the first one's error
+  do names over .array~of(.array~of("no-such-host.invalid", "other-host.invalid"), .array~of("no-such-host.invalid"))
+    c = .nil
+    do
+      s = oo:Socket~new(names, 80, 10)
+      s~close
+    catch c = syntax
+    end
+    if c == .nil then self~fail("connected to" names~makeString("L", " "))
+    self~assertSame(48.900, c~code)
+    self~assertSame("Socket error: unknown host (" || names~makeString("L", ", ") || ", port 80)", c~additional[1])
+  end
+
 -- When every address fails by the same error, it is the first one's.
 ::method test_every_address_fails
   r = connectTo("::1 127.0.0.1", freePort(), 10)
