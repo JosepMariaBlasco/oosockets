@@ -7,7 +7,7 @@
       <SubMessage>
         <Code>48</Code>
         <Subcode>003</Subcode>
-        <MessageNumber>888</MessageNumber>
+        <MessageNumber>891</MessageNumber>
         <Component>Rexx</Component>
         <Severity>Warning</Severity>
         <SymbolicName>Error_System_service_socket</SymbolicName>
@@ -16,7 +16,7 @@
       <SubMessage>
         <Code>48</Code>
         <Subcode>004</Subcode>
-        <MessageNumber>889</MessageNumber>
+        <MessageNumber>892</MessageNumber>
         <Component>Rexx</Component>
         <Severity>Warning</Severity>
         <SymbolicName>Error_System_service_tls</SymbolicName>
@@ -25,7 +25,7 @@
       <SubMessage>
         <Code>88</Code>
         <Subcode>936</Subcode>
-        <MessageNumber>890</MessageNumber>
+        <MessageNumber>893</MessageNumber>
         <Component>Rexx</Component>
         <Severity>Warning</Severity>
         <SymbolicName>Error_Invalid_argument_read_only</SymbolicName>
@@ -34,7 +34,7 @@
       <SubMessage>
         <Code>88</Code>
         <Subcode>937</Subcode>
-        <MessageNumber>891</MessageNumber>
+        <MessageNumber>894</MessageNumber>
         <Component>Rexx</Component>
         <Severity>Warning</Severity>
         <SymbolicName>Error_Invalid_argument_set_instead</SymbolicName>
@@ -43,7 +43,7 @@
       <SubMessage>
         <Code>88</Code>
         <Subcode>938</Subcode>
-        <MessageNumber>892</MessageNumber>
+        <MessageNumber>895</MessageNumber>
         <Component>Rexx</Component>
         <Severity>Warning</Severity>
         <SymbolicName>Error_Invalid_argument_use_instead</SymbolicName>
