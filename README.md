@@ -507,7 +507,7 @@ ooRexx builds and installs `oosockets` and `oosockets.cls` itself (main/trunk
 r13722 and later). What follows builds this working copy apart, against an
 installed ooRexx, to try a change.
 
-Needs CMake, a C++11 compiler, an installed ooRexx 5.x (trunk r13704, see
+Needs CMake, a C++11 compiler, an installed ooRexx 5.x (trunk r13807, see
 `scripts/oorexx-version.sh`; `scripts/get-oorexx.sh trunk <name> <dir>`
 gets SourceForge's portable build of it, or builds it from SourceForge's
 SVN if there is none, as the CI does), and nothing else: not OpenSSL,
