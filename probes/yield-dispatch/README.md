@@ -39,6 +39,12 @@ usual nudge to the dispatch queue". That call became an explicit
   timeout stays a guard against a stall (a dispatch that never comes), not
   a turn limit. (A "fix2", fix1 with `MaxDispatchWait` 1000 ms, showed the
   same order but makes a real stall cost a second.)
+- **fix4** (`fix4/`): fix3, and `addWaitingActivity` pokes nobody while an
+  API call waits (`releaseAccess(!hasApiWaiters())`): the API caller has
+  priority, goes straight for the kernel lock and dispatches the next
+  activity itself once it has it (`addWaitingApiActivity`). With fix1 and
+  fix3, on Linux aarch64, the API callers made about 9,000 calls in 2 s
+  instead of 65,000–75,000: the activity poked raced them for the lock.
 
 ## The probes
 
