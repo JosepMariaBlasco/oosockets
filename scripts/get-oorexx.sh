@@ -27,6 +27,8 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 version="$1"; build="$2"; dest="$3"
 . "$here/oorexx-version.sh"
+# Probes only: another revision, and files copied over its checkout.
+OOREXX_REV="${OOREXX_REV_FORCE:-$OOREXX_REV}"
 intree=""
 
 # trunk: checked out (not exported, so that the build knows its revision
@@ -47,6 +49,10 @@ from_svn() {
   [ -z "$intree" ] || "$here/../integration/apply.sh" "$src"
   # The messages ooSockets adds to rexxmsg.xml, while SVN does not have them
   # (scripts/add-messages.py made these files for this revision).
+  if [ -n "${OOREXX_OVERLAY:-}" ]; then
+    echo "ooRexx: with $OOREXX_OVERLAY copied over it" >&2
+    cp -R "$OOREXX_OVERLAY/." "$src/"
+  fi
   if [ -d "$here/../integration/messages/r$rev" ]; then
     echo "ooRexx: with ooSockets' new messages (integration/messages/r$rev)" >&2
     cp -R "$here/../integration/messages/r$rev/." "$src/"

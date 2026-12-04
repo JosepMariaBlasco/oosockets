@@ -1,0 +1,103 @@
+name: RAISE GC probe
+
+# Rony's analysis of the 98.941 (4/12/2026): RexxInstructionRaise::execute
+# keeps the RC of RAISE SYNTAX (new_integer) and the default ADDITIONAL array
+# only in C++ locals, and a garbage collection while the ARRAY items,
+# DESCRIPTION or RESULT are evaluated frees them. ooRexx main/trunk at one
+# revision, built twice from SVN: as it is, and with his RaiseInstruction.cpp
+# (two ProtectedObjects; probes/raise-gc/fix) copied over it; the same probes
+# with each (probes/raise-gc/run.sh). Run by hand, or when the probe changes.
+on:
+  workflow_dispatch:
+    inputs:
+      revision:
+        description: main/trunk revision
+        default: "13809"
+      rounds:
+        description: Rounds of each activity in plain.rex
+        default: "200000"
+  push:
+    branches: [raise-gc-fix]
+    paths:
+      - probes/raise-gc/**
+      - .github/workflows/raise-gc-probe.yml
+
+jobs:
+  probe:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04,     build: ubuntu2404.x86_64 }
+          - { os: ubuntu-24.04-arm, build: ubuntu2404.aarch64 }
+          - { os: macos-15,         build: macos.arm64.x86_64 }
+          - { os: macos-15-intel,   build: macos.arm64.x86_64 }
+          - { os: windows-2022,     build: windows.x86_64 }
+    defaults:
+      run:
+        shell: bash
+    env:
+      OOREXX_REV_FORCE: ${{ inputs.revision || '13809' }}
+      ROUNDS: ${{ inputs.rounds || '200000' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Tools to build ooRexx
+        run: |
+          case "$RUNNER_OS" in
+            Linux)
+              sudo apt-get update -qq
+              sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq subversion g++ cmake make libncurses-dev > /dev/null ;;
+            macOS)
+              command -v svn > /dev/null || brew install subversion > /dev/null ;;
+            Windows)
+              command -v svn > /dev/null || choco install -y --no-progress sliksvn > /dev/null
+              echo "C:\\Program Files\\SlikSvn\\bin" >> "$GITHUB_PATH" ;;
+          esac
+
+      - name: MSVC environment (Windows)
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+
+      - name: ooRexxUnit
+        run: scripts/get-oorexxunit.sh
+
+      - name: Build as it is, and with the fix
+        run: |
+          before="$(scripts/get-oorexx.sh svn "${{ matrix.build }}" "$RUNNER_TEMP/before")"
+          after="$(OOREXX_OVERLAY="$PWD/probes/raise-gc/fix" scripts/get-oorexx.sh svn "${{ matrix.build }}" "$RUNNER_TEMP/after")"
+          echo "BEFORE=$before" >> "$GITHUB_ENV"
+          echo "AFTER=$after" >> "$GITHUB_ENV"
+
+      - name: The probes, as it is
+        run: |
+          export PATH="$BEFORE/bin:$PATH" LD_LIBRARY_PATH="$BEFORE/lib" DYLD_LIBRARY_PATH="$BEFORE/lib"
+          probes/raise-gc/run.sh before "$ROUNDS"
+
+      - name: The probes, with the fix
+        if: always()
+        run: |
+          export PATH="$AFTER/bin:$PATH" LD_LIBRARY_PATH="$AFTER/lib" DYLD_LIBRARY_PATH="$AFTER/lib"
+          probes/raise-gc/run.sh after "$ROUNDS"
+
+      - name: Summary
+        if: always()
+        run: |
+          { echo "### ${{ matrix.os }}, main/trunk r$OOREXX_REV_FORCE"
+            echo '```'
+            echo "as it is:"; cat summary-before.txt 2>/dev/null
+            echo "with the fix:"; cat summary-after.txt 2>/dev/null
+            echo '```'; } | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: raise-gc-${{ matrix.os }}
+          path: |
+            raise-gc-*.log
+            summary-*.txt
+          if-no-files-found: ignore
