@@ -260,7 +260,7 @@ return
       core~kind = "BOUND"
     end
     core~applyOptions
-  catch c = syntax 48.900
+  catch c = syntax 48.3
     errno = errorName(c)
     return -1
   end
@@ -290,7 +290,7 @@ return
       do
         core~ooSocket = oos:ServerSocket~new(0, "0.0.0.0", backlog)
         core~applyOptions
-      catch c = syntax 48.900
+      catch c = syntax 48.3
         errno = errorName(c)
         return -1
       end
@@ -319,7 +319,7 @@ return
   server~acceptTimeout = core~waitLimit
   do
     client = server~accept
-  catch c = syntax 48.900
+  catch c = syntax 48.3
     errno = errorName(c)
     return .nil
   end
@@ -371,7 +371,7 @@ return
     else core~ooSocket = connectFrom(address, local)
     core~kind = "CONNECTED"
     core~applyOptions
-  catch c = syntax 48.900
+  catch c = syntax 48.3
     errno = errorName(c)
     return -1
   end
@@ -396,7 +396,7 @@ return
       return -1
     end
     core~ooSocket~connect(address~address, address~port)
-  catch c = syntax 48.900
+  catch c = syntax 48.3
     errno = errorName(c)
     return -1
   end
@@ -432,7 +432,7 @@ return
       end
       do
         core~ooSocket~send(data)
-      catch c = syntax 48.900
+      catch c = syntax 48.3
         errno = errorName(c)
         return -1
       end
@@ -530,7 +530,7 @@ return
   udp~receiveTimeout = core~waitLimit
   do
     datagram = udp~receive
-  catch c = syntax 48.900
+  catch c = syntax 48.3
     errno = errorName(c)
     return .nil
   end
@@ -559,7 +559,7 @@ return
     do
       if core~abortsAtClose & stream~hasMethod("abort") then stream~abort    -- P2
       else stream~close
-    catch notready, syntax 48.900
+    catch notready, syntax 48.3
       nop                                      -- closed all the same
     end
   end
@@ -589,7 +589,7 @@ return
   end
   do
     value = core~current(name)
-  catch c = syntax 48.900
+  catch c = syntax 48.3
     errno = errorName(c)
     return .nil
   end
@@ -628,7 +628,7 @@ return
   core~options[name] = val
   do
     core~apply(name, val)
-  catch c = syntax 48.900
+  catch c = syntax 48.3
     errno = errorName(c)
     return .nil
   end
@@ -755,7 +755,7 @@ return
         if readable~items + writable~items > 0 then leave
         if left \== .nil then if left <= 0 then leave
       end
-    catch c = syntax 48.900
+    catch c = syntax 48.3
       errno = errorName(c)
       return -1
     end
@@ -1036,7 +1036,7 @@ return
   if oos:Socket~hasMethod("canonicalName") then do                     -- P10
     do
       name = oos:Socket~canonicalName(name)
-    catch syntax 48.900
+    catch syntax 48.3
       nop
     end
   end
@@ -1049,7 +1049,7 @@ return
   if oos:Socket~hasMethod("hostName") then do                          -- P10
     do
       name = oos:Socket~hostName(address)
-    catch syntax 48.900
+    catch syntax 48.3
       nop
     end
   end
@@ -1090,7 +1090,7 @@ return
     do a over oos:Socket~resolve(host)
       if isIPv4(a) then found~append(a)
     end
-  catch syntax 48.900
+  catch syntax 48.3
     nop                                        -- unknown host: none
   end
   return found
@@ -1118,7 +1118,7 @@ return
   use arg object, attribute, value
   if object~hasMethod(attribute"=") then object~send(attribute"=", value)
 
--- RxSock's name for the failure an ooSockets SYNTAX 48.900 reports
+-- RxSock's name for the failure an ooSockets SYNTAX 48.3 reports
 ::routine errorName
   use arg condition
   info = condition~additional                  -- message, name, number, system's text, layer
