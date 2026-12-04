@@ -53,7 +53,7 @@ from_svn() {
   cmake -S "$src" -B "$bld" -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$prefix" "${extra[@]}" > "$dest/cmake-r$rev.log" 2>&1 \
     || { tail -40 "$dest/cmake-r$rev.log" >&2; exit 1; }
   cmake --build "$bld" --config Release --parallel 4 > "$dest/build-r$rev.log" 2>&1 \
-    || { grep -i -m20 -B2 -A5 'error' "$dest/build-r$rev.log" >&2; tail -20 "$dest/build-r$rev.log" >&2; exit 1; }
+    || { grep -i -B2 -A5 'error' "$dest/build-r$rev.log" | head -100 >&2; tail -20 "$dest/build-r$rev.log" >&2; exit 1; }
   cmake --install "$bld" --config Release > "$dest/install-r$rev.log" 2>&1 \
     || { tail -40 "$dest/install-r$rev.log" >&2; exit 1; }
   case "$(uname -s)" in

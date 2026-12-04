@@ -5,24 +5,28 @@
 #   scripts/platform-tools.sh [svn]     svn: also what building ooRexx needs
 set -e
 svn="${1:-}"
+# The package manager's output only if it fails (it says why).
+log="${TMPDIR:-/tmp}/platform-tools.log"
+quiet() { "$@" > "$log" 2>&1 || { st=$?; tail -40 "$log" >&2; exit $st; }; }
 if command -v apt-get > /dev/null 2>&1; then
-  apt-get update -qq
-  DEBIAN_FRONTEND=noninteractive apt-get install -y -qq g++ cmake make bash curl unzip ca-certificates openssl \
-    ${svn:+subversion libncurses-dev} > /dev/null
+  DEBIAN_FRONTEND=noninteractive; export DEBIAN_FRONTEND
+  quiet apt-get update -qq
+  quiet apt-get install -y -qq g++ cmake make bash curl unzip ca-certificates openssl \
+    ${svn:+subversion libncurses-dev}
 elif command -v dnf > /dev/null 2>&1; then
-  dnf install -y -q gcc-c++ cmake make bash curl unzip ca-certificates openssl findutils diffutils \
-    ${svn:+subversion ncurses-devel} > /dev/null
+  quiet dnf install -y -q gcc-c++ cmake make bash curl unzip ca-certificates openssl findutils diffutils \
+    ${svn:+subversion ncurses-devel}
 elif command -v zypper > /dev/null 2>&1; then
-  zypper -q -n install gcc-c++ cmake make bash curl unzip ca-certificates openssl-3 libopenssl3 findutils gzip \
-    ${svn:+subversion ncurses-devel} > /dev/null
+  quiet zypper -n install gcc-c++ cmake make bash curl unzip ca-certificates openssl-3 libopenssl3 findutils gzip \
+    ${svn:+subversion ncurses-devel}
 elif command -v pacman > /dev/null 2>&1; then
-  pacman -Syu --noconfirm --needed gcc cmake make bash curl unzip ca-certificates openssl \
-    ${svn:+subversion ncurses} > /dev/null
+  quiet pacman -Syu --noconfirm --needed gcc cmake make bash curl unzip ca-certificates openssl \
+    ${svn:+subversion ncurses}
 elif [ "$(uname -s)" = FreeBSD ]; then
-  pkg install -y cmake bash curl unzip ca_root_nss ${svn:+subversion} > /dev/null
+  quiet pkg install -y cmake bash curl unzip ca_root_nss ${svn:+subversion}
 elif [ "$(uname -s)" = NetBSD ]; then
-  PATH="/usr/pkg/bin:/usr/pkg/sbin:$PATH" pkgin -y install cmake bash curl unzip mozilla-rootcerts-openssl \
-    ${svn:+subversion-base} > /dev/null
+  PATH="/usr/pkg/bin:/usr/pkg/sbin:$PATH" quiet pkgin -y install cmake bash curl unzip mozilla-rootcerts-openssl \
+    ${svn:+subversion-base}
 elif [ "$(uname -s)" = SunOS ]; then
   pkg install -q --accept gcc-13 cmake bash curl unzip ${svn:+subversion} > /dev/null \
     || pkg install -q --accept developer/gcc developer/build/cmake ${svn:+developer/versioning/subversion} > /dev/null || true

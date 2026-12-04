@@ -115,7 +115,7 @@ jobs:
           prepare: /usr/sbin/pkg_add cmake bash curl unzip subversion-base mozilla-rootcerts-openssl ncurses
           run: |
             PATH="/usr/pkg/bin:$PATH"; export PATH
-            OOREXX_CMAKE_FLAGS="-DCURSES_INCLUDE_PATH=/usr/pkg/include/ncurses -DCURSES_LIBRARY=/usr/pkg/lib/libncurses.so"
+            OOREXX_CMAKE_FLAGS="-DCURSES_INCLUDE_PATH=/usr/pkg/include/ncurses -DCURSES_LIBRARY=/usr/pkg/lib/libncurses.so -DCMAKE_CXX_FLAGS=-I/usr/pkg/include"
             export OOREXX_CMAKE_FLAGS
             bash scripts/platform-test.sh netbsd11.x86_64
 
