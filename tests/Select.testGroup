@@ -177,8 +177,10 @@ return testResult
     a~theirs~lineOut("for the reader")
     self~assertSame("FOR THE READER", a~theirs~lineIn)
     self~assertSame(0, msg~result)
-    -- and once that read is over, the socket is select's again
+    -- and once that read is over, the socket is select's again (b is
+    -- ready already: wait for a's line first, or select may answer b alone)
     a~theirs~lineOut("again")
+    self~assertTrue(a~mine~readable(5, "L"), "the line for a")
     ready = .Socket~select(.array~of(a~mine, b~mine), 5, "L")
     self~assertSame(2, ready~items)
   finally
