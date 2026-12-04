@@ -348,6 +348,12 @@ dtlsSocket_localAddress
 dtlsSocket_localPort
          ::= 'localPort'
 
+dtlsSocket_option
+         ::= 'option(' name ( ',' value )? ')'
+
+dtlsSocket_options
+         ::= 'options'
+
 dtlsSocket_protocol
          ::= 'protocol'
 
@@ -356,6 +362,9 @@ dtlsSocket_readable
 
 dtlsSocket_receive
          ::= 'receive'
+
+dtlsSocket_receiveBufferSize
+         ::= 'receiveBufferSize' ( '=' bytes )?
 
 dtlsSocket_receiveTimeout
          ::= 'receiveTimeout' ( '=' seconds )?
@@ -371,6 +380,9 @@ dtlsSocket_secure
 
 dtlsSocket_send
          ::= 'send(' data ')'
+
+dtlsSocket_sendBufferSize
+         ::= 'sendBufferSize' ( '=' bytes )?
 
 dtlsSocket_string
          ::= 'string'
@@ -397,8 +409,20 @@ dtlsServerSocket_localAddress
 dtlsServerSocket_localPort
          ::= 'localPort'
 
+dtlsServerSocket_option
+         ::= 'option(' name ( ',' value )? ')'
+
+dtlsServerSocket_options
+         ::= 'options'
+
 dtlsServerSocket_readable
          ::= 'readable' ( '(' timeout ')' )?
+
+dtlsServerSocket_receiveBufferSize
+         ::= 'receiveBufferSize' ( '=' bytes )?
+
+dtlsServerSocket_sendBufferSize
+         ::= 'sendBufferSize' ( '=' bytes )?
 
 dtlsServerSocket_string
          ::= 'string'

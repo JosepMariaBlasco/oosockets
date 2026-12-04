@@ -1459,6 +1459,7 @@ halted:
     the others .nil. As annotation and annotations: option is one, by its
     name; options is all. */
 ::method options unguarded
+  self~optionsHere("options")
   closed = self~nOption("SO_TYPE", 0, 0)[1] \== "OK"
   all = .StringTable~new
   do n over .Socket~options~allIndexes
@@ -1479,6 +1480,7 @@ halted:
     attribute is what the attribute is then; the others, 48.900. */
 ::method option unguarded
   use strict arg name, value = .nil
+  self~optionsHere("option")
   set = arg(2, "E")
   who = self~optionWho
   if \name~isA(.String) then
@@ -1508,6 +1510,11 @@ halted:
   end
 badValue:
   raise syntax 88.900 array(who"~option: the value of" name "must be a whole number; found" value)
+
+-- Whether this object has options of its own: an accepted DTLSSocket has
+-- not (it overrides this). how is "option" or "options".
+::method optionsHere private unguarded
+  return
 
 -- 48.900: the system refuses the option, or has none of that name
 -- ("MISSING": the same condition, so that a program has one to catch).
@@ -2285,7 +2292,7 @@ halted:
    (localhost, port 4433)", "TLS error: the peer closed the connection
    (localhost, port 4433)" once the server has closed it.          */
 
-::class DTLSSocket public inherit ReadGate
+::class DTLSSocket public inherit OptionsByName ReadGate
 
 ::method nConnect private external "LIBRARY oosockets dtls_connect"
 ::method nMore    private external "LIBRARY oosockets dtls_more"
@@ -2296,12 +2303,17 @@ halted:
 ::method nAddress private unguarded external "LIBRARY oosockets dtls_address"
 ::method nClose   private unguarded external "LIBRARY oosockets dtls_close"
 ::method nFree    private external "LIBRARY oosockets dtls_free"
+::method nOption     private unguarded external "LIBRARY oosockets dtls_option"
+::method nBufferSize private unguarded external "LIBRARY oosockets dtls_buffer_size"
+::method optionWho   private unguarded
+  return "DTLSSocket"
 
 ::method init
-  expose host port closed receiveTimeout
+  expose host port closed receiveTimeout accepted
   signal on halt name halted
-  closed = .false; receiveTimeout = .nil
+  closed = .false; receiveTimeout = .nil; accepted = .false
   if arg() == 1, arg(1)~isA(.Pointer) then do  -- from DTLSServerSocket~accept
+    accepted = .true
     self~nAdopt(arg(1))
     host = self~remoteAddress; port = self~remotePort
     return
@@ -2400,6 +2412,37 @@ halted:
   use strict arg value
   receiveTimeout = checkTimeout(value, "DTLSSocket~receiveTimeout=", "value")
 
+/** The size in bytes of the system's buffer for the datagrams that arrive
+    and are not received yet (SO_RCVBUF), and for what is sent (SO_SNDBUF):
+    as UDPSocket's. Only on a DTLSSocket made with new: an accepted one
+    shares its DTLSServerSocket's socket, and its sizes are set there (a
+    SYNTAX condition, 88.900, says so). 0 on a closed DTLSSocket. */
+::attribute receiveBufferSize get unguarded
+  self~optionsHere("receiveBufferSize")
+  r = self~nBufferSize("R", -1)
+  if r[1] == "OK" then return r[2]
+  return 0
+::attribute receiveBufferSize set unguarded
+  use strict arg value
+  self~optionsHere("receiveBufferSize=")
+  bytes = checkBufferSize(value, "DTLSSocket~receiveBufferSize=")
+  self~checkOpen
+  r = self~nBufferSize("R", bytes)
+  if r[1] \== "OK" then self~raiseError(r)
+
+::attribute sendBufferSize get unguarded
+  self~optionsHere("sendBufferSize")
+  r = self~nBufferSize("S", -1)
+  if r[1] == "OK" then return r[2]
+  return 0
+::attribute sendBufferSize set unguarded
+  use strict arg value
+  self~optionsHere("sendBufferSize=")
+  bytes = checkBufferSize(value, "DTLSSocket~sendBufferSize=")
+  self~checkOpen
+  r = self~nBufferSize("S", bytes)
+  if r[1] \== "OK" then self~raiseError(r)
+
 /** .true: a DTLSSocket is always secure. */
 ::method secure unguarded
   return .true
@@ -2467,6 +2510,44 @@ halted:
   where = "(" || host || ", port" port")"
   raise syntax 48.900 array("TLS error:" r[2] where, r[3], r[4], r[5], r[6])
 
+-- An accepted DTLSSocket has no options of its own (Rony's R10).
+::method optionsHere private unguarded
+  expose accepted
+  use arg how
+  if accepted then
+    raise syntax 88.900 array("DTLSSocket~"how": an accepted DTLSSocket shares the socket of its DTLSServerSocket; set the options there")
+
+-- option's names that are this class's attributes (OptionsByName).
+::method optionOfMine private unguarded
+  expose receiveTimeout
+  use arg name, set, value
+  select case name
+    when "SO_RCVTIMEO" then return optionMilliseconds("DTLSSocket", name, set, receiveTimeout, "receiveTimeout")
+    when "SO_SNDTIMEO" then return optionMilliseconds("DTLSSocket", name, set, .nil, "")
+    when "SO_REUSEADDR", "SO_REUSEPORT" then return optionReuse("DTLSSocket", name, set, 0)
+    when "SO_LINGER" then return optionNoLinger("DTLSSocket", set)
+    when "SO_RCVBUF" then if set then do
+      self~receiveBufferSize = value
+      return self~receiveBufferSize
+    end
+    when "SO_SNDBUF" then if set then do
+      self~sendBufferSize = value
+      return self~sendBufferSize
+    end
+    otherwise nop
+  end
+  return .nil
+
+::method optionAttribute private unguarded
+  use arg name
+  if name == "SO_RCVBUF" then return "receiveBufferSize"
+  if name == "SO_SNDBUF" then return "sendBufferSize"
+  return ""
+
+::method optionWhere private unguarded
+  expose host port
+  return "(" || host || ", port" port")"
+
 
 /*============================================================================*/
 /* DTLSServerSocket: a UDP port whose clients speak DTLS                      */
@@ -2489,13 +2570,17 @@ halted:
    d = c~receive
    c~send(d~data~upper)                     -- the answer, to that client */
 
-::class DTLSServerSocket public inherit ReadGate
+::class DTLSServerSocket public inherit OptionsByName ReadGate
 
 ::method nListen  private external "LIBRARY oosockets dtls_listen"
 ::method nAccept  private unguarded external "LIBRARY oosockets dtls_accept"
 ::method nAddress private unguarded external "LIBRARY oosockets dtls_address"
 ::method nClose   private unguarded external "LIBRARY oosockets dtls_close"
 ::method nFree    private external "LIBRARY oosockets dtls_free"
+::method nOption     private unguarded external "LIBRARY oosockets dtls_option"
+::method nBufferSize private unguarded external "LIBRARY oosockets dtls_buffer_size"
+::method optionWho   private unguarded
+  return "DTLSServerSocket"
 
 ::method init
   expose port closed acceptTimeout
@@ -2588,6 +2673,68 @@ halted:
   use strict arg value
   acceptTimeout = checkTimeout(value, "DTLSServerSocket~acceptTimeout=", "value")
 
+/** The size in bytes of the system's buffers of the server's socket, for
+    the datagrams that arrive and are not read yet (SO_RCVBUF), and for what
+    is sent (SO_SNDBUF). One socket serves every client: the sizes, as
+    option's settings, hold for all its connections. On a busy server the
+    receiving buffer is what decides how many datagrams can wait before the
+    system drops what comes. 0 on a closed server. */
+::attribute receiveBufferSize get unguarded
+  r = self~nBufferSize("R", -1)
+  if r[1] == "OK" then return r[2]
+  return 0
+::attribute receiveBufferSize set unguarded
+  use strict arg value
+  self~bufferSize("R", checkBufferSize(value, "DTLSServerSocket~receiveBufferSize="))
+
+::attribute sendBufferSize get unguarded
+  r = self~nBufferSize("S", -1)
+  if r[1] == "OK" then return r[2]
+  return 0
+::attribute sendBufferSize set unguarded
+  use strict arg value
+  self~bufferSize("S", checkBufferSize(value, "DTLSServerSocket~sendBufferSize="))
+
+::method bufferSize private unguarded
+  expose port closed
+  use arg which, bytes
+  if closed then
+    raise syntax 48.900 array("TLS error: the DTLS server socket is closed (port" port")", "EBADF", 0, "", "SOCKET")
+  r = self~nBufferSize(which, bytes)
+  if r[1] \== "OK" then
+    raise syntax 48.900 array("TLS error:" r[2] "(port" port")", r[3], r[4], r[5], r[6])
+
+-- option's names that are this class's attributes (OptionsByName).
+::method optionOfMine private unguarded
+  expose acceptTimeout
+  use arg name, set, value
+  select case name
+    when "SO_RCVTIMEO" then return optionMilliseconds("DTLSServerSocket", name, set, acceptTimeout, "acceptTimeout")
+    when "SO_SNDTIMEO" then return optionMilliseconds("DTLSServerSocket", name, set, .nil, "")
+    when "SO_REUSEADDR", "SO_REUSEPORT" then return optionReuse("DTLSServerSocket", name, set, 0)
+    when "SO_LINGER" then return optionNoLinger("DTLSServerSocket", set)
+    when "SO_RCVBUF" then if set then do
+      self~receiveBufferSize = value
+      return self~receiveBufferSize
+    end
+    when "SO_SNDBUF" then if set then do
+      self~sendBufferSize = value
+      return self~sendBufferSize
+    end
+    otherwise nop
+  end
+  return .nil
+
+::method optionAttribute private unguarded
+  use arg name
+  if name == "SO_RCVBUF" then return "receiveBufferSize"
+  if name == "SO_SNDBUF" then return "sendBufferSize"
+  return ""
+
+::method optionWhere private unguarded
+  expose port
+  return "(port" port")"
+
 ::method string unguarded
   expose port
   return "a DTLSServerSocket on port" port
@@ -2674,4 +2821,5 @@ halted:
 ::routine errorPrefix
   use arg o
   if o~isA(.TLSSocket) | o~isA(.TLSServerSocket) then return "TLS error:"
+  if o~isA(.DTLSSocket) | o~isA(.DTLSServerSocket) then return "TLS error:"
   return "Socket error:"

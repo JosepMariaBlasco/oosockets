@@ -1849,7 +1849,7 @@ for, whatever the system.</para>
 <thead>
 <row><entry>Option</entry>
 <entry>Socket, ServerSocket (TCP)</entry>
-<entry>UDPSocket, MulticastSocket</entry></row>
+<entry>UDPSocket, MulticastSocket, DTLSSocket, DTLSServerSocket</entry></row>
 </thead>
 <tbody>
 <row><entry><literal>TCP_NODELAY</literal>, <literal>TCP_KEEPIDLE</literal>,
@@ -4171,11 +4171,17 @@ port 5000</literal>.</para>
 <indexterm><primary>DTLSSocket class</primary>
 <secondary>new method</secondary></indexterm>
 <indexterm><primary>DTLSSocket class</primary>
+<secondary>option method</secondary></indexterm>
+<indexterm><primary>DTLSSocket class</primary>
+<secondary>options method</secondary></indexterm>
+<indexterm><primary>DTLSSocket class</primary>
 <secondary>protocol method</secondary></indexterm>
 <indexterm><primary>DTLSSocket class</primary>
 <secondary>readable method</secondary></indexterm>
 <indexterm><primary>DTLSSocket class</primary>
 <secondary>receive method</secondary></indexterm>
+<indexterm><primary>DTLSSocket class</primary>
+<secondary>receiveBufferSize attribute</secondary></indexterm>
 <indexterm><primary>DTLSSocket class</primary>
 <secondary>receiveTimeout attribute</secondary></indexterm>
 <indexterm><primary>DTLSSocket class</primary>
@@ -4186,6 +4192,8 @@ port 5000</literal>.</para>
 <secondary>secure method</secondary></indexterm>
 <indexterm><primary>DTLSSocket class</primary>
 <secondary>send method</secondary></indexterm>
+<indexterm><primary>DTLSSocket class</primary>
+<secondary>sendBufferSize attribute</secondary></indexterm>
 <indexterm><primary>DTLSSocket class</primary>
 <secondary>string method</secondary></indexterm>
 
@@ -4234,14 +4242,18 @@ s~close
    <member><xref linkend="mthDTLSSocketLocalAddress" xrefstyle="select:title"/></member>
    <member><xref linkend="mthDTLSSocketLocalPort" xrefstyle="select:title"/></member>
    <member><xref linkend="mthDTLSSocketNew" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthDTLSSocketOption" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthDTLSSocketOptions" xrefstyle="select:title"/></member>
    <member><xref linkend="mthDTLSSocketProtocol" xrefstyle="select:title"/></member>
    <member><xref linkend="mthDTLSSocketReadable" xrefstyle="select:title"/></member>
    <member><xref linkend="mthDTLSSocketReceive" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthDTLSSocketReceiveBufferSize" xrefstyle="select:title"/></member>
    <member><xref linkend="mthDTLSSocketReceiveTimeout" xrefstyle="select:title"/></member>
    <member><xref linkend="mthDTLSSocketRemoteAddress" xrefstyle="select:title"/></member>
    <member><xref linkend="mthDTLSSocketRemotePort" xrefstyle="select:title"/></member>
    <member><xref linkend="mthDTLSSocketSecure" xrefstyle="select:title"/></member>
    <member><xref linkend="mthDTLSSocketSend" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthDTLSSocketSendBufferSize" xrefstyle="select:title"/></member>
    <member><xref linkend="mthDTLSSocketString" xrefstyle="select:title"/></member>
   </simplelist>
  </entry></row>
@@ -4353,6 +4365,80 @@ expired (localhost, port 4433)</literal>).</para>
 </section>
 
 
+<!-- option method -->
+<section id="mthDTLSSocketOption"><title>&added53; option</title>
+<indexterm><primary>option method</primary>
+<secondary>of DTLSSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/dtlsSocket_option.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns the value of one of the system&apos;s socket options, by its
+name; with a <emphasis role="italic">value</emphasis>, sets the option
+first, and returns the value it has then.  The names, the values and the
+conditions raised are those of the
+<link linkend="mthUDPSocketOption">option</link> method of the
+<classname>UDPSocket</classname> class, except that a message begins with
+<literal>TLS error:</literal>.  <literal>SO_RCVTIMEO</literal> is the
+<methodname>receiveTimeout</methodname> attribute in milliseconds;
+<literal>SO_RCVBUF</literal> and <literal>SO_SNDBUF</literal> are the
+<methodname>receiveBufferSize</methodname> and
+<methodname>sendBufferSize</methodname> attributes.</para>
+
+<para>Only a <classname>DTLSSocket</classname> made with
+<link linkend="mthDTLSSocketNew">new</link> has options of its own.  One
+that a <classname>DTLSServerSocket</classname> accepted shares the
+server&apos;s socket with every other client of it, so its options are the
+server&apos;s, and are set there: on an accepted
+<classname>DTLSSocket</classname>, this raises a <literal>SYNTAX</literal>
+condition, <literal>88.900</literal> (<literal>DTLSSocket~option: an accepted
+DTLSSocket shares the socket of its DTLSServerSocket; set the options
+there</literal>).</para>
+
+<para><emphasis role="bold">Arguments:</emphasis></para>
+<variablelist>
+<varlistentry><term><emphasis role="italic">name</emphasis></term>
+ <listitem><para>The name of the option, in upper or lower
+ case.</para></listitem></varlistentry>
+<varlistentry><term><emphasis role="italic">value</emphasis></term>
+ <listitem><para>The value to set: <literal>1</literal> or
+ <literal>0</literal> for an option that is on or off, a whole number for
+ the others.</para></listitem></varlistentry>
+</variablelist>
+
+<para><emphasis role="bold">Returns:</emphasis> the value of the option,
+as the system says it is.</para>
+</section>
+
+
+<!-- options method -->
+<section id="mthDTLSSocketOptions"><title>&added53; options</title>
+<indexterm><primary>options method</primary>
+<secondary>of DTLSSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/dtlsSocket_options.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns a <classname>StringTable</classname> with every option and
+its value for this socket, or <literal>.nil</literal> where the system
+has no such option for it, as the
+<link linkend="mthSocketOptionsOfOne">options</link> method of the
+<classname>Socket</classname> class does.  As
+<link linkend="mthDTLSSocketOption">option</link>, only on a
+<classname>DTLSSocket</classname> made with
+<methodname>new</methodname>.</para>
+
+<para><emphasis role="bold">Returns:</emphasis> a
+<classname>StringTable</classname>.</para>
+</section>
+
+
 <!-- protocol method -->
 <section id="mthDTLSSocketProtocol"><title>&added53; protocol</title>
 <indexterm><primary>protocol method</primary>
@@ -4429,6 +4515,38 @@ condition (<literal>48.900</literal>, <literal>TLS error: handshake failed:
 <literal>.nil</literal> if <methodname>receiveTimeout</methodname>
 expired.  <literal>.nil</literal> means only that: every other outcome is a
 datagram or a <literal>SYNTAX</literal> condition.</para>
+</section>
+
+
+<!-- receiveBufferSize attribute -->
+<section id="mthDTLSSocketReceiveBufferSize"><title>&added53; receiveBufferSize (Attribute)</title>
+<indexterm><primary>receiveBufferSize attribute</primary>
+<secondary>of DTLSSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/dtlsSocket_receiveBufferSize.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<variablelist>
+  <varlistentry><term><emphasis role="bold">receiveBufferSize get:</emphasis></term>
+  <listitem><para>Returns the size in bytes of the system&apos;s buffer
+  for the datagrams that have arrived and were not received yet
+  (<literal>SO_RCVBUF</literal>), or <literal>0</literal> if the socket is
+  closed.</para></listitem></varlistentry>
+  <varlistentry><term><emphasis role="bold">receiveBufferSize set:</emphasis></term>
+  <listitem><para>Asks the system for a buffer of that many bytes, a
+  positive whole number.</para></listitem></varlistentry>
+</variablelist>
+
+<para>As the <link linkend="mthUDPSocketReceiveBufferSize">receiveBufferSize</link>
+attribute of the <classname>UDPSocket</classname> class.  On an accepted
+<classname>DTLSSocket</classname>, getting or setting it raises a
+<literal>SYNTAX</literal> condition, <literal>88.900</literal>: the
+buffer is the <classname>DTLSServerSocket</classname>&apos;s (see
+<link linkend="mthDTLSServerSocketReceiveBufferSize">receiveBufferSize</link>
+there).</para>
 </section>
 
 
@@ -4531,6 +4649,32 @@ condition (<literal>48.900</literal>, <literal>TLS error: handshake failed:
 </section>
 
 
+<!-- sendBufferSize attribute -->
+<section id="mthDTLSSocketSendBufferSize"><title>&added53; sendBufferSize (Attribute)</title>
+<indexterm><primary>sendBufferSize attribute</primary>
+<secondary>of DTLSSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/dtlsSocket_sendBufferSize.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<variablelist>
+  <varlistentry><term><emphasis role="bold">sendBufferSize get:</emphasis></term>
+  <listitem><para>Returns the size in bytes of the system&apos;s buffer
+  for what is sent (<literal>SO_SNDBUF</literal>), or <literal>0</literal>
+  if the socket is closed.</para></listitem></varlistentry>
+  <varlistentry><term><emphasis role="bold">sendBufferSize set:</emphasis></term>
+  <listitem><para>Asks the system for a buffer of that many bytes, a
+  positive whole number.</para></listitem></varlistentry>
+</variablelist>
+
+<para>As <link linkend="mthDTLSSocketReceiveBufferSize">receiveBufferSize</link>,
+also on an accepted <classname>DTLSSocket</classname>.</para>
+</section>
+
+
 <!-- string method -->
 <section id="mthDTLSSocketString"><title>&added53; string</title>
 <indexterm><primary>string method</primary>
@@ -4568,7 +4712,15 @@ condition (<literal>48.900</literal>, <literal>TLS error: handshake failed:
 <indexterm><primary>DTLSServerSocket class</primary>
 <secondary>new method</secondary></indexterm>
 <indexterm><primary>DTLSServerSocket class</primary>
+<secondary>option method</secondary></indexterm>
+<indexterm><primary>DTLSServerSocket class</primary>
+<secondary>options method</secondary></indexterm>
+<indexterm><primary>DTLSServerSocket class</primary>
 <secondary>readable method</secondary></indexterm>
+<indexterm><primary>DTLSServerSocket class</primary>
+<secondary>receiveBufferSize attribute</secondary></indexterm>
+<indexterm><primary>DTLSServerSocket class</primary>
+<secondary>sendBufferSize attribute</secondary></indexterm>
 <indexterm><primary>DTLSServerSocket class</primary>
 <secondary>string method</secondary></indexterm>
 
@@ -4624,7 +4776,11 @@ end
    <member><xref linkend="mthDTLSServerSocketLocalAddress" xrefstyle="select:title"/></member>
    <member><xref linkend="mthDTLSServerSocketLocalPort" xrefstyle="select:title"/></member>
    <member><xref linkend="mthDTLSServerSocketNew" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthDTLSServerSocketOption" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthDTLSServerSocketOptions" xrefstyle="select:title"/></member>
    <member><xref linkend="mthDTLSServerSocketReadable" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthDTLSServerSocketReceiveBufferSize" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthDTLSServerSocketSendBufferSize" xrefstyle="select:title"/></member>
    <member><xref linkend="mthDTLSServerSocketString" xrefstyle="select:title"/></member>
   </simplelist>
  </entry></row>
@@ -4759,6 +4915,72 @@ if it was made with port 0.</para>
 </section>
 
 
+<!-- option method -->
+<section id="mthDTLSServerSocketOption"><title>&added53; option</title>
+<indexterm><primary>option method</primary>
+<secondary>of DTLSServerSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/dtlsServerSocket_option.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns the value of one of the system&apos;s socket options, by its
+name; with a <emphasis role="italic">value</emphasis>, sets the option
+first, and returns the value it has then.  The names, the values and the
+conditions raised are those of the
+<link linkend="mthUDPSocketOption">option</link> method of the
+<classname>UDPSocket</classname> class, except that a message begins with
+<literal>TLS error:</literal>.  <literal>SO_RCVTIMEO</literal> is the
+<methodname>acceptTimeout</methodname> attribute in milliseconds;
+<literal>SO_RCVBUF</literal> and <literal>SO_SNDBUF</literal> are the
+<methodname>receiveBufferSize</methodname> and
+<methodname>sendBufferSize</methodname> attributes.</para>
+
+<para>The server has one socket for all its clients: what is set here
+holds for every connection it has accepted and will accept, and the
+<classname>DTLSSocket</classname>s it accepts have no options of their
+own.</para>
+
+<para><emphasis role="bold">Arguments:</emphasis></para>
+<variablelist>
+<varlistentry><term><emphasis role="italic">name</emphasis></term>
+ <listitem><para>The name of the option, in upper or lower
+ case.</para></listitem></varlistentry>
+<varlistentry><term><emphasis role="italic">value</emphasis></term>
+ <listitem><para>The value to set: <literal>1</literal> or
+ <literal>0</literal> for an option that is on or off, a whole number for
+ the others.</para></listitem></varlistentry>
+</variablelist>
+
+<para><emphasis role="bold">Returns:</emphasis> the value of the option,
+as the system says it is.</para>
+</section>
+
+
+<!-- options method -->
+<section id="mthDTLSServerSocketOptions"><title>&added53; options</title>
+<indexterm><primary>options method</primary>
+<secondary>of DTLSServerSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/dtlsServerSocket_options.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns a <classname>StringTable</classname> with every option and
+its value for the server&apos;s socket, or <literal>.nil</literal> where
+the system has no such option for it, as the
+<link linkend="mthSocketOptionsOfOne">options</link> method of the
+<classname>Socket</classname> class does.</para>
+
+<para><emphasis role="bold">Returns:</emphasis> a
+<classname>StringTable</classname>.</para>
+</section>
+
+
 <!-- readable method -->
 <section id="mthDTLSServerSocketReadable"><title>&added53; readable</title>
 <indexterm><primary>readable method</primary>
@@ -4788,6 +5010,63 @@ socket.</para>
 <para><emphasis role="bold">Returns:</emphasis> <literal>.true</literal>
 if the socket is ready, <literal>.false</literal> if
 <emphasis role="italic">timeout</emphasis> expired first.</para>
+</section>
+
+
+<!-- receiveBufferSize attribute -->
+<section id="mthDTLSServerSocketReceiveBufferSize"><title>&added53; receiveBufferSize (Attribute)</title>
+<indexterm><primary>receiveBufferSize attribute</primary>
+<secondary>of DTLSServerSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/dtlsServerSocket_receiveBufferSize.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<variablelist>
+  <varlistentry><term><emphasis role="bold">receiveBufferSize get:</emphasis></term>
+  <listitem><para>Returns the size in bytes of the system&apos;s buffer
+  for the datagrams that have arrived at the server&apos;s socket and were
+  not read yet (<literal>SO_RCVBUF</literal>), or <literal>0</literal> if
+  the server is closed.</para></listitem></varlistentry>
+  <varlistentry><term><emphasis role="bold">receiveBufferSize set:</emphasis></term>
+  <listitem><para>Asks the system for a buffer of that many bytes, a
+  positive whole number.</para></listitem></varlistentry>
+</variablelist>
+
+<para>One socket receives the datagrams of every client, those of the
+handshakes too: when its buffer is full, the system drops what arrives,
+whoever it is from.  A busy server can ask for a bigger buffer.  What is
+read back is the system&apos;s answer, as for the
+<link linkend="mthUDPSocketReceiveBufferSize">receiveBufferSize</link>
+attribute of the <classname>UDPSocket</classname> class.</para>
+</section>
+
+
+<!-- sendBufferSize attribute -->
+<section id="mthDTLSServerSocketSendBufferSize"><title>&added53; sendBufferSize (Attribute)</title>
+<indexterm><primary>sendBufferSize attribute</primary>
+<secondary>of DTLSServerSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/dtlsServerSocket_sendBufferSize.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<variablelist>
+  <varlistentry><term><emphasis role="bold">sendBufferSize get:</emphasis></term>
+  <listitem><para>Returns the size in bytes of the system&apos;s buffer
+  for what the server&apos;s socket sends (<literal>SO_SNDBUF</literal>),
+  to every client, or <literal>0</literal> if the server is
+  closed.</para></listitem></varlistentry>
+  <varlistentry><term><emphasis role="bold">sendBufferSize set:</emphasis></term>
+  <listitem><para>Asks the system for a buffer of that many bytes, a
+  positive whole number.</para></listitem></varlistentry>
+</variablelist>
+
+<para>As <link linkend="mthDTLSServerSocketReceiveBufferSize">receiveBufferSize</link>.</para>
 </section>
 
 

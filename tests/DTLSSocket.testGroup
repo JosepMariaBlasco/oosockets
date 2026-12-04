@@ -412,6 +412,188 @@ return testResult
   -- OpenSSL 3 has no DTLS 1.3 yet
   self~assertTrue(c~additional[1]~startsWith("TLS error: DTLS 1.3 is not supported"), c~additional[1])
 
+/* ---- options (Rony's R10) ------------------------------------------------- */
+
+-- A DTLSSocket made with new owns its socket: option and the buffer sizes
+-- work as on a UDPSocket; its errors say "TLS error:".
+::method test_options_of_a_client
+  srv = newServer()
+  s = .nil
+  do
+    msg = .Server~new~start("echoAll", srv)
+    s = .DTLSSocket~new("localhost", srv~localPort, trustCA(), 10)
+    self~assertSame("DGRAM", s~option("SO_TYPE"))
+    self~assertSame(0, s~option("SO_RCVTIMEO"))
+    s~receiveTimeout = 10
+    self~assertSame(10000, s~option("SO_RCVTIMEO"))
+    self~assertSame(0, s~option("SO_REUSEADDR"))
+    self~assertSame("0 0", s~option("SO_LINGER"))
+    got = s~option("SO_RCVBUF", 100000)
+    self~assertTrue(got >= 100000 & got <= 200000, "SO_RCVBUF:" got)
+    self~assertSame(got, s~receiveBufferSize)
+    s~sendBufferSize = 60000
+    self~assertTrue(s~sendBufferSize >= 60000, "SO_SNDBUF:" s~sendBufferSize)
+    self~assertSame(s~sendBufferSize, s~option("SO_SNDBUF"))
+    all = s~options
+    names = oo:Socket~options~allIndexes~sortWith(.CaselessComparator~new)
+    self~assertSame(names~makeString("L", " "), all~allIndexes~sortWith(.CaselessComparator~new)~makeString("L", " "))
+    self~assertSame("DGRAM", all["SO_TYPE"])
+    self~assertSame(s~receiveBufferSize, all["SO_RCVBUF"])
+    self~assertSame(10000, all["SO_RCVTIMEO"])
+    c = .nil
+    do
+      s~option("SO_LINGER", "1 5")
+    catch c = syntax
+    end
+    if c == .nil then self~fail("SO_LINGER was set on a DTLSSocket")
+    self~assertSame(88.900, c~code)
+    self~assertTrue(c~additional[1]~startsWith("DTLSSocket~option:"), c~additional[1])
+    c = .nil
+    do
+      s~option("SO_DEBUG", 1)
+    catch c = syntax
+    end
+    if c \== .nil then do                   -- Linux: only root may
+      self~assertSame(48.900, c~code)
+      self~assertTrue(c~additional[1]~startsWith("TLS error: SO_DEBUG:"), c~additional[1])
+      self~assertTrue(c~additional[1]~endsWith("(localhost, port" srv~localPort")"), c~additional[1])
+    end
+    s~send("still there")                    -- the options changed nothing else
+    self~assertSame("STILL THERE", s~receive~data)
+    s~send("bye")
+    self~assertSame("BYE", s~receive~data)
+    self~assertSame(2, msg~result)
+  finally
+    if s \== .nil then s~close
+    srv~close
+  end
+
+-- A DTLSServerSocket's settings are those of its one socket, which serves
+-- every client.
+::method test_options_of_a_server
+  srv = newServer()
+  do
+    self~assertSame("DGRAM", srv~option("SO_TYPE"))
+    self~assertSame(0, srv~option("SO_RCVTIMEO"))
+    srv~acceptTimeout = 2.5
+    self~assertSame(2500, srv~option("SO_RCVTIMEO"))
+    self~assertSame(0, srv~option("SO_REUSEADDR"))
+    self~assertSame(0, srv~option("SO_REUSEPORT"))
+    srv~receiveBufferSize = 262144
+    self~assertTrue(srv~receiveBufferSize >= 262144 | srv~receiveBufferSize > 100000, "SO_RCVBUF:" srv~receiveBufferSize)
+    self~assertSame(srv~receiveBufferSize, srv~option("SO_RCVBUF"))
+    got = srv~option("SO_SNDBUF", 70000)
+    self~assertSame(got, srv~sendBufferSize)
+    self~assertSame(srv~receiveBufferSize, srv~options["SO_RCVBUF"])
+    do bad over .array~of(0, -1, "big", 2147483648)
+      c = .nil
+      do
+        srv~receiveBufferSize = bad
+      catch c = syntax
+      end
+      if c == .nil then self~fail("receiveBufferSize =" bad "raised nothing")
+      self~assertSame(88.900, c~code, bad)
+      self~assertTrue(c~additional[1]~startsWith("DTLSServerSocket~receiveBufferSize="), c~additional[1])
+    end
+    c = .nil
+    do
+      srv~option("SO_RCVTIMEO", 100)
+    catch c = syntax
+    end
+    if c == .nil then self~fail("SO_RCVTIMEO was set on a DTLSServerSocket")
+    self~assertSame("DTLSServerSocket~option: SO_RCVTIMEO cannot be set; the acceptTimeout attribute is the way", c~additional[1])
+    -- and it still serves
+    msg = .Client~new~start("echoOnce", srv~localPort, "after the options")
+    srv~acceptTimeout = 10
+    cl = srv~accept
+    do
+      cl~receiveTimeout = 10
+      d = cl~receive
+      cl~send(d~data~upper)
+      self~assertSame("AFTER THE OPTIONS DTLSv1.2", msg~result)
+    finally
+      cl~close
+    end
+  finally
+    srv~close
+  end
+
+-- An accepted DTLSSocket shares its server's socket: 88.900, pointing there.
+::method test_an_accepted_socket_has_no_options
+  srv = newServer()
+  cl = .nil
+  do
+    msg = .Client~new~start("echoOnce", srv~localPort, "hello")
+    srv~acceptTimeout = 10
+    cl = srv~accept
+    tries = .array~of(.array~of("option", .array~of("SO_TYPE")),           -
+                      .array~of("option", .array~of("SO_RCVBUF", 100000)),  -
+                      .array~of("options", .array~new),                     -
+                      .array~of("receiveBufferSize", .array~new),           -
+                      .array~of("receiveBufferSize=", .array~of(100000)),   -
+                      .array~of("sendBufferSize", .array~new),              -
+                      .array~of("sendBufferSize=", .array~of(100000)))
+    do t over tries
+      c = .nil
+      do
+        cl~sendWith(t[1], t[2])
+      catch c = syntax
+      end
+      if c == .nil then self~fail("an accepted DTLSSocket's" t[1] "raised nothing")
+      self~assertSame(88.900, c~code, t[1])
+      self~assertSame("DTLSSocket~"t[1]": an accepted DTLSSocket shares the socket of its DTLSServerSocket; set the options there", c~additional[1])
+    end
+    cl~receiveTimeout = 10
+    d = cl~receive
+    cl~send(d~data~upper)
+    self~assertSame("HELLO DTLSv1.2", msg~result)
+  finally
+    if cl \== .nil then cl~close
+    srv~close
+  end
+
+-- Closed: reading raises nothing (the sizes are 0, option by the
+-- attribute's name answers as the attribute); setting is 48.900.
+::method test_options_of_closed_dtls_sockets
+  srv = newServer()
+  s = .nil
+  do
+    msg = .Server~new~start("acceptAndWait", srv)
+    s = .DTLSSocket~new("localhost", srv~localPort, trustCA(), 10)
+    s~send("done")
+    self~assertSame("done", msg~result)
+    port = srv~localPort
+    s~close; srv~close
+    do o over .array~of(s, srv)
+      self~assertSame(0, o~receiveBufferSize, o~string)
+      self~assertSame(0, o~sendBufferSize, o~string)
+      self~assertSame(0, o~option("SO_RCVBUF"), o~string)
+      self~assertSame(.nil, o~options["SO_TYPE"], o~string)
+      do name over .array~of("receiveBufferSize=", "sendBufferSize=")
+        c = .nil
+        do
+          o~sendWith(name, .array~of(40000))
+        catch c = syntax
+        end
+        if c == .nil then self~fail(o~string name "on a closed socket raised nothing")
+        self~assertSame(48.900, c~code, o~string name)
+        self~assertTrue(c~additional[1]~startsWith("TLS error: the DTLS"), c~additional[1])
+        self~assertTrue(c~additional[1]~pos("is closed (") > 0, c~additional[1])
+      end
+      c = .nil
+      do
+        o~option("SO_TYPE")
+      catch c = syntax
+      end
+      if c == .nil then self~fail(o~string "option SO_TYPE on a closed socket raised nothing")
+      self~assertSame(48.900, c~code)
+      self~assertTrue(c~additional[1]~startsWith("TLS error: SO_TYPE:"), c~additional[1])
+    end
+  finally
+    if s \== .nil then s~close
+    srv~close
+  end
+
 /* ---- arguments ------------------------------------------------------------- */
 
 ::method test_the_server_needs_a_certificate
