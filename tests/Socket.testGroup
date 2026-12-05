@@ -556,6 +556,153 @@ noLine:
     peer~close
   end
 
+/* ---- the connection's own end: localAddress, localPort (P7) ------------ */
+
+-- A local port given is the one the server sees.
+::method test_a_local_port_is_used
+  srv = oo:ServerSocket~new(0, "127.0.0.1")
+  s = .nil; a = .nil
+  do
+    port = freePort()
+    s = oo:Socket~new("127.0.0.1", srv~localPort, 10, "", port)
+    a = srv~accept
+    self~assertSame(port, s~localPort)
+    self~assertSame(port, a~remotePort)
+  finally
+    if s \== .nil then s~close
+    if a \== .nil then a~close
+    srv~close
+  end
+
+-- A local address given: only the host's addresses of its family are tried
+-- (localhost may be ::1 first).
+::method test_a_local_address_is_used
+  srv = oo:ServerSocket~new(0, "127.0.0.1")
+  s = .nil; a = .nil
+  do
+    s = oo:Socket~new("localhost", srv~localPort, 10, "127.0.0.1")
+    a = srv~accept
+    self~assertSame("127.0.0.1", s~localAddress)
+    self~assertSame("127.0.0.1", s~remoteAddress)
+    self~assertSame(s~localPort, a~remotePort)
+  finally
+    if s \== .nil then s~close
+    if a \== .nil then a~close
+    srv~close
+  end
+
+-- .nil, as for the connectTimeout, is the system's choice.
+::method test_nil_local_address_and_port
+  srv = oo:ServerSocket~new(0, "127.0.0.1")
+  s = .nil; a = .nil
+  do
+    s = oo:Socket~new("127.0.0.1", srv~localPort, .nil, .nil, .nil)
+    a = srv~accept
+    self~assertTrue(s~localPort > 0)
+  finally
+    if s \== .nil then s~close
+    if a \== .nil then a~close
+    srv~close
+  end
+
+-- A local port a server listens on: 48.3, EADDRINUSE.
+::method test_a_busy_local_port
+  srv = oo:ServerSocket~new(0, "127.0.0.1")
+  busy = oo:ServerSocket~new(0, "127.0.0.1")
+  c = .nil
+  do
+    do
+      x = oo:Socket~new("127.0.0.1", srv~localPort, 10, "127.0.0.1", busy~localPort)
+      x~close
+    catch c = syntax
+    end
+    if c == .nil then self~fail("connected from a port a server listens on")
+    self~assertSame(48.3, c~code)
+    self~assertSame("EADDRINUSE", c~additional[2])
+    self~assertSame("SOCKET", c~additional[5])
+  finally
+    busy~close
+    srv~close
+  end
+
+-- With a local port, one address at a time: an address that does not
+-- answer is given up for the next after its quarter of a second, which then
+-- gets the port.
+::method test_a_local_port_with_an_address_that_does_not_answer
+  srv = oo:ServerSocket~new(0, "127.0.0.1")
+  s = .nil; a = .nil
+  do
+    port = freePort()
+    started = time("E")
+    s = oo:Socket~new(.array~of("192.0.2.1", "127.0.0.1"), srv~localPort, 10, "", port)
+    took = time("E") - started
+    a = srv~accept
+    self~assertSame("127.0.0.1", s~remoteAddress)
+    self~assertSame(port, s~localPort)
+    self~assertSame(port, a~remotePort)
+    self~assertTrue(took < 3, "connected after" took "s")
+  finally
+    if s \== .nil then s~close
+    if a \== .nil then a~close
+    srv~close
+  end
+
+-- A local address of the other family than the host's: nothing to try.
+::method test_a_local_address_of_another_family
+  srv = oo:ServerSocket~new(0, "127.0.0.1")
+  c = .nil
+  do
+    do
+      x = oo:Socket~new("127.0.0.1", srv~localPort, 10, "::1")
+      x~close
+    catch c = syntax
+    end
+    if c == .nil then self~fail("connected to 127.0.0.1 from ::1")
+    self~assertSame(48.3, c~code)
+    self~assertSame("EAFNOSUPPORT", c~additional[2])
+  finally
+    srv~close
+  end
+
+-- A local address that cannot be looked up says so, not that the host is
+-- unknown.
+::method test_a_local_address_that_cannot_be_looked_up
+  srv = oo:ServerSocket~new(0, "127.0.0.1")
+  c = .nil
+  do
+    do
+      x = oo:Socket~new("127.0.0.1", srv~localPort, 10, "no-such-host.invalid")
+      x~close
+    catch c = syntax
+    end
+    if c == .nil then self~fail("connected from no-such-host.invalid")
+    self~assertSame(48.3, c~code)
+    self~assertTrue(c~additional[1]~startsWith("local address no-such-host.invalid: "), c~additional[1])
+    self~assertTrue(c~additional[1]~endsWith("(127.0.0.1, port" srv~localPort")"), c~additional[1])
+  finally
+    srv~close
+  end
+
+::method test_local_port_argument
+  c = .nil
+  do
+    x = oo:Socket~new("127.0.0.1", 9, 1, "", "x")
+  catch c = syntax
+  end
+  self~assertSame(88.903, c~code)
+  c = .nil
+  do
+    x = oo:Socket~new("127.0.0.1", 9, 1, "", 65536)
+  catch c = syntax
+  end
+  self~assertSame(88.907, c~code)
+  c = .nil
+  do
+    x = oo:Socket~new("127.0.0.1", 9, 1, "", -1)
+  catch c = syntax
+  end
+  self~assertSame(88.907, c~code)
+
 /* ---- several addresses (RFC 8305) --------------------------------------- */
 
 /* How a host's addresses are tried cannot be tested with names: the tests

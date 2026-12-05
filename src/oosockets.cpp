@@ -223,6 +223,12 @@ struct Sock : PeerCheck
     std::vector<sock_t> trying;  // the attempts under way (see connectStep)
     std::chrono::steady_clock::time_point nextStart;  // when the next address may be tried
     int connectErr = 0;
+    // The client's local address and port (P7): localFamily 0 when no
+    // address was given (each attempt binds its own family's "any" address,
+    // and only if localPort is not 0).
+    struct sockaddr_storage local;
+    int localFamily = 0;
+    int localPort = 0;
     Sock(sock_t f) : fd(f) { }
 };
 
@@ -4093,6 +4099,57 @@ static int refusedError()
 #endif
 }
 
+static int familyError()
+{
+#ifdef _WIN32
+    return WSAEAFNOSUPPORT;
+#else
+    return EAFNOSUPPORT;
+#endif
+}
+
+// P7: binds an attempt's socket to the client's local address and port, if
+// any was given. 0, or the system's error.
+static int bindLocal(Sock *s, sock_t fd, int family)
+{
+    if (s->localFamily == 0 && s->localPort == 0)
+    {
+        return 0;
+    }
+    struct sockaddr_storage ss;
+    socklen_type len;
+    if (s->localFamily != 0)
+    {
+        ss = s->local;
+    }
+    else
+    {
+        memset(&ss, 0, sizeof(ss));                    // "any" of the family
+        ss.ss_family = (unsigned short)family;
+    }
+    if (family == AF_INET)
+    {
+        ((struct sockaddr_in *)&ss)->sin_port = htons((unsigned short)s->localPort);
+        len = sizeof(struct sockaddr_in);
+    }
+    else
+    {
+        ((struct sockaddr_in6 *)&ss)->sin6_port = htons((unsigned short)s->localPort);
+        len = sizeof(struct sockaddr_in6);
+    }
+#ifndef _WIN32
+    // A port given: one still in TIME_WAIT from an earlier connection may be
+    // used again (Rony's P7). Not on Windows, where SO_REUSEADDR would let
+    // the socket take a port another socket is bound to.
+    if (s->localPort != 0)
+    {
+        int one = 1;
+        setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, (const char *)&one, sizeof(one));
+    }
+#endif
+    return bind(fd, (const struct sockaddr *)&ss, len) == 0 ? 0 : lastError();
+}
+
 // How far a failed attempt got: a host answered (3), no answer in time
 // (2), no way to the host or its network (1), the rest (0).
 static int connectRank(int e)
@@ -4158,8 +4215,21 @@ static RexxArrayObject connectStep(RexxMethodContext *context, Sock *s, double t
         // last attempt has had its ATTEMPT_DELAY_MS.
         while (s->nextAddr < s->addrs.size() && (s->trying.empty() || Clock::now() >= s->nextStart))
         {
+            // With a local port given (P7), one attempt at a time, since two
+            // cannot both have the port: when its time is up, the attempt
+            // under way is given up for the next address (the last one has
+            // all the time left).
+            if (s->localPort != 0 && !s->trying.empty())
+            {
+                endAttempts(s);
+            }
             size_t i = s->nextAddr++;
             const struct sockaddr *sa = (const struct sockaddr *)&s->addrs[i];
+            if (s->localFamily != 0 && sa->sa_family != s->localFamily)
+            {
+                connectFailed(s, familyError());       // the local address cannot reach it
+                continue;
+            }
             sock_t fd = socket(sa->sa_family, SOCK_STREAM, IPPROTO_TCP);
             if (fd == BAD_SOCKET)
             {
@@ -4167,6 +4237,13 @@ static RexxArrayObject connectStep(RexxMethodContext *context, Sock *s, double t
                 continue;
             }
             prepareSocket(fd);
+            int be = bindLocal(s, fd, sa->sa_family);
+            if (be != 0)
+            {
+                connectFailed(s, be);
+                closesock(fd);
+                continue;
+            }
             setBlocking(fd, false);
             if (connect(fd, sa, s->addrLens[i]) == 0)
             {
@@ -4347,13 +4424,43 @@ static int addAddresses(Sock *s, const char *host, const char *port)
     return 0;
 }
 
-// nConnect(host, port, timeout, list): timeout < 0 means none (the
-// system's). The Sock is made at once, without a socket; see connectStep.
-// list 1 (the tests only: oosockets.cls, Socket's init): host is several
-// hosts separated by blanks, whose addresses are tried in the order given.
-RexxMethod4(RexxArrayObject, socket_connect, CSTRING, host, CSTRING, port, double, timeout, int, list)
+// nConnect(host, port, timeout, list, localAddress, localPort): timeout < 0
+// means none (the system's). The Sock is made at once, without a socket;
+// see connectStep. list 1 (a collection given as the host: oosockets.cls,
+// Socket's init): host is several hosts separated by blanks, whose
+// addresses are tried in the order given. localAddress "" and localPort 0:
+// the system's choice (P7); a localAddress that is a name: its first
+// address, as a ServerSocket's.
+RexxMethod6(RexxArrayObject, socket_connect, CSTRING, host, CSTRING, port, double, timeout, int, list,
+            CSTRING, localAddress, int, localPort)
 {
     Sock *s = new Sock(BAD_SOCKET);
+    s->localPort = localPort;
+    if (*localAddress != '\0')
+    {
+        struct addrinfo hints;
+        memset(&hints, 0, sizeof(hints));
+        hints.ai_family = AF_UNSPEC;
+        hints.ai_socktype = SOCK_STREAM;
+        hints.ai_protocol = IPPROTO_TCP;
+        hints.ai_flags = AI_PASSIVE;
+        struct addrinfo *la = nullptr;
+        int lrc = getaddrinfo(localAddress, nullptr, &hints, &la);
+        if (lrc != 0)
+        {
+            // "local address <it>: unknown host", not the host's error
+            delete s;
+            RexxArrayObject r = gaiErrorResult(context, lrc);
+            std::string text = std::string("local address ") + localAddress + ": " +
+                context->ObjectToStringValue(context->ArrayAt(r, 2));
+            context->ArrayPut(r, context->String(text.c_str(), text.size()), 2);
+            return r;
+        }
+        memset(&s->local, 0, sizeof(s->local));
+        memcpy(&s->local, la->ai_addr, la->ai_addrlen);
+        s->localFamily = la->ai_family;
+        freeaddrinfo(la);
+    }
     int rc = 0;
     if (list)
     {
