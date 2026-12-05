@@ -208,6 +208,12 @@ return testResult
     a~receiveTimeout = 5
     port = a~localPort
     a~connect("127.0.0.1", u~localPort)
+    parse source os .
+    if os~upper~pos("FREEBSD") > 0 then do      -- no disconnect there (UDPSocket.testGroup)
+      self~expectSyntax(48.3)
+      a~disconnect
+      return
+    end
     a~disconnect
     self~assertFalse(a~connected)
     self~assertSame(port, a~localPort)
