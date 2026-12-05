@@ -209,6 +209,17 @@ return testResult
     a~joinGroup(g, i)
     s = .MulticastSocket~new
     s~networkInterface = i
+    -- First that it comes back with loopback on: on the system's choice of
+    -- interface, a firewall may stop it (ooRexx's Jenkins, CentOS 10 and
+    -- Ubuntu 24.04).
+    a~receiveTimeout = 2
+    s~send("seen", g, a~localPort)
+    d = a~receive
+    if d == .nil then do
+      say "  (multicast does not come back on this interface here: test_loopback_off checked nothing)"
+      return
+    end
+    self~assertSame("seen", d~data)
     -- the sender's side (Linux, macOS) and the receiver's (Windows)
     s~loopback = .false; a~loopback = .false
     self~assertFalse(s~loopback)
@@ -217,8 +228,8 @@ return testResult
     self~assertSame(.nil, a~receive)
     s~loopback = .true; a~loopback = .true
     a~receiveTimeout = 5
-    s~send("seen", g, a~localPort)
-    self~assertSame("seen", a~receive~data)
+    s~send("seen again", g, a~localPort)
+    self~assertSame("seen again", a~receive~data)
   finally
     a~close
     if s \== .nil then s~close
@@ -426,16 +437,11 @@ return testResult
   i = "NONE"
   parse source os .
   if os~upper~pos("DARWIN") = 0 & os~upper~pos("MAC") = 0 then do
-    m = .nil
-    do
-      m = .MulticastSocket~new
-      m~joinGroup("ff12::4297")
-      i = ""
-    catch syntax
-      nop
-    finally
-      if m \== .nil then m~close
-    end
+    -- The system's choice, if what is sent there comes back: a join that
+    -- works is not enough (ooRexx's Jenkins, CentOS 10 and Ubuntu 24.04:
+    -- the join works and nothing comes back, likely a firewall that trusts
+    -- only the loopback interface).
+    if comesBack6("") then i = ""
     if i == "NONE" then
       if lo() \== "" then
         if comesBack6(lo()) then i = lo()
