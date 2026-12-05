@@ -3634,8 +3634,18 @@ has been called, <literal>.false</literal> before, and after
 <para>Undoes <link linkend="mthUDPSocketConnect">connect</link>.  From
 then on, <methodname>send</methodname> takes a host and a port again, and
 <methodname>receive</methodname> returns the datagrams of any sender.  The
-socket keeps its own address and port.  If the socket is not connected,
-or is closed, nothing is done.</para>
+socket keeps its own port.  It keeps its address too, except on macOS and
+the BSDs, where a socket made with an address is on every address again
+after <methodname>disconnect</methodname>.  If the socket is not
+connected, or is closed, nothing is done.</para>
+
+<para>FreeBSD has no <methodname>disconnect</methodname>: a UDP socket
+disconnected there could still send, but would never receive anything
+again.  So on FreeBSD <methodname>disconnect</methodname> raises a
+<literal>SYNTAX</literal> condition (<literal>48.3</literal>,
+<literal>Socket error: disconnect is not supported on this system
+(192.0.2.10, port 5000).</literal>), and the socket stays connected; a
+program that needs it makes another <classname>UDPSocket</classname>.</para>
 
 <para><emphasis role="bold">Example:</emphasis></para>
 <programlisting language="rexx">

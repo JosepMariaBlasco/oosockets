@@ -6443,6 +6443,16 @@ RexxMethod1(RexxArrayObject, udp_disconnect, CSELF, cself)
     {
         return closedResult(context);
     }
+#ifdef __FreeBSD__
+    // FreeBSD 14 takes a disconnected UDP socket out of its lookup table
+    // and does not put it back: it sends, and receives nothing ever again,
+    // whichever way it is disconnected; nor can it be bound again, since it
+    // keeps its port (measured, platforms.yml, FreeBSD 14.3). The socket
+    // stays connected, and this system has no disconnect.
+    (void)disconnectSocket;
+    return errorArray(context, "disconnect is not supported on this system", "EOPNOTSUPP", EOPNOTSUPP,
+                      "", "SOCKET");
+#else
 #ifdef MCAST_SPLIT
     if (s->split)
     {
@@ -6466,6 +6476,7 @@ RexxMethod1(RexxArrayObject, udp_disconnect, CSELF, cself)
     s->connected = false;
     connReset(s->fd, false);
     return statusResult(context, "OK");
+#endif
 }
 
 // The most a datagram can carry to an address: 65,507 bytes over IPv4 (an
