@@ -375,15 +375,16 @@ return testResult
     self~assertFalse(c~connected)
     self~assertSame("", c~remoteAddress)
     self~assertSame(0, c~remotePort)
-    self~assertSame(port, c~localPort)          -- the same end as before
-    self~assertSame("127.0.0.1", c~localAddress)
+    self~assertSame(port, c~localPort)          -- the same port as before
     c~send("unconnected", "127.0.0.1", srv~localPort)
     self~assertSame("unconnected", srv~receive~data)
     other = .UDPSocket~new(0, "127.0.0.1")
     other~send("from another", "127.0.0.1", c~localPort)
     d = c~receive
+    self~assertTrue(d \== .nil, "nothing received after disconnect")
     self~assertSame("from another", d~data)
     self~assertSame(other~localPort, d~port)
+    self~assertSame("127.0.0.1", c~localAddress, "the address it was bound to")
   finally
     if other \== .nil then other~close
     if c \== .nil then c~close
@@ -402,9 +403,13 @@ return testResult
     c~connect("127.0.0.1", srv~localPort)
     c~disconnect
     self~assertSame(port, c~localPort)
-    self~assertSame(address, c~localAddress)
     c~send("from the same port", "127.0.0.1", srv~localPort)
     self~assertSame(port, srv~receive~port)
+    srv~send("back", "127.0.0.1", port)
+    c~receiveTimeout = 5
+    d = c~receive
+    self~assertTrue(d \== .nil, "nothing received after disconnect")
+    self~assertSame(address, c~localAddress, "the address it was bound to")
   finally
     if srv \== .nil then srv~close
     c~close
@@ -450,7 +455,9 @@ return testResult
     c~send("anyone?", "127.0.0.1", port)
     call sysSleep 0.2
     srv~send("still here", "127.0.0.1", c~localPort)
-    self~assertSame("still here", c~receive~data)
+    d = c~receive
+    self~assertTrue(d \== .nil, "nothing received after disconnect")
+    self~assertSame("still here", d~data)
   finally
     if c \== .nil then c~close
     srv~close

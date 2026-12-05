@@ -6354,11 +6354,12 @@ RexxMethod3(RexxArrayObject, udp_connect, CSELF, cself, CSTRING, host, CSTRING, 
 }
 
 // Undoes a connect (P8): the socket of IPv6 or IPv4 is connected to
-// "nothing". POSIX says AF_UNSPEC; macOS and the BSDs answer EAFNOSUPPORT
-// but do disconnect, so that error is not one. Winsock wants the family's
-// address of all zeros. Linux also lets go of the port of a socket bound
+// "nothing" (disconnectOnly). Linux also lets go of the port of a socket bound
 // to port 0 (measured: the next send took another), so it is bound again
-// to the same address and port, which a UDPSocket keeps, as Java's.
+// to the same address and port, which a UDPSocket keeps, as Java's. macOS
+// keeps the port but puts a socket bound to one address on every address
+// again (XNU's udp_disconnect; measured): that cannot be undone without
+// making another socket, which would lose its options and groups.
 static int disconnectOnly(sock_t fd);
 static int disconnectSocket(sock_t fd, const struct sockaddr_storage &bound, socklen_type boundLen)
 {
@@ -6393,7 +6394,11 @@ static void noteBound(Sock *s, sock_t fd)
 
 static int disconnectOnly(sock_t fd)
 {
-#ifdef _WIN32
+    int rc;
+#if defined(_WIN32) || defined(__APPLE__) || defined(__FreeBSD__) || defined(__NetBSD__) || defined(__OpenBSD__) || defined(__DragonFly__)
+    // Windows, macOS and the BSDs: the family's address of zeros (as the
+    // JDK's disconnect0). macOS answers EADDRNOTAVAIL for a socket of IPv6
+    // and has disconnected it (measured, CI).
     struct sockaddr_storage ss;
     socklen_type len = sizeof(ss);
     if (getsockname(fd, (struct sockaddr *)&ss, &len) != 0)
@@ -6404,24 +6409,30 @@ static int disconnectOnly(sock_t fd)
     memset(&ss, 0, sizeof(ss));
     ss.ss_family = (unsigned short)family;
     len = family == AF_INET6 ? sizeof(struct sockaddr_in6) : sizeof(struct sockaddr_in);
-    if (connect(fd, (struct sockaddr *)&ss, len) != 0)
-    {
-        return lastError();
-    }
-    return 0;
+  #ifndef _WIN32
+    ((struct sockaddr *)&ss)->sa_len = (unsigned char)len;
+  #endif
+    rc = connect(fd, (struct sockaddr *)&ss, len);
 #else
     struct sockaddr none;
     memset(&none, 0, sizeof(none));
     none.sa_family = AF_UNSPEC;
-  #if defined(__APPLE__) || defined(__FreeBSD__) || defined(__NetBSD__) || defined(__OpenBSD__) || defined(__DragonFly__)
-    none.sa_len = sizeof(none);
-  #endif
-    if (connect(fd, &none, sizeof(none)) != 0 && errno != EAFNOSUPPORT)
-    {
-        return errno;
-    }
-    return 0;
+    rc = connect(fd, &none, sizeof(none));
 #endif
+    if (rc == 0)
+    {
+        return 0;
+    }
+    int e = lastError();
+    // Whatever the system answered, a socket with no peer any more is
+    // disconnected (macOS: EADDRNOTAVAIL; the BSDs: EAFNOSUPPORT).
+    struct sockaddr_storage peer;
+    socklen_type peerLen = sizeof(peer);
+    if (getpeername(fd, (struct sockaddr *)&peer, &peerLen) != 0)
+    {
+        return 0;
+    }
+    return e;
 }
 
 // nDisconnect: see disconnectSocket.
