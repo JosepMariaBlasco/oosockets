@@ -5582,6 +5582,70 @@ RexxMethod1(RexxArrayObject, socket_resolve, CSTRING, host)
 }
 
 
+// Socket~hostName(address) (P10): the name of an address, by a reverse
+// lookup (getnameinfo, NI_NAMEREQD). "OK" and the name; "OK" and the
+// address itself (as resolve writes it) when it has no name, as Java's
+// getCanonicalHostName; "BADADDRESS" when it is not an IP address; or the
+// lookup's error.
+RexxMethod1(RexxArrayObject, socket_hostname, CSTRING, address)
+{
+    struct addrinfo hints;
+    memset(&hints, 0, sizeof(hints));
+    hints.ai_family = AF_UNSPEC;
+    hints.ai_flags = AI_NUMERICHOST;
+    struct addrinfo *list = nullptr;
+    if (*address == '\0' || getaddrinfo(address, nullptr, &hints, &list) != 0 || list == nullptr)
+    {
+        return statusResult(context, "BADADDRESS");
+    }
+    std::string text;
+    int port;
+    addressText(list->ai_addr, text, port);
+    char name[NI_MAXHOST];
+    int rc = getnameinfo(list->ai_addr, (socklen_type)list->ai_addrlen, name, sizeof(name), nullptr, 0, NI_NAMEREQD);
+    freeaddrinfo(list);
+    if (rc == EAI_NONAME
+#if defined(EAI_NODATA) && EAI_NODATA != EAI_NONAME
+        || rc == EAI_NODATA
+#endif
+       )
+    {
+        return statusResult(context, "OK", context->String(text.c_str(), text.size()));
+    }
+    if (rc != 0)
+    {
+        return gaiErrorResult(context, rc);
+    }
+    return statusResult(context, "OK", context->String(name));
+}
+
+// Socket~canonicalName(host) (P10): the host's canonical name, as the
+// system's resolver gives it (getaddrinfo, AI_CANONNAME); the host itself
+// where the resolver gives none.
+RexxMethod1(RexxArrayObject, socket_canonname, CSTRING, host)
+{
+    struct addrinfo hints;
+    memset(&hints, 0, sizeof(hints));
+    hints.ai_family = AF_UNSPEC;
+    hints.ai_socktype = SOCK_STREAM;
+    hints.ai_protocol = IPPROTO_TCP;
+    hints.ai_flags = AI_CANONNAME;
+    struct addrinfo *list = nullptr;
+    int rc = getaddrinfo(host, nullptr, &hints, &list);
+    if (rc != 0)
+    {
+        return gaiErrorResult(context, rc);
+    }
+    std::string name = host;
+    if (list != nullptr && list->ai_canonname != nullptr && *list->ai_canonname != '\0')
+    {
+        name = list->ai_canonname;
+    }
+    freeaddrinfo(list);
+    return statusResult(context, "OK", context->String(name.c_str(), name.size()));
+}
+
+
 /*----------------------------------------------------------------------------*/
 /* ServerSocket                                                               */
 /*----------------------------------------------------------------------------*/
@@ -9553,6 +9617,8 @@ static void RexxEntry oosocketsLoader(RexxThreadContext *)
 static RexxMethodEntry oosockets_methods[] =
 {
     REXX_METHOD(socket_connect,  socket_connect),
+    REXX_METHOD(socket_hostname, socket_hostname),
+    REXX_METHOD(socket_canonname, socket_canonname),
     REXX_METHOD(socket_connect_more, socket_connect_more),
     REXX_METHOD(socket_tls_more, socket_tls_more),
     REXX_METHOD(socket_adopt,    socket_adopt),

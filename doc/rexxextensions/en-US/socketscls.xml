@@ -861,6 +861,7 @@ methods it inherits read and write lines with
    <member><xref linkend="mthSocketAbort" xrefstyle="select:title"/></member>
    <member><xref linkend="mthSocketAvailable" xrefstyle="select:title"/></member>
    <member><xref linkend="mthSocketBufferOutput" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthSocketCanonicalName" xrefstyle="select:title"/></member>
    <member><xref linkend="mthSocketCharIn" xrefstyle="select:title"/></member>
    <member><xref linkend="mthSocketCharOut" xrefstyle="select:title"/></member>
    <member><xref linkend="mthSocketChars" xrefstyle="select:title"/></member>
@@ -868,6 +869,7 @@ methods it inherits read and write lines with
    <member><xref linkend="mthSocketClose" xrefstyle="select:title"/></member>
    <member><xref linkend="mthSocketDescription" xrefstyle="select:title"/></member>
    <member><xref linkend="mthSocketFlush" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthSocketHostName" xrefstyle="select:title"/></member>
    <member><xref linkend="mthSocketKeepAlive" xrefstyle="select:title"/></member>
    <member><xref linkend="mthSocketKeepAliveCount" xrefstyle="select:title"/></member>
    <member><xref linkend="mthSocketKeepAliveIdle" xrefstyle="select:title"/></member>
@@ -1010,6 +1012,46 @@ was kept cannot be sent, the method that sends it raises
 <para>For example, 100,000 lines of 50 bytes written with
 <methodname>lineOut</methodname> to a peer on the same machine took about
 3 seconds without a buffer and 0.3 seconds with one (Linux).</para>
+</section>
+
+
+<!-- canonicalName method -->
+<section id="mthSocketCanonicalName"><title>&added53; canonicalName (Class Method)</title>
+<indexterm><primary>canonicalName method</primary>
+<secondary>of Socket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/socket_canonicalName.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Looks up a host name and returns its canonical name, as the
+system&apos;s resolver gives it: the name an alias (a DNS
+<literal>CNAME</literal>) stands for, or, for a name in the hosts file,
+the first name of its line.  An address is its own canonical name.  A
+name that cannot be found raises a <literal>SYNTAX</literal> condition,
+as <link linkend="mthSocketResolve">resolve</link> does
+(<literal>48.3</literal>, <literal>Socket error: unknown host
+(no-such-host.invalid).</literal>).  A host&apos;s other names (its
+aliases) cannot be listed: the system&apos;s resolver does not give
+them.  As <methodname>resolve</methodname>, the lookup cannot be
+halted.</para>
+
+<para><emphasis role="bold">Arguments:</emphasis></para>
+<variablelist>
+ <varlistentry><term><emphasis role="italic">host</emphasis></term>
+ <listitem><para>A host name or an address.</para></listitem></varlistentry>
+</variablelist>
+
+<para><emphasis role="bold">Returns:</emphasis> the canonical name, a
+string.</para>
+
+<programlisting language="rexx">
+say .Socket~canonicalName("www.example.org")
+
+::requires "oosockets.cls"
+</programlisting>
 </section>
 
 
@@ -1187,6 +1229,45 @@ cannot be sent, <literal>NOTREADY</literal> is raised.</para>
 
 <para><emphasis role="bold">Returns:</emphasis> <literal>READY:</literal>,
 or the description of the failure.</para>
+</section>
+
+
+<!-- hostName method -->
+<section id="mthSocketHostName"><title>&added53; hostName (Class Method)</title>
+<indexterm><primary>hostName method</primary>
+<secondary>of Socket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/socket_hostName.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns the name of an address, by a reverse lookup.  An address
+that has no name is returned as it is, in the form
+<link linkend="mthSocketResolve">resolve</link> writes addresses.  A
+lookup that fails for another reason, such as a name server that does not
+answer, raises a <literal>SYNTAX</literal> condition
+(<literal>48.3</literal>).  As <methodname>resolve</methodname>, the
+lookup cannot be halted.</para>
+
+<para><emphasis role="bold">Arguments:</emphasis></para>
+<variablelist>
+ <varlistentry><term><emphasis role="italic">address</emphasis></term>
+ <listitem><para>An IPv4 or IPv6 address (see
+ <xref linkend="socketsAddresses" xrefstyle="select:title"/>); a host
+ name is not taken here.</para></listitem></varlistentry>
+</variablelist>
+
+<para><emphasis role="bold">Returns:</emphasis> the name, or the
+address.</para>
+
+<programlisting language="rexx">
+say .Socket~hostName("127.0.0.1")    -- localhost
+say .Socket~hostName("192.0.2.1")    -- 192.0.2.1: it has no name
+
+::requires "oosockets.cls"
+</programlisting>
 </section>
 
 

@@ -703,6 +703,73 @@ noLine:
   end
   self~assertSame(88.907, c~code)
 
+/* ---- names: hostName, canonicalName (P10) ----------------------------- */
+
+-- 127.0.0.1 has a name everywhere ("localhost"; on Windows, the
+-- computer's).
+::method test_host_name_of_the_loopback_address
+  name = oo:Socket~hostName("127.0.0.1")
+  self~assertTrue(name \== "127.0.0.1" & name \== "", "the name of 127.0.0.1:" name)
+  if \isWindows() then
+    self~assertTrue(oo:Socket~resolve(name)~hasItem("127.0.0.1"), name "does not resolve to 127.0.0.1")
+
+-- An address without a name is its own name (192.0.2.1: TEST-NET-1).
+::method test_host_name_of_an_address_without_a_name
+  do
+    self~assertSame("192.0.2.1", oo:Socket~hostName("192.0.2.1"))
+  catch c = syntax 48.3
+    -- no answer from the DNS here: say so
+    if c~additional[2] \== "EAI_AGAIN" then raise propagate
+    say "  (the DNS did not answer here: test_host_name_of_an_address_without_a_name checked nothing)"
+  end
+
+::method test_host_name_needs_an_address
+  c = .nil
+  do
+    x = oo:Socket~hostName("localhost")
+  catch c = syntax
+  end
+  self~assertSame(88.917, c~code)
+  c = .nil
+  do
+    x = oo:Socket~hostName("")
+  catch c = syntax
+  end
+  self~assertSame(88.908, c~code)
+
+-- localhost is localhost's canonical name (Windows: whatever its resolver
+-- says, which must not be empty).
+::method test_canonical_name_of_localhost
+  name = oo:Socket~canonicalName("localhost")
+  if isWindows() then self~assertTrue(name \== "")
+  else self~assertSame("localhost", name)
+
+-- An address is its own canonical name.
+::method test_canonical_name_of_an_address
+  self~assertSame("127.0.0.1", oo:Socket~canonicalName("127.0.0.1"))
+
+-- A name that does not resolve: 48.3 as for resolve; 48.4 from TLSSocket.
+::method test_canonical_name_of_an_unknown_host
+  c = .nil
+  do
+    x = oo:Socket~canonicalName("no-such-host.invalid")
+  catch c = syntax
+  end
+  self~assertSame(48.3, c~code)
+  self~assertTrue(c~additional[1]~endsWith("(no-such-host.invalid)"), c~additional[1])
+  c = .nil
+  do
+    x = oo:TLSSocket~canonicalName("no-such-host.invalid")
+  catch c = syntax
+  end
+  self~assertSame(48.4, c~code)
+  c = .nil
+  do
+    x = oo:Socket~canonicalName("")
+  catch c = syntax
+  end
+  self~assertSame(88.908, c~code)
+
 /* ---- several addresses (RFC 8305) --------------------------------------- */
 
 /* How a host's addresses are tried cannot be tested with names: the tests
@@ -1278,3 +1345,7 @@ noLine:
   if \reply~startsWith(code) then
     throw user protocol description ("expected" code"; got" reply)
   return reply
+
+::routine isWindows
+  parse source os .
+  return os~upper~startsWith("WINDOWS")
