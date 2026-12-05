@@ -6998,6 +6998,7 @@ static bool interfaceIPv4(unsigned index, struct in_addr &out)
     }
     return found;
 }
+#endif
 
 /*----------------------------------------------------------------------------*/
 /* This machine (P11): its name, its interfaces and their addresses.          */
@@ -7181,8 +7182,6 @@ RexxMethod0(RexxArrayObject, socket_local_host_name)
     }
     return statusResult(context, "OK", context->String(name));
 }
-
-#endif
 
 // The IPv4 outgoing interface, by index (0: the system's choice).
 static int setIf4(sock_t fd, unsigned index)
