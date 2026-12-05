@@ -6674,14 +6674,10 @@ static bool interfaceIndex(const char *what, unsigned &index)
     }
     if (rc == NO_ERROR)
     {
-        std::wstring wide;
-        for (const char *p = what; *p; p++)
-        {
-            wide += (wchar_t)(unsigned char)*p;
-        }
+        std::wstring name = wide(what);              // UTF-8, as interfaces gives it
         for (IP_ADAPTER_ADDRESSES *a = (IP_ADAPTER_ADDRESSES *)buf.data(); a != nullptr && index == 0; a = a->Next)
         {
-            if (!isAddr && a->FriendlyName != nullptr && _wcsicmp(a->FriendlyName, wide.c_str()) == 0)
+            if (!isAddr && a->FriendlyName != nullptr && _wcsicmp(a->FriendlyName, name.c_str()) == 0)
             {
                 index = a->IfIndex != 0 ? a->IfIndex : a->Ipv6IfIndex;
             }
@@ -6742,6 +6738,190 @@ static bool interfaceIPv4(unsigned index, struct in_addr &out)
     }
     return found;
 }
+
+/*----------------------------------------------------------------------------*/
+/* This machine (P11): its name, its interfaces and their addresses.          */
+/*----------------------------------------------------------------------------*/
+
+// One interface, as the system lists it.
+struct Iface
+{
+    std::string name;
+    unsigned index = 0;
+    bool up = false;
+    bool loopback = false;
+    bool multicast = false;
+    std::vector<std::string> addresses;
+};
+
+// The interfaces, in the system's order; false (and e the error) if they
+// cannot be listed.
+static bool listInterfaces(std::vector<Iface> &out, int &e)
+{
+#ifdef _WIN32
+    ULONG size = 16384;
+    std::vector<char> buf(size);
+    ULONG flags = GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER;
+    ULONG rc = GetAdaptersAddresses(AF_UNSPEC, flags, nullptr, (IP_ADAPTER_ADDRESSES *)buf.data(), &size);
+    if (rc == ERROR_BUFFER_OVERFLOW)
+    {
+        buf.resize(size);
+        rc = GetAdaptersAddresses(AF_UNSPEC, flags, nullptr, (IP_ADAPTER_ADDRESSES *)buf.data(), &size);
+    }
+    if (rc != NO_ERROR)
+    {
+        e = (int)rc;
+        return false;
+    }
+    for (IP_ADAPTER_ADDRESSES *a = (IP_ADAPTER_ADDRESSES *)buf.data(); a != nullptr; a = a->Next)
+    {
+        Iface i;
+        // The friendly name ("Ethernet"), which joinGroup and
+        // networkInterface take on Windows.
+        i.name = a->FriendlyName != nullptr ? narrow(a->FriendlyName) : std::string(a->AdapterName);
+        i.index = a->IfIndex != 0 ? a->IfIndex : a->Ipv6IfIndex;
+        i.up = a->OperStatus == IfOperStatusUp;
+        i.loopback = a->IfType == IF_TYPE_SOFTWARE_LOOPBACK;
+        i.multicast = (a->Flags & IP_ADAPTER_NO_MULTICAST) == 0;
+        for (IP_ADAPTER_UNICAST_ADDRESS *u = a->FirstUnicastAddress; u != nullptr; u = u->Next)
+        {
+            std::string text;
+            int port;
+            addressText(u->Address.lpSockaddr, text, port);
+            if (!text.empty())
+            {
+                i.addresses.push_back(text);
+            }
+        }
+        out.push_back(i);
+    }
+    return true;
+#else
+    struct ifaddrs *ifs = nullptr;
+    if (getifaddrs(&ifs) != 0)
+    {
+        e = errno;
+        return false;
+    }
+    for (struct ifaddrs *a = ifs; a != nullptr; a = a->ifa_next)
+    {
+        if (a->ifa_name == nullptr)
+        {
+            continue;
+        }
+        Iface *i = nullptr;
+        for (auto &k : out)
+        {
+            if (k.name == a->ifa_name)
+            {
+                i = &k;
+            }
+        }
+        if (i == nullptr)
+        {
+            Iface n;
+            n.name = a->ifa_name;
+            n.index = if_nametoindex(a->ifa_name);
+            out.push_back(n);
+            i = &out.back();
+        }
+        i->up = i->up || (a->ifa_flags & IFF_UP) != 0;
+        i->loopback = i->loopback || (a->ifa_flags & IFF_LOOPBACK) != 0;
+        i->multicast = i->multicast || (a->ifa_flags & IFF_MULTICAST) != 0;
+        if (a->ifa_addr != nullptr && (a->ifa_addr->sa_family == AF_INET || a->ifa_addr->sa_family == AF_INET6))
+        {
+            std::string text;
+            int port;
+            addressText(a->ifa_addr, text, port);
+            if (!text.empty())
+            {
+                i->addresses.push_back(text);
+            }
+        }
+    }
+    freeifaddrs(ifs);
+    return true;
+#endif
+}
+
+static RexxArrayObject listError(RexxMethodContext *context, int e)
+{
+#ifdef _WIN32
+    return errorArray(context, "the network interfaces cannot be listed: " + systemText(e), "", e,
+                      systemText(e), "SOCKET");
+#else
+    return errorResult(context, e);
+#endif
+}
+
+// nInterfaces: "OK" and an array of interfaces, each an array: name,
+// index, up, loopback, multicast (1 or 0), and an array of its addresses.
+RexxMethod0(RexxArrayObject, socket_interfaces)
+{
+    std::vector<Iface> all;
+    int e = 0;
+    if (!listInterfaces(all, e))
+    {
+        return listError(context, e);
+    }
+    RexxArrayObject r = context->NewArray(all.size());
+    for (auto &i : all)
+    {
+        RexxArrayObject one = context->NewArray(6);
+        context->ArrayAppendString(one, i.name.c_str(), i.name.size());
+        context->ArrayAppend(one, context->UnsignedInt32ToObject(i.index));
+        context->ArrayAppend(one, context->Logical(i.up));
+        context->ArrayAppend(one, context->Logical(i.loopback));
+        context->ArrayAppend(one, context->Logical(i.multicast));
+        RexxArrayObject addrs = context->NewArray(i.addresses.size());
+        for (auto &a : i.addresses)
+        {
+            context->ArrayAppendString(addrs, a.c_str(), a.size());
+        }
+        context->ArrayAppend(one, addrs);
+        context->ArrayAppend(r, one);
+    }
+    return statusResult(context, "OK", r);
+}
+
+// nLocalAddresses: "OK" and the addresses of the interfaces that are up,
+// those of loopback interfaces last (P11).
+RexxMethod0(RexxArrayObject, socket_local_addresses)
+{
+    std::vector<Iface> all;
+    int e = 0;
+    if (!listInterfaces(all, e))
+    {
+        return listError(context, e);
+    }
+    RexxArrayObject r = context->NewArray(8);
+    for (int loop = 0; loop < 2; loop++)
+    {
+        for (auto &i : all)
+        {
+            if (i.up && i.loopback == (loop == 1))
+            {
+                for (auto &a : i.addresses)
+                {
+                    context->ArrayAppendString(r, a.c_str(), a.size());
+                }
+            }
+        }
+    }
+    return statusResult(context, "OK", r);
+}
+
+// nLocalHostName: "OK" and this machine's name (gethostname).
+RexxMethod0(RexxArrayObject, socket_local_host_name)
+{
+    char name[256] = "";
+    if (gethostname(name, sizeof(name) - 1) != 0)
+    {
+        return errorResult(context, lastError());
+    }
+    return statusResult(context, "OK", context->String(name));
+}
+
 #endif
 
 // The IPv4 outgoing interface, by index (0: the system's choice).
@@ -9359,6 +9539,9 @@ static RexxMethodEntry oosockets_methods[] =
     REXX_METHOD(socket_connect,  socket_connect),
     REXX_METHOD(socket_hostname, socket_hostname),
     REXX_METHOD(socket_canonname, socket_canonname),
+    REXX_METHOD(socket_interfaces, socket_interfaces),
+    REXX_METHOD(socket_local_addresses, socket_local_addresses),
+    REXX_METHOD(socket_local_host_name, socket_local_host_name),
     REXX_METHOD(socket_connect_more, socket_connect_more),
     REXX_METHOD(socket_tls_more, socket_tls_more),
     REXX_METHOD(socket_adopt,    socket_adopt),

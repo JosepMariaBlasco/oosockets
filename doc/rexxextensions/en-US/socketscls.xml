@@ -164,6 +164,12 @@ strings it is given, and converts nothing.</para>
   <listitem><para>A datagram received, with the address and the port of
    its sender.</para></listitem>
  </varlistentry>
+ <varlistentry>
+  <term><xref linkend="clsNetworkInterface" xrefstyle="select:title"/></term>
+  <listitem><para>One of this machine&apos;s network interfaces, as
+   <link linkend="mthSocketInterfaces">interfaces</link> returns
+   them.</para></listitem>
+ </varlistentry>
 </variablelist>
 
 <para><emphasis role="bold">Example 1 &#x2013; A client:</emphasis></para>
@@ -869,6 +875,7 @@ methods it inherits read and write lines with
    <member><xref linkend="mthSocketClose" xrefstyle="select:title"/></member>
    <member><xref linkend="mthSocketDescription" xrefstyle="select:title"/></member>
    <member><xref linkend="mthSocketFlush" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthSocketInterfaces" xrefstyle="select:title"/></member>
    <member><xref linkend="mthSocketHostName" xrefstyle="select:title"/></member>
    <member><xref linkend="mthSocketKeepAlive" xrefstyle="select:title"/></member>
    <member><xref linkend="mthSocketKeepAliveCount" xrefstyle="select:title"/></member>
@@ -880,6 +887,8 @@ methods it inherits read and write lines with
    <member><xref linkend="mthSocketLines" xrefstyle="select:title"/></member>
    <member><xref linkend="mthSocketLinger" xrefstyle="select:title"/></member>
    <member><xref linkend="mthSocketLocalAddress" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthSocketLocalAddresses" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthSocketLocalHostName" xrefstyle="select:title"/></member>
    <member><xref linkend="mthSocketLocalPort" xrefstyle="select:title"/></member>
    <member><xref linkend="mthSocketNew" xrefstyle="select:title"/></member>
    <member><xref linkend="mthSocketNoDelay" xrefstyle="select:title"/></member>
@@ -1271,6 +1280,35 @@ say .Socket~hostName("192.0.2.1")    -- 192.0.2.1: it has no name
 </section>
 
 
+<!-- interfaces method -->
+<section id="mthSocketInterfaces"><title>&added53; interfaces (Class Method)</title>
+<indexterm><primary>interfaces method</primary>
+<secondary>of Socket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/socket_interfaces.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns an <classname>Array</classname> of this machine&apos;s
+network interfaces, in the order in which the system lists them, each a
+<xref linkend="clsNetworkInterface" xrefstyle="select:title"/> object.
+Its name, its index and its addresses are what
+<link linkend="mthMulticastSocketJoinGroup">joinGroup</link> and
+<link linkend="mthMulticastSocketNetworkInterface">networkInterface</link>
+take.</para>
+
+<programlisting language="rexx">
+do i over .Socket~interfaces
+  say i~name i~index i~up i~addresses~toString(, " ")
+end
+
+::requires "oosockets.cls"
+</programlisting>
+</section>
+
+
 <!-- keepAlive attribute -->
 <section id="mthSocketKeepAlive"><title>&added53; keepAlive (Attribute)</title>
 <indexterm><primary>keepAlive attribute</primary>
@@ -1598,6 +1636,56 @@ if s~close \== "READY:" then say "The peer may not have got everything."
 
 <para>Returns the address of this end of the connection, or an empty
 string if the socket is closed.</para>
+</section>
+
+
+<!-- localAddresses method -->
+<section id="mthSocketLocalAddresses"><title>&added53; localAddresses (Class Method)</title>
+<indexterm><primary>localAddresses method</primary>
+<secondary>of Socket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/socket_localAddresses.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns an <classname>Array</classname> of the addresses of this
+machine&apos;s network interfaces that are up, IPv4 and IPv6, in the order
+in which the system lists the interfaces, with those of loopback
+interfaces (<literal>127.0.0.1</literal>, <literal>::1</literal>) last.
+An IPv6 link-local address has its zone, the interface it belongs to
+(<literal>fe80::1%eth0</literal>).</para>
+
+<programlisting language="rexx">
+do a over .Socket~localAddresses
+  say a
+end
+
+::requires "oosockets.cls"
+</programlisting>
+</section>
+
+
+<!-- localHostName method -->
+<section id="mthSocketLocalHostName"><title>&added53; localHostName (Class Method)</title>
+<indexterm><primary>localHostName method</primary>
+<secondary>of Socket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/socket_localHostName.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns the name of this machine, as the system has it (the name
+the command <command>hostname</command> shows).</para>
+
+<programlisting language="rexx">
+say .Socket~localHostName
+
+::requires "oosockets.cls"
+</programlisting>
 </section>
 
 
@@ -5387,5 +5475,175 @@ attribute.</para>
 
 </section>
 <!-- End of Datagram class -->
+
+<!-- ================================================================== -->
+<!--  NetworkInterface Class                                          -->
+<!-- ================================================================== -->
+<section id="clsNetworkInterface"><title>&added53; NetworkInterface Class</title>
+<indexterm><primary>NetworkInterface class</primary></indexterm>
+<indexterm><primary>NetworkInterface class</primary>
+<secondary>addresses attribute</secondary></indexterm>
+<indexterm><primary>NetworkInterface class</primary>
+<secondary>index attribute</secondary></indexterm>
+<indexterm><primary>NetworkInterface class</primary>
+<secondary>loopback attribute</secondary></indexterm>
+<indexterm><primary>NetworkInterface class</primary>
+<secondary>multicast attribute</secondary></indexterm>
+<indexterm><primary>NetworkInterface class</primary>
+<secondary>name attribute</secondary></indexterm>
+<indexterm><primary>NetworkInterface class</primary>
+<secondary>string method</secondary></indexterm>
+<indexterm><primary>NetworkInterface class</primary>
+<secondary>up attribute</secondary></indexterm>
+
+<para>One of this machine&apos;s network interfaces, as
+<link linkend="mthSocketInterfaces">Socket&apos;s interfaces</link>
+returns them: its name, its index, its addresses, and whether it is up,
+a loopback interface, and able to take multicast.  The name, the index and
+each address are what <link
+linkend="mthMulticastSocketJoinGroup">joinGroup</link> and <link
+linkend="mthMulticastSocketNetworkInterface">networkInterface</link> take.
+Its string value is its name.</para>
+
+<table id="ooRexxNetworkInterfaceClass" frame="all" pgwide="1">
+<title>NetworkInterface Class</title>
+<tgroup cols="1">
+<tbody>
+ <row><entry align="center"><emphasis role="bold">Object</emphasis></entry>
+ </row>
+ <row><entry>Methods inherited from the Object class</entry>
+ </row>
+ <row><entry align="center"><emphasis role="bold">NetworkInterface</emphasis></entry>
+ </row>
+ <row><entry>
+  <simplelist columns="3">
+   <member><xref linkend="mthNetworkInterfaceAddresses" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthNetworkInterfaceIndex" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthNetworkInterfaceLoopback" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthNetworkInterfaceMulticast" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthNetworkInterfaceName" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthNetworkInterfaceString" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthNetworkInterfaceUp" xrefstyle="select:title"/></member>
+  </simplelist>
+ </entry></row>
+</tbody>
+</tgroup>
+</table>
+
+<programlisting language="rexx">
+do i over .Socket~interfaces
+  if i~up, \i~loopback then say i "("i~index"):" i~addresses~toString(, " ")
+end
+
+::requires "oosockets.cls"
+</programlisting>
+
+
+<!-- addresses attribute -->
+<section id="mthNetworkInterfaceAddresses"><title>&added53; addresses (Attribute)</title>
+<indexterm><primary>addresses attribute</primary>
+<secondary>of NetworkInterface class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/networkInterface_addresses.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns an <classname>Array</classname> of the interface&apos;s addresses, IPv4 and IPv6, as strings; it may be empty.  This is a read-only attribute.</para>
+</section>
+
+
+<!-- index attribute -->
+<section id="mthNetworkInterfaceIndex"><title>&added53; index (Attribute)</title>
+<indexterm><primary>index attribute</primary>
+<secondary>of NetworkInterface class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/networkInterface_index.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns the interface&apos;s index, the system&apos;s number for it (a whole number, 1 or more).  This is a read-only attribute.</para>
+</section>
+
+
+<!-- loopback attribute -->
+<section id="mthNetworkInterfaceLoopback"><title>&added53; loopback (Attribute)</title>
+<indexterm><primary>loopback attribute</primary>
+<secondary>of NetworkInterface class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/networkInterface_loopback.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns <literal>.true</literal> if the interface is a loopback interface, the one that leads back to this machine, else <literal>.false</literal>.  This is a read-only attribute.</para>
+</section>
+
+
+<!-- multicast attribute -->
+<section id="mthNetworkInterfaceMulticast"><title>&added53; multicast (Attribute)</title>
+<indexterm><primary>multicast attribute</primary>
+<secondary>of NetworkInterface class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/networkInterface_multicast.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns <literal>.true</literal> if the system says that the interface can take multicast, else <literal>.false</literal>.  (Linux does not say so of its loopback interface, though multicast works there.)  This is a read-only attribute.</para>
+</section>
+
+
+<!-- name attribute -->
+<section id="mthNetworkInterfaceName"><title>&added53; name (Attribute)</title>
+<indexterm><primary>name attribute</primary>
+<secondary>of NetworkInterface class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/networkInterface_name.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns the interface&apos;s name: <literal>eth0</literal>, <literal>en0</literal>, <literal>lo</literal>; on Windows its friendly name, <literal>Ethernet</literal>.  This is a read-only attribute.</para>
+</section>
+
+
+<!-- string method -->
+<section id="mthNetworkInterfaceString"><title>&added53; string</title>
+<indexterm><primary>string method</primary>
+<secondary>of NetworkInterface class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/networkInterface_string.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns the interface&apos;s name.</para>
+</section>
+
+
+<!-- up attribute -->
+<section id="mthNetworkInterfaceUp"><title>&added53; up (Attribute)</title>
+<indexterm><primary>up attribute</primary>
+<secondary>of NetworkInterface class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/networkInterface_up.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns <literal>.true</literal> if the interface is up, else <literal>.false</literal>.  This is a read-only attribute.</para>
+</section>
+
+</section>
+<!-- End of NetworkInterface class -->
 
 </chapter>

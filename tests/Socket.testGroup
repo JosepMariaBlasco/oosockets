@@ -623,6 +623,72 @@ noLine:
   end
   self~assertSame(88.908, c~code)
 
+/* ---- this machine: localHostName, localAddresses, interfaces (P11) ---- */
+
+-- The same name as the command hostname gives.
+::method test_local_host_name
+  name = oo:Socket~localHostName
+  self~assertTrue(name \== "")
+  address path "hostname" with output stem out.
+  if out.0 > 0 then self~assertSame(out.1~strip~upper, name~upper)
+
+-- The addresses of the interfaces that are up, the loopback ones last: as
+-- interfaces says.
+::method test_local_addresses
+  all = oo:Socket~localAddresses
+  self~assertTrue(all~isA(.Array))
+  self~assertTrue(all~hasItem("127.0.0.1"), all~toString(, " "))
+  expected = .array~new
+  do loop over .array~of(.false, .true)
+    do i over oo:Socket~interfaces
+      if i~up & i~loopback == loop then expected~appendAll(i~addresses)
+    end
+  end
+  self~assertSame(expected~toString(, " "), all~toString(, " "))
+
+-- A loopback interface: up, with 127.0.0.1, an index, its name as string.
+::method test_interfaces
+  list = oo:Socket~interfaces
+  self~assertTrue(list~items > 0)
+  lo = .nil
+  do i over list
+    self~assertTrue(i~isA(oo:NetworkInterface))
+    self~assertTrue(i~addresses~isA(.Array))
+    self~assertTrue(.array~of(.true, .false)~hasItem(i~up), i~name "up:" i~up)
+    if i~addresses~hasItem("127.0.0.1") then lo = i
+  end
+  self~assertTrue(lo \== .nil, "no interface has 127.0.0.1")
+  self~assertTrue(lo~loopback, lo~name)
+  self~assertTrue(lo~up, lo~name)
+  self~assertTrue(lo~index > 0, lo~name lo~index)
+  self~assertSame(lo~name, lo~string)
+
+-- What joinGroup takes: an interface's name and its index.
+::method test_an_interface_by_its_name_and_index
+  lo = .nil
+  do i over oo:Socket~interfaces
+    if i~addresses~hasItem("127.0.0.1") then lo = i
+  end
+  m = oo:MulticastSocket~new(0, "0.0.0.0")
+  do
+    do which over .array~of(lo~name, lo~index)
+      m~joinGroup("239.255.42.97", which)
+      m~leaveGroup("239.255.42.97", which)
+    end
+  finally
+    m~close
+  end
+
+::method test_this_machine_takes_no_arguments
+  do name over .array~of("localHostName", "localAddresses", "interfaces")
+    c = .nil
+    do
+      x = oo:Socket~sendWith(name, .array~of("x"))
+    catch c = syntax
+    end
+    self~assertSame(93.902, c~code, name)
+  end
+
 /* ---- several addresses (RFC 8305) --------------------------------------- */
 
 /* How a host's addresses are tried cannot be tested with names: the tests
