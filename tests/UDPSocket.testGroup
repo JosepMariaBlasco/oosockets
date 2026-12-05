@@ -358,6 +358,128 @@ return testResult
     gone~close
   end
 
+/* ---- disconnect (P8) ---------------------------------------------------- */
+
+-- After disconnect, send takes a host and a port again, and a datagram
+-- from anyone is received.
+::method test_disconnect
+  srv = .UDPSocket~new(0, "127.0.0.1")
+  c = .nil; other = .nil
+  do
+    srv~receiveTimeout = 5
+    c = .UDPSocket~new(0, "127.0.0.1")
+    c~receiveTimeout = 5
+    port = c~localPort
+    c~connect("127.0.0.1", srv~localPort)
+    c~disconnect
+    self~assertFalse(c~connected)
+    self~assertSame("", c~remoteAddress)
+    self~assertSame(0, c~remotePort)
+    self~assertSame(port, c~localPort)          -- the same end as before
+    self~assertSame("127.0.0.1", c~localAddress)
+    c~send("unconnected", "127.0.0.1", srv~localPort)
+    self~assertSame("unconnected", srv~receive~data)
+    other = .UDPSocket~new(0, "127.0.0.1")
+    other~send("from another", "127.0.0.1", c~localPort)
+    d = c~receive
+    self~assertSame("from another", d~data)
+    self~assertSame(other~localPort, d~port)
+  finally
+    if other \== .nil then other~close
+    if c \== .nil then c~close
+    srv~close
+  end
+
+-- A socket on every address keeps its port too.
+::method test_disconnect_keeps_the_port
+  c = .UDPSocket~new
+  srv = .nil
+  do
+    srv = .UDPSocket~new(0, "127.0.0.1")
+    srv~receiveTimeout = 5
+    port = c~localPort
+    address = c~localAddress
+    c~connect("127.0.0.1", srv~localPort)
+    c~disconnect
+    self~assertSame(port, c~localPort)
+    self~assertSame(address, c~localAddress)
+    c~send("from the same port", "127.0.0.1", srv~localPort)
+    self~assertSame(port, srv~receive~port)
+  finally
+    if srv \== .nil then srv~close
+    c~close
+  end
+
+-- Connected again, to another: only its datagrams.
+::method test_connect_again_after_disconnect
+  a = .UDPSocket~new(0, "127.0.0.1")
+  b = .nil; c = .nil
+  do
+    b = .UDPSocket~new(0, "127.0.0.1")
+    c = .UDPSocket~new(0, "127.0.0.1")
+    c~receiveTimeout = 5
+    c~connect("127.0.0.1", a~localPort)
+    c~disconnect
+    c~connect("127.0.0.1", b~localPort)
+    self~assertSame(b~localPort, c~remotePort)
+    a~send("from a", "127.0.0.1", c~localPort)
+    b~send("from b", "127.0.0.1", c~localPort)
+    self~assertSame("from b", c~receive~data)
+    c~send("to b")
+    b~receiveTimeout = 5
+    self~assertSame("to b", b~receive~data)
+  finally
+    if c \== .nil then c~close
+    if b \== .nil then b~close
+    a~close
+  end
+
+-- Once disconnected, a port where nobody listens is no error, as for any
+-- unconnected socket (Windows: SIO_UDP_CONNRESET off again).
+::method test_disconnected_a_closed_port_is_not_refused
+  gone = .UDPSocket~new(0, "127.0.0.1")
+  srv = .UDPSocket~new(0, "127.0.0.1")
+  c = .nil
+  do
+    port = gone~localPort
+    gone~close
+    c = .UDPSocket~new(0, "127.0.0.1")
+    c~receiveTimeout = 5
+    c~connect("127.0.0.1", srv~localPort)
+    c~disconnect
+    c~send("anyone?", "127.0.0.1", port)
+    call sysSleep 0.2
+    srv~send("still here", "127.0.0.1", c~localPort)
+    self~assertSame("still here", c~receive~data)
+  finally
+    if c \== .nil then c~close
+    srv~close
+    gone~close
+  end
+
+-- Not connected, or closed: nothing to undo.
+::method test_disconnect_with_nothing_to_undo
+  c = .UDPSocket~new(0, "127.0.0.1")
+  do
+    c~disconnect
+    self~assertFalse(c~connected)
+    c~connect("127.0.0.1", 9)
+    c~close
+    c~disconnect
+    self~assertFalse(c~connected)
+  finally
+    c~close
+  end
+
+::method test_disconnect_takes_no_arguments
+  c = .UDPSocket~new(0, "127.0.0.1")
+  do
+    self~expectSyntax(93.902)
+    c~disconnect("127.0.0.1")
+  finally
+    c~close
+  end
+
 ::method test_receive_after_close
   s = .UDPSocket~new(0, "127.0.0.1")
   do

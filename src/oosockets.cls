@@ -1929,6 +1929,7 @@ halted:
 
 ::method nOpen      private external "LIBRARY oosockets udp_open"
 ::method nConnect   private external "LIBRARY oosockets udp_connect"
+::method nDisconnect private external "LIBRARY oosockets udp_disconnect"
 ::method nSend      private unguarded external "LIBRARY oosockets udp_send"
 ::method nReceive   private unguarded external "LIBRARY oosockets udp_receive"
 ::method nBroadcast private unguarded external "LIBRARY oosockets udp_broadcast"
@@ -2028,7 +2029,22 @@ halted:
   if r[1] \== "OK" then self~raiseError(r, host, port)
   peer = .array~of(host, port)
 
-/** .true once connect has been made. */
+/** disconnect: undoes connect (P8, Java's DatagramSocket~disconnect):
+    send takes a host and a port again, and datagrams from anywhere are
+    received. Nothing to undo (not connected, or closed): nothing done. */
+::method disconnect
+  expose peer closed
+  use strict arg
+  if peer == .nil then return
+  if closed then do
+    peer = .nil
+    return
+  end
+  r = self~nDisconnect
+  if r[1] \== "OK" then self~raiseError(r, "", "")
+  peer = .nil
+
+/** .true once connect has been made, until disconnect. */
 ::method connected unguarded
   expose peer
   return peer \== .nil
