@@ -304,6 +304,9 @@ return testResult
    first = connectedPair(self)
    second = connectedPair(self)
    self~assertSame(4, second[1]~send('data'))
+   -- first until the data has come: select returns as soon as anything is
+   -- ready, and first[1] can be written to at once
+   self~assertSame(1, second[2]~select(.array~of(second[2]), .array~new, .array~new, 5))
    reads = .array~of(first[2], second[2])
    writes = .array~of(first[1])
    excepts = .array~new
