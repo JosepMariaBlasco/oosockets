@@ -51,6 +51,12 @@ socket_options
 socket_resolve
          ::= 'resolve(' host ')'
 
+socket_hostName
+         ::= 'hostName(' address ')'
+
+socket_canonicalName
+         ::= 'canonicalName(' host ')'
+
 socket_select
          ::= 'select(' sockets ( ',' timeout? ( ',' mode )? )? ')'
 

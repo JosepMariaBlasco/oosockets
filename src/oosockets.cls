@@ -100,6 +100,8 @@
 ::method nFree     private external "LIBRARY oosockets sock_free"
 ::method nAddress  private unguarded external "LIBRARY oosockets sock_address"
 ::method nResolve  class private external "LIBRARY oosockets socket_resolve"
+::method nHostName class private external "LIBRARY oosockets socket_hostname"
+::method nCanonicalName class private external "LIBRARY oosockets socket_canonname"
 ::method nStartTLS private external "LIBRARY oosockets socket_starttls"
 ::method nStartTLSServer private external "LIBRARY oosockets socket_starttls_server"
 ::method nTLSInfo  private unguarded external "LIBRARY oosockets socket_tlsinfo"
@@ -116,6 +118,39 @@
   if self == .TLSSocket | self~isSubclassOf(.TLSSocket) then
     raise syntax 48.4 array(r[2] "("host")", r[3], r[4], r[5], r[6])
   raise syntax 48.3 array(r[2] "("host")", r[3], r[4], r[5], r[6])
+
+/** hostName(address) (P10): the name of an address, by a reverse lookup
+    (8.8.8.8: dns.google); the address itself if it has none, as Java's
+    getCanonicalHostName. Not an IP address: 88.917. A lookup that fails
+    otherwise: 48.3 (48.4 for a TLSSocket), as resolve. */
+::method hostName class
+  use strict arg address
+  address = address~string
+  if address == "" then raise syntax 88.908 array("address")
+  r = self~nHostName(address)
+  if r[1] == "OK" then return r[2]
+  if r[1] == "BADADDRESS" then
+    raise syntax 88.917 array("address", "must be an IPv4 or IPv6 address; found" address)
+  self~raiseLookup(r, address)
+
+/** canonicalName(host) (P10): the host's canonical name, as the system's
+    resolver gives it (the name a CNAME points to; for a name in the hosts
+    file, the first name of its line). A name that does not resolve:
+    48.3 (48.4 for a TLSSocket), as resolve. */
+::method canonicalName class
+  use strict arg host
+  host = host~string
+  if host == "" then raise syntax 88.908 array("host")
+  r = self~nCanonicalName(host)
+  if r[1] == "OK" then return r[2]
+  self~raiseLookup(r, host)
+
+-- A lookup's error, as resolve raises it.
+::method raiseLookup class private
+  use arg r, what
+  if self == .TLSSocket | self~isSubclassOf(.TLSSocket) then
+    raise syntax 48.4 array(r[2] "("what")", r[3], r[4], r[5], r[6])
+  raise syntax 48.3 array(r[2] "("what")", r[3], r[4], r[5], r[6])
 
 /** A StringTable of every name option knows, the same on every system
     (see OptionsByName, below), with the value the option of a new Socket
