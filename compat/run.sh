@@ -3,8 +3,9 @@
 # ooRexx's test groups for them (rxsock/test) and compatDemo.rex, against
 # the ooSockets built in <build>:
 #   compat/run.sh [build]            (default build/; Windows: build/Release)
-# The draft, the fixed smtp.cls (rxsock/main) and the test groups are copied
-# into a scratch directory, so that ::requires finds them before ooRexx's.
+# The draft and the test groups are copied into a scratch directory, so that
+# ::requires finds them before ooRexx's. smtp.cls is ooRexx's own: trunk has
+# had the fixed one since r13738.
 # Fails on any failure but the known one: test_hostinfo_name wants the
 # host's name for 127.0.0.1, which needs ooSockets' P10.
 set -uo pipefail
@@ -13,7 +14,7 @@ build="$(cd "${1:-$root/build}" && pwd)"
 [ -f "$root/tests/framework/ooTest.frm" ] || "$root/scripts/get-oorexxunit.sh"
 d="$(mktemp -d)"
 cp "$root"/compat/socket.cls "$root"/compat/streamsocket.cls "$root"/compat/compatDemo.rex \
-   "$root"/rxsock/main/smtp.cls "$root"/rxsock/test/*.testGroup "$d"/
+   "$root"/rxsock/test/*.testGroup "$d"/
 if command -v cygpath > /dev/null 2>&1; then
   export REXX_PATH="$(cygpath -w "$build");$(cygpath -w "$root/tests/framework")"
   export PATH="$build:$PATH"
