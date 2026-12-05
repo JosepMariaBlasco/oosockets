@@ -1586,6 +1586,18 @@ is the first entry&apos;s.  When the attempts are made and all fail, the
 error is theirs, not a lookup&apos;s.  A collection with a single entry
 fails at once, as a single host does.</para>
 
+<para>The connection&apos;s own end, its local address and port, is
+normally the system&apos;s choice.  A program can fix either, for a
+machine with several networks or a firewall that expects a given source
+port.  With a local address, only the host&apos;s addresses of the same
+family (IPv4 or IPv6) are tried; if it has none, the error is
+<literal>address family not supported</literal>.  With a local port,
+only one attempt is made at a time, since two cannot have the same port:
+when an address has not answered after its 250 milliseconds, its attempt
+is given up for the next address, and the last address has all the time
+left.  A local port that is in use raises <literal>Socket error: address
+already in use</literal>.</para>
+
 <para><emphasis role="bold">Arguments:</emphasis></para>
 <variablelist>
  <varlistentry><term><emphasis role="italic">host</emphasis></term>
@@ -1601,6 +1613,15 @@ fails at once, as a single host does.</para>
  addresses together; fractions are allowed.  If omitted or
  <literal>.nil</literal>, each attempt lasts as long as the system lets
  it.</para></listitem></varlistentry>
+ <varlistentry><term><emphasis role="italic">localAddress</emphasis></term>
+ <listitem><para>The address of this machine the connection is made
+ from, or a host name that stands for its first address.  If omitted,
+ <literal>""</literal> or <literal>.nil</literal>, the system
+ chooses.</para></listitem></varlistentry>
+ <varlistentry><term><emphasis role="italic">localPort</emphasis></term>
+ <listitem><para>The port the connection is made from, a whole number
+ from 0 to 65535.  If omitted, 0 or <literal>.nil</literal>, the system
+ chooses.</para></listitem></varlistentry>
 </variablelist>
 
 <para><emphasis role="bold">Returns:</emphasis> a new, connected
@@ -1613,6 +1634,9 @@ s = .Socket~new("www.example.org", 80, 10)
 -- the first of two servers that answers
 s = .Socket~new(.array~of("192.0.2.10", "192.0.2.11"), 7000, 10)
 say s~remoteAddress
+
+-- from this machine's address on the 192.168.1 network, port 40000
+s = .Socket~new("server", 7000, 10, "192.168.1.10", 40000)
 </programlisting>
 </section>
 
@@ -3072,6 +3096,10 @@ the handshake fails, a <literal>SYNTAX</literal> condition is raised
  <varlistentry><term><emphasis role="italic">connectTimeout</emphasis></term>
  <listitem><para>The seconds the connection and the handshake may take
  together.  If omitted or <literal>.nil</literal>, no limit.</para></listitem></varlistentry>
+ <varlistentry><term><emphasis role="italic">localAddress</emphasis>,
+ <emphasis role="italic">localPort</emphasis></term>
+ <listitem><para>The connection&apos;s own end, as for
+ <link linkend="mthSocketNew">Socket&apos;s new</link>.</para></listitem></varlistentry>
 </variablelist>
 
 <para><emphasis role="bold">Returns:</emphasis> a new, connected
@@ -3454,6 +3482,7 @@ sent.</para>
    <member><xref linkend="mthUDPSocketClose" xrefstyle="select:title"/></member>
    <member><xref linkend="mthUDPSocketConnect" xrefstyle="select:title"/></member>
    <member><xref linkend="mthUDPSocketConnected" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthUDPSocketDisconnect" xrefstyle="select:title"/></member>
    <member><xref linkend="mthUDPSocketLocalAddress" xrefstyle="select:title"/></member>
    <member><xref linkend="mthUDPSocketLocalPort" xrefstyle="select:title"/></member>
    <member><xref linkend="mthUDPSocketNew" xrefstyle="select:title"/></member>
@@ -3561,7 +3590,8 @@ peer sends.  If the peer has nobody listening on its port, the system may
 be told so, and the next <methodname>receive</methodname> or
 <methodname>send</methodname> then raises a <literal>SYNTAX</literal>
 condition (<literal>Socket error: connection refused</literal>); a socket
-that is not connected is never told.</para>
+that is not connected is never told.  <link
+linkend="mthUDPSocketDisconnect">disconnect</link> undoes it.</para>
 
 <para><emphasis role="bold">Arguments:</emphasis></para>
 <variablelist>
@@ -3585,7 +3615,36 @@ that is not connected is never told.</para>
 </mediaobject>
 
 <para>Returns <literal>.true</literal> once <methodname>connect</methodname>
-has been called, <literal>.false</literal> before.</para>
+has been called, <literal>.false</literal> before, and after
+<methodname>disconnect</methodname>.</para>
+</section>
+
+
+<!-- disconnect method -->
+<section id="mthUDPSocketDisconnect"><title>&added53; disconnect</title>
+<indexterm><primary>disconnect method</primary>
+<secondary>of UDPSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/udpSocket_disconnect.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Undoes <link linkend="mthUDPSocketConnect">connect</link>.  From
+then on, <methodname>send</methodname> takes a host and a port again, and
+<methodname>receive</methodname> returns the datagrams of any sender.  The
+socket keeps its own address and port.  If the socket is not connected,
+or is closed, nothing is done.</para>
+
+<para><emphasis role="bold">Example:</emphasis></para>
+<programlisting language="rexx">
+u = .UDPSocket~new
+u~connect("192.0.2.10", 5000)
+u~send("to 192.0.2.10 only")
+u~disconnect
+u~send("anywhere", "192.0.2.11", 5000)
+</programlisting>
 </section>
 
 
