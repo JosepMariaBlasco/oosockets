@@ -695,12 +695,15 @@ noLine:
 -- no way to), whatever the order of the addresses: that order is the
 -- resolver's, and differs between systems. 2001:db8::1 is of the
 -- documentation's network (RFC 3849): there is no way to it, or nothing
--- answers there.
+-- answers there. The connectTimeout is well past Windows' two seconds to
+-- refuse: with 2, the refusal came before or after the deadline by the
+-- order, and the two errors differed (once, on windows-latest, where
+-- 2001:db8::1 does not answer; the bugs Claude, 5/12/2026).
 ::method test_the_error_does_not_depend_on_the_order
   port = freePort()
   names = .array~new
   do addresses over .array~of("127.0.0.1 2001:db8::1", "2001:db8::1 127.0.0.1")
-    r = connectTo(addresses, port, 2)
+    r = connectTo(addresses, port, 5)
     c = r[1]
     self~assertFalse(c~isA(oo:Socket), "it connected:" r[1]~string)
     self~assertSame(48.3, c~code)
