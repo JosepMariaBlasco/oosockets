@@ -737,12 +737,18 @@ noLine:
   end
   self~assertSame(88.908, c~code)
 
--- localhost is localhost's canonical name (Windows: whatever its resolver
--- says, which must not be empty).
+-- localhost's canonical name is the system's ("localhost"; Solaris: the
+-- machine's name, first on the loopback line of its hosts file), and leads
+-- back to this machine (Windows: whatever its resolver says, which must
+-- not be empty).
 ::method test_canonical_name_of_localhost
   name = oo:Socket~canonicalName("localhost")
-  if isWindows() then self~assertTrue(name \== "")
-  else self~assertSame("localhost", name)
+  self~assertTrue(name \== "")
+  if \isWindows() then do
+    addresses = oo:Socket~resolve(name)
+    self~assertTrue(addresses~hasItem("127.0.0.1") | addresses~hasItem("::1") | -
+                    name~upper == oo:Socket~localHostName~upper, name "is" addresses~toString(, " "))
+  end
 
 -- An address is its own canonical name.
 ::method test_canonical_name_of_an_address
