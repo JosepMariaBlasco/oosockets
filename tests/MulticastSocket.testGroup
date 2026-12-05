@@ -212,7 +212,9 @@ return testResult
     self~assertFalse(a~connected)
     self~assertSame(port, a~localPort)
     v~send("from v", "127.0.0.1", a~localPort)
-    self~assertSame("from v", a~receive~data)
+    d = a~receive
+    self~assertTrue(d \== .nil, "nothing received after disconnect")
+    self~assertSame("from v", d~data)
     a~send("to u", "127.0.0.1", u~localPort)
     u~receiveTimeout = 5
     self~assertSame("to u", u~receive~data)
