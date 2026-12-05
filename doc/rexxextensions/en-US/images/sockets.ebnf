@@ -57,6 +57,15 @@ socket_hostName
 socket_canonicalName
          ::= 'canonicalName(' host ')'
 
+socket_localHostName
+         ::= 'localHostName'
+
+socket_localAddresses
+         ::= 'localAddresses'
+
+socket_interfaces
+         ::= 'interfaces'
+
 socket_select
          ::= 'select(' sockets ( ',' timeout? ( ',' mode )? )? ')'
 
@@ -457,3 +466,28 @@ datagram_port
 
 datagram_string
          ::= 'string'
+
+/* ======================================================================== */
+/* NetworkInterface class                                                   */
+/* ======================================================================== */
+
+networkInterface_addresses
+         ::= 'addresses'
+
+networkInterface_index
+         ::= 'index'
+
+networkInterface_loopback
+         ::= 'loopback'
+
+networkInterface_multicast
+         ::= 'multicast'
+
+networkInterface_name
+         ::= 'name'
+
+networkInterface_string
+         ::= 'string'
+
+networkInterface_up
+         ::= 'up'

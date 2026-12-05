@@ -102,6 +102,9 @@
 ::method nResolve  class private external "LIBRARY oosockets socket_resolve"
 ::method nHostName class private external "LIBRARY oosockets socket_hostname"
 ::method nCanonicalName class private external "LIBRARY oosockets socket_canonname"
+::method nInterfaces class private external "LIBRARY oosockets socket_interfaces"
+::method nLocalAddresses class private external "LIBRARY oosockets socket_local_addresses"
+::method nLocalHostName class private external "LIBRARY oosockets socket_local_host_name"
 ::method nStartTLS private external "LIBRARY oosockets socket_starttls"
 ::method nStartTLSServer private external "LIBRARY oosockets socket_starttls_server"
 ::method nTLSInfo  private unguarded external "LIBRARY oosockets socket_tlsinfo"
@@ -144,6 +147,35 @@
   r = self~nCanonicalName(host)
   if r[1] == "OK" then return r[2]
   self~raiseLookup(r, host)
+
+/** localHostName (P11): this machine's name, as the system has it
+    (gethostname). */
+::method localHostName class
+  use strict arg
+  r = self~nLocalHostName
+  if r[1] == "OK" then return r[2]
+  self~raiseLookup(r, "this machine's name")
+
+/** localAddresses (P11): an Array of the addresses of this machine's
+    interfaces that are up, IPv4 and IPv6, those of loopback interfaces
+    last; an IPv6 link-local address with its zone ("fe80::1%eth0"). */
+::method localAddresses class
+  use strict arg
+  r = self~nLocalAddresses
+  if r[1] == "OK" then return r[2]
+  self~raiseLookup(r, "this machine's addresses")
+
+/** interfaces (P11): an Array of this machine's network interfaces, in
+    the system's order, each a .NetworkInterface. */
+::method interfaces class
+  use strict arg
+  r = self~nInterfaces
+  if r[1] \== "OK" then self~raiseLookup(r, "this machine's interfaces")
+  list = .array~new
+  do i over r[2]
+    list~append(.NetworkInterface~new(i[1], i[2], i[6], i[3], i[4], i[5]))
+  end
+  return list
 
 -- A lookup's error, as resolve raises it.
 ::method raiseLookup class private
@@ -2811,6 +2843,31 @@ halted:
 ::method string unguarded
   expose port
   return "a DTLSServerSocket on port" port
+
+
+/*============================================================================*/
+/* NetworkInterface: one of this machine's interfaces (Socket~interfaces)    */
+/*============================================================================*/
+
+/* name (on Windows the friendly name, "Ethernet"), index, addresses (an
+   Array of strings), up, loopback, multicast (.true or .false). The name,
+   the index and each address are what MulticastSocket's joinGroup and
+   networkInterface take; string is the name. Made by Socket~interfaces. */
+::class NetworkInterface public
+::attribute name get
+::attribute index get
+::attribute addresses get
+::attribute up get
+::attribute loopback get
+::attribute multicast get
+
+::method init
+  expose name index addresses up loopback multicast
+  use strict arg name, index, addresses, up, loopback, multicast
+
+::method string
+  expose name
+  return name
 
 
 /*============================================================================*/

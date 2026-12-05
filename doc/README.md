@@ -11,7 +11,7 @@ are the same as in ooRexx's tree:
 |---|---|
 | `en-US/socketscls.xml` | the chapter (DocBook 4.5), *Sockets (Package "oosockets.cls")* |
 | `en-US/images/sockets.ebnf` | the grammar of the syntax diagrams |
-| `en-US/images/sockets/*.svg` | the 128 diagrams the chapter shows |
+| `en-US/images/sockets/*.svg` | the 138 diagrams the chapter shows |
 
 Checked against docs/trunk r13721 (1/12/2026).
 
