@@ -44,6 +44,26 @@ return testResult
     peer~close
   end
 
+-- P7: the local address and port, after the options and the connectTimeout.
+::method test_a_local_address_and_port
+  peer = .Peer~new
+  s = .nil
+  do
+    msg = peer~start("tlsEcho")
+    port = freePort()
+    s = .TLSSocket~new("localhost", peer~port, trustCA(), 10, "127.0.0.1", port)
+    self~assertSame("127.0.0.1", s~localAddress)
+    self~assertSame(port, s~localPort)
+    s~lineOut("Hello over TLS")
+    self~assertSame("Hello over TLS", s~lineIn)
+    s~lineOut("bye")
+    s~close
+    self~assertSame("bye", msg~result[2])
+  finally
+    if s \== .nil then s~close
+    peer~close
+  end
+
 ::method test_a_plain_socket_is_not_secure
   peer = .Peer~new
   s = .nil
@@ -581,3 +601,9 @@ return testResult
   catch syntax
     return .nil
   end
+
+::routine freePort
+  srv = .ServerSocket~new(0, "127.0.0.1")
+  port = srv~localPort
+  srv~close
+  return port

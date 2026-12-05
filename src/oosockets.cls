@@ -249,11 +249,15 @@ halted:
 
 /* ---- making one --------------------------------------------------------- */
 
-/** new(host, port [, connectTimeout]): connects. port is a number, or a
-    service name ("http"). connectTimeout in seconds (fractions allowed);
-    without it, the system's. In place of host, an array (or another
-    collection) of addresses or names: they are tried in the order given,
-    and the first that answers is the connection. */
+/** new(host, port [, connectTimeout [, localAddress [, localPort]]]):
+    connects. port is a number, or a service name ("http"). connectTimeout
+    in seconds (fractions allowed); without it, the system's. In place of
+    host, an array (or another collection) of addresses or names: they are
+    tried in the order given, and the first that answers is the connection.
+    localAddress and localPort, the connection's own end: by default the
+    system chooses both; with an address, only the host's addresses of its
+    family are tried; with a port, one address at a time (each
+    has its quarter of a second, the last one the time left). */
 ::method init
   expose buffer atEnd closed st desc name lineEnd readTimeout writeTimeout peerHost peerPort tls keepIdle keepInterval keepCount linger
   signal on halt name halted          -- to the caller: see "halted" below
@@ -273,7 +277,7 @@ halted:
     return
   end
 
-  use strict arg host, port, connectTimeout = .nil
+  use strict arg host, port, connectTimeout = .nil, localAddress = "", localPort = 0
   -- In place of the host, a collection of addresses (or names): tried in
   -- the order given.
   addresses = .nil
@@ -298,11 +302,22 @@ halted:
   else if port == "" then raise syntax 88.908 array("port")
   timeout = checkTimeout(connectTimeout, "Socket~new", "connectTimeout")
   if timeout == .nil then timeout = -1
+  -- The client's own end (P7): "" (or .nil) any address, 0 (or .nil) a
+  -- port of the system's choice.
+  if localAddress == .nil then localAddress = ""
+  localAddress = localAddress~string
+  if localPort == .nil then localPort = 0
+  localPort = localPort~string
+  if \localPort~dataType("W") then
+    raise syntax 88.903 array("localPort", localPort)
+  if localPort < 0 | localPort > 65535 then
+    raise syntax 88.907 array("localPort", 0, 65535, localPort)
+  localPort = localPort + 0
 
   name = hostAndPort(host, port)
   peerHost = host; peerPort = port
-  if addresses == .nil then r = self~nConnect(host, port, timeout, 0)
-  else r = self~nConnect(addresses~makeString("L", " "), port, timeout, 1)
+  if addresses == .nil then r = self~nConnect(host, port, timeout, 0, localAddress, localPort)
+  else r = self~nConnect(addresses~makeString("L", " "), port, timeout, 1, localAddress, localPort)
   loop while r[1] == "AGAIN"                 -- see "HALT" in oosockets.cpp
     r = self~nConnectMore(r[2])
   end
@@ -1572,8 +1587,9 @@ badValue:
 /* TLSSocket: a Socket over TLS                                               */
 /*============================================================================*/
 
-/* new(host, port [, options [, connectTimeout]]): connects, and makes the
-   TLS handshake. The server's certificate must be good for host: the
+/* new(host, port [, options [, connectTimeout [, localAddress
+   [, localPort]]]]): connects, and makes the TLS handshake (localAddress
+   and localPort as for Socket~new). The server's certificate must be good for host: the
    system decides (its trusted roots, its rules), unless options trust
    certificates explicitly; then only those count. There is no way to turn
    verification off. Not making the connection is a SYNTAX condition,
@@ -1593,14 +1609,14 @@ badValue:
     self~init:super(arg(1))
     return
   end
-  use strict arg host, port, options = .nil, connectTimeout = .nil
+  use strict arg host, port, options = .nil, connectTimeout = .nil, localAddress = "", localPort = 0
   if options \== .nil, \options~isA(.TLSOptions) then
     raise syntax 88.914 array("options", "TLSOptions")
   if host~isA(.Collection) then
     raise syntax 88.938 array("A collection of addresses", "TLSSocket~new", "Socket~new, then startTLS with the name the server's certificate has")
   timeout = checkTimeout(connectTimeout, "TLSSocket~new", "connectTimeout")
   started = .DateTime~new
-  self~init:super(host, port, timeout)
+  self~init:super(host, port, timeout, localAddress, localPort)
   if timeout \== .nil then
     timeout = max(0, timeout - (.DateTime~new - started)~totalSeconds)
   self~handshake(host~string, options, timeout, "TLSSocket~new")
