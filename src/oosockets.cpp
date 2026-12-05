@@ -229,6 +229,12 @@ struct Sock : PeerCheck
     struct sockaddr_storage local;
     int localFamily = 0;
     int localPort = 0;
+    // UDP (P8): the socket's own end as bound, before connect chose a source
+    // address for it; disconnect binds it again where a system let it go.
+    struct sockaddr_storage bound;
+    socklen_type boundLen = 0;
+    struct sockaddr_storage helperBound;   // the same, of the helper (NetBSD)
+    socklen_type helperBoundLen = 0;
     Sock(sock_t f) : fd(f) { }
 };
 
@@ -6281,6 +6287,8 @@ static RexxArrayObject datagramTarget(RexxMethodContext *context, Sock *s, const
 
 // nConnect(host, port): from now on, send goes there and only its
 // datagrams are received.
+static void noteBound(Sock *s, sock_t fd);
+
 RexxMethod3(RexxArrayObject, udp_connect, CSELF, cself, CSTRING, host, CSTRING, port)
 {
     Sock *s = (Sock *)cself;
@@ -6301,6 +6309,21 @@ RexxMethod3(RexxArrayObject, udp_connect, CSELF, cself, CSTRING, host, CSTRING, 
         // The half the peer is on is connected and, from now on, the only
         // one read and sent on; an earlier connect of the other is undone.
         bool v4 = to.ss_family == AF_INET;
+        if (!s->connected || s->only != (v4 ? 4 : 6))
+        {
+            if (v4)
+            {
+                s->helperBoundLen = sizeof(s->helperBound);
+                if (getsockname(s->helper, (struct sockaddr *)&s->helperBound, &s->helperBoundLen) != 0)
+                {
+                    s->helperBoundLen = 0;
+                }
+            }
+            else
+            {
+                noteBound(s, s->fd);
+            }
+        }
         struct sockaddr none;
         memset(&none, 0, sizeof(none));
         none.sa_family = AF_UNSPEC;
@@ -6317,12 +6340,120 @@ RexxMethod3(RexxArrayObject, udp_connect, CSELF, cself, CSTRING, host, CSTRING, 
         return statusResult(context, "OK");
     }
 #endif
+    if (!s->connected)
+    {
+        noteBound(s, s->fd);
+    }
     if (connect(s->fd, (struct sockaddr *)&to, toLen) != 0)
     {
         return errorResult(context, lastError());
     }
     s->connected = true;
     connReset(s->fd, true);
+    return statusResult(context, "OK");
+}
+
+// Undoes a connect (P8): the socket of IPv6 or IPv4 is connected to
+// "nothing". POSIX says AF_UNSPEC; macOS and the BSDs answer EAFNOSUPPORT
+// but do disconnect, so that error is not one. Winsock wants the family's
+// address of all zeros. Linux also lets go of the port of a socket bound
+// to port 0 (measured: the next send took another), so it is bound again
+// to the same address and port, which a UDPSocket keeps, as Java's.
+static int disconnectOnly(sock_t fd);
+static int disconnectSocket(sock_t fd, const struct sockaddr_storage &bound, socklen_type boundLen)
+{
+    int e = disconnectOnly(fd);
+    if (e != 0)
+    {
+        return e;
+    }
+    struct sockaddr_storage after;
+    socklen_type afterLen = sizeof(after);
+    if (boundLen > 0 && getsockname(fd, (struct sockaddr *)&after, &afterLen) == 0)
+    {
+        unsigned short now = after.ss_family == AF_INET6 ? ((struct sockaddr_in6 *)&after)->sin6_port
+                                                         : ((struct sockaddr_in *)&after)->sin_port;
+        if (now == 0 && bind(fd, (const struct sockaddr *)&bound, boundLen) != 0)
+        {
+            return lastError();
+        }
+    }
+    return 0;
+}
+
+// The end a UDP socket was bound to, before its first connect.
+static void noteBound(Sock *s, sock_t fd)
+{
+    s->boundLen = sizeof(s->bound);
+    if (getsockname(fd, (struct sockaddr *)&s->bound, &s->boundLen) != 0)
+    {
+        s->boundLen = 0;
+    }
+}
+
+static int disconnectOnly(sock_t fd)
+{
+#ifdef _WIN32
+    struct sockaddr_storage ss;
+    socklen_type len = sizeof(ss);
+    if (getsockname(fd, (struct sockaddr *)&ss, &len) != 0)
+    {
+        return lastError();
+    }
+    int family = ss.ss_family;
+    memset(&ss, 0, sizeof(ss));
+    ss.ss_family = (unsigned short)family;
+    len = family == AF_INET6 ? sizeof(struct sockaddr_in6) : sizeof(struct sockaddr_in);
+    if (connect(fd, (struct sockaddr *)&ss, len) != 0)
+    {
+        return lastError();
+    }
+    return 0;
+#else
+    struct sockaddr none;
+    memset(&none, 0, sizeof(none));
+    none.sa_family = AF_UNSPEC;
+  #if defined(__APPLE__) || defined(__FreeBSD__) || defined(__NetBSD__) || defined(__OpenBSD__) || defined(__DragonFly__)
+    none.sa_len = sizeof(none);
+  #endif
+    if (connect(fd, &none, sizeof(none)) != 0 && errno != EAFNOSUPPORT)
+    {
+        return errno;
+    }
+    return 0;
+#endif
+}
+
+// nDisconnect: see disconnectSocket.
+RexxMethod1(RexxArrayObject, udp_disconnect, CSELF, cself)
+{
+    Sock *s = (Sock *)cself;
+    if (s == nullptr || s->fd == BAD_SOCKET)
+    {
+        return closedResult(context);
+    }
+#ifdef MCAST_SPLIT
+    if (s->split)
+    {
+        // Both halves read and sent on again (only one was connected).
+        int e = disconnectSocket(s->only == 4 ? s->helper : s->fd, s->only == 4 ? s->helperBound : s->bound,
+                                 s->only == 4 ? s->helperBoundLen : s->boundLen);
+        if (e != 0)
+        {
+            return errorResult(context, e);
+        }
+        s->only = 0;
+        s->connected = false;
+        return statusResult(context, "OK");
+    }
+#endif
+    int e = disconnectSocket(s->fd, s->bound, s->boundLen);
+    if (e != 0)
+    {
+        return errorResult(context, e);
+    }
+    s->connected = false;
+    connReset(s->fd, false);
     return statusResult(context, "OK");
 }
 
@@ -9403,6 +9534,7 @@ static RexxMethodEntry oosockets_methods[] =
     REXX_METHOD(tls_load_certificates, tls_load_certificates),
     REXX_METHOD(udp_open,        udp_open),
     REXX_METHOD(udp_connect,     udp_connect),
+    REXX_METHOD(udp_disconnect,     udp_disconnect),
     REXX_METHOD(udp_send,        udp_send),
     REXX_METHOD(udp_receive,     udp_receive),
     REXX_METHOD(udp_available,   udp_available),

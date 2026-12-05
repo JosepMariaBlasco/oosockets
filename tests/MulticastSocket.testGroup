@@ -197,6 +197,31 @@ return testResult
     if u \== .nil then u~close
   end
 
+-- disconnect (P8), on a member without an address (on NetBSD, two
+-- sockets underneath: both read again).
+::method test_a_multicast_socket_disconnected
+  a = member()
+  u = .nil; v = .nil
+  do
+    u = .UDPSocket~new(0, "127.0.0.1")
+    v = .UDPSocket~new(0, "127.0.0.1")
+    a~receiveTimeout = 5
+    port = a~localPort
+    a~connect("127.0.0.1", u~localPort)
+    a~disconnect
+    self~assertFalse(a~connected)
+    self~assertSame(port, a~localPort)
+    v~send("from v", "127.0.0.1", a~localPort)
+    self~assertSame("from v", a~receive~data)
+    a~send("to u", "127.0.0.1", u~localPort)
+    u~receiveTimeout = 5
+    self~assertSame("to u", u~receive~data)
+  finally
+    a~close
+    if u \== .nil then u~close
+    if v \== .nil then v~close
+  end
+
 -- (Not on Linux's loopback interface, which brings everything back.)
 ::method test_loopback_off
   g = group4()
