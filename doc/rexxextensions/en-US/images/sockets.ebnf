@@ -43,7 +43,7 @@
 /* ======================================================================== */
 
 socket_new
-         ::= 'new(' host ',' port ( ',' connectTimeout )? ')'
+         ::= 'new(' host ',' port ( ',' connectTimeout? ( ',' localAddress? ( ',' localPort )? )? )? ')'
 
 socket_options
          ::= 'options'
@@ -216,7 +216,7 @@ serverSocket_string
 /* ======================================================================== */
 
 tlsSocket_new
-         ::= 'new(' host ',' port ( ',' options? ( ',' connectTimeout )? )? ')'
+         ::= 'new(' host ',' port ( ',' options? ( ',' connectTimeout? ( ',' localAddress? ( ',' localPort )? )? )? )? ')'
 
 tlsServerSocket_new
          ::= 'new(' port ',' options ( ',' address? ( ',' backlog )? )? ')'
@@ -270,6 +270,9 @@ udpSocket_connect
 
 udpSocket_connected
          ::= 'connected'
+
+udpSocket_disconnect
+         ::= 'disconnect'
 
 udpSocket_localAddress
          ::= 'localAddress'
