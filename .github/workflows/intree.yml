@@ -77,6 +77,11 @@ jobs:
           svn checkout -q --depth immediates -r "$OOREXX_TEST_REV" https://svn.code.sf.net/p/oorexx/code-0/test/trunk "$t"
           svn update -q -r "$OOREXX_TEST_REV" --set-depth infinity "$t/framework"
           svn update -q -r "$OOREXX_TEST_REV" --set-depth immediates "$t/ooRexx" "$t/ooRexx/extensions"
+          # RxSock's groups too, run before ooSockets' in the same process, as in
+          # ooRexx's Jenkins: there .Socket is RxSock's class (socket.cls), so
+          # a test that writes .Socket for ooSockets' fails (Select.testGroup,
+          # test/trunk r13779 to r13817).
+          svn update -q -r "$OOREXX_TEST_REV" --set-depth infinity "$t/ooRexx/extensions/rxsock"
           integration/apply-tests.sh "$t"
           cd "$t"
           if [ "$RUNNER_OS" = Windows ]; then
@@ -84,6 +89,6 @@ jobs:
           else
             export PATH="$PWD:$PWD/framework:$PATH"
           fi
-          rexx testOORexx.rex -R ooRexx/extensions/sockets | tee "$RUNNER_TEMP/tests.log"
+          rexx testOORexx.rex -R ooRexx/extensions | tee "$RUNNER_TEMP/tests.log"
           grep -q "^Failures: *0$" "$RUNNER_TEMP/tests.log" && grep -q "^Errors: *0$" "$RUNNER_TEMP/tests.log"
           grep "^Tests ran:" "$RUNNER_TEMP/tests.log"

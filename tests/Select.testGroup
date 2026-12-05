@@ -160,7 +160,7 @@ return testResult
     call sysSleep 0.3
     do timeout over .array~of(0, 0.3)
       t = .DateTime~new
-      ready = .Socket~select(.array~of(a~mine, b~mine), timeout)
+      ready = oo:Socket~select(.array~of(a~mine, b~mine), timeout)
       took = (.DateTime~new - t)~microseconds / 1000000
       self~assertSame(0, ready~items, "timeout" timeout)
       self~assertTrue(took < timeout + 1, "select took" took "s with timeout" timeout)
@@ -170,7 +170,7 @@ return testResult
     self~assertFalse(a~mine~readable(0.2, "L"))
     self~assertTrue((.DateTime~new - t)~microseconds < 1500000, "readable waited")
     b~theirs~lineOut("for b")
-    ready = .Socket~select(.array~of(a~mine, b~mine), 5)
+    ready = oo:Socket~select(.array~of(a~mine, b~mine), 5)
     self~assertSame(1, ready~items)
     self~assertSame(b~mine, ready[1])
     -- what arrives for the socket that is read is the read's
@@ -181,7 +181,7 @@ return testResult
     -- ready already: wait for a's line first, or select may answer b alone)
     a~theirs~lineOut("again")
     self~assertTrue(a~mine~readable(5, "L"), "the line for a")
-    ready = .Socket~select(.array~of(a~mine, b~mine), 5, "L")
+    ready = oo:Socket~select(.array~of(a~mine, b~mine), 5, "L")
     self~assertSame(2, ready~items)
   finally
     a~close; b~close
@@ -203,7 +203,7 @@ return testResult
     s~writeTimeout = .nil
     do timeout over .array~of(0, 0.3)
       t = .DateTime~new
-      ready = .Socket~select(.array~of(s), timeout)
+      ready = oo:Socket~select(.array~of(s), timeout)
       took = (.DateTime~new - t)~microseconds / 1000000
       self~assertSame(0, ready~items, "timeout" timeout)
       self~assertTrue(took < timeout + 1, "select took" took "s with timeout" timeout)
