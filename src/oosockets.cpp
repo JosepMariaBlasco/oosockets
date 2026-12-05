@@ -5516,8 +5516,23 @@ RexxMethod1(RexxArrayObject, socket_canonname, CSTRING, host)
     hints.ai_family = AF_UNSPEC;
     hints.ai_socktype = SOCK_STREAM;
     hints.ai_protocol = IPPROTO_TCP;
-    hints.ai_flags = AI_CANONNAME;
+    // An address is its own canonical name, as resolve writes it (Solaris
+    // gave 127.0.0.1's as ::ffff:127.0.0.1: measured, platforms.yml).
+    hints.ai_flags = AI_NUMERICHOST;
     struct addrinfo *list = nullptr;
+    if (getaddrinfo(host, nullptr, &hints, &list) == 0 && list != nullptr)
+    {
+        std::string text;
+        int port;
+        addressText(list->ai_addr, text, port);
+        freeaddrinfo(list);
+        if (!text.empty())
+        {
+            return statusResult(context, "OK", context->String(text.c_str(), text.size()));
+        }
+    }
+    list = nullptr;
+    hints.ai_flags = AI_CANONNAME;
     int rc = getaddrinfo(host, nullptr, &hints, &list);
     if (rc != 0)
     {

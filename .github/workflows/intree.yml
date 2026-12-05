@@ -84,6 +84,9 @@ jobs:
           # test/trunk r13779 to r13817).
           svn update -q -r "$OOREXX_TEST_REV" --set-depth infinity "$t/ooRexx/extensions/rxsock"
           integration/apply-tests.sh "$t"
+          # RxSock's groups as this repository has them (rxsock/test, the
+          # working copy), not as the pinned test/trunk revision had them.
+          cp rxsock/test/*.testGroup "$t/ooRexx/extensions/rxsock/"
           cd "$t"
           if [ "$RUNNER_OS" = Windows ]; then
             export PATH="$PWD:$PWD/framework:$PATH" REXX_PATH="$(cygpath -w "$PWD");$(cygpath -w "$PWD/framework")"
