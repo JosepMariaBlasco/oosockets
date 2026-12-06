@@ -39,7 +39,7 @@
 /* Drawn with docs/trunk/tools/RailRoadDiagrams/ebnf2svg.rex */
 
 /* ======================================================================== */
-/* TCPSocket class (and Network: resolve, hostName, ... select)            */
+/* TCPSocket class (and Network: resolve, hostName, ... select)             */
 /* ======================================================================== */
 
 socket_new
