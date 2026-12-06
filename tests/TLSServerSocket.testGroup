@@ -1,5 +1,5 @@
 #!/usr/bin/env rexx
-/* TLSServerSocket and Socket~startTLSServer. The clients run in another
+/* TLSServerSocket and TCPSocket~startTLSServer. The clients run in another
    activity (the Client class below), trusting the test CA in tests/certs/.
    The handshake of an accepted socket happens on its first read or
    write: a client that fails it must not stop the server.               */
@@ -142,7 +142,7 @@ return testResult
   srv = .TLSServerSocket~new(0, serverOptions("server.pem"), "127.0.0.1")
   silent = .nil; quiet = .nil; c = .nil
   do
-    silent = oo:Socket~new("127.0.0.1", srv~localPort)
+    silent = oo:TCPSocket~new("127.0.0.1", srv~localPort)
     quiet = srv~accept                                 -- returns at once
     msg = .Client~new~start("echoOnce", srv~localPort, "not blocked")
     c = srv~accept
@@ -172,7 +172,7 @@ return testResult
 -- Rony, 29/10/2026: a TLS class says "TLS error:" also when the socket
 -- failed; additional[5] says where.
 ::method test_a_port_in_use_is_a_tls_error
-  first = .ServerSocket~new(0, "127.0.0.1")
+  first = .TCPServerSocket~new(0, "127.0.0.1")
   srv = .nil
   do
     port = first~localPort
@@ -272,7 +272,7 @@ return testResult
   s = .nil
   do
     msg = peer~start("acceptAndClose")
-    s = oo:Socket~new("127.0.0.1", peer~port)
+    s = oo:TCPSocket~new("127.0.0.1", peer~port)
     c = .nil
     do
       s~startTLSServer(.TLSOptions~new)
@@ -344,7 +344,7 @@ return testResult
   return "connected"
 ::method plainLine
   use arg port, line
-  s = oo:Socket~new("127.0.0.1", port)
+  s = oo:TCPSocket~new("127.0.0.1", port)
   do
     s~readTimeout = 10
     s~lineOut(line)

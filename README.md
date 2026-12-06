@@ -27,7 +27,7 @@ DTLS (TLS over UDP).
 > until 5.3.0. Not for ooRexx 5.2.0.
 
 ```rexx
-s = .Socket~new("localhost", 8888)        -- IPv6 or IPv4, whichever answers
+s = .TCPSocket~new("localhost", 8888)     -- IPv6 or IPv4, whichever answers
 s~lineOut("Hello, this is from your ooRexx-client!")
 say "CLIENT: data received from server:" s~lineIn
 s~close
@@ -35,15 +35,15 @@ s~close
 ```
 
 ```rexx
-srv = .ServerSocket~new(8888)             -- every address, IPv6 and IPv4
-client = srv~accept                       -- waits; returns a .Socket
+srv = .TCPServerSocket~new(8888)          -- every address, IPv6 and IPv4
+client = srv~accept                       -- waits; returns a .TCPSocket
 say "SERVER: data received from client:" client~lineIn
 client~lineOut("Hello from the ooRexx-server!")
 client~close; srv~close
 ::requires "oosockets.cls"
 ```
 
-- A `Socket` is an `InputOutputStream`: `lineIn`, `lineOut`, `charIn`,
+- A `TCPSocket` is an `InputOutputStream`: `lineIn`, `lineOut`, `charIn`,
   `charOut`, `lines`, `chars`, `say`, `state`, `description`, and it can be
   the destination of `.output`. `lineIn` takes lines ending in LF or CRLF;
   `lineOut` writes CRLF (the network protocols' line end), or what
@@ -55,7 +55,7 @@ client~close; srv~close
   socket underneath (`TLS error: connection refused (localhost, port
   4433).`), and add the system's own reason when it says more than ours
   (`TLS error: certificate is not trusted: self-signed certificate
-  (localhost, port 4433).`). `condition("A")` holds what follows `Socket
+  (localhost, port 4433).`). `condition("A")` holds what follows `TCPSocket
   error:` or `TLS error:`, the system's name for the error
   (`ECONNREFUSED`), its number, its own text (`Connection refused`), and
   where it failed: `SOCKET` or `TLS`. A mistake of the program (a port
@@ -66,10 +66,12 @@ client~close; srv~close
   any stream.
 - The system's other socket options are reached by name:
   `s~option("SO_DONTROUTE", 1)`, `say s~option("SO_RCVLOWAT")`, on a
-  `Socket`, a `ServerSocket` and a `UDPSocket`. The names are the same on
-  every system: the indexes of the StringTable `.Socket~options`, whose
-  items are the values of a new Socket here (`.nil`: this system has no
-  such option); `s~options` is the same table for that socket. `IP_TOS` and `IPV6_TCLASS` are one option, by the socket's
+  `TCPSocket`, a `TCPServerSocket` and a `UDPSocket`. The names are the same on
+  every system: the indexes of the StringTable `.TCPSocket~options`, whose
+  items are the values of a new TCPSocket here (`.nil`: this system has no
+  such option); every socket class has its own (`.UDPSocket~options`: a
+  new UDP socket's), and `s~options` is the same table for that socket.
+  `IP_TOS` and `IPV6_TCLASS` are one option, by the socket's
   family, and so are `IP_TTL` and `IPV6_UNICAST_HOPS`; `SO_ERROR` is 0 or
   the error's name. The names that are attributes go through them
   (`SO_LINGER` is `linger`, `"1 5"`; `SO_RCVTIMEO` the `readTimeout` in
@@ -83,9 +85,9 @@ client~close; srv~close
   quarter of a second, with or without a `connectTimeout`, which is for
   all the addresses together (measured, Linux, addresses that drop every
   packet: 0.25 s after one, 0.50 s after two, 0.75 s after three).
-- Timeouts, in seconds, none by default: `.Socket~new(host, port,
+- Timeouts, in seconds, none by default: `.TCPSocket~new(host, port,
   connectTimeout)`, `readTimeout`, `writeTimeout`, and the
-  `ServerSocket`'s `acceptTimeout` (an expired `accept` returns `.nil`).
+  `TCPServerSocket`'s `acceptTimeout` (an expired `accept` returns `.nil`).
 - Writes go out when written. A program that writes many small pieces
   can ask for them to be kept and sent together, `s~bufferOutput = .true`
   (64 KiB, or a number of bytes): what is kept goes out when the buffer
@@ -105,13 +107,13 @@ client~close; srv~close
   has read everything and closed its end, and says whether it did: a wait
   of ooSockets' own, the same on every system, not SO_LINGER's:
   `probes/linger/README.md`), `receiveBufferSize` and `sendBufferSize`
-  (also on a `ServerSocket`, for the connections it accepts from then on,
+  (also on a `TCPServerSocket`, for the connections it accepts from then on,
   and on a `UDPSocket`). `s~abort` drops a connection with a reset: the
   peer reads `ERROR:ECONNRESET`, not the end of the stream.
 - Each blocking call waits in its own activity without stopping the
   others: a server can serve every client in an activity of its own, and
   one activity can read while another writes on the same socket.
-- Or one activity waits on several sockets: `.Socket~select(sockets
+- Or one activity waits on several sockets: `.Network~select(sockets
   [, timeout [, mode]])` returns those that are ready (data to read, or
   with mode `"L"` a whole line; a client to accept; a datagram), of any
   of the classes, and `socket~readable([timeout [, mode]])` asks one.
@@ -125,13 +127,9 @@ client~close; srv~close
   TLS handshake, close the socket. An idle wait costs nothing measurable
   (it wakes 10 times a second: 0.2 % of a CPU on Linux). The time spent
   looking up a host name cannot be halted.
-- `rxsock`, `socket.cls` and `streamsocket.cls` are untouched. A program
-  that requires both `socket.cls` (or `smtp.cls`, which requires it) and
-  `oosockets.cls` should refer to the classes of `oosockets.cls` through a
-  namespace (`::requires "oosockets.cls" namespace oo`, then `oo:Socket`):
-  both packages have a public class `Socket`, and which of the two `.Socket`
-  is depends on what else the process has loaded, not only on the order of
-  the program's own `::requires`.
+- `rxsock`, `socket.cls` and `streamsocket.cls` are untouched, and have no
+  class name in common with `oosockets.cls` (theirs are `Socket`,
+  `InetAddress`, `HostInfo` and `StreamSocket`): a program can require both.
 
 ### A protocol in a class of its own: THROW
 
@@ -145,7 +143,7 @@ program's CATCH; THROW also says what went wrong in the protocol itself,
 and FINALLY closes the socket however it ended.
 
 ```rexx
-s = .Socket~new("mail.example.com", 25)
+s = .TCPSocket~new("mail.example.com", 25)
 s~readTimeout = 30
 do
   .MailServer~new(s)~check
@@ -199,7 +197,7 @@ s~close
 ::requires "oosockets.cls"
 ```
 
-- A `TLSSocket` is a `Socket`: the same methods, the same NOTREADY.
+- A `TLSSocket` is a `TCPSocket`: the same methods, the same NOTREADY.
   `.TLSSocket~new(host, port [, options [, connectTimeout]])`;
   `connectTimeout` covers the connection and the TLS handshake together.
 - **The certificate is always verified**, and there is no way to turn
@@ -226,7 +224,7 @@ s~close
   `trust` takes PEM, DER, or a PKCS#12 keystore with its password, as
   Java's `keytool` makes them (see below). `minVersion`: `"1.2"` (the
   default) or `"1.3"`.
-- **STARTTLS**: `s~startTLS([host [, options]])` turns a plain `Socket`
+- **STARTTLS**: `s~startTLS([host [, options]])` turns a plain `TCPSocket`
   into a TLS one in place, for the protocols that start in clear (SMTP,
   IMAP, FTP). Bytes that arrived in clear before the handshake are
   refused (they would be taken as if they had come over TLS).
@@ -301,7 +299,7 @@ notready:
 ```
 
 - `.TLSServerSocket~new(port, options [, address [, backlog]])`, as
-  `ServerSocket`; `options` must have the server's certificate and key:
+  `TCPServerSocket`; `options` must have the server's certificate and key:
   `certificate(file [, password])`, a PKCS#12 keystore (as keytool makes
   them) or PEM with both. A file that cannot be used (no key, the wrong
   password, a key that is not the certificate's) is a SYNTAX condition,
@@ -316,7 +314,7 @@ notready:
   that connects and says nothing waits only in its own activity, for
   `readTimeout` at most.
 - **STARTTLS, the server's side**: `s~startTLSServer(options)` on an
-  accepted plain `Socket`, after the protocol's own command (SMTP's
+  accepted plain `TCPSocket`, after the protocol's own command (SMTP's
   `STARTTLS`): the handshake is made then, and failing it is a SYNTAX
   condition, 48.4, as for `startTLS`.
 - Client certificates (mutual TLS) are not supported yet.

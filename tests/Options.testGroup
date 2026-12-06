@@ -1,6 +1,6 @@
 #!/usr/bin/env rexx
 /* The everyday options, as attributes: keepAlive, linger, receiveBufferSize
-   and sendBufferSize; Socket~abort; and option, for the system's options by
+   and sendBufferSize; TCPSocket~abort; and option, for the system's options by
    name. The TLS tests need OpenSSL 3
    (peer.cls) and check nothing where it is missing.                     */
 
@@ -389,7 +389,7 @@ return testResult
   p = .Pair~new
   srv = .nil; u = .nil
   do
-    srv = oo:ServerSocket~new(0, "127.0.0.1")
+    srv = oo:TCPServerSocket~new(0, "127.0.0.1")
     u = oo:UDPSocket~new(0, "127.0.0.1")
     do o over .array~of(p~mine, srv, u)
       do name over .array~of("receiveBufferSize=", "sendBufferSize=")
@@ -410,9 +410,9 @@ return testResult
     p~close
   end
 
--- A ServerSocket's sizes are those its connections start with.
+-- A TCPServerSocket's sizes are those its connections start with.
 ::method test_a_server_sockets_buffer_sizes_are_inherited
-  srv = oo:ServerSocket~new(0, "127.0.0.1")
+  srv = oo:TCPServerSocket~new(0, "127.0.0.1")
   s = .nil; a = .nil
   do
     self~assertTrue(srv~receiveBufferSize > 0)
@@ -423,7 +423,7 @@ return testResult
     self~assertTrue(got >= 40000 & got <= 80000, "the server's receiveBufferSize:" got)
     got = srv~sendBufferSize
     self~assertTrue(got >= 50000 & got <= 100000, "the server's sendBufferSize:" got)
-    s = oo:Socket~new("127.0.0.1", srv~localPort)
+    s = oo:TCPSocket~new("127.0.0.1", srv~localPort)
     a = srv~accept
     got = a~receiveBufferSize
     self~assertTrue(got >= 40000 & got <= 80000, "the accepted socket's receiveBufferSize:" got)
@@ -475,11 +475,11 @@ return testResult
          "SO_LINGER SO_OOBINLINE SO_RCVBUF SO_RCVLOWAT SO_RCVTIMEO SO_REUSEADDR SO_REUSEPORT SO_SNDBUF SO_SNDLOWAT"       -
          "SO_SNDTIMEO SO_TYPE SO_USELOOPBACK TCP_KEEPCNT TCP_KEEPIDLE TCP_KEEPINTVL TCP_NODELAY"
 
--- .Socket~options: a StringTable with those names as its indexes, on every
--- system, and the value the option of a new Socket has here; .nil for what
+-- .TCPSocket~options: a StringTable with those names as its indexes, on every
+-- system, and the value the option of a new TCPSocket has here; .nil for what
 -- this system has not, and for SO_ERROR. A new table at every call.
 ::method test_options
-  all = oo:Socket~options
+  all = oo:TCPSocket~options
   self~assertTrue(all~isA(.StringTable))
   self~assertSame(self~allNames, all~allIndexes~sort~makeString("L", " "))
   self~assertSame(self~allNames, oo:TLSSocket~options~allIndexes~sort~makeString("L", " "))
@@ -503,26 +503,26 @@ return testResult
   self~assertSame(26, count)
   -- the program's own copy
   all["SO_TYPE"] = "mine"; all~remove("SO_LINGER")
-  self~assertSame("STREAM", oo:Socket~options["SO_TYPE"])
-  self~assertTrue(oo:Socket~options~hasIndex("SO_LINGER"))
+  self~assertSame("STREAM", oo:TCPSocket~options["SO_TYPE"])
+  self~assertTrue(oo:TCPSocket~options~hasIndex("SO_LINGER"))
   lacks = .array~new
   do name over all~allIndexes~sort
     if all[name] == .nil, name \== "SO_ERROR" then lacks~append(name)
   end
   if lacks~items > 0 then say "  (options this system has not:" lacks~makeString("L", " ")")"
-  -- a new Socket has them so
+  -- a new TCPSocket has them so
   p = .Pair~new
   do
     mine = p~mine~options
     do name over .array~of("SO_TYPE", "SO_LINGER", "SO_KEEPALIVE", "SO_RCVTIMEO", "SO_SNDTIMEO", "SO_REUSEADDR", "SO_REUSEPORT",  -
                            "TCP_NODELAY", "SO_DEBUG", "SO_DONTROUTE", "SO_OOBINLINE", "TCP_KEEPCNT", "TCP_KEEPINTVL")
-      self~assertSame(oo:Socket~options[name], mine[name], name)
+      self~assertSame(oo:TCPSocket~options[name], mine[name], name)
     end
   finally
     p~close
   end
 
--- A name of .Socket~options is never the program's mistake: where the system
+-- A name of .TCPSocket~options is never the program's mistake: where the system
 -- has no such option, or not for this socket, reading it is 48.3 (48.4 for
 -- a TLS class), with the name; a value of the wrong kind is 88.9xx
 -- everywhere.
@@ -530,9 +530,9 @@ return testResult
   p = .Pair~new
   srv = .nil; u = .nil
   do
-    srv = oo:ServerSocket~new(0, "127.0.0.1")
+    srv = oo:TCPServerSocket~new(0, "127.0.0.1")
     u = oo:UDPSocket~new(0, "127.0.0.1")
-    known = oo:Socket~options
+    known = oo:TCPSocket~options
     do o over .array~of(p~mine, srv, u)
       do name over known~allIndexes~sort
         c = .nil
@@ -547,7 +547,7 @@ return testResult
           self~assertSame("SOCKET", c~additional[5])
         end
         if known[name] == .nil, c == .nil, "SO_ERROR TCP_KEEPIDLE"~wordPos(name) == 0 then
-          self~fail(o~string name "is .nil in .Socket~options, and was read")
+          self~fail(o~string name "is .nil in .TCPSocket~options, and was read")
         if name~startsWith("SO_"), "SO_ERROR SO_TYPE SO_LINGER SO_RCVTIMEO SO_SNDTIMEO SO_REUSEADDR SO_REUSEPORT"~wordPos(name) == 0 then do
           c = .nil
           do
@@ -592,17 +592,17 @@ return testResult
   hosts = .array~of("127.0.0.1")
   srv6 = .nil
   do
-    srv6 = oo:ServerSocket~new(0, "::1")
+    srv6 = oo:TCPServerSocket~new(0, "::1")
     hosts~append("::1")
   catch syntax
     say "  (no IPv6 here: the options of either family, over IPv4 only)"
   end
   if srv6 \== .nil then srv6~close
   do host over hosts
-    srv = oo:ServerSocket~new(0, host)
+    srv = oo:TCPServerSocket~new(0, host)
     s = .nil; u = .nil
     do
-      s = oo:Socket~new(host, srv~localPort)
+      s = oo:TCPSocket~new(host, srv~localPort)
       u = oo:UDPSocket~new(0, host)
       do o over .array~of(s, srv, u)
         do names over .array~of(.array~of("IP_TTL", "IPV6_UNICAST_HOPS", 33, 44), .array~of("IP_TOS", "IPV6_TCLASS", 16, 8))
@@ -655,7 +655,43 @@ return testResult
     if u \== .nil then u~close
   end
 
--- A socket's options: a StringTable with the indexes of .Socket~options,
+-- Every socket class has options as a class method, with the values a new
+-- socket of its kind has here (Rony, 6/12/2026): the same as a new one's
+-- options, made without an address. A TCPSocket is connected over IPv4,
+-- so IPV6_V6ONLY is not compared for it, nor the buffer sizes, which the
+-- system changes once connected (Linux: 16384 before, 3939840 after).
+::method test_options_of_every_class
+  expected = self~allNames
+  made = .array~new
+  do
+    made~append(oo:TCPServerSocket~new(0))
+    made~append(oo:UDPSocket~new)
+    made~append(oo:MulticastSocket~new)
+    if dtlsAvailable() then made~append(oo:DTLSServerSocket~new(0, serverOptions("server.p12")))
+    p = .Pair~new
+    made~append(p~mine); made~append(p~theirs)
+    do o over made
+      cls = o~class~options
+      all = o~options
+      self~assertSame(expected, cls~allIndexes~sort~makeString("L", " "), o~class~id)
+      do name over expected~makeArray(" ")
+        if o~isA(oo:TCPSocket), "IPV6_V6ONLY SO_RCVBUF SO_SNDBUF"~wordPos(name) > 0 then iterate
+        self~assertSame(all[name], cls[name], o~class~id name)
+      end
+    end
+    self~assertSame("DGRAM", oo:UDPSocket~options["SO_TYPE"])
+    self~assertSame(.nil, oo:UDPSocket~options["TCP_NODELAY"])
+    self~assertSame("1 1", oo:MulticastSocket~options["SO_REUSEADDR"] oo:MulticastSocket~options["SO_REUSEPORT"])
+    self~assertSame("1 0", oo:TCPServerSocket~options["SO_REUSEADDR"] oo:TCPServerSocket~options["SO_REUSEPORT"])
+    self~assertSame("STREAM", oo:TLSServerSocket~options["SO_TYPE"])
+    self~assertSame("DGRAM", oo:DTLSSocket~options["SO_TYPE"])
+  finally
+    do o over made
+      o~close
+    end
+  end
+
+-- A socket's options: a StringTable with the indexes of .TCPSocket~options,
 -- the same on every system and for every socket (SO_ERROR is .nil: it is
 -- read by name only); .nil where there is no such
 -- option here; an attribute's name has the attribute's value.
@@ -663,14 +699,14 @@ return testResult
   p = .Pair~new
   srv = .nil; u = .nil
   do
-    srv = oo:ServerSocket~new(0, "127.0.0.1")
+    srv = oo:TCPServerSocket~new(0, "127.0.0.1")
     u = oo:UDPSocket~new(0, "127.0.0.1")
     s = p~mine
     s~linger = 5
     s~readTimeout = 1.5
-    known = oo:Socket~options
     expected = self~allNames
     do o over .array~of(s, srv, u)
+      known = o~class~options
       all = o~options
       self~assertTrue(all~isA(.StringTable), o~string)
       self~assertSame(expected, all~allIndexes~sort~makeString("L", " "), o~string)
@@ -734,11 +770,11 @@ return testResult
 -- Each name can be read, or the system says why not for this socket
 -- (48.3 or 48.4, never 88.9xx).
 ::method test_every_option_can_be_asked
-  names = oo:Socket~options~allIndexes~sort
+  names = oo:TCPSocket~options~allIndexes~sort
   p = .Pair~new
   srv = .nil; u = .nil
   do
-    srv = oo:ServerSocket~new(0, "127.0.0.1")
+    srv = oo:TCPServerSocket~new(0, "127.0.0.1")
     u = oo:UDPSocket~new(0, "127.0.0.1")
     do o over .array~of(p~mine, srv, u)
       do name over names
@@ -763,7 +799,7 @@ return testResult
   p = .Pair~new
   srv = .nil; u = .nil
   do
-    srv = oo:ServerSocket~new(0, "127.0.0.1")
+    srv = oo:TCPServerSocket~new(0, "127.0.0.1")
     u = oo:UDPSocket~new(0, "127.0.0.1")
     do o over .array~of(p~mine, srv, u)
       c = .nil
@@ -834,7 +870,7 @@ return testResult
 
     do pair over .array~of(.array~of("TCP_KEEPIDLE", "keepAliveIdle", 60), .array~of("TCP_KEEPINTVL", "keepAliveInterval", 10), -
                            .array~of("TCP_KEEPCNT", "keepAliveCount", 5))
-      if oo:Socket~options[pair[1]] == .nil then do
+      if oo:TCPSocket~options[pair[1]] == .nil then do
         say "  ("pair[1] "is not an option of this system)"
         iterate
       end
@@ -948,10 +984,10 @@ return testResult
     u~close
   end
 
--- A ServerSocket: the sizes set by name are those of the sockets it accepts
+-- A TCPServerSocket: the sizes set by name are those of the sockets it accepts
 -- too; SO_RCVTIMEO is its acceptTimeout; it has no linger.
 ::method test_option_of_a_server_socket
-  srv = oo:ServerSocket~new(0, "127.0.0.1")
+  srv = oo:TCPServerSocket~new(0, "127.0.0.1")
   s = .nil; a = .nil
   do
     self~assertSame("STREAM", srv~option("SO_TYPE"))
@@ -978,7 +1014,7 @@ return testResult
       if c == .nil then self~fail("option("args~makeString("L", ", ")") was taken")
       self~assertSame(codes~word(n), c~code, args~makeString("L", ", "))
     end
-    s = oo:Socket~new("127.0.0.1", srv~localPort)
+    s = oo:TCPSocket~new("127.0.0.1", srv~localPort)
     a = srv~accept
     got = a~option("SO_RCVBUF")
     self~assertTrue(got >= 40000 & got <= 80000, "the accepted socket's SO_RCVBUF:" got)
@@ -1024,7 +1060,7 @@ return testResult
     end
     if c == .nil then self~fail("SO_LINGER was set on a UDP socket")
     self~assertSame(88.938, c~code)
-    self~assertSame("SO_LINGER cannot be used with a UDPSocket; use a Socket.", c~message)
+    self~assertSame("SO_LINGER cannot be used with a UDPSocket; use a TCPSocket.", c~message)
     self~assertSame("DGRAM", m~option("SO_TYPE"))
     self~assertSame(1, m~option("SO_REUSEADDR"), "a MulticastSocket shares its port")
     self~assertSame(1, m~option("SO_REUSEPORT"))
@@ -1066,7 +1102,7 @@ return testResult
   end
 
 ::method test_buffer_sizes_of_closed_server_and_udp_sockets
-  srv = oo:ServerSocket~new(0, "127.0.0.1")
+  srv = oo:TCPServerSocket~new(0, "127.0.0.1")
   u = oo:UDPSocket~new(0, "127.0.0.1")
   srv~close; u~close
   do o over .array~of(srv, u)
@@ -1086,7 +1122,7 @@ return testResult
 
 /* ---- TLS ---------------------------------------------------------------- */
 
--- A TLSSocket is a Socket: the same options; its errors say "TLS error:".
+-- A TLSSocket is a TCPSocket: the same options; its errors say "TLS error:".
 ::method test_tls_options
   if \tlsAvailable() then return
   peer = .Peer~new
@@ -1133,9 +1169,9 @@ return testResult
 ::class Pair
 ::method init
   expose mine theirs
-  srv = oo:ServerSocket~new(0, "127.0.0.1")
+  srv = oo:TCPServerSocket~new(0, "127.0.0.1")
   do
-    mine = oo:Socket~new("127.0.0.1", srv~localPort)
+    mine = oo:TCPSocket~new("127.0.0.1", srv~localPort)
     theirs = srv~accept
   finally
     srv~close

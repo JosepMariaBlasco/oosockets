@@ -1,6 +1,6 @@
 name: Localhost probe
 
-# What ServerSocket~new(port, "localhost") listens on, and which clients
+# What TCPServerSocket~new(port, "localhost") listens on, and which clients
 # reach it, on each system: probes/localhost/probe.rex. Run by hand, or when
 # the probe changes.
 on:

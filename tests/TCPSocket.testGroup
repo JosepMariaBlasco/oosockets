@@ -1,10 +1,10 @@
 #!/usr/bin/env rexx
-/* Socket: connecting, the stream methods, errors and timeouts.
+/* TCPSocket: connecting, the stream methods, errors and timeouts.
    Each test runs the other end in another activity (peer.cls).          */
 
   parse source . . fileSpec
   group = .TestGroup~new(fileSpec)
-  group~add(.Socket.testGroup)
+  group~add(.TCPSocket.testGroup)
   if group~isAutomatedTest then return group
   testResult = group~suite~execute~~print
 return testResult
@@ -13,7 +13,7 @@ return testResult
 ::requires 'oosockets.cls' namespace oo
 ::requires 'peer.cls'
 
-::class "Socket.testGroup" subclass ooTestCase public
+::class "TCPSocket.testGroup" subclass ooTestCase public
 
 /* ---- the samples -------------------------------------------------------- */
 
@@ -22,7 +22,7 @@ return testResult
   s = .nil
   do
     msg = peer~start("echo")
-    s = oo:Socket~new("127.0.0.1", peer~port)
+    s = oo:TCPSocket~new("127.0.0.1", peer~port)
     s~lineOut("Hello, this is from your ooRexx-client!")
     self~assertSame("Hello, this is from your ooRexx-client!", s~lineIn)
     s~lineOut("bye")
@@ -40,7 +40,7 @@ return testResult
   s = .nil
   do
     msg = peer~start("echo")
-    s = oo:Socket~new("localhost", peer~port)
+    s = oo:TCPSocket~new("localhost", peer~port)
     s~lineOut("bye")
     s~close
     self~assertSame("bye", msg~result[1])
@@ -56,7 +56,7 @@ return testResult
   s = .nil
   do
     msg = peer~start("send", "one" || "0a"x || "two" || "0d0a"x || "0a"x || "three")
-    s = oo:Socket~new("127.0.0.1", peer~port)
+    s = oo:TCPSocket~new("127.0.0.1", peer~port)
     self~assertSame("one", s~lineIn)
     self~assertSame("two", s~lineIn)
     self~assertSame("", s~lineIn)
@@ -73,7 +73,7 @@ return testResult
   s = .nil
   do
     msg = peer~start("send", "last" || "0a"x)
-    s = oo:Socket~new("127.0.0.1", peer~port)
+    s = oo:TCPSocket~new("127.0.0.1", peer~port)
     self~assertSame("last", s~lineIn)
     c = .nil
     do
@@ -98,7 +98,7 @@ return testResult
   s = .nil
   do
     msg = peer~start("acceptAndClose")
-    s = oo:Socket~new("127.0.0.1", peer~port)
+    s = oo:TCPSocket~new("127.0.0.1", peer~port)
     msg~result
     self~assertSame("", s~lineIn)
     self~assertSame("NOTREADY", s~state)
@@ -112,7 +112,7 @@ return testResult
   s = .nil
   do
     msg = peer~start("collect")
-    s = oo:Socket~new("127.0.0.1", peer~port)
+    s = oo:TCPSocket~new("127.0.0.1", peer~port)
     self~assertSame(0, s~lineOut("a"))
     s~close
     self~assertSame("610D0A", msg~result~c2x)
@@ -126,7 +126,7 @@ return testResult
   s = .nil
   do
     msg = peer~start("collect")
-    s = oo:Socket~new("127.0.0.1", peer~port)
+    s = oo:TCPSocket~new("127.0.0.1", peer~port)
     self~assertSame("0D0A", s~lineEnd~c2x)
     s~lineEnd = "0a"x
     s~lineOut("a")
@@ -142,7 +142,7 @@ return testResult
   s = .nil
   do
     msg = peer~start("silentThenLine", 0.3, "late")
-    s = oo:Socket~new("127.0.0.1", peer~port)
+    s = oo:TCPSocket~new("127.0.0.1", peer~port)
     self~assertSame(1, s~lines)          -- nothing yet, but the connection is open
     self~assertSame(1, s~chars)
     self~assertSame("late", s~lineIn)
@@ -161,7 +161,7 @@ return testResult
   s = .nil
   do
     msg = peer~start("collect", bytes)
-    s = oo:Socket~new("127.0.0.1", peer~port)
+    s = oo:TCPSocket~new("127.0.0.1", peer~port)
     s~charOut(bytes)
     s~shutdownOutput
     self~assertSame(bytes~c2x, s~charIn(, 256)~c2x)
@@ -178,7 +178,7 @@ return testResult
   s = .nil
   do
     msg = peer~start("collect", data)
-    s = oo:Socket~new("127.0.0.1", peer~port)
+    s = oo:TCPSocket~new("127.0.0.1", peer~port)
     s~charOut(data)
     s~shutdownOutput
     back = s~charIn(, data~length)
@@ -195,7 +195,7 @@ return testResult
   s = .nil
   do
     msg = peer~start("send", "abc")
-    s = oo:Socket~new("127.0.0.1", peer~port)
+    s = oo:TCPSocket~new("127.0.0.1", peer~port)
     msg~result
     self~assertSame("ab", s~read(2))
     self~assertSame("c", s~read)
@@ -211,7 +211,7 @@ return testResult
   s = .nil
   do
     msg = peer~start("send", "xyz")
-    s = oo:Socket~new("127.0.0.1", peer~port)
+    s = oo:TCPSocket~new("127.0.0.1", peer~port)
     self~assertSame("xyz", s~charIn(, 10))
     self~assertSame("NOTREADY", s~state)
     msg~result
@@ -223,14 +223,14 @@ return testResult
 /* ---- as a stream -------------------------------------------------------- */
 
 ::method test_is_a_stream
-  self~assertTrue(oo:Socket~isSubclassOf(.InputOutputStream))
+  self~assertTrue(oo:TCPSocket~isSubclassOf(.InputOutputStream))
 
 ::method test_say_to_the_network
   peer = .Peer~new
   s = .nil
   do
     msg = peer~start("collect")
-    s = oo:Socket~new("127.0.0.1", peer~port)
+    s = oo:TCPSocket~new("127.0.0.1", peer~port)
     .output~destination(s)
     do
       say "through .output"
@@ -249,7 +249,7 @@ return testResult
 ::method test_a_server_loop_with_signal_on_notready
   peer = .Peer~new
   msg = peer~start("send", "a" || "0a"x || "b" || "0a"x || "c" || "0a"x)
-  s = oo:Socket~new("127.0.0.1", peer~port)
+  s = oo:TCPSocket~new("127.0.0.1", peer~port)
   got = ""
   signal on notready name done
   loop
@@ -266,7 +266,7 @@ done:
   s = .nil
   do
     msg = peer~start("send", "a" || "0a"x || "b" || "0a"x || "c" || "0a"x)
-    s = oo:Socket~new("127.0.0.1", peer~port)
+    s = oo:TCPSocket~new("127.0.0.1", peer~port)
     got = ""
     loop
       got = got || s~lineIn
@@ -286,7 +286,7 @@ done:
   s = .nil
   do
     msg = peer~start("send", "220 ready" || "0d0a"x)   -- greets, then goes away
-    s = oo:Socket~new("127.0.0.1", peer~port)
+    s = oo:TCPSocket~new("127.0.0.1", peer~port)
     s~readTimeout = 10
     outcome = mailCheck(.MailServer~new(s))
     self~assertSame("lost the connection", outcome)
@@ -301,7 +301,7 @@ done:
   s = .nil
   do
     msg = peer~start("dialogue", "220 ready", "500 what?")
-    s = oo:Socket~new("127.0.0.1", peer~port)
+    s = oo:TCPSocket~new("127.0.0.1", peer~port)
     s~readTimeout = 10
     outcome = mailCheck(.MailServer~new(s))
     self~assertSame("unexpected reply: expected 221; got 500 what?", outcome)
@@ -317,7 +317,7 @@ done:
   s = .nil
   do
     msg = peer~start("dialogue", "220 ready", "221 bye")
-    s = oo:Socket~new("127.0.0.1", peer~port)
+    s = oo:TCPSocket~new("127.0.0.1", peer~port)
     s~readTimeout = 10
     self~assertSame("the server answers", mailCheck(.MailServer~new(s)))
     s~close
@@ -335,7 +335,7 @@ done:
   s = .nil
   do
     msg = peer~start("send", "220 ready" || "0d0a"x)
-    s = oo:Socket~new("127.0.0.1", peer~port)
+    s = oo:TCPSocket~new("127.0.0.1", peer~port)
     s~readTimeout = 10
     outcome = mailCheck(.MailServerWithoutCatch~new(s))
     self~assertSame("unexpected reply: expected 221; got", outcome~strip)
@@ -350,7 +350,7 @@ done:
   s = .nil
   do
     msg = peer~start("collect", "the reply")
-    s = oo:Socket~new("127.0.0.1", peer~port)
+    s = oo:TCPSocket~new("127.0.0.1", peer~port)
     s~charOut("the request")
     self~assertSame(0, s~shutdownOutput)
     self~assertSame("the reply", s~lineIn)
@@ -368,7 +368,7 @@ done:
   s = .nil
   do
     msg = peer~start("echo")
-    s = oo:Socket~new("127.0.0.1", peer~port)
+    s = oo:TCPSocket~new("127.0.0.1", peer~port)
     reader = .Reader~new~start("lines", s, 3)
     call sysSleep 0.2                          -- the reader is now in lineIn
     s~lineOut("one"); s~lineOut("two"); s~lineOut("three")
@@ -387,7 +387,7 @@ done:
   s = .nil
   do
     msg = peer~start("silentThenLine", 3, "too late")
-    s = oo:Socket~new("127.0.0.1", peer~port)
+    s = oo:TCPSocket~new("127.0.0.1", peer~port)
     reader = .Reader~new~start("lines", s, 1)
     call sysSleep 0.2
     t0 = .dateTime~new
@@ -408,7 +408,7 @@ done:
   s = .nil
   do
     msg = peer~start("echo")
-    s = oo:Socket~new("127.0.0.1", peer~port)
+    s = oo:TCPSocket~new("127.0.0.1", peer~port)
     self~assertSame("127.0.0.1", s~remoteAddress)
     self~assertSame(peer~port, s~remotePort)
     self~assertSame("127.0.0.1", s~localAddress)
@@ -422,30 +422,30 @@ done:
   end
 
 ::method test_resolve_localhost
-  addrs = oo:Socket~resolve("localhost")
+  addrs = oo:Network~resolve("localhost")
   self~assertTrue(addrs~isA(.Array))
   self~assertTrue(addrs~items > 0)
   self~assertTrue(addrs~hasItem("127.0.0.1") | addrs~hasItem("::1"))
 
 ::method test_resolve_a_literal
-  self~assertSame("192.0.2.1", oo:Socket~resolve("192.0.2.1")[1])
+  self~assertSame("192.0.2.1", oo:Network~resolve("192.0.2.1")[1])
 
 ::method test_resolve_unknown_host
   self~expectSyntax(48.3)
-  ignore = oo:Socket~resolve("no-such-host.invalid")
+  ignore = oo:Network~resolve("no-such-host.invalid")
 
 /* ---- errors ------------------------------------------------------------- */
 
 ::method test_refused_is_syntax_48_900
   port = freePort()
   self~expectSyntax(.array~of(48.3, "connection refused (127.0.0.1, port" port")"))
-  s = oo:Socket~new("127.0.0.1", port)
+  s = oo:TCPSocket~new("127.0.0.1", port)
 
 ::method test_refused_carries_the_system_error
   port = freePort()
   c = .nil
   do
-    s = oo:Socket~new("127.0.0.1", port)
+    s = oo:TCPSocket~new("127.0.0.1", port)
   catch c = syntax
   end
   if c == .nil then self~fail("connected to a closed port")
@@ -456,22 +456,22 @@ done:
 
 ::method test_unknown_host
   self~expectSyntax(.array~of(48.3, "unknown host (no-such-host.invalid, port 80)"))
-  s = oo:Socket~new("no-such-host.invalid", 80)
+  s = oo:TCPSocket~new("no-such-host.invalid", 80)
 
 ::method test_bad_port
   self~expectSyntax(88.907)
-  s = oo:Socket~new("127.0.0.1", 70000)
+  s = oo:TCPSocket~new("127.0.0.1", 70000)
 
 ::method test_bad_timeout
   self~expectSyntax(88.925)
-  s = oo:Socket~new("127.0.0.1", 80, -1)
+  s = oo:TCPSocket~new("127.0.0.1", 80, -1)
 
 ::method test_after_close_reads_are_notready
   peer = .Peer~new
   s = .nil
   do
     msg = peer~start("echo")
-    s = oo:Socket~new("127.0.0.1", peer~port)
+    s = oo:TCPSocket~new("127.0.0.1", peer~port)
     s~close
     self~assertSame("UNKNOWN", s~state)
     self~assertSame("", s~lineIn)
@@ -491,7 +491,7 @@ done:
   s = .nil
   do
     msg = peer~start("silentThenLine", 0.6, "late")
-    s = oo:Socket~new("127.0.0.1", peer~port)
+    s = oo:TCPSocket~new("127.0.0.1", peer~port)
     s~readTimeout = 0.1
     self~assertSame(0.1, s~readTimeout)
     self~assertSame("", s~lineIn)
@@ -513,7 +513,7 @@ done:
   s = .nil
   do
     msg = peer~start("silentThenLine", 0.6, "late")
-    s = oo:Socket~new("127.0.0.1", peer~port)
+    s = oo:TCPSocket~new("127.0.0.1", peer~port)
     self~assertSame(1, s~chars)
     self~assertSame(1, s~lines)
     self~assertSame("READY:", s~description)
@@ -549,7 +549,7 @@ noLine:
   s = .nil
   do
     msg = peer~start("acceptAndClose")
-    s = oo:Socket~new("127.0.0.1", peer~port, 5)
+    s = oo:TCPSocket~new("127.0.0.1", peer~port, 5)
     msg~result
   finally
     if s \== .nil then s~close
@@ -560,11 +560,11 @@ noLine:
 
 -- A local port given is the one the server sees.
 ::method test_a_local_port_is_used
-  srv = oo:ServerSocket~new(0, "127.0.0.1")
+  srv = oo:TCPServerSocket~new(0, "127.0.0.1")
   s = .nil; a = .nil
   do
     port = freePort()
-    s = oo:Socket~new("127.0.0.1", srv~localPort, 10, "", port)
+    s = oo:TCPSocket~new("127.0.0.1", srv~localPort, 10, "", port)
     a = srv~accept
     self~assertSame(port, s~localPort)
     self~assertSame(port, a~remotePort)
@@ -577,10 +577,10 @@ noLine:
 -- A local address given: only the host's addresses of its family are tried
 -- (localhost may be ::1 first).
 ::method test_a_local_address_is_used
-  srv = oo:ServerSocket~new(0, "127.0.0.1")
+  srv = oo:TCPServerSocket~new(0, "127.0.0.1")
   s = .nil; a = .nil
   do
-    s = oo:Socket~new("localhost", srv~localPort, 10, "127.0.0.1")
+    s = oo:TCPSocket~new("localhost", srv~localPort, 10, "127.0.0.1")
     a = srv~accept
     self~assertSame("127.0.0.1", s~localAddress)
     self~assertSame("127.0.0.1", s~remoteAddress)
@@ -593,10 +593,10 @@ noLine:
 
 -- .nil, as for the connectTimeout, is the system's choice.
 ::method test_nil_local_address_and_port
-  srv = oo:ServerSocket~new(0, "127.0.0.1")
+  srv = oo:TCPServerSocket~new(0, "127.0.0.1")
   s = .nil; a = .nil
   do
-    s = oo:Socket~new("127.0.0.1", srv~localPort, .nil, .nil, .nil)
+    s = oo:TCPSocket~new("127.0.0.1", srv~localPort, .nil, .nil, .nil)
     a = srv~accept
     self~assertTrue(s~localPort > 0)
   finally
@@ -607,12 +607,12 @@ noLine:
 
 -- A local port a server listens on: 48.3, EADDRINUSE.
 ::method test_a_busy_local_port
-  srv = oo:ServerSocket~new(0, "127.0.0.1")
-  busy = oo:ServerSocket~new(0, "127.0.0.1")
+  srv = oo:TCPServerSocket~new(0, "127.0.0.1")
+  busy = oo:TCPServerSocket~new(0, "127.0.0.1")
   c = .nil
   do
     do
-      x = oo:Socket~new("127.0.0.1", srv~localPort, 10, "127.0.0.1", busy~localPort)
+      x = oo:TCPSocket~new("127.0.0.1", srv~localPort, 10, "127.0.0.1", busy~localPort)
       x~close
     catch c = syntax
     end
@@ -629,12 +629,12 @@ noLine:
 -- answer is given up for the next after its quarter of a second, which then
 -- gets the port.
 ::method test_a_local_port_with_an_address_that_does_not_answer
-  srv = oo:ServerSocket~new(0, "127.0.0.1")
+  srv = oo:TCPServerSocket~new(0, "127.0.0.1")
   s = .nil; a = .nil
   do
     port = freePort()
     started = time("E")
-    s = oo:Socket~new(.array~of("192.0.2.1", "127.0.0.1"), srv~localPort, 10, "", port)
+    s = oo:TCPSocket~new(.array~of("192.0.2.1", "127.0.0.1"), srv~localPort, 10, "", port)
     took = time("E") - started
     a = srv~accept
     self~assertSame("127.0.0.1", s~remoteAddress)
@@ -655,7 +655,7 @@ noLine:
 -- has accepted the others. Where a full queue refuses at once (Windows),
 -- nothing is slow, and nothing is checked.
 ::method test_a_local_port_and_a_slow_address_tried_again
-  srv = oo:ServerSocket~new(0, "127.0.0.1", 1)
+  srv = oo:TCPServerSocket~new(0, "127.0.0.1", 1)
   fill = .array~new; got = .nil; s = .nil
   do
     if \fillQueue(srv, fill) then do
@@ -672,12 +672,12 @@ noLine:
     r = connectFrom("127.0.0.1" other, srv~localPort, 10, port)
     got = release~result
     s = r[1]
-    if \s~isA(oo:Socket) then self~fail("not connected after" r[2] "s:" s~additional[1])
+    if \s~isA(oo:TCPSocket) then self~fail("not connected after" r[2] "s:" s~additional[1])
     self~assertSame("127.0.0.1", s~remoteAddress)
     self~assertSame(port, s~localPort)
     self~assertTrue(r[2] >= 0.5 & r[2] < 9, "connected after" r[2] "s")
   finally
-    if s \== .nil, s~isA(oo:Socket) then s~close
+    if s \== .nil, s~isA(oo:TCPSocket) then s~close
     do c over fill; c~close; end
     if got \== .nil then do c over got; c~close; end
     srv~close
@@ -699,18 +699,18 @@ noLine:
   end
   r = connectFrom("192.0.2.1" other, port, 1, freePort())
   c = r[1]
-  self~assertFalse(c~isA(oo:Socket), "it connected:" r[1]~string)
+  self~assertFalse(c~isA(oo:TCPSocket), "it connected:" r[1]~string)
   self~assertSame(48.3, c~code)
   self~assertSame("ETIMEDOUT", c~additional[2])
   self~assertTrue(r[2] >= 0.9 & r[2] < 4, "timed out after" r[2] "s")
 
 -- A local address of the other family than the host's: nothing to try.
 ::method test_a_local_address_of_another_family
-  srv = oo:ServerSocket~new(0, "127.0.0.1")
+  srv = oo:TCPServerSocket~new(0, "127.0.0.1")
   c = .nil
   do
     do
-      x = oo:Socket~new("127.0.0.1", srv~localPort, 10, "::1")
+      x = oo:TCPSocket~new("127.0.0.1", srv~localPort, 10, "::1")
       x~close
     catch c = syntax
     end
@@ -724,11 +724,11 @@ noLine:
 -- A local address that cannot be looked up says so, not that the host is
 -- unknown.
 ::method test_a_local_address_that_cannot_be_looked_up
-  srv = oo:ServerSocket~new(0, "127.0.0.1")
+  srv = oo:TCPServerSocket~new(0, "127.0.0.1")
   c = .nil
   do
     do
-      x = oo:Socket~new("127.0.0.1", srv~localPort, 10, "no-such-host.invalid")
+      x = oo:TCPSocket~new("127.0.0.1", srv~localPort, 10, "no-such-host.invalid")
       x~close
     catch c = syntax
     end
@@ -743,19 +743,19 @@ noLine:
 ::method test_local_port_argument
   c = .nil
   do
-    x = oo:Socket~new("127.0.0.1", 9, 1, "", "x")
+    x = oo:TCPSocket~new("127.0.0.1", 9, 1, "", "x")
   catch c = syntax
   end
   self~assertSame(88.903, c~code)
   c = .nil
   do
-    x = oo:Socket~new("127.0.0.1", 9, 1, "", 65536)
+    x = oo:TCPSocket~new("127.0.0.1", 9, 1, "", 65536)
   catch c = syntax
   end
   self~assertSame(88.907, c~code)
   c = .nil
   do
-    x = oo:Socket~new("127.0.0.1", 9, 1, "", -1)
+    x = oo:TCPSocket~new("127.0.0.1", 9, 1, "", -1)
   catch c = syntax
   end
   self~assertSame(88.907, c~code)
@@ -765,15 +765,15 @@ noLine:
 -- 127.0.0.1 has a name everywhere ("localhost"; on Windows, the
 -- computer's).
 ::method test_host_name_of_the_loopback_address
-  name = oo:Socket~hostName("127.0.0.1")
+  name = oo:Network~hostName("127.0.0.1")
   self~assertTrue(name \== "127.0.0.1" & name \== "", "the name of 127.0.0.1:" name)
   if \isWindows() then
-    self~assertTrue(oo:Socket~resolve(name)~hasItem("127.0.0.1"), name "does not resolve to 127.0.0.1")
+    self~assertTrue(oo:Network~resolve(name)~hasItem("127.0.0.1"), name "does not resolve to 127.0.0.1")
 
 -- An address without a name is its own name (192.0.2.1: TEST-NET-1).
 ::method test_host_name_of_an_address_without_a_name
   do
-    self~assertSame("192.0.2.1", oo:Socket~hostName("192.0.2.1"))
+    self~assertSame("192.0.2.1", oo:Network~hostName("192.0.2.1"))
   catch c = syntax 48.3
     -- no answer from the DNS here: say so
     if c~additional[2] \== "EAI_AGAIN" then raise propagate
@@ -783,13 +783,13 @@ noLine:
 ::method test_host_name_needs_an_address
   c = .nil
   do
-    x = oo:Socket~hostName("localhost")
+    x = oo:Network~hostName("localhost")
   catch c = syntax
   end
   self~assertSame(88.917, c~code)
   c = .nil
   do
-    x = oo:Socket~hostName("")
+    x = oo:Network~hostName("")
   catch c = syntax
   end
   self~assertSame(88.908, c~code)
@@ -799,36 +799,40 @@ noLine:
 -- back to this machine (Windows: whatever its resolver says, which must
 -- not be empty).
 ::method test_canonical_name_of_localhost
-  name = oo:Socket~canonicalName("localhost")
+  name = oo:Network~canonicalName("localhost")
   self~assertTrue(name \== "")
   if \isWindows() then do
-    addresses = oo:Socket~resolve(name)
+    addresses = oo:Network~resolve(name)
     self~assertTrue(addresses~hasItem("127.0.0.1") | addresses~hasItem("::1") | -
-                    name~upper == oo:Socket~localHostName~upper, name "is" addresses~toString(, " "))
+                    name~upper == oo:Network~localHostName~upper, name "is" addresses~toString(, " "))
   end
 
 -- An address is its own canonical name.
 ::method test_canonical_name_of_an_address
-  self~assertSame("127.0.0.1", oo:Socket~canonicalName("127.0.0.1"))
+  self~assertSame("127.0.0.1", oo:Network~canonicalName("127.0.0.1"))
 
 -- A name that does not resolve: 48.3 as for resolve; 48.4 from TLSSocket.
+-- The lookups, the interfaces and select are Network's, not a socket
+-- class's: a lookup is the same for every class.
+::method test_the_class_methods_are_networks
+  do m over .array~of("resolve", "hostName", "canonicalName", "localHostName", "localAddresses", "interfaces", "select")
+    self~assertTrue(oo:Network~hasMethod(m), m)
+    self~assertFalse(oo:TCPSocket~hasMethod(m), m)
+    self~assertFalse(oo:TLSSocket~hasMethod(m), m)
+  end
+  self~assertTrue(oo:TCPSocket~hasMethod("options"))
+
 ::method test_canonical_name_of_an_unknown_host
   c = .nil
   do
-    x = oo:Socket~canonicalName("no-such-host.invalid")
+    x = oo:Network~canonicalName("no-such-host.invalid")
   catch c = syntax
   end
   self~assertSame(48.3, c~code)
   self~assertTrue(c~additional[1]~endsWith("(no-such-host.invalid)"), c~additional[1])
   c = .nil
   do
-    x = oo:TLSSocket~canonicalName("no-such-host.invalid")
-  catch c = syntax
-  end
-  self~assertSame(48.4, c~code)
-  c = .nil
-  do
-    x = oo:Socket~canonicalName("")
+    x = oo:Network~canonicalName("")
   catch c = syntax
   end
   self~assertSame(88.908, c~code)
@@ -837,7 +841,7 @@ noLine:
 
 -- The same name as the command hostname gives.
 ::method test_local_host_name
-  name = oo:Socket~localHostName
+  name = oo:Network~localHostName
   self~assertTrue(name \== "")
   address path "hostname" with output stem out.
   if out.0 > 0 then self~assertSame(out.1~strip~upper, name~upper)
@@ -845,12 +849,12 @@ noLine:
 -- The addresses of the interfaces that are up, the loopback ones last: as
 -- interfaces says.
 ::method test_local_addresses
-  all = oo:Socket~localAddresses
+  all = oo:Network~localAddresses
   self~assertTrue(all~isA(.Array))
   self~assertTrue(all~hasItem("127.0.0.1"), all~toString(, " "))
   expected = .array~new
   do loop over .array~of(.false, .true)
-    do i over oo:Socket~interfaces
+    do i over oo:Network~interfaces
       if i~up & i~loopback == loop then expected~appendAll(i~addresses)
     end
   end
@@ -858,7 +862,7 @@ noLine:
 
 -- A loopback interface: up, with 127.0.0.1, an index, its name as string.
 ::method test_interfaces
-  list = oo:Socket~interfaces
+  list = oo:Network~interfaces
   self~assertTrue(list~items > 0)
   lo = .nil
   do i over list
@@ -876,7 +880,7 @@ noLine:
 -- What joinGroup takes: an interface's name and its index.
 ::method test_an_interface_by_its_name_and_index
   lo = .nil
-  do i over oo:Socket~interfaces
+  do i over oo:Network~interfaces
     if i~addresses~hasItem("127.0.0.1") then lo = i
   end
   m = oo:MulticastSocket~new(0, "0.0.0.0")
@@ -893,7 +897,7 @@ noLine:
   do name over .array~of("localHostName", "localAddresses", "interfaces")
     c = .nil
     do
-      x = oo:Socket~sendWith(name, .array~of("x"))
+      x = oo:Network~sendWith(name, .array~of("x"))
     catch c = syntax
     end
     self~assertSame(93.902, c~code, name)
@@ -902,7 +906,7 @@ noLine:
 /* ---- several addresses (RFC 8305) --------------------------------------- */
 
 /* How a host's addresses are tried cannot be tested with names: the tests
-   give Socket~new the addresses themselves (connectTo, below). 192.0.2.1
+   give TCPSocket~new the addresses themselves (connectTo, below). 192.0.2.1
    and 192.0.2.2 are TEST-NET-1 (RFC 5737): nothing answers there; where the
    system or the network says at once that they cannot be reached
    (unanswered, below), the waits are not checked. */
@@ -910,62 +914,62 @@ noLine:
 -- An address that does not answer delays the next one a quarter of a
 -- second, and does not spend the connectTimeout.
 ::method test_an_address_that_does_not_answer_does_not_stop_the_next
-  srv = oo:ServerSocket~new(0, "127.0.0.1")
+  srv = oo:TCPServerSocket~new(0, "127.0.0.1")
   s = .nil
   do
     silent = unanswered()
     r = connectTo("192.0.2.1 127.0.0.1", srv~localPort, 10)
     s = r[1]
-    self~assertTrue(s~isA(oo:Socket), r[1]~string)
+    self~assertTrue(s~isA(oo:TCPSocket), r[1]~string)
     self~assertSame("127.0.0.1", s~remoteAddress)
     if silent then self~assertTrue(r[2] >= 0.2 & r[2] < 3, "connected after" r[2] "s")
     else self~assertTrue(r[2] < 3, "connected after" r[2] "s")
   finally
-    if s \== .nil, s~isA(oo:Socket) then s~close
+    if s \== .nil, s~isA(oo:TCPSocket) then s~close
     srv~close
   end
 
 -- Two that do not answer: half a second.
 ::method test_two_addresses_that_do_not_answer
-  srv = oo:ServerSocket~new(0, "127.0.0.1")
+  srv = oo:TCPServerSocket~new(0, "127.0.0.1")
   s = .nil
   do
     silent = unanswered()
     r = connectTo("192.0.2.1 192.0.2.2 127.0.0.1", srv~localPort, 10)
     s = r[1]
-    self~assertTrue(s~isA(oo:Socket), r[1]~string)
+    self~assertTrue(s~isA(oo:TCPSocket), r[1]~string)
     self~assertSame("127.0.0.1", s~remoteAddress)
     if silent then self~assertTrue(r[2] >= 0.4 & r[2] < 4, "connected after" r[2] "s")
     else self~assertTrue(r[2] < 4, "connected after" r[2] "s")
   finally
-    if s \== .nil, s~isA(oo:Socket) then s~close
+    if s \== .nil, s~isA(oo:TCPSocket) then s~close
     srv~close
   end
 
 -- Without a connectTimeout too: the system's own timeout for the address
 -- that does not answer (tens of seconds) is not waited for.
 ::method test_an_address_that_does_not_answer_without_a_timeout
-  srv = oo:ServerSocket~new(0, "127.0.0.1")
+  srv = oo:TCPServerSocket~new(0, "127.0.0.1")
   s = .nil
   do
     r = connectTo("192.0.2.1 127.0.0.1", srv~localPort)
     s = r[1]
-    self~assertTrue(s~isA(oo:Socket), r[1]~string)
+    self~assertTrue(s~isA(oo:TCPSocket), r[1]~string)
     self~assertSame("127.0.0.1", s~remoteAddress)
     self~assertTrue(r[2] < 3, "connected after" r[2] "s")
   finally
-    if s \== .nil, s~isA(oo:Socket) then s~close
+    if s \== .nil, s~isA(oo:TCPSocket) then s~close
     srv~close
   end
 
 -- The first connection made wins, and nothing waits for the others.
 ::method test_the_first_connection_wins
-  srv = oo:ServerSocket~new(0, "127.0.0.1")
+  srv = oo:TCPServerSocket~new(0, "127.0.0.1")
   s = .nil
   do
     r = connectTo("127.0.0.1 192.0.2.1 192.0.2.2", srv~localPort, 10)
     s = r[1]
-    self~assertTrue(s~isA(oo:Socket), r[1]~string)
+    self~assertTrue(s~isA(oo:TCPSocket), r[1]~string)
     self~assertSame("127.0.0.1", s~remoteAddress)
     self~assertTrue(r[2] < 0.2, "connected after" r[2] "s")
     s~lineOut("hello")                       -- and it is a working connection
@@ -974,7 +978,7 @@ noLine:
     self~assertSame("hello", a~lineIn)
     a~close
   finally
-    if s \== .nil, s~isA(oo:Socket) then s~close
+    if s \== .nil, s~isA(oo:TCPSocket) then s~close
     srv~close
   end
 
@@ -983,19 +987,19 @@ noLine:
 -- (it asks three times), so there the next address is tried after the
 -- quarter of a second, long before the refusal.
 ::method test_an_address_that_fails_does_not_delay_the_next
-  srv = oo:ServerSocket~new(0, "127.0.0.1")
+  srv = oo:TCPServerSocket~new(0, "127.0.0.1")
   s = .nil
   do
     r = connectTo("::1 127.0.0.1", srv~localPort, 10)
     s = r[1]
-    self~assertTrue(s~isA(oo:Socket), r[1]~string)
+    self~assertTrue(s~isA(oo:TCPSocket), r[1]~string)
     self~assertSame("127.0.0.1", s~remoteAddress)
     parse source os .
     if os~upper~startsWith("WINDOWS") then limit = 1
     else limit = 0.2
     self~assertTrue(r[2] < limit, "connected after" r[2] "s")
   finally
-    if s \== .nil, s~isA(oo:Socket) then s~close
+    if s \== .nil, s~isA(oo:TCPSocket) then s~close
     srv~close
   end
 
@@ -1005,10 +1009,10 @@ noLine:
 -- an IPv4 server has just got: measured).
 ::method test_a_socket_does_not_connect_to_itself
   do 20
-    srv = oo:ServerSocket~new(0, "127.0.0.1")
+    srv = oo:TCPServerSocket~new(0, "127.0.0.1")
     do
       r = connectTo("::1", srv~localPort, 10)
-      if r[1]~isA(oo:Socket) then do
+      if r[1]~isA(oo:TCPSocket) then do
         said = r[1]~string "from port" r[1]~localPort
         r[1]~close
         self~fail("connected to ::1, where nobody listens:" said)
@@ -1027,7 +1031,7 @@ noLine:
   end
   r = connectTo("192.0.2.1 192.0.2.2", 9, 0.7)
   c = r[1]
-  self~assertFalse(c~isA(oo:Socket), "it connected:" r[1]~string)
+  self~assertFalse(c~isA(oo:TCPSocket), "it connected:" r[1]~string)
   self~assertSame(48.3, c~code)
   self~assertSame("timed out (192.0.2.1, 192.0.2.2, port 9)", c~additional[1])
   self~assertSame("ETIMEDOUT", c~additional[2])
@@ -1048,7 +1052,7 @@ noLine:
   do addresses over .array~of("127.0.0.1 2001:db8::1", "2001:db8::1 127.0.0.1")
     r = connectTo(addresses, port, 5)
     c = r[1]
-    self~assertFalse(c~isA(oo:Socket), "it connected:" r[1]~string)
+    self~assertFalse(c~isA(oo:TCPSocket), "it connected:" r[1]~string)
     self~assertSame(48.3, c~code)
     names~append(c~additional[2])
   end
@@ -1060,13 +1064,13 @@ noLine:
 -- tried in the order given, and the socket is known by the one that
 -- answered.
 ::method test_a_collection_of_addresses
-  srv = oo:ServerSocket~new(0, "127.0.0.1")
+  srv = oo:TCPServerSocket~new(0, "127.0.0.1")
   port = srv~localPort
   made = .array~new
   do
     do addresses over .array~of(.array~of("127.0.0.1"), .list~of("127.0.0.1"), .array~of("localhost", "127.0.0.1"), -
                                 .array~of("::1", "127.0.0.1"))
-      s = oo:Socket~new(addresses, port, 10)
+      s = oo:TCPSocket~new(addresses, port, 10)
       made~append(s)
       self~assertSame("127.0.0.1", s~remoteAddress, addresses~makeArray~makeString("L", " "))
       self~assertSame(port, s~remotePort)
@@ -1080,14 +1084,14 @@ noLine:
                         .array~of(.array~of("127.0.0.1")), .array~of("127.0.0.1", 7))
     c = .nil
     do
-      s = oo:Socket~new(bad, port)
+      s = oo:TCPSocket~new(bad, port)
       if bad~items == 2, bad[2] == 7 then do       -- 7 is a string: an address that is not one
         s~close
         iterate
       end
     catch c = syntax
     end
-    if c == .nil then self~fail("Socket~new took a bad collection of" bad~items "items")
+    if c == .nil then self~fail("TCPSocket~new took a bad collection of" bad~items "items")
     if bad~items == 2, bad[2] == 7 then self~assertSame(48.3, c~code)
     else self~assertSame(88.917, c~code, c~additional[1])
   end
@@ -1106,11 +1110,11 @@ noLine:
 -- has an address, and then it is the first entry's. A connection error
 -- comes before it. A single entry fails at once, as a single host does.
 ::method test_a_name_that_cannot_be_looked_up_is_skipped
-  srv = oo:ServerSocket~new(0, "127.0.0.1")
+  srv = oo:TCPServerSocket~new(0, "127.0.0.1")
   port = srv~localPort
   s = .nil
   do
-    s = oo:Socket~new(.array~of("no-such-host.invalid", "127.0.0.1"), port, 10)
+    s = oo:TCPSocket~new(.array~of("no-such-host.invalid", "127.0.0.1"), port, 10)
     self~assertSame("127.0.0.1", s~remoteAddress)
     self~assertSame(port, s~remotePort)
   finally
@@ -1120,14 +1124,14 @@ noLine:
   -- nobody answers on the address: its error, not the lookup's
   r = connectTo("no-such-host.invalid 127.0.0.1", freePort(), 10)
   c = r[1]
-  self~assertFalse(c~isA(oo:Socket), "it connected")
+  self~assertFalse(c~isA(oo:TCPSocket), "it connected")
   self~assertSame("ECONNREFUSED", c~additional[2])
   self~assertTrue(c~additional[1]~startsWith("connection refused (no-such-host.invalid, 127.0.0.1, port"), c~additional[1])
   -- no entry can be looked up: the first one's error
   do names over .array~of(.array~of("no-such-host.invalid", "other-host.invalid"), .array~of("no-such-host.invalid"))
     c = .nil
     do
-      s = oo:Socket~new(names, 80, 10)
+      s = oo:TCPSocket~new(names, 80, 10)
       s~close
     catch c = syntax
     end
@@ -1140,7 +1144,7 @@ noLine:
 ::method test_every_address_fails
   r = connectTo("::1 127.0.0.1", freePort(), 10)
   c = r[1]
-  self~assertFalse(c~isA(oo:Socket), "it connected:" r[1]~string)
+  self~assertFalse(c~isA(oo:TCPSocket), "it connected:" r[1]~string)
   self~assertSame(48.3, c~code)
   self~assertSame("ECONNREFUSED", c~additional[2])
   self~assertTrue(c~additional[1]~startsWith("connection refused (::1, 127.0.0.1, port"), c~additional[1])
@@ -1153,7 +1157,7 @@ noLine:
   s = .nil
   do
     msg = peer~start("linesWithin", 0.5)
-    s = oo:Socket~new("127.0.0.1", peer~port)
+    s = oo:TCPSocket~new("127.0.0.1", peer~port)
     self~assertFalse(s~bufferOutput)
     s~lineOut("a")
     self~assertSame("a", msg~result~makeString("L", " "))   -- before close
@@ -1167,7 +1171,7 @@ noLine:
   s = .nil
   do
     msg = peer~start("linesWithin", 0.3)
-    s = oo:Socket~new("127.0.0.1", peer~port)
+    s = oo:TCPSocket~new("127.0.0.1", peer~port)
     s~bufferOutput = .true
     self~assertTrue(s~bufferOutput)
     self~assertSame(0, s~lineOut("a"))
@@ -1183,7 +1187,7 @@ noLine:
   s = .nil
   do
     msg = peer~start("linesWithin", 0.5)
-    s = oo:Socket~new("127.0.0.1", peer~port)
+    s = oo:TCPSocket~new("127.0.0.1", peer~port)
     s~bufferOutput = .true
     s~lineOut("a"); s~lineOut("b")
     self~assertSame("READY:", s~flush)
@@ -1198,7 +1202,7 @@ noLine:
   s = .nil
   do
     msg = peer~start("collect")
-    s = oo:Socket~new("127.0.0.1", peer~port)
+    s = oo:TCPSocket~new("127.0.0.1", peer~port)
     s~bufferOutput = .true
     s~lineOut("a")
     self~assertSame("READY:", s~close)
@@ -1213,7 +1217,7 @@ noLine:
   s = .nil
   do
     msg = peer~start("echo")
-    s = oo:Socket~new("127.0.0.1", peer~port)
+    s = oo:TCPSocket~new("127.0.0.1", peer~port)
     s~bufferOutput = .true
     s~readTimeout = 3                          -- a failure, not a hang
     s~lineOut("ping")
@@ -1231,7 +1235,7 @@ noLine:
   s = .nil
   do
     msg = peer~start("linesWithin", 0.5)
-    s = oo:Socket~new("127.0.0.1", peer~port)
+    s = oo:TCPSocket~new("127.0.0.1", peer~port)
     s~bufferOutput = 10
     s~lineOut("12345678")                      -- 10 bytes with CRLF: full
     self~assertSame("12345678", msg~result~makeString("L", " "))
@@ -1245,7 +1249,7 @@ noLine:
   s = .nil
   do
     msg = peer~start("linesWithin", 0.5)
-    s = oo:Socket~new("127.0.0.1", peer~port)
+    s = oo:TCPSocket~new("127.0.0.1", peer~port)
     s~bufferOutput = .true
     s~lineOut("a")
     s~bufferOutput = .false
@@ -1262,7 +1266,7 @@ noLine:
   s = .nil
   do
     msg = peer~start("collect", "done")
-    s = oo:Socket~new("127.0.0.1", peer~port)
+    s = oo:TCPSocket~new("127.0.0.1", peer~port)
     s~bufferOutput = .true
     s~charOut("abc")
     s~shutdownOutput
@@ -1279,7 +1283,7 @@ noLine:
   s = .nil
   do
     msg = peer~start("collect")
-    s = oo:Socket~new("127.0.0.1", peer~port)
+    s = oo:TCPSocket~new("127.0.0.1", peer~port)
     s~bufferOutput = 1000
     expected = .mutableBuffer~new
     do i = 1 to 5000
@@ -1298,7 +1302,7 @@ noLine:
   s = .nil
   do
     msg = peer~start("acceptAndClose")
-    s = oo:Socket~new("127.0.0.1", peer~port)
+    s = oo:TCPSocket~new("127.0.0.1", peer~port)
     msg~result
     self~expectSyntax(88.917)
     s~bufferOutput = -5
@@ -1312,7 +1316,7 @@ noLine:
   s = .nil
   do
     msg = peer~start("acceptAndClose")
-    s = oo:Socket~new("127.0.0.1", peer~port)
+    s = oo:TCPSocket~new("127.0.0.1", peer~port)
     self~assertFalse(s~noDelay)
     s~noDelay = .true
     self~assertTrue(s~noDelay)
@@ -1331,7 +1335,7 @@ noLine:
   s = .nil
   do
     msg = peer~start("acceptAndClose")
-    s = oo:Socket~new("127.0.0.1", peer~port)
+    s = oo:TCPSocket~new("127.0.0.1", peer~port)
     msg~result
     c = .nil
     do
@@ -1367,7 +1371,7 @@ noLine:
   s = .nil
   do
     msg = peer~start("echo")
-    s = oo:Socket~new("::1", peer~port)
+    s = oo:TCPSocket~new("::1", peer~port)
     self~assertSame("::1", s~remoteAddress)
     self~assertSame("[::1]:" || peer~port, s~string)
     s~lineOut("bye")
@@ -1402,14 +1406,14 @@ noLine:
   return got
 
 -- A port nobody listens on: one the system gave and took back.
--- Socket~new, with these addresses (separated by blanks) tried in this
--- order instead of the host's. Returns the Socket, or the condition, and
+-- TCPSocket~new, with these addresses (separated by blanks) tried in this
+-- order instead of the host's. Returns the TCPSocket, or the condition, and
 -- the seconds it took.
 ::routine connectTo
   use arg addresses, port, timeout = .nil
   started = time("E")
   do
-    r = oo:Socket~new(addresses~makeArray(" "), port, timeout)
+    r = oo:TCPSocket~new(addresses~makeArray(" "), port, timeout)
   catch r = syntax
   end
   return .array~of(r, time("E") - started)
@@ -1419,7 +1423,7 @@ noLine:
   use arg addresses, port, timeout, localPort
   started = time("E")
   do
-    r = oo:Socket~new(addresses~makeArray(" "), port, timeout, "", localPort)
+    r = oo:TCPSocket~new(addresses~makeArray(" "), port, timeout, "", localPort)
   catch r = syntax
   end
   return .array~of(r, time("E") - started)
@@ -1431,7 +1435,7 @@ noLine:
   use arg srv, fill
   do 20
     do
-      fill~append(oo:Socket~new("127.0.0.1", srv~localPort, 0.3))
+      fill~append(oo:TCPSocket~new("127.0.0.1", srv~localPort, 0.3))
     catch c = syntax
       return c~additional[2] == "ETIMEDOUT"
     end
@@ -1445,7 +1449,7 @@ noLine:
   use arg port
   do address over .array~of("::1", "127.0.0.2")
     r = connectTo(address, port, 0.5)
-    if r[1]~isA(oo:Socket) then do
+    if r[1]~isA(oo:TCPSocket) then do
       r[1]~close
       iterate
     end
@@ -1456,7 +1460,7 @@ noLine:
 -- .true when a connection to 192.0.2.1 gets no answer for half a second.
 ::routine unanswered
   r = connectTo("192.0.2.1", 9, 0.5)
-  if r[1]~isA(oo:Socket) then do
+  if r[1]~isA(oo:TCPSocket) then do
     r[1]~close
     return .false
   end
@@ -1465,7 +1469,7 @@ noLine:
   return silent
 
 ::routine freePort
-  srv = .ServerSocket~new(0, "127.0.0.1")
+  srv = .TCPServerSocket~new(0, "127.0.0.1")
   port = srv~localPort
   srv~close
   return port

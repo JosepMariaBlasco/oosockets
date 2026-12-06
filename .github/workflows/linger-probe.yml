@@ -1,7 +1,7 @@
 name: Linger probe
 
 # Measures, with plain sockets, what close does with SO_LINGER on each
-# system (Socket~linger): probes/linger/probe.c. Run by hand, or when the
+# system (TCPSocket~linger): probes/linger/probe.c. Run by hand, or when the
 # probe changes.
 on:
   workflow_dispatch:

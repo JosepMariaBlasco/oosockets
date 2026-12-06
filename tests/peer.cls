@@ -1,8 +1,8 @@
-/* The other end, for the tests: a ServerSocket on 127.0.0.1 (or ::1) and
+/* The other end, for the tests: a TCPServerSocket on 127.0.0.1 (or ::1) and
    a free port, whose behaviours run in another activity:
      peer = .Peer~new
      msg = peer~start("echo")      -- the peer accepts and echoes lines
-     s = oo:Socket~new("127.0.0.1", peer~port)
+     s = oo:TCPSocket~new("127.0.0.1", peer~port)
      ...
      msg~result                    -- waits for the peer; its result      */
 
@@ -13,7 +13,7 @@
 ::method init unguarded
   expose srv
   use strict arg address = "127.0.0.1"
-  srv = .ServerSocket~new(0, address)
+  srv = .TCPServerSocket~new(0, address)
 
 ::method port unguarded
   expose srv
@@ -137,7 +137,7 @@
   c~close
   return 0
 
-/* ---- TLS: the server's side (Socket~startTLSServer) ---------------------- */
+/* ---- TLS: the server's side (TCPSocket~startTLSServer) ---------------------- */
 
 -- Accepts, makes the TLS handshake with the certificate in file (in
 -- tests/certs/), and echoes lines until "bye" or the end. Returns the lines

@@ -435,7 +435,7 @@ return testResult
     self~assertTrue(s~sendBufferSize >= 60000, "SO_SNDBUF:" s~sendBufferSize)
     self~assertSame(s~sendBufferSize, s~option("SO_SNDBUF"))
     all = s~options
-    names = oo:Socket~options~allIndexes~sortWith(.CaselessComparator~new)
+    names = oo:TCPSocket~options~allIndexes~sortWith(.CaselessComparator~new)
     self~assertSame(names~makeString("L", " "), all~allIndexes~sortWith(.CaselessComparator~new)~makeString("L", " "))
     self~assertSame("DGRAM", all["SO_TYPE"])
     self~assertSame(s~receiveBufferSize, all["SO_RCVBUF"])
@@ -447,7 +447,7 @@ return testResult
     end
     if c == .nil then self~fail("SO_LINGER was set on a DTLSSocket")
     self~assertSame(88.938, c~code)
-    self~assertSame("SO_LINGER cannot be used with a DTLSSocket; use a Socket.", c~message)
+    self~assertSame("SO_LINGER cannot be used with a DTLSSocket; use a TCPSocket.", c~message)
     c = .nil
     do
       s~option("SO_DEBUG", 1)

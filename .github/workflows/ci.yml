@@ -159,7 +159,7 @@ jobs:
           (export OOSOCKETS_OPENSSL="$none"
            export REXX_PATH="$(w "$alone");$(w "$PWD/tests");$(w "$PWD/tests/framework")" PATH="$alone:$PATH"
            rexx scripts/no-openssl.rex "$(w "$PWD/tests/certs")" windows || exit 1
-           cd tests && rexx run.rex Socket ServerSocket UDPSocket MulticastSocket TLSSocket TLSServerSocket) || rc=1
+           cd tests && rexx run.rex TCPSocket TCPServerSocket UDPSocket MulticastSocket TLSSocket TLSServerSocket) || rc=1
           (export OOSOCKETS_OPENSSL="$(w "$OPENSSL_BIN")" OOSOCKETS_TLS=openssl
            export REXX_PATH="$(w "$alone");$(w "$PWD/tests");$(w "$PWD/tests/framework")" PATH="$alone:$PATH"
            cd tests && rexx run.rex TLSSocket DTLSSocket) || rc=1
@@ -194,7 +194,7 @@ jobs:
           export REXX_PATH="$PWD/build:$PWD/tests:$PWD/tests/framework" DYLD_LIBRARY_PATH="$PWD/build"
           rc=0
           rexx scripts/no-openssl.rex "$PWD/tests/certs/" || rc=1
-          (cd tests && rexx run.rex Socket ServerSocket UDPSocket MulticastSocket) || rc=1   # Halt has TLS tests
+          (cd tests && rexx run.rex TCPSocket TCPServerSocket UDPSocket MulticastSocket) || rc=1   # Halt has TLS tests
           (cd tests && OOSOCKETS_OPENSSL="$RUNNER_TEMP/ossl" rexx run.rex TLSSocket) || rc=1
           sudo mv "$o.hidden" "$o"
           exit $rc

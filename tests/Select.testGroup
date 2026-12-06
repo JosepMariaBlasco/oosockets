@@ -1,5 +1,5 @@
 #!/usr/bin/env rexx
-/* Socket~select and readable: waiting on several sockets at once, of any
+/* Network~select and readable: waiting on several sockets at once, of any
    of the classes. The TLS and DTLS tests need OpenSSL 3 (peer.cls) and
    check nothing where it is missing.                                    */
 
@@ -16,14 +16,14 @@ return testResult
 
 ::class "Select.testGroup" subclass ooTestCase public
 
-/* ---- Socket ------------------------------------------------------------- */
+/* ---- TCPSocket ------------------------------------------------------------- */
 
 ::method test_the_one_with_data
   p = .Pair~new; q = .Pair~new
   do
     all = .array~of(p~mine, q~mine)
     q~theirs~charOut("x")
-    r = oo:Socket~select(all, 5)
+    r = oo:Network~select(all, 5)
     self~assertSame(1, r~items)
     self~assertSame(q~mine, r[1])
     self~assertSame(2, all~items, "the collection given is not changed")
@@ -37,7 +37,7 @@ return testResult
   do
     p~theirs~charOut("p"); q~theirs~charOut("q")
     call sysSleep 0.2
-    r = oo:Socket~select(.array~of(q~mine, p~mine), 5)
+    r = oo:Network~select(.array~of(q~mine, p~mine), 5)
     self~assertSame(2, r~items)
     self~assertSame(q~mine, r[1])
     self~assertSame(p~mine, r[2])
@@ -49,7 +49,7 @@ return testResult
   p = .Pair~new
   do
     started = time("E")
-    r = oo:Socket~select(.array~of(p~mine), 0.4)
+    r = oo:Network~select(.array~of(p~mine), 0.4)
     took = time("E") - started
     self~assertTrue(r~isA(.Array))
     self~assertSame(0, r~items)
@@ -62,26 +62,26 @@ return testResult
   p = .Pair~new
   do
     started = time("E")
-    self~assertSame(0, oo:Socket~select(.array~of(p~mine), 0)~items)
+    self~assertSame(0, oo:Network~select(.array~of(p~mine), 0)~items)
     self~assertTrue(time("E") - started < 0.5)
     p~theirs~charOut("x")
     call sysSleep 0.2
-    self~assertSame(1, oo:Socket~select(.array~of(p~mine), 0)~items)
+    self~assertSame(1, oo:Network~select(.array~of(p~mine), 0)~items)
   finally
     p~close
   end
 
--- What was read ahead into the Socket's buffer counts: nothing is at the
+-- What was read ahead into the TCPSocket's buffer counts: nothing is at the
 -- system any more.
 ::method test_what_is_in_the_buffer_is_ready
   p = .Pair~new
   do
     p~theirs~charOut("one" || "0d0a"x || "two" || "0d0a"x)
     self~assertSame("one", p~mine~lineIn)
-    self~assertSame(1, oo:Socket~select(.array~of(p~mine), 0)~items)
-    self~assertSame(1, oo:Socket~select(.array~of(p~mine), 0, "L")~items)
+    self~assertSame(1, oo:Network~select(.array~of(p~mine), 0)~items)
+    self~assertSame(1, oo:Network~select(.array~of(p~mine), 0, "L")~items)
     self~assertSame("two", p~mine~lineIn)
-    self~assertSame(0, oo:Socket~select(.array~of(p~mine), 0)~items)
+    self~assertSame(0, oo:Network~select(.array~of(p~mine), 0)~items)
   finally
     p~close
   end
@@ -91,10 +91,10 @@ return testResult
   do
     all = .array~of(p~mine)
     p~theirs~charOut("half a")
-    self~assertSame(1, oo:Socket~select(all, 5)~items)
-    self~assertSame(0, oo:Socket~select(all, 0.3, "L")~items)
+    self~assertSame(1, oo:Network~select(all, 5)~items)
+    self~assertSame(0, oo:Network~select(all, 0.3, "L")~items)
     p~theirs~charOut(" line" || "0d0a"x)
-    self~assertSame(1, oo:Socket~select(all, 5, "l")~items)
+    self~assertSame(1, oo:Network~select(all, 5, "l")~items)
     p~mine~readTimeout = 0
     self~assertSame("half a line", p~mine~lineIn)
   finally
@@ -105,8 +105,8 @@ return testResult
   p = .Pair~new
   do
     p~theirs~close
-    self~assertSame(1, oo:Socket~select(.array~of(p~mine), 5)~items)
-    self~assertSame(1, oo:Socket~select(.array~of(p~mine), 5, "L")~items)
+    self~assertSame(1, oo:Network~select(.array~of(p~mine), 5)~items)
+    self~assertSame(1, oo:Network~select(.array~of(p~mine), 5, "L")~items)
     self~assertSame(0, p~mine~lines)
   finally
     p~close
@@ -116,7 +116,7 @@ return testResult
   p = .Pair~new
   do
     p~mine~close
-    self~assertSame(1, oo:Socket~select(.array~of(p~mine), 0)~items)
+    self~assertSame(1, oo:Network~select(.array~of(p~mine), 0)~items)
     self~assertTrue(p~mine~readable(0))
   finally
     p~close
@@ -127,7 +127,7 @@ return testResult
   do
     msg = .Other~new~start("closeLater", p~mine, 0.3)
     started = time("E")
-    r = oo:Socket~select(.array~of(p~mine), 10)
+    r = oo:Network~select(.array~of(p~mine), 10)
     self~assertSame(1, r~items)
     self~assertTrue(time("E") - started < 5)
     msg~result
@@ -150,7 +150,7 @@ return testResult
     p~close
   end
 
--- select does not wait longer than its timeout: not for a Socket that a
+-- select does not wait longer than its timeout: not for a TCPSocket that a
 -- read in another activity is waiting on. That socket is the read's, and
 -- is not ready; the others are answered as ever.
 ::method test_a_socket_another_activity_reads
@@ -160,7 +160,7 @@ return testResult
     call sysSleep 0.3
     do timeout over .array~of(0, 0.3)
       t = .DateTime~new
-      ready = oo:Socket~select(.array~of(a~mine, b~mine), timeout)
+      ready = oo:Network~select(.array~of(a~mine, b~mine), timeout)
       took = (.DateTime~new - t)~microseconds / 1000000
       self~assertSame(0, ready~items, "timeout" timeout)
       self~assertTrue(took < timeout + 1, "select took" took "s with timeout" timeout)
@@ -170,7 +170,7 @@ return testResult
     self~assertFalse(a~mine~readable(0.2, "L"))
     self~assertTrue((.DateTime~new - t)~microseconds < 1500000, "readable waited")
     b~theirs~lineOut("for b")
-    ready = oo:Socket~select(.array~of(a~mine, b~mine), 5)
+    ready = oo:Network~select(.array~of(a~mine, b~mine), 5)
     self~assertSame(1, ready~items)
     self~assertSame(b~mine, ready[1])
     -- what arrives for the socket that is read is the read's
@@ -181,7 +181,7 @@ return testResult
     -- ready already: wait for a's line first, or select may answer b alone)
     a~theirs~lineOut("again")
     self~assertTrue(a~mine~readable(5, "L"), "the line for a")
-    ready = oo:Socket~select(.array~of(a~mine, b~mine), 5, "L")
+    ready = oo:Network~select(.array~of(a~mine, b~mine), 5, "L")
     self~assertSame(2, ready~items)
   finally
     a~close; b~close
@@ -203,7 +203,7 @@ return testResult
     s~writeTimeout = .nil
     do timeout over .array~of(0, 0.3)
       t = .DateTime~new
-      ready = oo:Socket~select(.array~of(s), timeout)
+      ready = oo:Network~select(.array~of(s), timeout)
       took = (.DateTime~new - t)~microseconds / 1000000
       self~assertSame(0, ready~items, "timeout" timeout)
       self~assertTrue(took < timeout + 1, "select took" took "s with timeout" timeout)
@@ -238,7 +238,7 @@ return testResult
 -- close wakes it, so the test holds the read gate itself (HeldSocket), with
 -- part of a line in the buffer; released, the buffer is readable again.
 ::method test_chars_and_lines_of_a_socket_closed_while_another_activity_reads
-  srv = oo:ServerSocket~new(0, "127.0.0.1")
+  srv = oo:TCPServerSocket~new(0, "127.0.0.1")
   s = .nil; c = .nil
   do
     s = .HeldSocket~new("127.0.0.1", srv~localPort)
@@ -317,7 +317,7 @@ return testResult
 ::method test_mode_W
   p = .Pair~new
   do
-    self~assertSame(1, oo:Socket~select(.array~of(p~mine), 5, "W")~items)
+    self~assertSame(1, oo:Network~select(.array~of(p~mine), 5, "W")~items)
     self~assertTrue(p~mine~readable(0, "W"))
     self~assertFalse(p~mine~readable(0))
   finally
@@ -342,17 +342,17 @@ return testResult
 /* ---- the other classes -------------------------------------------------- */
 
 ::method test_a_server_socket_is_ready_when_a_client_waits
-  srv = .ServerSocket~new(0, "127.0.0.1")
+  srv = .TCPServerSocket~new(0, "127.0.0.1")
   c = .nil; a = .nil
   do
     self~assertFalse(srv~readable(0))
-    self~assertSame(0, oo:Socket~select(.array~of(srv), 0.2)~items)
-    c = oo:Socket~new("127.0.0.1", srv~localPort)
-    self~assertSame(srv, oo:Socket~select(.array~of(srv), 5)[1])
+    self~assertSame(0, oo:Network~select(.array~of(srv), 0.2)~items)
+    c = oo:TCPSocket~new("127.0.0.1", srv~localPort)
+    self~assertSame(srv, oo:Network~select(.array~of(srv), 5)[1])
     self~assertTrue(srv~readable(5))
     srv~acceptTimeout = 0
     a = srv~accept
-    self~assertTrue(a~isA(oo:Socket))
+    self~assertTrue(a~isA(oo:TCPSocket))
     self~assertFalse(srv~readable(0))
   finally
     if a \== .nil then a~close
@@ -367,7 +367,7 @@ return testResult
     self~assertFalse(u~readable(0))
     s = .UDPSocket~new(0, "127.0.0.1")
     s~send("datagram", "127.0.0.1", u~localPort)
-    self~assertSame(u, oo:Socket~select(.array~of(s, u), 5)[1])
+    self~assertSame(u, oo:Network~select(.array~of(s, u), 5)[1])
     self~assertTrue(u~readable(0))
     u~receiveTimeout = 0
     self~assertSame("datagram", u~receive~data)
@@ -388,7 +388,7 @@ return testResult
     s = .MulticastSocket~new
     s~networkInterface = lo()
     s~send("for b", "239.255.42.201", a~localPort)
-    r = oo:Socket~select(.array~of(a, b), 5)
+    r = oo:Network~select(.array~of(a, b), 5)
     self~assertSame(1, r~items)
     self~assertSame(b, r[1])
     self~assertFalse(a~readable(0.3))
@@ -399,20 +399,20 @@ return testResult
   end
 
 ::method test_any_collection_and_mixed_classes
-  srv = .ServerSocket~new(0, "127.0.0.1")
+  srv = .TCPServerSocket~new(0, "127.0.0.1")
   u = .UDPSocket~new(0, "127.0.0.1")
   p = .Pair~new
   do
     all = .list~of(srv, u, p~mine)
-    self~assertSame(0, oo:Socket~select(all, 0)~items)
+    self~assertSame(0, oo:Network~select(all, 0)~items)
     u~send("to myself", "127.0.0.1", u~localPort)
     p~theirs~charOut("x")
     call sysSleep 0.2
-    r = oo:Socket~select(all, 5)
+    r = oo:Network~select(all, 5)
     self~assertSame(2, r~items)
     self~assertSame(u, r[1])
     self~assertSame(p~mine, r[2])
-    self~assertSame(1, oo:Socket~select(.set~of(u), 5)~items)
+    self~assertSame(1, oo:Network~select(.set~of(u), 5)~items)
   finally
     srv~close; u~close; p~close
   end
@@ -429,11 +429,11 @@ return testResult
     msg = .Other~new~start("twoLines", srv)
     c = .TLSSocket~new("localhost", srv~localPort, trustCA(), 10)
     c~readTimeout = 10
-    self~assertSame(0, oo:Socket~select(.array~of(c), 0.2)~items)
+    self~assertSame(0, oo:Network~select(.array~of(c), 0.2)~items)
     c~lineOut("go")
     self~assertTrue(c~readable(10, "L"))
     self~assertSame("one", c~lineIn)
-    self~assertSame(1, oo:Socket~select(.array~of(c), 0)~items)
+    self~assertSame(1, oo:Network~select(.array~of(c), 0)~items)
     self~assertTrue(c~readable(0, "L"))
     self~assertSame("two", c~lineIn)
     self~assertFalse(c~readable(0.2))
@@ -470,16 +470,16 @@ return testResult
   a = .nil
   do
     self~assertFalse(srv~readable(0))
-    self~assertSame(0, oo:Socket~select(.array~of(srv, u), 0.2)~items)
+    self~assertSame(0, oo:Network~select(.array~of(srv, u), 0.2)~items)
     msg = .Other~new~start("dtlsClient", srv~localPort)
-    r = oo:Socket~select(.array~of(u, srv), 10)
+    r = oo:Network~select(.array~of(u, srv), 10)
     self~assertSame(1, r~items)
     self~assertSame(srv, r[1])
     srv~acceptTimeout = 0
     a = srv~accept
     self~assertTrue(a~isA(.DTLSSocket))
     -- the handshake ends while select waits, and then the datagram comes
-    r = oo:Socket~select(.array~of(u, srv, a), 10)
+    r = oo:Network~select(.array~of(u, srv, a), 10)
     self~assertSame(1, r~items)
     self~assertSame(a, r[1])
     a~receiveTimeout = 0
@@ -513,7 +513,7 @@ return testResult
     loop i = 1 to 300
       msg = .Other~new~start("readLine", s)
       t = .DateTime~new
-      self~assertSame(0, oo:Socket~select(.array~of(s), 0)~items)
+      self~assertSame(0, oo:Network~select(.array~of(s), 0)~items)
       self~assertFalse(s~readable(0))
       self~assertSame(1, s~chars)
       self~assertSame(1, s~lines)
@@ -540,8 +540,8 @@ return testResult
       msg = w~start("flood", s)
       w~waitBlocked
       t = .DateTime~new
-      self~assertSame(0, oo:Socket~select(.array~of(s), 0)~items, how)
-      self~assertSame(0, oo:Socket~select(.array~of(s), 0.2, "W")~items, how)
+      self~assertSame(0, oo:Network~select(.array~of(s), 0)~items, how)
+      self~assertSame(0, oo:Network~select(.array~of(s), 0.2, "W")~items, how)
       self~assertFalse(s~readable(0), how)
       self~assertSame(1, s~chars, how)
       self~assertSame(0, s~available, how)
@@ -559,17 +559,17 @@ return testResult
 -- The same for accept: select and readable leave the server socket to it
 -- (fewer times: each needs a connection).
 ::method test_never_behind_an_accept_that_has_just_begun
-  srv = .ServerSocket~new(0, "127.0.0.1")
+  srv = .TCPServerSocket~new(0, "127.0.0.1")
   do
     srv~acceptTimeout = 5
     worst = 0
     loop 300
       msg = .Other~new~start("acceptOne", srv)
       t = .DateTime~new
-      self~assertSame(0, oo:Socket~select(.array~of(srv), 0)~items)
+      self~assertSame(0, oo:Network~select(.array~of(srv), 0)~items)
       self~assertFalse(srv~readable(0))
       worst = max(worst, seconds(t))
-      c = oo:Socket~new("127.0.0.1", srv~localPort)
+      c = oo:TCPSocket~new("127.0.0.1", srv~localPort)
       self~assertSame(1, msg~result)
       c~close
     end
@@ -588,7 +588,7 @@ return testResult
     loop i = 1 to 1000
       msg = .Other~new~start("receiveOne", u)
       t = .DateTime~new
-      self~assertSame(0, oo:Socket~select(.array~of(u), 0)~items)
+      self~assertSame(0, oo:Network~select(.array~of(u), 0)~items)
       self~assertFalse(u~readable(0))
       self~assertSame(0, u~available)
       worst = max(worst, seconds(t))
@@ -612,7 +612,7 @@ return testResult
     loop 50
       msg = .Other~new~start("acceptDtls", srv)
       t = .DateTime~new
-      self~assertSame(0, oo:Socket~select(.array~of(srv), 0)~items)
+      self~assertSame(0, oo:Network~select(.array~of(srv), 0)~items)
       self~assertFalse(srv~readable(0))
       worst = max(worst, seconds(t))
       x = .Other~new~start("dtlsHello", srv~localPort)
@@ -629,7 +629,7 @@ return testResult
     loop i = 1 to 1000
       msg = .Other~new~start("receiveOne", c)
       t = .DateTime~new
-      self~assertSame(0, oo:Socket~select(.array~of(c), 0)~items)
+      self~assertSame(0, oo:Network~select(.array~of(c), 0)~items)
       self~assertFalse(c~readable(0))
       worst = max(worst, seconds(t))
       a~send("datagram" i)
@@ -646,13 +646,13 @@ return testResult
 
 ::method test_not_a_collection
   self~expectSyntax(.array~of(88.917, "sockets", "must be an array or another collection; found a socket"))
-  x = oo:Socket~select("a socket")
+  x = oo:Network~select("a socket")
 
 ::method test_not_a_socket
   u = .UDPSocket~new(0, "127.0.0.1")
   do
     self~expectSyntax(.array~of(88.917, "sockets", "item 2 must be a socket; found 42"))
-    x = oo:Socket~select(.array~of(u, 42))
+    x = oo:Network~select(.array~of(u, 42))
   finally
     u~close
   end
@@ -670,13 +670,13 @@ return testResult
   u = .UDPSocket~new(0, "127.0.0.1")
   do
     self~expectSyntax(.array~of(88.925, "timeout", -1))
-    x = oo:Socket~select(.array~of(u), -1)
+    x = oo:Network~select(.array~of(u), -1)
   finally
     u~close
   end
 
 ::method test_an_empty_collection
-  self~assertSame(0, oo:Socket~select(.array~new, 0.2)~items)
+  self~assertSame(0, oo:Network~select(.array~new, 0.2)~items)
 
 
 -- A connection on this machine: mine, the client's end, and theirs, the
@@ -684,9 +684,9 @@ return testResult
 ::class Pair
 ::method init
   expose mine theirs
-  srv = .ServerSocket~new(0, "127.0.0.1")
+  srv = .TCPServerSocket~new(0, "127.0.0.1")
   do
-    mine = oo:Socket~new("127.0.0.1", srv~localPort)
+    mine = oo:TCPSocket~new("127.0.0.1", srv~localPort)
     theirs = srv~accept
   finally
     srv~close
@@ -698,8 +698,8 @@ return testResult
   mine~close; theirs~close
 
 -- What happens in another activity.
--- A Socket whose read gate the test holds, as a read under way would.
-::class HeldSocket subclass oo:Socket
+-- A TCPSocket whose read gate the test holds, as a read under way would.
+::class HeldSocket subclass oo:TCPSocket
 ::method hold
   self~enterRead
 ::method release

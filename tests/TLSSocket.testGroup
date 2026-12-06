@@ -1,5 +1,5 @@
 #!/usr/bin/env rexx
-/* TLSSocket, TLSOptions and Socket~startTLS. The server's side runs in
+/* TLSSocket, TLSOptions and TCPSocket~startTLS. The server's side runs in
    another activity (peer.cls), with the certificates in tests/certs/
    (scripts/make-test-certs.sh): a test CA, which the client trusts
    explicitly: OpenSSL decides, or on Windows Schannel's client with a chain
@@ -69,7 +69,7 @@ return testResult
   s = .nil
   do
     msg = peer~start("echo")
-    s = oo:Socket~new("127.0.0.1", peer~port)
+    s = oo:TCPSocket~new("127.0.0.1", peer~port)
     self~assertFalse(s~secure)
     self~assertSame("", s~protocol)
     self~assertSame("", s~cipher)
@@ -221,7 +221,7 @@ return testResult
 -- Rony, 29/10/2026: a TLS class says "TLS error:" also when the socket
 -- failed; additional[4] is the system's text, [5] where it failed.
 ::method test_connection_refused_is_a_tls_error
-  srv = .ServerSocket~new(0, "127.0.0.1")
+  srv = .TCPServerSocket~new(0, "127.0.0.1")
   do
     port = srv~localPort
     srv~close                                  -- nobody there now
@@ -353,7 +353,7 @@ return testResult
   s = .nil
   do
     msg = peer~start("startTLSEcho")
-    s = oo:Socket~new("localhost", peer~port)
+    s = oo:TCPSocket~new("localhost", peer~port)
     self~assertSame("220 ready", s~lineIn)
     s~lineOut("STARTTLS")
     self~assertSame("220 go ahead", s~lineIn)
@@ -369,14 +369,14 @@ return testResult
     peer~close
   end
 
--- A Socket made with a collection of addresses is known by the address
+-- A TCPSocket made with a collection of addresses is known by the address
 -- that answered; startTLS is given the name the certificate has.
 ::method test_startTLS_after_a_collection_of_addresses
   peer = .Peer~new
   s = .nil
   do
     msg = peer~start("startTLSEcho")
-    s = oo:Socket~new(.array~of("::1", "127.0.0.1"), peer~port, 10)
+    s = oo:TCPSocket~new(.array~of("::1", "127.0.0.1"), peer~port, 10)
     self~assertSame("220 ready", s~lineIn)
     s~lineOut("STARTTLS")
     self~assertSame("220 go ahead", s~lineIn)
@@ -398,7 +398,7 @@ return testResult
   s = .nil
   do
     msg = peer~start("twoLinesAtOnce")
-    s = oo:Socket~new("localhost", peer~port)
+    s = oo:TCPSocket~new("localhost", peer~port)
     self~assertSame("220 ready", s~lineIn)
     call sysSleep 0.2
     s~chars                                            -- INJECTED is in the buffer
@@ -518,7 +518,7 @@ return testResult
   if \online() then return
   r = onlineConnect("revoked.badssl.com")
   if r == .nil then return
-  if r~isA(oo:Socket) then do
+  if r~isA(oo:TCPSocket) then do
     say "  (revoked.badssl.com: accepted)"
     r~close
     return
@@ -530,7 +530,7 @@ return testResult
   use arg host, text
   c = onlineConnect(host)
   if c == .nil then return
-  if c~isA(oo:Socket) then do
+  if c~isA(oo:TCPSocket) then do
     c~close
     self~fail(host "was accepted")
   end
@@ -575,7 +575,7 @@ return testResult
   use arg host
   do attempt = 1 to 3
     r = tryConnect(host)
-    if r~isA(oo:Socket) then return r
+    if r~isA(oo:TCPSocket) then return r
     if wordpos(r~additional[2], "ECONNRESET ECONNABORTED EOF ETIMEDOUT") == 0 then return r
     say "  ("host": attempt" attempt":" r~additional[1]")"
     call sysSleep 3
@@ -603,7 +603,7 @@ return testResult
   end
 
 ::routine freePort
-  srv = .ServerSocket~new(0, "127.0.0.1")
+  srv = .TCPServerSocket~new(0, "127.0.0.1")
   port = srv~localPort
   srv~close
   return port

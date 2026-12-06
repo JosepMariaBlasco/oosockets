@@ -83,10 +83,10 @@ return testResult
   end
 
 ::method test_lineIn
-  srv = .ServerSocket~new(0, "127.0.0.1")
+  srv = .TCPServerSocket~new(0, "127.0.0.1")
   c = .nil; peer = .nil
   do
-    c = oo:Socket~new("127.0.0.1", srv~localPort)
+    c = oo:TCPSocket~new("127.0.0.1", srv~localPort)
     peer = srv~accept
     r = self~halted(.Waiter~new, "lineIn", c)
     self~assertSame("HALT at" .Waiter~line("lineIn"), r[1])
@@ -104,10 +104,10 @@ return testResult
   end
 
 ::method test_lineIn_with_a_readTimeout
-  srv = .ServerSocket~new(0, "127.0.0.1")
+  srv = .TCPServerSocket~new(0, "127.0.0.1")
   c = .nil; peer = .nil
   do
-    c = oo:Socket~new("127.0.0.1", srv~localPort)
+    c = oo:TCPSocket~new("127.0.0.1", srv~localPort)
     peer = srv~accept
     c~readTimeout = 60
     r = self~halted(.Waiter~new, "lineIn", c)
@@ -119,10 +119,10 @@ return testResult
   end
 
 ::method test_charIn_and_read
-  srv = .ServerSocket~new(0, "127.0.0.1")
+  srv = .TCPServerSocket~new(0, "127.0.0.1")
   c = .nil; peer = .nil
   do
-    c = oo:Socket~new("127.0.0.1", srv~localPort)
+    c = oo:TCPSocket~new("127.0.0.1", srv~localPort)
     peer = srv~accept
     r = self~halted(.Waiter~new, "charIn", c)
     self~assertSame("HALT at" .Waiter~line("charIn"), r[1])
@@ -135,7 +135,7 @@ return testResult
   end
 
 ::method test_select_and_readable
-  srv = .ServerSocket~new(0, "127.0.0.1")
+  srv = .TCPServerSocket~new(0, "127.0.0.1")
   u = .UDPSocket~new(0, "127.0.0.1")
   do
     r = self~halted(.Waiter~new, "select", .array~of(srv, u))
@@ -147,17 +147,17 @@ return testResult
   end
 
 ::method test_accept
-  srv = .ServerSocket~new(0, "127.0.0.1")
+  srv = .TCPServerSocket~new(0, "127.0.0.1")
   c = .nil; peer = .nil
   do
     r = self~halted(.Waiter~new, "accept", srv)
     self~assertSame("HALT at" .Waiter~line("accept"), r[1])
     -- the server goes on accepting, and select sees the client waiting
     srv~acceptTimeout = 5
-    c = oo:Socket~new("127.0.0.1", srv~localPort)
+    c = oo:TCPSocket~new("127.0.0.1", srv~localPort)
     self~assertTrue(srv~readable(5))
     peer = srv~accept
-    self~assertTrue(peer~isA(oo:Socket))
+    self~assertTrue(peer~isA(oo:TCPSocket))
   finally
     if peer \== .nil then peer~close
     if c \== .nil then c~close
@@ -165,10 +165,10 @@ return testResult
   end
 
 ::method test_lineOut_to_a_peer_that_does_not_read
-  srv = .ServerSocket~new(0, "127.0.0.1")
+  srv = .TCPServerSocket~new(0, "127.0.0.1")
   c = .nil; peer = .nil
   do
-    c = oo:Socket~new("127.0.0.1", srv~localPort)
+    c = oo:TCPSocket~new("127.0.0.1", srv~localPort)
     peer = srv~accept                          -- never reads
     r = self~halted(.Waiter~new, "flood", c)
     self~assertSame("HALT at" .Waiter~line("flood"), r[1])
@@ -181,10 +181,10 @@ return testResult
 -- close with linger set waits for the peer's close: HALT ends that wait,
 -- and the socket is closed.
 ::method test_close_with_linger
-  srv = .ServerSocket~new(0, "127.0.0.1")
+  srv = .TCPServerSocket~new(0, "127.0.0.1")
   c = .nil; peer = .nil
   do
-    c = oo:Socket~new("127.0.0.1", srv~localPort)
+    c = oo:TCPSocket~new("127.0.0.1", srv~localPort)
     peer = srv~accept                          -- never closes
     c~linger = 60
     r = self~halted(.Waiter~new, "close", c)
@@ -200,10 +200,10 @@ return testResult
   end
 
 ::method test_lineOut_buffered_to_a_peer_that_does_not_read
-  srv = .ServerSocket~new(0, "127.0.0.1")
+  srv = .TCPServerSocket~new(0, "127.0.0.1")
   c = .nil; peer = .nil
   do
-    c = oo:Socket~new("127.0.0.1", srv~localPort)
+    c = oo:TCPSocket~new("127.0.0.1", srv~localPort)
     peer = srv~accept
     c~bufferOutput = .true
     r = self~halted(.Waiter~new, "flood", c)
@@ -216,7 +216,7 @@ return testResult
 
 ::method test_tls_handshake_with_a_server_that_says_nothing
   if \tlsAvailable() then do; say "  (no TLS here: test_tls_handshake_with_a_server_that_says_nothing checked nothing)"; return; end
-  srv = .ServerSocket~new(0, "127.0.0.1")    -- plain TCP: never answers the ClientHello
+  srv = .TCPServerSocket~new(0, "127.0.0.1") -- plain TCP: never answers the ClientHello
   do
     r = self~halted(.Waiter~new, "tls", "127.0.0.1", srv~localPort)
     self~assertSame("HALT at" .Waiter~line("tls"), r[1])
@@ -368,7 +368,7 @@ return testResult
   use arg sockets
   do
     -- waits:
-    ready = oo:Socket~select(sockets)
+    ready = oo:Network~select(sockets)
   catch halt
     return "HALT at" sigl
   end
@@ -448,7 +448,7 @@ return testResult
   use arg host, port
   do
     -- waits:
-    s = oo:Socket~new(host, port)
+    s = oo:TCPSocket~new(host, port)
   catch halt
     return "HALT at" sigl
   catch c = syntax

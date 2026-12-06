@@ -31,7 +31,7 @@
     want = "OpenSSL 3 not found; install it with the system's package manager"
   say "expected:" want
   failures = 0
-  srv = .ServerSocket~new(0, "127.0.0.1")
+  srv = .TCPServerSocket~new(0, "127.0.0.1")
   port = srv~localPort
   do
     if windows then do
@@ -49,10 +49,10 @@
       call try "TLSOptions~trust", 'x = .TLSOptions~new~trust("'certs'ca.pem")'
     call try "TLSOptions~certificate", 'x = .TLSOptions~new~certificate("'certs'server.p12", "test")'
     call try "DTLSSocket~new", 'x = .DTLSSocket~new("127.0.0.1",' port', , 5)'
-    s = .Socket~new("127.0.0.1", port)          -- a plain one still connects
+    s = .TCPSocket~new("127.0.0.1", port)       -- a plain one still connects
     c = srv~accept
     do
-      call try "Socket~startTLS", 's~startTLS'
+      call try "TCPSocket~startTLS", 's~startTLS'
     finally
       c~close
     end

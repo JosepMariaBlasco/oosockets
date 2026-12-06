@@ -80,9 +80,9 @@ jobs:
           svn update -q -r "$OOREXX_TEST_REV" --set-depth infinity "$t/framework"
           svn update -q -r "$OOREXX_TEST_REV" --set-depth immediates "$t/ooRexx" "$t/ooRexx/extensions"
           # RxSock's groups too, run before ooSockets' in the same process, as in
-          # ooRexx's Jenkins: there .Socket is RxSock's class (socket.cls), so
-          # a test that writes .Socket for ooSockets' fails (Select.testGroup,
-          # test/trunk r13779 to r13817).
+          # ooRexx's Jenkins (there .Socket is RxSock's class, socket.cls; it
+          # was also ooSockets' until 6/12/2026, and a test that wrote .Socket
+          # failed: Select.testGroup, test/trunk r13779 to r13817).
           svn update -q -r "$OOREXX_TEST_REV" --set-depth infinity "$t/ooRexx/extensions/rxsock"
           integration/apply-tests.sh "$t"
           # RxSock's groups as this repository has them (rxsock/test, the

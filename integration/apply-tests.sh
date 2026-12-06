@@ -12,6 +12,9 @@ wc="$1"
 [ -f "$wc/testOORexx.rex" ] && [ -d "$wc/ooRexx/extensions" ] || { echo "$wc is not ooRexx's test/trunk" >&2; exit 1; }
 dest="$wc/ooRexx/extensions/sockets"
 mkdir -p "$dest/certs"
+# A group renamed here (Socket to TCPSocket, 6/12/2026) must not stay there
+# under its old name.
+rm -f "$dest"/*.testGroup
 cp "$here"/../tests/*.testGroup "$here/../tests/peer.cls" "$dest/"
 cp "$here"/../tests/certs/* "$dest/certs/"
 echo "ooSockets' tests are in $dest" >&2

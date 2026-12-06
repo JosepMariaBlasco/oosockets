@@ -1,9 +1,9 @@
 #!/usr/bin/env rexx
-/* ServerSocket: listening, accepting, errors and timeouts.              */
+/* TCPServerSocket: listening, accepting, errors and timeouts.              */
 
   parse source . . fileSpec
   group = .TestGroup~new(fileSpec)
-  group~add(.ServerSocket.testGroup)
+  group~add(.TCPServerSocket.testGroup)
   if group~isAutomatedTest then return group
   testResult = group~suite~execute~~print
 return testResult
@@ -11,10 +11,10 @@ return testResult
 ::requires 'ooTest.frm'
 ::requires 'oosockets.cls' namespace oo
 
-::class "ServerSocket.testGroup" subclass ooTestCase public
+::class "TCPServerSocket.testGroup" subclass ooTestCase public
 
 ::method test_port_zero_gives_a_free_port
-  srv = .ServerSocket~new(0, "127.0.0.1")
+  srv = .TCPServerSocket~new(0, "127.0.0.1")
   do
     self~assertTrue(srv~localPort > 0)
     self~assertSame("127.0.0.1", srv~localAddress)
@@ -23,13 +23,13 @@ return testResult
   end
 
 ::method test_every_address_takes_ipv4
-  srv = .ServerSocket~new(0)                 -- IPv6 and IPv4, or IPv4 alone
+  srv = .TCPServerSocket~new(0)              -- IPv6 and IPv4, or IPv4 alone
   c = .nil
   do
     client = .Client~new
     msg = client~start("connect", "127.0.0.1", srv~localPort)
     c = srv~accept
-    self~assertTrue(c~isA(oo:Socket))
+    self~assertTrue(c~isA(oo:TCPSocket))
     self~assertSame("127.0.0.1", c~remoteAddress)   -- not ::ffff:127.0.0.1
     self~assertSame("hello", c~lineIn)
     c~close
@@ -44,7 +44,7 @@ return testResult
     say "  (no IPv6 on this machine: test_every_address_takes_ipv6_where_there_is_ipv6 checked nothing)"
     return
   end
-  srv = .ServerSocket~new(0)
+  srv = .TCPServerSocket~new(0)
   c = .nil
   do
     client = .Client~new
@@ -60,19 +60,19 @@ return testResult
   end
 
 ::method test_port_in_use
-  srv = .ServerSocket~new(0, "127.0.0.1")
+  srv = .TCPServerSocket~new(0, "127.0.0.1")
   other = .nil
   do
     port = srv~localPort
     self~expectSyntax(.array~of(48.3, "address already in use (127.0.0.1, port" port")"))
-    other = .ServerSocket~new(port, "127.0.0.1")
+    other = .TCPServerSocket~new(port, "127.0.0.1")
   finally
     if other \== .nil then other~close
     srv~close
   end
 
 ::method test_accept_timeout_returns_nil
-  srv = .ServerSocket~new(0, "127.0.0.1")
+  srv = .TCPServerSocket~new(0, "127.0.0.1")
   do
     srv~acceptTimeout = 0.1
     self~assertSame(0.1, srv~acceptTimeout)
@@ -82,7 +82,7 @@ return testResult
   end
 
 ::method test_accept_after_close
-  srv = .ServerSocket~new(0, "127.0.0.1")
+  srv = .TCPServerSocket~new(0, "127.0.0.1")
   do
     srv~close
     self~expectSyntax(48.3)
@@ -93,14 +93,14 @@ return testResult
 
 ::method test_bad_port
   self~expectSyntax(88.907)
-  srv = .ServerSocket~new(-1)
+  srv = .TCPServerSocket~new(-1)
 
 ::method test_bad_address
   self~expectSyntax(48.3)
-  srv = .ServerSocket~new(0, "no-such-host.invalid")
+  srv = .TCPServerSocket~new(0, "no-such-host.invalid")
 
 ::method test_many_clients_each_in_its_own_activity
-  srv = .ServerSocket~new(0, "127.0.0.1")
+  srv = .TCPServerSocket~new(0, "127.0.0.1")
   c = .nil
   do
     msgs = .array~new
@@ -127,7 +127,7 @@ return testResult
 ::class Client
 ::method connect
   use strict arg host, port, line = "hello"
-  s = oo:Socket~new(host, port)
+  s = oo:TCPSocket~new(host, port)
   do
     s~lineOut(line)
   finally
@@ -137,7 +137,7 @@ return testResult
 
 ::routine hasIpv6
   do
-    .ServerSocket~new(0, "::1")~close
+    .TCPServerSocket~new(0, "::1")~close
   catch syntax
     return .false
   end
