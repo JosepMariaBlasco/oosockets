@@ -203,19 +203,23 @@ return testResult
 -- A client that answers the cookie and then says nothing more: accept
 -- returns it, and its handshake does not end.
 ::method test_a_handshake_that_never_ends_is_a_tls_error
+  say "    [1] start" time("L")
   srv = newServer()
   relay = .Relay~new(srv~localPort, 2)       -- the two ClientHellos, no more
   c = .nil
   do
     forwarding = relay~start("run")
     client = .Client~new~start("connectOnly", relay~port, trustCA(), 4)
+    say "    [2] accept..." time("L")
     c = srv~accept
+    say "    [3] accepted" time("L")
     c~receiveTimeout = 0.5
     co = .nil
     do
       c~send("too early")
     catch co = syntax
     end
+    say "    [4] send:" (co \== .nil)~?(co~code co~additional[1], "no error") time("L")
     if co == .nil then self~fail("expected send to fail: the handshake cannot end")
     self~assertSame(48.4, co~code)
     self~assertTrue(co~additional[1]~startsWith("handshake failed: timed out ("), co~additional[1])
@@ -223,15 +227,17 @@ return testResult
     self~assertSame(5, co~additional~items)
     self~assertSame("TLS", co~additional[5])
     relay~close
-    forwarding~result
-    self~assertTrue(client~result~startsWith("48.4 "), client~result)
+    say "    [5] waiting for the relay..." time("L")
+    say "    [6] relay passed" forwarding~result time("L")
+    say "    [7] waiting for the client..." time("L")
+    r = client~result
+    say "    [8] client:" r time("L")
+    self~assertTrue(r~startsWith("48.4 "), r)
   finally
     if c \== .nil then c~close
     relay~close
     srv~close
   end
-
-/* ---- the peer goes away ------------------------------------------------- */
 
 ::method test_the_server_closes
   srv = newServer()
