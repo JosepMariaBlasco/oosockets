@@ -597,6 +597,144 @@ return testResult
 
 /* ---- arguments ------------------------------------------------------------- */
 
+/* ---- certificates: the peer's, a client's own, pin ------------------------ */
+
+-- Each end reads the other's. A server that did not ask has none of its
+-- client's; and on a client just accepted, peerCertificate waits for the
+-- handshake to end.
+::method test_the_peers_certificate
+  srv = newServer()
+  c = .nil
+  do
+    msg = .Client~new~start("whoIsIt", srv~localPort)
+    c = srv~accept
+    c~receiveTimeout = 10
+    self~assertSame(.nil, c~peerCertificate)
+    self~assertSame("DTLSv1.2", c~protocol)             -- the handshake has ended
+    self~assertSame(0, c~peerCertificates~items)
+    c~send(c~receive~data)
+    self~assertSame("CN=localhost | CN=ooSockets test CA | 1 | CN=localhost", msg~result)
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
+
+-- Mutual DTLS: the server must have its client's certificate, and reads it.
+::method test_a_client_certificate
+  srv = .DTLSServerSocket~new(0, askingOptions("require"), "127.0.0.1")
+  c = .nil
+  do
+    opts = trustCA()~certificate(certFile("client.pem"))
+    msg = .Client~new~start("echoOnce", srv~localPort, "hello", opts)
+    c = srv~accept
+    c~receiveTimeout = 10
+    who = c~peerCertificate
+    self~assertSame("CN=ooSockets test client,OU=Tests,O=ooSockets,C=AT", who~subject)
+    self~assertSame("client@example.org", who~names[1])
+    self~assertSame(who, c~peerCertificates[1])
+    c~send(c~receive~data)
+    self~assertSame("hello DTLSv1.2", msg~result)
+    c~close
+    self~assertSame(who, c~peerCertificate)             -- still there once closed
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
+
+-- ... and a client that has none fails the handshake: its own new, and the
+-- server's first use of it (here, asking who it is).
+::method test_require_and_a_client_without_one
+  srv = .DTLSServerSocket~new(0, askingOptions("require"), "127.0.0.1")
+  c = .nil
+  do
+    port = srv~localPort
+    bad = .Client~new~start("connectOnly", port)
+    c = srv~accept
+    c~receiveTimeout = 10
+    co = .nil
+    do
+      c~peerCertificate
+    catch co = syntax
+    end
+    if co == .nil then self~fail("peerCertificate should have failed: the client sent no certificate")
+    self~assertSame(48.4, co~code)
+    self~assertTrue(co~additional[1]~startsWith("handshake failed: the client sent no certificate ("), co~additional[1])
+    r = bad~result
+    self~assertTrue(r~startsWith("48.4 "), r)
+    say "  (the client's side:" r")"
+    c~close
+    -- "request": a client may have none
+    srv~close
+    srv = .DTLSServerSocket~new(0, askingOptions("request"), "127.0.0.1")
+    msg = .Client~new~start("echoOnce", srv~localPort, "hello")
+    c = srv~accept
+    c~receiveTimeout = 10
+    self~assertSame(.nil, c~peerCertificate)
+    c~send(c~receive~data)
+    self~assertSame("hello DTLSv1.2", msg~result)
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
+
+-- A certificate the server does not trust.
+::method test_a_client_certificate_that_is_not_trusted
+  srv = .DTLSServerSocket~new(0, askingOptions("require"), "127.0.0.1")
+  c = .nil
+  do
+    opts = trustCA()~certificate(certFile("otherclient.pem"))
+    bad = .Client~new~start("connectOnly", srv~localPort, opts)
+    c = srv~accept
+    c~receiveTimeout = 10
+    co = .nil
+    do
+      c~receive
+    catch co = syntax
+    end
+    if co == .nil then self~fail("receive should have failed: the client's certificate is not trusted")
+    self~assertTrue(co~additional[1]~startsWith("handshake failed: certificate is not trusted"), co~additional[1])
+    self~assertTrue(bad~result~startsWith("48.4 "))
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
+
+::method test_pin
+  f = .Certificate~new(certData("server.pem"))~fingerprint
+  other = .Certificate~new(certData("selfsigned.pem"))~fingerprint
+  srv = newServer()
+  c = .nil
+  do
+    msg = .Client~new~start("echoOnce", srv~localPort, "pinned", trustCA()~pin(other)~pin(f))
+    c = srv~accept
+    c~receiveTimeout = 10
+    c~send(c~receive~data)
+    self~assertSame("pinned DTLSv1.2", msg~result)
+    c~close
+    -- verified, but not the one pinned
+    bad = .Client~new~start("connectOnly", srv~localPort, trustCA()~pin(other))
+    c = srv~accept
+    c~receiveTimeout = 2
+    do
+      c~receive                                -- the client goes away
+    catch syntax
+    end
+    self~assertSame("48.4 certificate is not one of those pinned (localhost, port" srv~localPort")", bad~result)
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
+
+-- A server does not pin: it says so.
+::method test_a_server_cannot_pin
+  co = .nil
+  do
+    srv = .DTLSServerSocket~new(0, serverOptions("server.pem")~pin(copies("A", 64)), "127.0.0.1")
+  catch co = syntax
+  end
+  if co == .nil then self~fail("a server with a pin should have failed")
+  self~assertSame(88.938, co~code)
+
 ::method test_the_server_needs_a_certificate
   self~expectSyntax(88.917)
   .DTLSServerSocket~new(0, .TLSOptions~new)
@@ -655,6 +793,21 @@ return testResult
   finally
     s~close
   end
+-- Whom it is talking to: the subject, the issuer and how many certificates
+-- the server presented; and the subject again once closed.
+::method whoIsIt
+  use arg port
+  s = .DTLSSocket~new("localhost", port, trustCA(), 10)
+  do
+    s~receiveTimeout = 10
+    c = s~peerCertificate
+    r = c~subject "|" c~issuer "|" s~peerCertificates~items
+    s~send("who")
+    s~receive
+  finally
+    s~close
+  end
+  return r "|" s~peerCertificate~subject
 ::method connectOnly
   use arg port, options = (trustCA()), timeout = 10
   do
@@ -806,6 +959,22 @@ return testResult
 
 ::routine trustCA
   return .TLSOptions~new~trust(certFile("ca.pem"))
+
+-- A server's options that ask its clients for a certificate, and trust
+-- the clients' test authority.
+::routine askingOptions
+  use arg mode
+  opts = serverOptions("server.pem")~trust(certFile("clientca.pem"))
+  opts~clientCertificate = mode
+  return opts
+
+-- What a file of tests/certs/ holds.
+::routine certData
+  use arg name
+  f = .stream~new(certFile(name))
+  data = f~charIn(1, f~chars)
+  f~close
+  return data
 
 -- The condition object of the SYNTAX condition DTLSSocket~new raised.
 ::routine connectFails
