@@ -1341,6 +1341,8 @@ static bool systemTrust(const std::vector<X509 *> &chain, const std::string &hos
                     why.name = "errSecHostNameMismatch"; why.text = CERT_HOST; break;
                 case errSecNotTrusted:
                     why.name = "errSecNotTrusted"; why.text = CERT_UNTRUSTED; break;
+                case errSecCreateChainFailed:      // no chain to a root (a client's, with only its own: measured)
+                    why.name = "errSecCreateChainFailed"; why.text = CERT_UNTRUSTED; break;
                 case errSecCertificateRevoked:
                     why.name = "errSecCertificateRevoked"; why.text = CERT_REVOKED; break;
                 case errSecInvalidExtendedKeyUsage:
