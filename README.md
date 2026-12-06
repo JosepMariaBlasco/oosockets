@@ -263,7 +263,8 @@ s~close
   Without them everything else works, certificate files included (Windows
   reads them itself), the DTLS server raises `TLS error: OpenSSL 3 or
   later not found; ...`, and the DTLS client is Schannel's: it works, but a server is
-  not told when it closes. `OOSOCKETS_OPENSSL` names another OpenSSL's
+  not told when it closes, and it cannot present a certificate of the
+  client's own (a `DTLSSocket` made with one raises the same error). `OOSOCKETS_OPENSSL` names another OpenSSL's
   directory, as elsewhere (a newer one, say, with a fix not yet in the
   zip). The environment variable **`OOSOCKETS_TLS`** set to `openssl`
   makes Windows use OpenSSL for everything, and set to `schannel`, Schannel
@@ -275,7 +276,9 @@ s~close
   server needs its private key in the user's key store while its
   credentials are made: it is put there under a name `oosockets-<process
   id>-<random>` and deleted right after; one left by a process killed in
-  between is deleted by the next ooSockets server.
+  between is deleted by the next ooSockets server. A Schannel
+  client that has a certificate of its own has its key there in the
+  same way, until its handshake is over.
 
 ### A TLS server
 

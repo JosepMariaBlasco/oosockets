@@ -9480,6 +9480,23 @@ RexxMethod4(RexxArrayObject, dtls_connect, CSTRING, host, CSTRING, port, RexxArr
     {
         return opensslMissing(context);
     }
+#ifdef _WIN32
+    if (bySchannel && !t.file.empty())
+    {
+        // Schannel's DTLS client does not get through a handshake in which
+        // the server asks for a certificate (measured, 6/12/2026, against
+        // OpenSSL's server: SEC_E_INVALID_TOKEN with a certificate, no answer
+        // without one). OpenSSL's does: as the DTLS server, a client that has
+        // a certificate needs OpenSSL.
+        std::string why;
+        if (!osslLoad(why))
+        {
+            return errorArray(context, "DTLS with a client's certificate needs OpenSSL: " + why, "OPENSSL", 0);
+        }
+        return errorArray(context, "DTLS with a client's certificate needs OpenSSL's DTLS client (OOSOCKETS_TLS is schannel)",
+                          "OPENSSL", 0);
+    }
+#endif
     int minProto = bySchannel ? DTLS1_2_VERSION : dtlsMinVersion(minVersion);
     if (minProto < 0)
     {

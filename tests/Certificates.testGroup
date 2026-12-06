@@ -444,14 +444,32 @@ return testResult
     c = srv~accept
     c~readTimeout = 10
     self~notready(c)
-    -- "certificate is not trusted"; macOS may say "is valid for longer than
-    -- the system allows" first (the test certificates' hundred years)
-    self~assertTrue(c~description~startsWith("ERROR:TLS handshake failed: certificate "), c~description)
+    self~assertTrue(c~description~startsWith("ERROR:TLS handshake failed: certificate is not trusted"), c~description)
     say "  (the server's side:" c~description")"
     msg~result
   finally
     if c \== .nil then c~close
     srv~close
+  end
+  -- and with startTLSServer, whose condition says more
+  peer = .Peer~new
+  s = .nil
+  do
+    msg = .Starter~new~start("serve", peer~server, opts)
+    s = oo:TCPSocket~new("localhost", peer~port)
+    s~readTimeout = 10
+    do
+      s~startTLS(, clientOptions("client.pem"))
+      s~lineOut("hello")
+      s~lineIn
+    catch notready
+    catch syntax
+    end
+    r = msg~result
+    self~assertTrue(r~startsWith("48.4 certificate is not trusted"), r)
+  finally
+    if s \== .nil then s~close
+    peer~close
   end
 
 -- STARTTLS, the server's side: the handshake is made at once, and what is
@@ -695,6 +713,7 @@ return testResult
     c~lineOut(c~peerCertificate~subject)
     return "served"
   catch co = syntax
+    say "  (startTLSServer:" co~additional[1] "|" co~additional[2] co~additional[3] "|" co~additional[4]")"
     return co~code co~additional[1]
   finally
     c~close

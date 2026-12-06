@@ -625,6 +625,13 @@ return testResult
   c = .nil
   do
     opts = trustCA()~certificate(certFile("client.pem"))
+    if schannel() then do
+      -- Schannel's DTLS client cannot present one: it says so
+      co = connectFails("localhost", srv~localPort, opts)
+      self~assertSame(48.4, co~code)
+      self~assertTrue(co~additional[1]~startsWith("DTLS with a client's certificate needs OpenSSL's DTLS client"), co~additional[1])
+      return
+    end
     msg = .Client~new~start("echoOnce", srv~localPort, "hello", opts)
     c = srv~accept
     c~receiveTimeout = 10
@@ -679,6 +686,7 @@ return testResult
 
 -- A certificate the server does not trust.
 ::method test_a_client_certificate_that_is_not_trusted
+  if schannel() then return                    -- no client certificate there
   srv = .DTLSServerSocket~new(0, askingOptions("require"), "127.0.0.1")
   c = .nil
   do

@@ -80,7 +80,9 @@ when OpenSSL is needed.  Without them everything else works,
 certificate files included (Windows reads them), the DTLS server raises a
 <literal>SYNTAX</literal> condition saying what is missing, and the DTLS
 client uses Schannel, so a server is not told when a
-<classname>DTLSSocket</classname> on Windows closes.  Setting the
+<classname>DTLSSocket</classname> on Windows closes; Schannel&apos;s DTLS
+client cannot present a certificate of the client&apos;s own, so a
+<classname>DTLSSocket</classname> made with one raises the same condition.  Setting the
 environment variable <envar>OOSOCKETS_TLS</envar> to
 <literal>openssl</literal> makes Windows use OpenSSL for everything, and
 setting it to <literal>schannel</literal>, Schannel for everything it can,
@@ -92,7 +94,8 @@ key in the user&apos;s key store while its credentials are made: it is put
 there under the name
 <literal>oosockets-</literal><replaceable>processid</replaceable><literal>-</literal><replaceable>random</replaceable>
 and deleted right after; one left by a process killed in between is deleted
-by the next ooSockets server.  On Linux and the other Unix-like systems the
+by the next ooSockets server.  A Schannel client that has a certificate of
+its own has its key there in the same way, until its handshake is over.  On Linux and the other Unix-like systems the
 library uses the system&apos;s OpenSSL (<filename>libssl.so.</filename><replaceable>N</replaceable>,
 and the names FreeBSD and NetBSD give OpenSSL 3).  On macOS,
 which has none that fits, it uses the OpenSSL of Homebrew
