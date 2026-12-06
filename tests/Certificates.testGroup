@@ -437,21 +437,7 @@ return testResult
 ::method test_the_system_decides_on_a_client_certificate
   opts = serverOptions("server.pem")
   opts~clientCertificate = "require"
-  srv = .TLSServerSocket~new(0, opts, "127.0.0.1")
-  c = .nil
-  do
-    msg = .Client~new~start("echoOnce", srv~localPort, "hello", clientOptions("client.pem"))
-    c = srv~accept
-    c~readTimeout = 10
-    self~notready(c)
-    self~assertTrue(c~description~startsWith("ERROR:TLS handshake failed: certificate is not trusted"), c~description)
-    say "  (the server's side:" c~description")"
-    msg~result
-  finally
-    if c \== .nil then c~close
-    srv~close
-  end
-  -- and with startTLSServer, whose condition says more
+  -- with startTLSServer, whose condition says more
   peer = .Peer~new
   s = .nil
   do
@@ -470,6 +456,21 @@ return testResult
   finally
     if s \== .nil then s~close
     peer~close
+  end
+  -- and a TLSServerSocket
+  srv = .TLSServerSocket~new(0, opts, "127.0.0.1")
+  c = .nil
+  do
+    msg = .Client~new~start("echoOnce", srv~localPort, "hello", clientOptions("client.pem"))
+    c = srv~accept
+    c~readTimeout = 10
+    self~notready(c)
+    self~assertTrue(c~description~startsWith("ERROR:TLS handshake failed: certificate is not trusted"), c~description)
+    say "  (the server's side:" c~description")"
+    msg~result
+  finally
+    if c \== .nil then c~close
+    srv~close
   end
 
 -- STARTTLS, the server's side: the handshake is made at once, and what is
