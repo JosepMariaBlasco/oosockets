@@ -39,7 +39,7 @@
 /* Drawn with docs/trunk/tools/RailRoadDiagrams/ebnf2svg.rex */
 
 /* ======================================================================== */
-/* Socket class                                                             */
+/* TCPSocket class (and Network: resolve, hostName, ... select)            */
 /* ======================================================================== */
 
 socket_new
@@ -187,7 +187,7 @@ socket_writeTimeout
          ::= 'writeTimeout' ( '=' seconds )?
 
 /* ======================================================================== */
-/* ServerSocket class                                                       */
+/* TCPServerSocket class                                                    */
 /* ======================================================================== */
 
 serverSocket_new
