@@ -487,9 +487,11 @@ return testResult
   self~assertSame("STREAM", all~so_type)
   self~assertSame("0 0", all["SO_LINGER"])
   self~assertSame(.nil, all["SO_ERROR"])
-  do name over .array~of("SO_KEEPALIVE", "SO_RCVTIMEO", "SO_SNDTIMEO", "SO_REUSEADDR", "SO_REUSEPORT", "TCP_NODELAY", "SO_BROADCAST")
+  do name over .array~of("SO_KEEPALIVE", "SO_RCVTIMEO", "SO_SNDTIMEO", "SO_REUSEADDR", "SO_REUSEPORT", "TCP_NODELAY")
     self~assertSame(0, all[name], name)
   end
+  -- a TCP socket's: Windows' SO_BROADCAST is a UDP socket's only
+  self~assertSame(0, oo:UDPSocket~options["SO_BROADCAST"])
   self~assertTrue(all~so_rcvbuf > 0, all~so_rcvbuf)
   self~assertTrue(all~so_sndbuf > 0, all~so_sndbuf)
   self~assertTrue(all["IP_TTL"] > 0, all["IP_TTL"])
@@ -522,7 +524,7 @@ return testResult
     p~close
   end
 
--- A name of .TCPSocket~options is never the program's mistake: where the system
+-- A name of the options is never the program's mistake: where the system
 -- has no such option, or not for this socket, reading it is 48.3 (48.4 for
 -- a TLS class), with the name; a value of the wrong kind is 88.9xx
 -- everywhere.
@@ -532,8 +534,8 @@ return testResult
   do
     srv = oo:TCPServerSocket~new(0, "127.0.0.1")
     u = oo:UDPSocket~new(0, "127.0.0.1")
-    known = oo:TCPSocket~options
     do o over .array~of(p~mine, srv, u)
+      known = o~class~options
       do name over known~allIndexes~sort
         c = .nil
         do
@@ -547,7 +549,7 @@ return testResult
           self~assertSame("SOCKET", c~additional[5])
         end
         if known[name] == .nil, c == .nil, "SO_ERROR TCP_KEEPIDLE"~wordPos(name) == 0 then
-          self~fail(o~string name "is .nil in .TCPSocket~options, and was read")
+          self~fail(o~string name "is .nil in its class's options, and was read")
         if name~startsWith("SO_"), "SO_ERROR SO_TYPE SO_LINGER SO_RCVTIMEO SO_SNDTIMEO SO_REUSEADDR SO_REUSEPORT"~wordPos(name) == 0 then do
           c = .nil
           do

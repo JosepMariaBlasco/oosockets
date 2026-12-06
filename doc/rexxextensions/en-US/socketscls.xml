@@ -1937,8 +1937,10 @@ answer as <classname>TCPSocket</classname> and
 <literal>STREAM</literal>.</para></listitem>
 <listitem><para>For the others, the system&apos;s own value, which
 ooSockets asks at every call of a new socket of the class&apos;s kind
-and takes from the first that answers: over IPv4, then over
-IPv6.</para></listitem>
+and takes from the first that answers: over IPv4, then over IPv6 (for
+the classes whose sockets are made without an address, the servers and
+<classname>UDPSocket</classname>, over IPv6 first, as they
+are).</para></listitem>
 <listitem><para><literal>.nil</literal> if none answers: the system has
 no such option, as it is configured (the options of IPv6, on a machine
 without IPv6).  Two names are <literal>.nil</literal> although the option

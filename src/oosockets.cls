@@ -117,7 +117,7 @@
     kind. */
 ::method options class
   use strict arg
-  all = self~nOptions("TCP")
+  all = self~nOptions("TCP", "IPv4")
   all["SO_ERROR"] = .nil
   all["SO_KEEPALIVE"] = 0
   all["SO_LINGER"] = "0 0"
@@ -1716,7 +1716,7 @@ halted:
     TCPServerSocket made without an address. */
 ::method options class
   use strict arg
-  all = self~nOptions("TCP")
+  all = self~nOptions("TCP", "IPv6")
   all["SO_ERROR"] = .nil
   all["SO_LINGER"] = "0 0"
   all["SO_RCVTIMEO"] = 0
@@ -2061,7 +2061,7 @@ halted:
     UDPSocket made without an address (a MulticastSocket's own). */
 ::method options class
   use strict arg
-  all = self~nOptions("UDP")
+  all = self~nOptions("UDP", "IPv6")
   all["SO_ERROR"] = .nil
   all["SO_LINGER"] = "0 0"
   all["SO_RCVTIMEO"] = 0
@@ -2478,7 +2478,7 @@ halted:
     DTLSSocket made with new. */
 ::method options class
   use strict arg
-  all = self~nOptions("UDP")
+  all = self~nOptions("UDP", "IPv4")
   all["SO_ERROR"] = .nil
   all["SO_LINGER"] = "0 0"
   all["SO_RCVTIMEO"] = 0
@@ -2681,7 +2681,7 @@ halted:
     DTLSServerSocket made without an address. */
 ::method options class
   use strict arg
-  all = self~nOptions("UDP")
+  all = self~nOptions("UDP", "IPv6")
   all["SO_ERROR"] = .nil
   all["SO_LINGER"] = "0 0"
   all["SO_RCVTIMEO"] = 0

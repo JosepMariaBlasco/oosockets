@@ -5282,21 +5282,25 @@ static int setPair(sock_t fd, const OptPair &p, int value)
     return setsockopt(fd, p.level, p.option, (const char *)&value, sizeof(value)) == 0 ? 0 : lastError();
 }
 
-// nOptions(kind) (the classes' options, kind "TCP" or "UDP"): a
+// nOptions(kind, first) (the classes' options, kind "TCP" or "UDP"): a
 // StringTable of every name of the table, the same on every system, with
 // the value the system gives the option of a new socket of that kind:
 // asked, at every call, of a scratch socket over IPv4 and one over IPv6,
-// and taken from the first that answers. .nil: no socket of this kind on
+// and taken from the first that answers, first "IPv4" or "IPv6" (a socket
+// made without an address is IPv6's, where there is IPv6: its
+// IPV6_UNICAST_HOPS is -1 on macOS and NetBSD, and 60 on Solaris, where
+// IPv4's IP_TTL is 64). .nil: no socket of this kind on
 // this system (as it is configured) answers (TCP_NODELAY on UDP). The headers alone do not say: Windows'
 // define SO_RCVLOWAT, which it does not have, and an older Windows 10 has
 // not the keep-alive options its SDK names. The names oosockets.cls
 // answers, SO_TYPE and SO_ERROR are .nil here: oosockets.cls sets them.
-RexxMethod1(RexxObjectPtr, socket_options, CSTRING, kind)
+RexxMethod2(RexxObjectPtr, socket_options, CSTRING, kind, CSTRING, first)
 {
     int type = strcmp(kind, "UDP") == 0 ? SOCK_DGRAM : SOCK_STREAM;
+    bool six = strcmp(first, "IPv6") == 0;
     sock_t scratch[2];
-    scratch[0] = socket(AF_INET, type, 0);
-    scratch[1] = socket(AF_INET6, type, 0);
+    scratch[0] = socket(six ? AF_INET6 : AF_INET, type, 0);
+    scratch[1] = socket(six ? AF_INET : AF_INET6, type, 0);
     RexxStringTableObject all = context->NewStringTable();
     for (const OptInfo &o : optionTable)
     {
