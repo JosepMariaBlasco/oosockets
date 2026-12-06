@@ -201,7 +201,7 @@ return testResult
 -- returns it, and its handshake does not end.
 ::method test_a_handshake_that_never_ends_is_a_tls_error
   srv = newServer()
-  relay = .Relay~new(srv~localPort, 2)       -- the two ClientHellos, no more
+  relay = .Relay~new(srv~localPort, 1)       -- the server's HelloVerifyRequest, no more
   c = .nil
   do
     forwarding = relay~start("run")
@@ -719,6 +719,13 @@ return testResult
 -- serverPort, but only the client's first `limit`; what comes after them is
 -- dropped, both ways.
 ::class Relay
+/* Between a client and the server: passes every datagram of the client,
+   and of the server only the first limit (1: its HelloVerifyRequest), so
+   that the client answers the cookie and its handshake cannot end. It
+   counted the client's datagrams, two for "the two ClientHellos"; OpenSSL
+   4.1.1's ClientHello takes two datagrams (1200 and 393 bytes: DTLS 1.3
+   and a post-quantum key share), so the cookie was never answered and
+   accept waited forever (Arch Linux, branch openssl4-probe). */
 ::method init
   expose front back serverPort limit
   use arg serverPort, limit
@@ -739,11 +746,13 @@ return testResult
     d = front~receive
     if d \== .nil then do
       client = d
-      passed += 1
-      if passed <= limit then back~send(d~data, "127.0.0.1", serverPort)
+      back~send(d~data, "127.0.0.1", serverPort)
     end
     d = back~receive
-    if d \== .nil, passed <= limit, client \== .nil then front~send(d~data, client~address, client~port)
+    if d \== .nil, client \== .nil then do
+      passed += 1
+      if passed <= limit then front~send(d~data, client~address, client~port)
+    end
   catch syntax                               -- closed
   end
   return passed
