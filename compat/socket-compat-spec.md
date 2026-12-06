@@ -18,9 +18,9 @@
 - **What needs proposals for ooSockets** (P-numbers as in *ooRexx 5.3.0beta sockets: RxSock, socket.cls and ooSockets*):
   - `select`, P1 (in trunk since 2 December);
   - options passed on to the system, P2 and P3 (in trunk since 2 and 3 December);
-  - `ioctl FIONREAD`, P4 (in trunk since 3 December); host names, P10; this machine's name and addresses, P11;
-  - connect after bind, P7, and UDP "disconnect", P8 (branch `p7-local-address`, 6 December);
-  - P1–P4, P7 and P8 are used as they are; for P10 and P11 a method tests with `hasMethod` and does what its comment says instead. Nothing raises a .900 subcode (bug #2203).
+  - `ioctl FIONREAD`, P4 (in trunk since 3 December); host names, P10; this machine's name and addresses, P11 (both in trunk r13836);
+  - connect after bind, P7, and UDP "disconnect", P8 (in trunk r13836);
+  - All of them are used as they are; the `hasMethod` checks left only ask what kind of socket an object is (the options of P2 and P3 exist for stream sockets). Nothing raises a .900 subcode (bug #2203).
 
 | File | What it is |
 |---|---|
@@ -87,7 +87,7 @@
 | `select(reads, writes, excepts, timeout)` | `Socket~select(sockets, timeout)` for reads, `Socket~select(sockets, 0, "W")` for writes | P1 | returns the `Socket` objects that are ready (the original returned numbers, S2); `excepts` always empty; fractions of seconds allowed |
 | `errno`, `string` | – | – | – |
 | class methods `getHostByAddr`, `getHostByName` | `HostInfo` | P10 for names | see section 6 |
-| class methods `getHostId`, `getHostName` | `localAddresses`, `localHostName` | P11, with fallbacks | without P11: the command `hostname`, and its name's first IPv4 address |
+| class methods `getHostId`, `getHostName` | `localAddresses`, `localHostName` | P11 | without P11: the command `hostname`, and its name's first IPv4 address |
 
 `select` asks ooSockets for both: mode `"R"` for `reads`, mode `"W"` for `writes`. One call of ooSockets' `select` has one mode, so when both arrays have sockets and none can be written, `select` waits for the reads and looks at the writes again every 0.1 seconds. With only `writes`, it waits for them directly.
 
@@ -132,7 +132,7 @@ Other conditions (wrong arguments) are not turned into results: they are program
 
 - **`InetAddress`** behaves as before. A host name is resolved to its first IPv4 address with `oos:Socket~resolve`, an IPv4 literal is taken as it is, and anything else (an IPv6 literal, an unknown host) raises 93.953 as before.
 - **`HostInfo`** follows the documentation:
-  - **`name`** is the host's canonical name (P10 `canonicalName`). For an address it is the name a reverse lookup finds (P10 `hostName`). Without P10 it is the string given, as the original code did, which contradicts its documentation (S12).
+  - **`name`** is the host's canonical name (P10 `canonicalName`). For an address it is the name a reverse lookup finds (P10 `hostName`). If the lookup fails, it is the string given, as the original code did (which contradicted its documentation, S12).
   - **`address`** is the first IPv4 address, `''` for an unknown host. The original gave the stem tail `HOSTINFO.!ADDR` then (S1).
   - **`addr`** is all IPv4 addresses (for an address: that address).
   - **`alias`** is always empty: `getaddrinfo` gives no aliases (and .NET's `Dns.GetHostEntry` documents its `Aliases` as always empty too).
@@ -216,7 +216,7 @@ The draft is written to pass all of them with today's ooSockets.
 2. **A clause must not start with `oos:`**, because it would be read as a label. The draft uses `oos:` only inside expressions; keep it so.
 3. **Windows, test_005 to test_007:** they bind port 8083 again every second, after accepted connections were closed. ooSockets uses `SO_EXCLUSIVEADDRUSE` on Windows, while the old test set `SO_REUSEADDR`. Check that the new bind is not refused while those connections are in TIME_WAIT.
 4. **`CALL ON NOTREADY` in `StreamSocket`** relies on ooSockets raising NOTREADY in its caller with `RAISE ... RETURN`. Check that `charIn` keeps the partial data.
-5. **`address path "hostname" with output stem out.`** (the fallback for `getHostName` until P11): check on all three systems.
+5. ~~`address path "hostname" with output stem out.`~~ No longer needed: `getHostName` is P11's `localHostName`.
 
 ## 11 What ooSockets would need, in order of use here
 
@@ -226,10 +226,10 @@ The draft is written to pass all of them with today's ooSockets.
 | P2 `keepAlive`, `linger`, `receiveBufferSize`, `sendBufferSize`, `abort`; in trunk | `setOption`/`getOption`, `close` | values kept, not applied |
 | P3 `option(name [, value])`; in trunk | the rare options | values kept, not applied |
 | P4 `available`; in trunk | `ioctl FIONREAD` | returns 0 |
-| P7 `Socket~new(host, port, timeout, localAddress, localPort)`; branch `p7-local-address` | `connect` after `bind` | (required) |
-| P8 `UDPSocket~disconnect`; branch `p7-local-address` | `connect` to the null address (FreeBSD: -1 with `EOPNOTSUPP`, as ooSockets cannot disconnect there) | (required) |
-| P10 `hostName`, `canonicalName` | `HostInfo~name` | the string given |
-| P11 `localHostName`, `localAddresses` | `getHostName`, `getHostId` | `hostname` command; its first IPv4 address |
+| P7 `Socket~new(host, port, timeout, localAddress, localPort)`; in trunk r13836 | `connect` after `bind` | (required) |
+| P8 `UDPSocket~disconnect`; in trunk r13836 | `connect` to the null address (FreeBSD: -1 with `EOPNOTSUPP`, as ooSockets cannot disconnect there) | (required) |
+| P10 `hostName`, `canonicalName`; in trunk r13836 | `HostInfo~name` | (required) |
+| P11 `localHostName`, `localAddresses`; in trunk r13836 | `getHostName`, `getHostId` | (required) |
 
 The RxSock function interface (`SockSocket` and the others, used by `rxftp.cls` and classic programs) is not covered by this draft. A `.cls` file cannot provide it: it would have to be a native library named `rxsock`, because the functions assign variables in their caller. Keeping `rxsock` as it is remains the simplest answer.
 
@@ -258,6 +258,8 @@ Run with a build of ooRexx trunk of 4 December 2026 on Ubuntu 24.04 x86_64. That
 | the same two test groups with the installed `socket.cls`/`streamsocket.cls` | 30 and 8 tests, 0 failures |
 
 **6 December (P7, P8):** with trunk r13809 plus ooSockets of the branch `p7-local-address` (`82f5f8b`) on Ubuntu 24.04 x86_64, the draft requires P1, P7 and P8 (no checks, no .900): `rexxc` no errors; `compatDemo.rex` all checks passed; `streamSocketClass` 8/8; `socketClass` 29/30 (`test_hostinfo_name`, P10); `connect` after `bind` leaves from the bound port; a UDP `connect` to the null address returns -1 with `EADDRNOTAVAIL` and the socket takes datagrams from any sender again. ooSockets' own 307 tests pass.
+
+**6 December (P10, P11; trunk r13836):** with trunk r13836's ooSockets (P7, P8, P10, P11) and the RAISE fix on Ubuntu 24.04 x86_64, the draft uses P10 and P11 directly too (no checks; `getHostName` without the `hostname` command): `rexxc` no errors; `compatDemo.rex` all checks passed; `streamSocketClass` 8/8; **`socketClass` 30/30**; `getHostId` gives the machine's address (here `192.0.2.2`), `HostInfo~new("127.0.0.1")~name` `localhost`. ooSockets' own 320 tests pass.
 
 **Fixes made by the tests:**
 1. **`RAISE NOTREADY ... RETURN` with a variable** must be written `RETURN (text)`: after RETURN only a literal, a constant symbol or an expression in parentheses is allowed (Error 35 otherwise). Four places in `streamsocket.cls`.

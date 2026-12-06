@@ -55,10 +55,10 @@
      in errno, with RxSock's names (ECONNREFUSED, EWOULDBLOCK, ...).
 
    Some methods need additions to ooSockets proposed in "ooRexx 5.3.0beta
-   sockets: RxSock, socket.cls and ooSockets": P1, P2, P3, P4, P7 and P8
-   are made and used as they are; for P10 and P11, not yet made, the
-   methods test with hasMethod and say at their comment what they do
-   instead.  An ooSockets failure (SYNTAX 48.3 "Socket error: ...") becomes
+   sockets: RxSock, socket.cls and ooSockets": P1, P2, P3, P4, P7, P8,
+   P10 and P11 are made (trunk r13836) and used as they are.  The
+   hasMethod checks left ask what kind of socket an object is (the
+   options of P2 and P3 exist for stream sockets only).  An ooSockets failure (SYNTAX 48.3 "Socket error: ...") becomes
    -1 or .nil with errno.
 
    New, not in the original: the method ooSocket returns the ooSockets
@@ -136,31 +136,24 @@ return
   use strict arg hostname
   return .HostInfo~new(hostname)
 
-/** Returns this machine's IPv4 address, dotted decimal.  With ooSockets'
-    localAddresses (P11) the first that is not a loopback address; without
-    it the first IPv4 address of this machine's name; else 127.0.0.1.
+/** Returns this machine's IPv4 address, dotted decimal: of ooSockets'
+    localAddresses (P11) the first that is not a loopback address; if
+    there is none, the first IPv4 address of this machine's name; else
+    127.0.0.1.
 */
 ::method getHostId class
   use strict arg
-  if oos:Socket~hasMethod("localAddresses") then do          -- P11
-    do a over oos:Socket~localAddresses
-      if isIPv4(a) then if \a~startsWith("127.") then return a
-    end
+  do a over oos:Socket~localAddresses                         -- P11
+    if isIPv4(a) then if \a~startsWith("127.") then return a
   end
   addresses = ipv4Of(self~getHostName)
   if addresses~items > 0 then return addresses[1]
   return "127.0.0.1"
 
-/** Returns this machine's name.  With ooSockets' localHostName (P11) from
-    there, without it from the command hostname, which Windows, macOS and
-    Linux have.
-*/
+/** Returns this machine's name (ooSockets' localHostName, P11). */
 ::method getHostName class
   use strict arg
-  if oos:Socket~hasMethod("localHostName") then return oos:Socket~localHostName   -- P11
-  address path "hostname" with output stem out.
-  if out.0 > 0 then return out.1~strip
-  return ""
+  return oos:Socket~localHostName                             -- P11
 
 /* ---- making one ---------------------------------------------------------- */
 
@@ -1009,9 +1002,9 @@ return
 ::attribute alias   get                        -- an array of aliases (always empty)
 
 /** new(hostname): looks up a host by name or by IPv4 address.  The name
-    is the host's canonical name with ooSockets' canonicalName, and the
-    name found by a reverse lookup of an address with its hostName (both
-    P10); without them, the string given, as in the original code.
+    is the host's canonical name (ooSockets' canonicalName), or the name
+    found by a reverse lookup of an address (its hostName; both P10); if a
+    lookup fails, the string given, as in the original code.
     Aliases are not reported any more (getaddrinfo does not give them).
 */
 ::method init
@@ -1030,12 +1023,10 @@ return
   addr = ipv4Of(name)
   if addr~items = 0 then return                -- unknown: address stays ''
   address = addr[1]
-  if oos:Socket~hasMethod("canonicalName") then do                     -- P10
-    do
-      name = oos:Socket~canonicalName(name)
-    catch syntax 48.3
-      nop
-    end
+  do
+    name = oos:Socket~canonicalName(name)                     -- P10
+  catch syntax 48.3
+    nop
   end
 
 -- an IPv4 address: the name it has (reverse lookup)
@@ -1043,12 +1034,10 @@ return
   expose address addr name
   address = name
   addr = .array~of(name)
-  if oos:Socket~hasMethod("hostName") then do                          -- P10
-    do
-      name = oos:Socket~hostName(address)
-    catch syntax 48.3
-      nop
-    end
+  do
+    name = oos:Socket~hostName(address)                       -- P10
+  catch syntax 48.3
+    nop
   end
 
 /** A stem with the tails !NAME, !ADDR, !ADDRTYPE, !ADDR.n and !ALIAS.n. */
