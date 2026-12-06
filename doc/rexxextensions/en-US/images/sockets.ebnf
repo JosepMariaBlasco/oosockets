@@ -141,6 +141,12 @@ socket_option
 socket_peek
          ::= 'peek' ( '(' max ')' )?
 
+socket_peerCertificate
+         ::= 'peerCertificate'
+
+socket_peerCertificates
+         ::= 'peerCertificates'
+
 socket_protocol
          ::= 'protocol'
 
@@ -255,17 +261,66 @@ tlsOptions_new
 tlsOptions_certificate
          ::= 'certificate(' file ( ',' password )? ')'
 
+tlsOptions_clientCertificate
+         ::= 'clientCertificate' ( '=' ( '"none"' | '"request"' | '"require"' ) )?
+
 tlsOptions_minVersion
          ::= 'minVersion' ( '=' ( '"1.2"' | '"1.3"' ) )?
 
 tlsOptions_openSSLVersion
          ::= 'openSSLVersion'
 
+tlsOptions_pin
+         ::= 'pin(' fingerprint ')'
+
+tlsOptions_pins
+         ::= 'pins'
+
 tlsOptions_trust
          ::= 'trust(' file ( ',' password )? ')'
 
 tlsOptions_trusted
          ::= 'trusted'
+
+/* ======================================================================== */
+/* Certificate class                                                        */
+/* ======================================================================== */
+
+certificate_new
+         ::= 'new(' data ')'
+
+certificate_der
+         ::= 'der'
+
+certificate_fingerprint
+         ::= 'fingerprint'
+
+certificate_fingerprintOf
+         ::= 'fingerprintOf(' der ')'
+
+certificate_issuer
+         ::= 'issuer'
+
+certificate_names
+         ::= 'names'
+
+certificate_notAfter
+         ::= 'notAfter'
+
+certificate_notBefore
+         ::= 'notBefore'
+
+certificate_pem
+         ::= 'pem'
+
+certificate_serial
+         ::= 'serial'
+
+certificate_string
+         ::= 'string'
+
+certificate_subject
+         ::= 'subject'
 
 /* ======================================================================== */
 /* UDPSocket class                                                          */
@@ -383,6 +438,12 @@ dtlsSocket_option
 
 dtlsSocket_options
          ::= 'options'
+
+dtlsSocket_peerCertificate
+         ::= 'peerCertificate'
+
+dtlsSocket_peerCertificates
+         ::= 'peerCertificates'
 
 dtlsSocket_protocol
          ::= 'protocol'
