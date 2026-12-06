@@ -229,6 +229,13 @@ struct Sock : PeerCheck
     struct sockaddr_storage local;
     int localFamily = 0;
     int localPort = 0;
+    // With a local port, one attempt at a time (see connectStep): the index
+    // of the address being tried, the addresses whose attempt was given up
+    // for the next one, and where in addrs the second round of those starts
+    // (0 until it has).
+    size_t tryingAddr = 0;
+    std::vector<size_t> givenUp;
+    size_t retryFrom = 0;
     // UDP (P8): the socket's own end as bound, before connect chose a source
     // address for it; disconnect binds it again where a system let it go.
     struct sockaddr_storage bound;
@@ -4224,10 +4231,14 @@ static RexxArrayObject connectStep(RexxMethodContext *context, Sock *s, double t
             // With a local port given (P7), one attempt at a time, since two
             // cannot both have the port: when its time is up, the attempt
             // under way is given up for the next address (the last one has
-            // all the time left).
+            // all the time left), and kept for a second round.
             if (s->localPort != 0 && !s->trying.empty())
             {
                 endAttempts(s);
+                if (s->retryFrom == 0)
+                {
+                    s->givenUp.push_back(s->tryingAddr);
+                }
             }
             size_t i = s->nextAddr++;
             const struct sockaddr *sa = (const struct sockaddr *)&s->addrs[i];
@@ -4274,7 +4285,42 @@ static RexxArrayObject connectStep(RexxMethodContext *context, Sock *s, double t
                 std::lock_guard<std::mutex> guard(s->mu);
                 s->trying.push_back(fd);
             }
+            s->tryingAddr = i;
             s->nextStart = Clock::now() + std::chrono::milliseconds(ATTEMPT_DELAY_MS);
+            if (s->retryFrom != 0)
+            {
+                // The second round: each address its share of the time
+                // left (the last one all of it); without a deadline, until
+                // it fails.
+                size_t left = s->addrs.size() - i;
+                if (hasDeadline)
+                {
+                    Clock::time_point now = Clock::now();
+                    s->nextStart = now + (deadline - now) / (long long)left;
+                }
+                else
+                {
+                    s->nextStart = Clock::time_point::max();
+                }
+            }
+        }
+        if (s->trying.empty() && !s->givenUp.empty() && (!hasDeadline || Clock::now() < deadline))
+        {
+            // With a local port, the last address has failed, and some were
+            // given up after their quarter of a second, perhaps only slow (a
+            // far server, a satellite or mobile link): they are tried again,
+            // one at a time, in the same order, with the time left (Rony,
+            // 6/12/2026, P7's point 3). Only once.
+            s->retryFrom = s->addrs.size();
+            for (size_t g : s->givenUp)
+            {
+                struct sockaddr_storage again = s->addrs[g];
+                socklen_type againLen = s->addrLens[g];
+                s->addrs.push_back(again);
+                s->addrLens.push_back(againLen);
+            }
+            s->givenUp.clear();
+            continue;
         }
         if (s->trying.empty())
         {

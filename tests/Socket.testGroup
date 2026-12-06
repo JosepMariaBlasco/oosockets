@@ -647,6 +647,63 @@ noLine:
     srv~close
   end
 
+-- With a local port, an address given up after its quarter of a second is
+-- tried again once the last one has failed, with the time left (Rony,
+-- 6/12/2026, P7's point 3): a slow server is still reached. The slow one is
+-- a server whose queue is full: the system drops the connection's first
+-- SYN, and it goes through when the client sends it again, after the server
+-- has accepted the others. Where a full queue refuses at once (Windows),
+-- nothing is slow, and nothing is checked.
+::method test_a_local_port_and_a_slow_address_tried_again
+  srv = oo:ServerSocket~new(0, "127.0.0.1", 1)
+  fill = .array~new; got = .nil; s = .nil
+  do
+    if \fillQueue(srv, fill) then do
+      say "  (a full queue refuses at once here: test_a_local_port_and_a_slow_address_tried_again checked nothing)"
+      return
+    end
+    other = refusingAddress(srv~localPort)
+    if other == .nil then do
+      say "  (no address refuses at once here: test_a_local_port_and_a_slow_address_tried_again checked nothing)"
+      return
+    end
+    release = .QueueReleaser~new~start("release", srv, fill~items, 0.5)
+    port = freePort()
+    r = connectFrom("127.0.0.1" other, srv~localPort, 10, port)
+    got = release~result
+    s = r[1]
+    if \s~isA(oo:Socket) then self~fail("not connected after" r[2] "s:" s~additional[1])
+    self~assertSame("127.0.0.1", s~remoteAddress)
+    self~assertSame(port, s~localPort)
+    self~assertTrue(r[2] >= 0.5 & r[2] < 9, "connected after" r[2] "s")
+  finally
+    if s \== .nil, s~isA(oo:Socket) then s~close
+    do c over fill; c~close; end
+    if got \== .nil then do c over got; c~close; end
+    srv~close
+  end
+
+-- An address that never answers, tried again: the connection ends at the
+-- connectTimeout, as without a local port, where the attempt is still under
+-- way when the other address fails.
+::method test_a_local_port_and_an_address_that_never_answers
+  if \unanswered() then do
+    say "  (192.0.2.1 is refused at once here: test_a_local_port_and_an_address_that_never_answers checked nothing)"
+    return
+  end
+  port = freePort()
+  other = refusingAddress(port)
+  if other == .nil then do
+    say "  (no address refuses at once here: test_a_local_port_and_an_address_that_never_answers checked nothing)"
+    return
+  end
+  r = connectFrom("192.0.2.1" other, port, 1, freePort())
+  c = r[1]
+  self~assertFalse(c~isA(oo:Socket), "it connected:" r[1]~string)
+  self~assertSame(48.3, c~code)
+  self~assertSame("ETIMEDOUT", c~additional[2])
+  self~assertTrue(r[2] >= 0.9 & r[2] < 4, "timed out after" r[2] "s")
+
 -- A local address of the other family than the host's: nothing to try.
 ::method test_a_local_address_of_another_family
   srv = oo:ServerSocket~new(0, "127.0.0.1")
@@ -1321,6 +1378,18 @@ noLine:
   end
 
 
+-- Accepts n connections after a while, in its own activity, and returns
+-- them.
+::class QueueReleaser
+::method release
+  use strict arg srv, n, after
+  call syssleep after
+  got = .array~new
+  do n
+    got~append(srv~accept)
+  end
+  return got
+
 -- Reads lines in its own activity.
 ::class Reader
 ::method lines
@@ -1344,6 +1413,45 @@ noLine:
   catch r = syntax
   end
   return .array~of(r, time("E") - started)
+
+-- connectTo, from a local port.
+::routine connectFrom
+  use arg addresses, port, timeout, localPort
+  started = time("E")
+  do
+    r = oo:Socket~new(addresses~makeArray(" "), port, timeout, "", localPort)
+  catch r = syntax
+  end
+  return .array~of(r, time("E") - started)
+
+-- Connects to srv until a connection is not taken at once: .true when then
+-- it waits (the system drops the SYN of a connection a full queue has no
+-- room for), .false when it is refused. The connections made go in fill.
+::routine fillQueue
+  use arg srv, fill
+  do 20
+    do
+      fill~append(oo:Socket~new("127.0.0.1", srv~localPort, 0.3))
+    catch c = syntax
+      return c~additional[2] == "ETIMEDOUT"
+    end
+  end
+  return .false
+
+-- An address other than 127.0.0.1 where nobody listens on port, refused at
+-- once (::1 where there is IPv6; else 127.0.0.2, a loopback address on
+-- Linux), or .nil.
+::routine refusingAddress
+  use arg port
+  do address over .array~of("::1", "127.0.0.2")
+    r = connectTo(address, port, 0.5)
+    if r[1]~isA(oo:Socket) then do
+      r[1]~close
+      iterate
+    end
+    if r[1]~additional[2] == "ECONNREFUSED" & r[2] < 0.2 then return address
+  end
+  return .nil
 
 -- .true when a connection to 192.0.2.1 gets no answer for half a second.
 ::routine unanswered

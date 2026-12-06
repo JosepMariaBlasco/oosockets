@@ -1764,7 +1764,11 @@ family (IPv4 or IPv6) are tried; if it has none, the error is
 only one attempt is made at a time, since two cannot have the same port:
 when an address has not answered after its 250 milliseconds, its attempt
 is given up for the next address, and the last address has all the time
-left.  A local port that is in use raises <literal>Socket error: address
+left.  If the last address fails, the addresses given up are tried again,
+one at a time and in the same order, each with its share of the time left
+(the last one with all of it), so that a server that is only slow to
+answer, far away or over a satellite or mobile link, is still reached.  A
+local port that is in use raises <literal>Socket error: address
 already in use</literal>.  On Windows, a local port still held by an
 earlier connection that has just ended (in TIME_WAIT) cannot be used again
 at once either: there ooSockets does not let a socket take a port in use
