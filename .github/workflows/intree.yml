@@ -9,6 +9,7 @@ on:
   workflow_dispatch:
   push:
     paths:
+      - 'scripts/oorexx-version.sh'
       - 'src/**'
       - 'tests/**'
       - 'rxsock/test/**'
