@@ -260,7 +260,7 @@ static bool osslLoad(std::string &why)
         // Solaris and illumos libssl.so.3; FreeBSD's own, libssl.so.30;
         // NetBSD's, libssl.so.16 (11) and libssl.so.15 (10). Whatever a
         // name finds must say it is OpenSSL 3, or the next one is tried.
-        std::vector<std::string> names = {"libssl.so.3", "libssl.so.30", "libssl.so.16", "libssl.so.15"};
+        std::vector<std::string> names = {"libssl.so.3", "libssl.so.30", "libssl.so.16", "libssl.so.15", "libssl.so.4"};   // PROBE: .4
         std::vector<std::string> where = {""};     // where the system finds it
         reason = "OpenSSL 3 not found; install it with the system's package manager";
 #endif
@@ -293,7 +293,9 @@ static bool osslLoad(std::string &why)
                 OSSL_FUNCTIONS(OSSL_LOAD)
 #undef OSSL_LOAD
                 unsigned long v = missing.empty() ? ossl.OpenSSL_version_num() : 0;
-                if (v >= 0x30000000UL && v < 0x40000000UL)
+                fprintf(stderr, "[openssl4-probe] %s: version 0x%08lx%s%s\n", place(dir, name).c_str(), v,
+                        missing.empty() ? "" : ", missing ", missing.c_str());     // PROBE
+                if (v >= 0x30000000UL && v < 0x50000000UL)                       // PROBE: 4.x too
                 {
                     loaded = true;                  // h stays open for good
                     return;

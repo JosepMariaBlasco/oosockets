@@ -1,0 +1,26 @@
+name: OpenSSL 4 probe
+
+# Probe (branch openssl4-probe, not for main): does ooSockets work with
+# OpenSSL 4? Arch Linux has only OpenSSL 4. The loader here also takes
+# libssl.so.4 and any 4.x, and says on stderr what it found; every group
+# runs, TLS and DTLS included.
+on:
+  workflow_dispatch:
+  push:
+    branches: [openssl4-probe]
+
+jobs:
+  arch:
+    name: archlinux (OpenSSL 4)
+    runs-on: ubuntu-24.04
+    container: 'archlinux:latest'
+    steps:
+      - uses: actions/checkout@v4
+      - run: sh scripts/platform-tools.sh svn
+      - name: OpenSSL here
+        run: |
+          pacman -Q openssl || true
+          openssl version -a || true
+          ls -l /usr/lib/libssl.so* /usr/lib/libcrypto.so* || true
+      - run: scripts/platform-test.sh archlinux.x86_64
+        timeout-minutes: 40
