@@ -1596,7 +1596,13 @@ only one attempt is made at a time, since two cannot have the same port:
 when an address has not answered after its 250 milliseconds, its attempt
 is given up for the next address, and the last address has all the time
 left.  A local port that is in use raises <literal>Socket error: address
-already in use</literal>.</para>
+already in use</literal>.  On Windows, a local port still held by an
+earlier connection that has just ended (in TIME_WAIT) cannot be used again
+at once either: there ooSockets does not let a socket take a port in use
+by another one.  A second connection from the same local port to the same
+server, while the first one is still open, raises <literal>Socket error:
+address not available</literal> on Linux, and <literal>Socket error:
+address already in use</literal> on Windows.</para>
 
 <para><emphasis role="bold">Arguments:</emphasis></para>
 <variablelist>
