@@ -386,13 +386,15 @@ with one of ooRexx&apos;s own codes for it, the same on every system
  <listitem><para>An option&apos;s name that is not a string; options that
  are not a <classname>TLSOptions</classname>; not one of the values
  allowed (<methodname>select</methodname>&apos;s mode,
- <methodname>minVersion</methodname>).</para></listitem></varlistentry>
+ <methodname>minVersion</methodname>,
+ <methodname>clientCertificate</methodname>).</para></listitem></varlistentry>
  <varlistentry><term><literal>88.917</literal></term>
  <listitem><para>Any other value that is not valid, saying what is
  expected: an empty collection of addresses, a name that is not an index
  of <literal>.TCPSocket~options</literal>, a <methodname>linger</methodname>
  that is not <literal>.nil</literal> or a number of seconds, a
  <classname>TLSOptions</classname> without the server&apos;s
+ certificate, a fingerprint that is not one, data that is not a
  certificate.</para></listitem></varlistentry>
  <varlistentry><term><literal>88.925</literal>, <literal>88.927</literal></term>
  <listitem><para>A negative timeout; a value that is not
@@ -409,7 +411,7 @@ with one of ooRexx&apos;s own codes for it, the same on every system
  collection of addresses for <methodname>TLSSocket~new</methodname>, a host
  and port for a connected <classname>UDPSocket</classname>,
  <literal>SO_LINGER</literal> of a socket that has no connection to
- close.</para></listitem></varlistentry>
+ close, a pin for a server.</para></listitem></varlistentry>
  <varlistentry><term><literal>93.906</literal>, <literal>93.907</literal>, <literal>93.914</literal>, <literal>93.958</literal></term>
  <listitem><para>The stream methods: a length (<methodname>charIn</methodname>)
  or a maximum (<methodname>read</methodname>) that is not valid, a
