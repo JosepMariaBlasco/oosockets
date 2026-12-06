@@ -72,6 +72,9 @@
 .context~package~loadLibrary("rxsock")      -- .false, and nothing else, without RxSock
 return
 
+-- Since the rename (trunk r13837) the two packages have no class name in
+-- common, so the namespace is not needed; it is kept because oos:TCPSocket
+-- shows at once which class is ooSockets' and which is this file's Socket.
 ::requires "oosockets.cls" namespace oos
 
 
@@ -143,7 +146,7 @@ return
 */
 ::method getHostId class
   use strict arg
-  do a over oos:Socket~localAddresses                         -- P11
+  do a over oos:Network~localAddresses                         -- P11
     if isIPv4(a) then if \a~startsWith("127.") then return a
   end
   addresses = ipv4Of(self~getHostName)
@@ -153,7 +156,7 @@ return
 /** Returns this machine's name (ooSockets' localHostName, P11). */
 ::method getHostName class
   use strict arg
-  return oos:Socket~localHostName                             -- P11
+  return oos:Network~localHostName                             -- P11
 
 /* ---- making one ---------------------------------------------------------- */
 
@@ -217,8 +220,8 @@ return
   if core~kind == "CLOSED" then return -1
   return core~number
 
-/** New: the ooSockets object behind this socket (an oos:Socket,
-    oos:ServerSocket or oos:UDPSocket), or .nil before bind, listen or connect.
+/** New: the ooSockets object behind this socket (an oos:TCPSocket,
+    oos:TCPServerSocket or oos:UDPSocket), or .nil before bind, listen or connect.
 */
 ::method ooSocket unguarded
   expose core
@@ -250,7 +253,7 @@ return
       core~kind = "DATAGRAM"
     end
     else do
-      core~ooSocket = oos:ServerSocket~new(address~port, host)
+      core~ooSocket = oos:TCPServerSocket~new(address~port, host)
       core~kind = "BOUND"
     end
     core~applyOptions
@@ -282,7 +285,7 @@ return
     when core~kind == "BOUND" | core~kind == "LISTENING" then nop
     when core~kind == "NEW" then do
       do
-        core~ooSocket = oos:ServerSocket~new(0, "0.0.0.0", backlog)
+        core~ooSocket = oos:TCPServerSocket~new(0, "0.0.0.0", backlog)
         core~applyOptions
       catch c = syntax 48.3
         errno = errorName(c)
@@ -361,7 +364,7 @@ return
     core~kind = "NEW"
   end
   do
-    if local == .nil then core~ooSocket = oos:Socket~new(address~address, address~port)
+    if local == .nil then core~ooSocket = oos:TCPSocket~new(address~address, address~port)
     else core~ooSocket = connectFrom(address, local)
     core~kind = "CONNECTED"
     core~applyOptions
@@ -731,7 +734,7 @@ return
         if wWatched~items > 0 then do
           wait = 0
           if rWatched~items == 0 then wait = left      -- only writes: wait for them
-          writable = oos:Socket~select(wWatched, wait, "W")
+          writable = oos:Network~select(wWatched, wait, "W")
         end
         if rWatched~items > 0 then do
           wait = left
@@ -740,7 +743,7 @@ return
             if wait == .nil then wait = 0.1
             else wait = min(wait, 0.1)
           end
-          readable = oos:Socket~select(rWatched, wait)
+          readable = oos:Network~select(rWatched, wait)
         end
         if readable~items + writable~items > 0 then leave
         if left \== .nil then if left <= 0 then leave
@@ -879,7 +882,7 @@ return
   select
     when name == "SO_RCVTIMEO" | name == "SO_REUSEADDR" then nop  -- used at each wait / always on
     when name == "SO_SNDTIMEO" then
-      if ooSocket~isA(oos:Socket) then ooSocket~writeTimeout = millisecondsToSeconds(value)
+      if ooSocket~isA(oos:TCPSocket) then ooSocket~writeTimeout = millisecondsToSeconds(value)
     when name == "SO_BROADCAST" then
       if ooSocket~isA(oos:UDPSocket) then ooSocket~broadcast = (value \= 0)
     when name == "SO_KEEPALIVE" then call setIfThere ooSocket, "keepAlive", (value \= 0)     -- P2
@@ -907,7 +910,7 @@ return
   if ooSocket \== .nil then do
     select
       when name == "SO_SNDTIMEO" then
-        if ooSocket~isA(oos:Socket) then return secondsToMilliseconds(ooSocket~writeTimeout)
+        if ooSocket~isA(oos:TCPSocket) then return secondsToMilliseconds(ooSocket~writeTimeout)
       when name == "SO_BROADCAST" then
         if ooSocket~isA(oos:UDPSocket) then return ooSocket~broadcast + 0
       when name == "SO_KEEPALIVE" then
@@ -1024,7 +1027,7 @@ return
   if addr~items = 0 then return                -- unknown: address stays ''
   address = addr[1]
   do
-    name = oos:Socket~canonicalName(name)                     -- P10
+    name = oos:Network~canonicalName(name)                     -- P10
   catch syntax 48.3
     nop
   end
@@ -1035,7 +1038,7 @@ return
   address = name
   addr = .array~of(name)
   do
-    name = oos:Socket~hostName(address)                       -- P10
+    name = oos:Network~hostName(address)                       -- P10
   catch syntax 48.3
     nop
   end
@@ -1073,7 +1076,7 @@ return
   use arg host
   found = .array~new
   do
-    do a over oos:Socket~resolve(host)
+    do a over oos:Network~resolve(host)
       if isIPv4(a) then found~append(a)
     end
   catch syntax 48.3
@@ -1092,8 +1095,8 @@ return
   use arg address, local
   host = anyToZero(local~address)
   if host == "0.0.0.0" & local~port = 0 then ,          -- nothing to choose
-    return oos:Socket~new(address~address, address~port)
-  return oos:Socket~new(address~address, address~port, .nil, host, local~port)   -- P7
+    return oos:TCPSocket~new(address~address, address~port)
+  return oos:TCPSocket~new(address~address, address~port, .nil, host, local~port)   -- P7
 
 -- sets an attribute that only an extended ooSockets has (P2)
 ::routine setIfThere

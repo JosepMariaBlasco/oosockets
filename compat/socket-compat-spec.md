@@ -32,10 +32,10 @@
 ## 2 Design
 
 - **Same file names, same classes, same methods.**
-  - `socket.cls` requires `oosockets.cls` with `::requires "oosockets.cls" namespace oos` and refers to ooSockets' classes only as `oos:Socket`, `oos:ServerSocket`, `oos:UDPSocket`.
+  - `socket.cls` requires `oosockets.cls` with `::requires "oosockets.cls" namespace oos` and refers to ooSockets' classes only as `oos:TCPSocket`, `oos:TCPServerSocket`, `oos:UDPSocket` and `oos:Network` (since the rename, trunk r13837, the namespace is no longer needed against a clash; it is kept to show which class is ooSockets').
   - `streamsocket.cls` requires `socket.cls` without a namespace, as before, because `smtp.cls` uses `.Socket` and gets it through `streamsocket.cls`.
 - **Built on ooSockets' classes:**
-  - **`Socket`** is a thin layer. Its state is a `SocketCore`, which holds the ooSockets object (`ooSockets`' `Socket`, `ServerSocket` or `UDPSocket`) once there is one.
+  - **`Socket`** is a thin layer. Its state is a `SocketCore`, which holds the ooSockets object (ooSockets' `TCPSocket`, `TCPServerSocket` or `UDPSocket`) once there is one.
   - **`StreamSocket`** reads and writes through ooSockets' own stream methods (`lineIn`, `charIn`, `lineOut`, `charOut`).
 - **Rules:**
   1. What `rxsock.pdf` (chapters 6 and 7) documents. Where it says nothing, what the original code did. Where the code contradicts its documentation, the documentation.
@@ -56,9 +56,9 @@
 | Kind | When | ooSockets object |
 |---|---|---|
 | `NEW` | after `new` | none yet |
-| `BOUND` | TCP after `bind` | `ServerSocket` (listening already, see below) |
-| `LISTENING` | after `listen` | `ServerSocket` |
-| `CONNECTED` | TCP after `connect`, or from `accept` | `Socket` |
+| `BOUND` | TCP after `bind` | `TCPServerSocket` (listening already, see below) |
+| `LISTENING` | after `listen` | `TCPServerSocket` |
+| `CONNECTED` | TCP after `connect`, or from `accept` | `TCPSocket` |
 | `DATAGRAM` | UDP after `bind` or `connect` | `UDPSocket` |
 | `CLOSED` | after `close` | none |
 | `INVALID` | `SOCK_RAW`, or `SOCK_STREAM` with `IPPROTO_UDP` (and the reverse) | none; everything fails with `ESOCKTNOSUPPORT` / `EPROTONOSUPPORT` |
@@ -73,10 +73,10 @@
 | Method | Built on | Needs | Differences from the original |
 |---|---|---|---|
 | `new([domain [, type [, protocol]]])`, `new(number)` | `SocketCore` | – | `SOCK_RAW` is accepted, but every operation fails (`ESOCKTNOSUPPORT`); `errno` is `"0"` after `new` |
-| `bind(address)` | `ServerSocket~new(port, address)` / `UDPSocket~new(port, address)` | – | a TCP socket listens from here on |
-| `listen(backlog)` | `ServerSocket` | – | backlog not applied after `bind` |
-| `accept` | `ServerSocket~accept`, `acceptTimeout` | – | non-blocking mode and `SO_RCVTIMEO` give `.nil` with `EWOULDBLOCK`; the new socket inherits the options set on the listening one |
-| `connect(address)` | `Socket~new(host, port)`; `UDPSocket~connect` | P7 after `bind`; P8 for the null address | in non-blocking mode the connection is made before `connect` returns (a legal result of a non-blocking `connect()`) |
+| `bind(address)` | `TCPServerSocket~new(port, address)` / `UDPSocket~new(port, address)` | – | a TCP socket listens from here on |
+| `listen(backlog)` | `TCPServerSocket` | – | backlog not applied after `bind` |
+| `accept` | `TCPServerSocket~accept`, `acceptTimeout` | – | non-blocking mode and `SO_RCVTIMEO` give `.nil` with `EWOULDBLOCK`; the new socket inherits the options set on the listening one |
+| `connect(address)` | `TCPSocket~new(host, port)`; `UDPSocket~connect` | P7 after `bind`; P8 for the null address | in non-blocking mode the connection is made before `connect` returns (a legal result of a non-blocking `connect()`) |
 | `send(data)` | `charOut` / `UDPSocket~send` | – | always sends everything (returns the length); non-blocking mode does not apply to sending |
 | `recv(length)` | `read(length)` / `receive` | – | `""` when the peer has closed; a datagram longer than *length* is cut, as with `recv()` |
 | `recvFrom(length, address)` | as `recv`; sets *address* | – | – |
@@ -84,10 +84,10 @@
 | `getOption(name)`, `setOption(name, value)` | see section 4 | P2, P3 to reach the system | values set before the socket is used are kept and applied then |
 | `ioctl(cmd, data)` | `FIONBIO`: non-blocking mode; `FIONREAD`: `available` | P4 for `FIONREAD` | `FIONREAD` returns the count (the original lost it, S11); without P4 it returns 0, as the original did |
 | `getPeerName`, `getSockName` | `remoteAddress`/`Port`, `localAddress`/`Port` | – | `getSockName` before use: the null address, as `SockGetSockName` documents |
-| `select(reads, writes, excepts, timeout)` | `Socket~select(sockets, timeout)` for reads, `Socket~select(sockets, 0, "W")` for writes | P1 | returns the `Socket` objects that are ready (the original returned numbers, S2); `excepts` always empty; fractions of seconds allowed |
+| `select(reads, writes, excepts, timeout)` | `Network~select(sockets, timeout)` for reads, `Network~select(sockets, 0, "W")` for writes | P1 | returns the `Socket` objects that are ready (the original returned numbers, S2); `excepts` always empty; fractions of seconds allowed |
 | `errno`, `string` | – | – | – |
 | class methods `getHostByAddr`, `getHostByName` | `HostInfo` | P10 for names | see section 6 |
-| class methods `getHostId`, `getHostName` | `localAddresses`, `localHostName` | P11 | without P11: the command `hostname`, and its name's first IPv4 address |
+| class methods `getHostId`, `getHostName` | `Network~localAddresses`, `Network~localHostName` | P11 | without P11: the command `hostname`, and its name's first IPv4 address |
 
 `select` asks ooSockets for both: mode `"R"` for `reads`, mode `"W"` for `writes`. One call of ooSockets' `select` has one mode, so when both arrays have sockets and none can be written, `select` waits for the reads and looks at the writes again every 0.1 seconds. With only `writes`, it waits for them directly.
 
@@ -130,7 +130,7 @@ Other conditions (wrong arguments) are not turned into results: they are program
 
 ## 6 InetAddress and HostInfo
 
-- **`InetAddress`** behaves as before. A host name is resolved to its first IPv4 address with `oos:Socket~resolve`, an IPv4 literal is taken as it is, and anything else (an IPv6 literal, an unknown host) raises 93.953 as before.
+- **`InetAddress`** behaves as before. A host name is resolved to its first IPv4 address with `oos:Network~resolve`, an IPv4 literal is taken as it is, and anything else (an IPv6 literal, an unknown host) raises 93.953 as before.
 - **`HostInfo`** follows the documentation:
   - **`name`** is the host's canonical name (P10 `canonicalName`). For an address it is the name a reverse lookup finds (P10 `hostName`). If the lookup fails, it is the string given, as the original code did (which contradicted its documentation, S12).
   - **`address`** is the first IPv4 address, `''` for an unknown host. The original gave the stem tail `HOSTINFO.!ADDR` then (S1).
@@ -209,9 +209,7 @@ The draft is written to pass all of them with today's ooSockets.
 
 ## 10 To verify first
 
-1. **Namespaces.** Is the clash of the two `Socket` classes avoided?
-   - A program that requires the draft `socket.cls` should see the draft's `Socket` as `.Socket`, not ooSockets'.
-   - Inside the draft, `oos:Socket` must reach ooSockets'.
+1. ~~**Namespaces.** Is the clash of the two `Socket` classes avoided?~~ Since the rename (r13837) ooSockets has no `Socket` any more; the draft's `Socket` is the only one.
    - The oosockets chapter warns that the first package loaded can supply `.Socket` in a process. The test runner loads rxsock's group and ooSockets' groups into one process, so it is the place to check.
 2. **A clause must not start with `oos:`**, because it would be read as a label. The draft uses `oos:` only inside expressions; keep it so.
 3. **Windows, test_005 to test_007:** they bind port 8083 again every second, after accepted connections were closed. ooSockets uses `SO_EXCLUSIVEADDRUSE` on Windows, while the old test set `SO_REUSEADDR`. Check that the new bind is not refused while those connections are in TIME_WAIT.
@@ -222,26 +220,27 @@ The draft is written to pass all of them with today's ooSockets.
 
 | Proposal | Used by | Without it |
 |---|---|---|
-| P1 `Socket~select(sockets, timeout [, mode])` (`"R"`, `"W"`); in trunk | `select` | (required) |
+| P1 `Network~select(sockets, timeout [, mode])` (`"R"`, `"W"`); in trunk | `select` | (required) |
 | P2 `keepAlive`, `linger`, `receiveBufferSize`, `sendBufferSize`, `abort`; in trunk | `setOption`/`getOption`, `close` | values kept, not applied |
 | P3 `option(name [, value])`; in trunk | the rare options | values kept, not applied |
 | P4 `available`; in trunk | `ioctl FIONREAD` | returns 0 |
-| P7 `Socket~new(host, port, timeout, localAddress, localPort)`; in trunk r13836 | `connect` after `bind` | (required) |
+| P7 `TCPSocket~new(host, port, timeout, localAddress, localPort)`; in trunk r13836 | `connect` after `bind` | (required) |
 | P8 `UDPSocket~disconnect`; in trunk r13836 | `connect` to the null address (FreeBSD: -1 with `EOPNOTSUPP`, as ooSockets cannot disconnect there) | (required) |
 | P10 `hostName`, `canonicalName`; in trunk r13836 | `HostInfo~name` | (required) |
-| P11 `localHostName`, `localAddresses`; in trunk r13836 | `getHostName`, `getHostId` | (required) |
+| P11 `Network~localHostName`, `Network~localAddresses`; in trunk r13836 | `getHostName`, `getHostId` | (required) |
 
 The RxSock function interface (`SockSocket` and the others, used by `rxftp.cls` and classic programs) is not covered by this draft. A `.cls` file cannot provide it: it would have to be a native library named `rxsock`, because the functions assign variables in their caller. Keeping `rxsock` as it is remains the simplest answer.
 
-## 12 If `Socket` is renamed (decision D1 in `HANDOFF.md`)
+## 12 The rename (decision D1 in `HANDOFF.md`): done in trunk r13837
 
-If `Socket` becomes `TCPSocket` and `ServerSocket` becomes `TCPServerSocket`, only `socket.cls` changes: 18 references to `oos:Socket` and 3 to `oos:ServerSocket`. `streamsocket.cls` and `compatDemo.rex` do not use ooSockets' class names. For example:
-
-```
-sed -i -e "s/oos:Socket\b/oos:TCPSocket/g" -e "s/oos:ServerSocket\b/oos:TCPServerSocket/g" socket.cls
-```
-
-With the rename, the old and the new classes no longer clash, so `oosockets.cls` could even be required without a namespace. The draft keeps the namespace anyway: it makes plain which class comes from which package.
+ooSockets' `Socket` is `TCPSocket` and its `ServerSocket` is `TCPServerSocket` since main r13837
+(test r13838, docs r13839), with no aliases; the class methods that are not about TCP are on the
+class `Network`: `resolve`, `hostName`, `canonicalName`, `localHostName`, `localAddresses`,
+`interfaces`, `select`. Only `socket.cls` changed: `oos:Socket` → `oos:TCPSocket` or
+`oos:Network`, `oos:ServerSocket` → `oos:TCPServerSocket`. `streamsocket.cls` and `compatDemo.rex`
+did not change. The two packages now have no class name in common, so `oosockets.cls` could be
+required without a namespace; the draft keeps `namespace oos`, because `oos:TCPSocket` shows at
+once which class is ooSockets' and which is the draft's `Socket`.
 
 ## 13 Test results (4 December 2026)
 
@@ -260,6 +259,8 @@ Run with a build of ooRexx trunk of 4 December 2026 on Ubuntu 24.04 x86_64. That
 **6 December (P7, P8):** with trunk r13809 plus ooSockets of the branch `p7-local-address` (`82f5f8b`) on Ubuntu 24.04 x86_64, the draft requires P1, P7 and P8 (no checks, no .900): `rexxc` no errors; `compatDemo.rex` all checks passed; `streamSocketClass` 8/8; `socketClass` 29/30 (`test_hostinfo_name`, P10); `connect` after `bind` leaves from the bound port; a UDP `connect` to the null address returns -1 with `EADDRNOTAVAIL` and the socket takes datagrams from any sender again. ooSockets' own 307 tests pass.
 
 **6 December (P10, P11; trunk r13836):** with trunk r13836's ooSockets (P7, P8, P10, P11) and the RAISE fix on Ubuntu 24.04 x86_64, the draft uses P10 and P11 directly too (no checks; `getHostName` without the `hostname` command): `rexxc` no errors; `compatDemo.rex` all checks passed; `streamSocketClass` 8/8; **`socketClass` 30/30**; `getHostId` gives the machine's address (here `192.0.2.2`), `HostInfo~new("127.0.0.1")~name` `localhost`. ooSockets' own 320 tests pass.
+
+**6 December (the rename; main r13837, the repository's `main` at `ecac2d5`):** with ooSockets after the rename (and the RAISE fix) on Ubuntu 24.04 x86_64: ooSockets' 322 tests pass; the draft with `oos:TCPSocket`, `oos:TCPServerSocket`, `oos:Network`: `rexxc` no errors, `compatDemo.rex` all checks passed, `streamSocketClass` 8/8, `socketClass` 30/30.
 
 **Fixes made by the tests:**
 1. **`RAISE NOTREADY ... RETURN` with a variable** must be written `RETURN (text)`: after RETURN only a literal, a constant symbol or an expression in parentheses is allowed (Error 35 otherwise). Four places in `streamsocket.cls`.
