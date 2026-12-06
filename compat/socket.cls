@@ -54,11 +54,12 @@
    - Results as before: 0 or -1, a value or .nil; the reason of a failure
      in errno, with RxSock's names (ECONNREFUSED, EWOULDBLOCK, ...).
 
-   Some methods need additions to ooSockets that are proposed but not yet
-   made (P1, P2, P3, P4, P7, P8, P10, P11 in "ooRexx 5.3.0beta sockets:
-   RxSock, socket.cls and ooSockets").  They test for them with hasMethod;
-   until they exist, each method says at its comment what it does instead,
-   or raises SYNTAX 98.900 naming the proposal it needs.
+   Some methods need additions to ooSockets proposed in "ooRexx 5.3.0beta
+   sockets: RxSock, socket.cls and ooSockets": P1, P2, P3, P4, P7 and P8
+   are made and used as they are; for P10 and P11, not yet made, the
+   methods test with hasMethod and say at their comment what they do
+   instead.  An ooSockets failure (SYNTAX 48.3 "Socket error: ...") becomes
+   -1 or .nil with errno.
 
    New, not in the original: the method ooSocket returns the ooSockets
    object behind a Socket, for programs that move to ooSockets step by
@@ -389,9 +390,7 @@ return
       core~applyOptions
     end
     if anyToZero(address~address) == "0.0.0.0" & address~port = 0 then do
-      if \core~ooSocket~hasMethod("disconnect") then ,                    -- P8
-        raise syntax 98.900 array("socket.cls: connect to the null address needs ooSockets' UDPSocket~disconnect (proposal P8)")
-      core~ooSocket~disconnect
+      core~ooSocket~disconnect                       -- P8; FreeBSD: 48.3 EOPNOTSUPP, so -1
       errno = "EADDRNOTAVAIL"
       return -1
     end
@@ -710,8 +709,6 @@ return
   .validate~classType('writes', writes, .Array)
   .validate~classType('excepts', excepts, .Array)
   if timeout == "" then timeout = .nil
-  if reads~items + writes~items > 0, \oos:Socket~hasMethod("select") then ,   -- P1
-    raise syntax 98.900 array("socket.cls: select needs ooSockets' Socket~select (proposal P1)")
   rWatched = .array~new                        -- the ooSockets objects, in order
   wWatched = .array~new
   socketOf = .identityTable~new                -- ooSockets object -> Socket
@@ -1107,11 +1104,7 @@ return
   host = anyToZero(local~address)
   if host == "0.0.0.0" & local~port = 0 then ,          -- nothing to choose
     return oos:Socket~new(address~address, address~port)
-  do
-    return oos:Socket~new(address~address, address~port, .nil, host, local~port)   -- P7
-  catch syntax 93.902                                    -- too many arguments: no P7 yet
-    raise syntax 98.900 array("socket.cls: connect after bind needs ooSockets' local address and port (proposal P7)")
-  end
+  return oos:Socket~new(address~address, address~port, .nil, host, local~port)   -- P7
 
 -- sets an attribute that only an extended ooSockets has (P2)
 ::routine setIfThere

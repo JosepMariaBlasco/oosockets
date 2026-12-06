@@ -19,9 +19,8 @@
   - `select`, P1 (in trunk since 2 December);
   - options passed on to the system, P2 and P3 (in trunk since 2 and 3 December);
   - `ioctl FIONREAD`, P4 (in trunk since 3 December); host names, P10; this machine's name and addresses, P11;
-  - connect after bind, P7;
-  - UDP "disconnect", P8.
-  - A method that needs a missing proposal raises SYNTAX 98.900 naming it, or does what its comment says instead.
+  - connect after bind, P7, and UDP "disconnect", P8 (branch `p7-local-address`, 6 December);
+  - P1–P4, P7 and P8 are used as they are; for P10 and P11 a method tests with `hasMethod` and does what its comment says instead. Nothing raises a .900 subcode (bug #2203).
 
 | File | What it is |
 |---|---|
@@ -127,7 +126,7 @@
 | NOTREADY, `NOTREADY:closed` / `UNKNOWN:` | `ENOTSOCK` |
 | `accept` / `receive` returning `.nil` (timeout) | `.nil`, `EWOULDBLOCK` |
 
-Other conditions (wrong arguments, SYNTAX 98.900 for a missing proposal) are not turned into results: they are program errors.
+Other conditions (wrong arguments) are not turned into results: they are program errors.
 
 ## 6 InetAddress and HostInfo
 
@@ -223,12 +222,12 @@ The draft is written to pass all of them with today's ooSockets.
 
 | Proposal | Used by | Without it |
 |---|---|---|
-| P1 `Socket~select(sockets, timeout [, mode])` (`"R"`, `"W"`); in trunk | `select` | SYNTAX 98.900 |
+| P1 `Socket~select(sockets, timeout [, mode])` (`"R"`, `"W"`); in trunk | `select` | (required) |
 | P2 `keepAlive`, `linger`, `receiveBufferSize`, `sendBufferSize`, `abort`; in trunk | `setOption`/`getOption`, `close` | values kept, not applied |
 | P3 `option(name [, value])`; in trunk | the rare options | values kept, not applied |
 | P4 `available`; in trunk | `ioctl FIONREAD` | returns 0 |
-| P7 `Socket~new(host, port, timeout, localAddress, localPort)` | `connect` after `bind` | SYNTAX 98.900 |
-| P8 `UDPSocket~disconnect` | `connect` to the null address | SYNTAX 98.900 |
+| P7 `Socket~new(host, port, timeout, localAddress, localPort)`; branch `p7-local-address` | `connect` after `bind` | (required) |
+| P8 `UDPSocket~disconnect`; branch `p7-local-address` | `connect` to the null address (FreeBSD: -1 with `EOPNOTSUPP`, as ooSockets cannot disconnect there) | (required) |
 | P10 `hostName`, `canonicalName` | `HostInfo~name` | the string given |
 | P11 `localHostName`, `localAddresses` | `getHostName`, `getHostId` | `hostname` command; its first IPv4 address |
 
@@ -257,6 +256,8 @@ Run with a build of ooRexx trunk of 4 December 2026 on Ubuntu 24.04 x86_64. That
 | `streamSocketClass.testGroup` (test trunk) | 8 tests, 0 failures (after fix 2) |
 | `socketClass.testGroup` (test trunk) | 30 tests, 1 failure: `test_hostinfo_name` expects the host's name for `127.0.0.1` (`localhost`); the draft gives the address back until ooSockets has P10 (`Socket~hostName`) |
 | the same two test groups with the installed `socket.cls`/`streamsocket.cls` | 30 and 8 tests, 0 failures |
+
+**6 December (P7, P8):** with trunk r13809 plus ooSockets of the branch `p7-local-address` (`82f5f8b`) on Ubuntu 24.04 x86_64, the draft requires P1, P7 and P8 (no checks, no .900): `rexxc` no errors; `compatDemo.rex` all checks passed; `streamSocketClass` 8/8; `socketClass` 29/30 (`test_hostinfo_name`, P10); `connect` after `bind` leaves from the bound port; a UDP `connect` to the null address returns -1 with `EADDRNOTAVAIL` and the socket takes datagrams from any sender again. ooSockets' own 307 tests pass.
 
 **Fixes made by the tests:**
 1. **`RAISE NOTREADY ... RETURN` with a variable** must be written `RETURN (text)`: after RETURN only a literal, a constant symbol or an expression in parentheses is allowed (Error 35 otherwise). Four places in `streamsocket.cls`.
