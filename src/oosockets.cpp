@@ -5282,7 +5282,8 @@ static int setPair(sock_t fd, const OptPair &p, int value)
     return setsockopt(fd, p.level, p.option, (const char *)&value, sizeof(value)) == 0 ? 0 : lastError();
 }
 
-// nOptions(kind, first) (the classes' options, kind "TCP" or "UDP"): a
+// nOptions(kind, first) (the classes' options, kind "TCP", "UDP" or
+// "MULTICAST"): a
 // StringTable of every name of the table, the same on every system, with
 // the value the system gives the option of a new socket of that kind:
 // asked, at every call, of a scratch socket over IPv4 and one over IPv6,
@@ -5298,7 +5299,8 @@ static void datagramBuffers(sock_t fd);
 
 RexxMethod2(RexxObjectPtr, socket_options, CSTRING, kind, CSTRING, first)
 {
-    int type = strcmp(kind, "UDP") == 0 ? SOCK_DGRAM : SOCK_STREAM;
+    bool multicast = strcmp(kind, "MULTICAST") == 0;
+    int type = strcmp(kind, "TCP") == 0 ? SOCK_STREAM : SOCK_DGRAM;
     bool six = strcmp(first, "IPv6") == 0;
     sock_t scratch[2];
     scratch[0] = socket(six ? AF_INET6 : AF_INET, type, 0);
@@ -5309,6 +5311,18 @@ RexxMethod2(RexxObjectPtr, socket_options, CSTRING, kind, CSTRING, first)
         {
             datagramBuffers(fd);          // as every UDP socket of ours
         }
+    }
+    // A socket made without an address takes IPv6 and IPv4 (server_listen,
+    // openDatagram), except a MulticastSocket's split in two (MCAST_SPLIT).
+    if (six && scratch[0] != BAD_SOCKET)
+    {
+        int only6 = 0;
+#ifdef MCAST_SPLIT
+        only6 = multicast ? 1 : 0;
+#else
+        (void)multicast;
+#endif
+        setsockopt(scratch[0], IPPROTO_IPV6, IPV6_V6ONLY, (const char *)&only6, sizeof(only6));
     }
     RexxStringTableObject all = context->NewStringTable();
     for (const OptInfo &o : optionTable)

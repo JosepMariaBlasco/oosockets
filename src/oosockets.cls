@@ -1721,7 +1721,6 @@ halted:
   all["SO_LINGER"] = "0 0"
   all["SO_RCVTIMEO"] = 0
   all["SO_SNDTIMEO"] = 0
-  if all["IPV6_V6ONLY"] \== .nil then all["IPV6_V6ONLY"] = 0  -- every address: IPv6 and IPv4
   all["SO_REUSEADDR"] = 1
   all["SO_REUSEPORT"] = 0
   all["SO_TYPE"] = "STREAM"
@@ -2061,13 +2060,13 @@ halted:
     UDPSocket made without an address (a MulticastSocket's own). */
 ::method options class
   use strict arg
-  all = self~nOptions("UDP", "IPv6")
+  shares = self == .MulticastSocket | self~isSubclassOf(.MulticastSocket)
+  if shares then all = self~nOptions("MULTICAST", "IPv6")
+  else all = self~nOptions("UDP", "IPv6")
   all["SO_ERROR"] = .nil
   all["SO_LINGER"] = "0 0"
   all["SO_RCVTIMEO"] = 0
   all["SO_SNDTIMEO"] = 0
-  if all["IPV6_V6ONLY"] \== .nil then all["IPV6_V6ONLY"] = 0  -- every address: IPv6 and IPv4
-  shares = self == .MulticastSocket | self~isSubclassOf(.MulticastSocket)
   all["SO_REUSEADDR"] = shares + 0
   all["SO_REUSEPORT"] = shares + 0
   all["SO_TYPE"] = "DGRAM"
@@ -2686,7 +2685,6 @@ halted:
   all["SO_LINGER"] = "0 0"
   all["SO_RCVTIMEO"] = 0
   all["SO_SNDTIMEO"] = 0
-  if all["IPV6_V6ONLY"] \== .nil then all["IPV6_V6ONLY"] = 0  -- every address: IPv6 and IPv4
   all["SO_REUSEADDR"] = 0
   all["SO_REUSEPORT"] = 0
   all["SO_TYPE"] = "DGRAM"

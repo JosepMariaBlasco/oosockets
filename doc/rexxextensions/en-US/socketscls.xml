@@ -3742,7 +3742,9 @@ on this system: <literal>SO_LINGER</literal> <literal>&quot;0 0&quot;</literal>,
 (<literal>1</literal> and <literal>1</literal> for
 <classname>MulticastSocket</classname>, whose port is shared),
 <literal>SO_TYPE</literal> <literal>DGRAM</literal>, <literal>IPV6_V6ONLY</literal> <literal>0</literal> where there is
-IPv6 (the socket takes IPv4 and IPv6); for the
+IPv6 (the socket takes IPv4 and IPv6; <literal>1</literal> for a
+<classname>MulticastSocket</classname> on NetBSD, whose IPv6 and IPv4
+are two sockets); for the
 other names, the values of a new UDP socket of ooSockets
 (<literal>.nil</literal> for the options of TCP; <literal>SO_RCVBUF</literal>
 and <literal>SO_SNDBUF</literal> as ooSockets sets them, large enough for
