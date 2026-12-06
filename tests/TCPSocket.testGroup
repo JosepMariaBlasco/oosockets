@@ -401,6 +401,257 @@ done:
     peer~close
   end
 
+/* ---- peek (P6) ----------------------------------------------------------- */
+
+::method test_peek_then_read_returns_the_same
+  srv = oo:TCPServerSocket~new(0, "127.0.0.1")
+  s = .nil; c = .nil
+  do
+    s = oo:TCPSocket~new("127.0.0.1", srv~localPort)
+    c = srv~accept
+    s~charOut("hello world")
+    c~readTimeout = 10
+    self~assertSame("hello", c~peek(5))
+    self~assertSame("hello world", c~peek)
+    self~assertSame("hello", c~read(5))
+    self~assertSame(" world", c~peek)
+    self~assertSame(" world", c~read)
+    self~assertSame("READY:", c~description)
+  finally
+    if s \== .nil then s~close
+    if c \== .nil then c~close
+    srv~close
+  end
+
+-- What is in the buffer (a lineIn left it there) is what peek returns.
+::method test_peek_returns_what_is_in_the_buffer
+  srv = oo:TCPServerSocket~new(0, "127.0.0.1")
+  s = .nil; c = .nil
+  do
+    s = oo:TCPSocket~new("127.0.0.1", srv~localPort)
+    c = srv~accept
+    s~charOut("one" || "0d0a"x || "two" || "0d0a"x)
+    c~readTimeout = 10
+    self~assertSame("one", c~lineIn)
+    self~assertSame("tw", c~peek(2))
+    self~assertSame("two", c~lineIn)
+  finally
+    if s \== .nil then s~close
+    if c \== .nil then c~close
+    srv~close
+  end
+
+-- peek waits as read does: NOTREADY:TIMEOUT, and the socket stays usable.
+::method test_peek_waits_and_times_out
+  peer = .Peer~new
+  s = .nil
+  do
+    msg = peer~start("silentThenLine", 0.6, "late")
+    s = oo:TCPSocket~new("127.0.0.1", peer~port)
+    s~readTimeout = 0.1
+    c = .nil
+    do
+      s~peek
+    catch c = notready
+    end
+    if c == .nil then self~fail("NOTREADY expected")
+    self~assertSame("NOTREADY:TIMEOUT", s~description)
+    s~readTimeout = 10
+    self~assertSame("l", s~peek(1))
+    self~assertSame("late", s~lineIn)
+    s~close
+    msg~result
+  finally
+    if s \== .nil then s~close
+    peer~close
+  end
+
+::method test_peek_at_the_end_of_the_stream
+  peer = .Peer~new
+  s = .nil
+  do
+    msg = peer~start("send", "abc")
+    s = oo:TCPSocket~new("127.0.0.1", peer~port)
+    msg~result
+    s~readTimeout = 10
+    self~assertSame("abc", s~read)
+    c = .nil
+    do
+      x = s~peek
+    catch c = notready
+    end
+    if c == .nil then self~fail("NOTREADY expected")
+    self~assertSame("NOTREADY:EOF", s~description)
+    self~assertSame("", s~peek)                      -- untrapped: ""
+  finally
+    if s \== .nil then s~close
+    peer~close
+  end
+
+::method test_peek_after_close_is_notready
+  peer = .Peer~new
+  s = .nil
+  do
+    msg = peer~start("send", "abc")
+    s = oo:TCPSocket~new("127.0.0.1", peer~port)
+    msg~result
+    s~close
+    self~assertSame("", s~peek)                      -- as read
+    self~assertSame("NOTREADY:EOF", s~description)
+  finally
+    if s \== .nil then s~close
+    peer~close
+  end
+
+::method test_bad_peek_max
+  peer = .Peer~new
+  s = .nil
+  do
+    msg = peer~start("send", "abc")
+    s = oo:TCPSocket~new("127.0.0.1", peer~port)
+    do bad over .array~of(0, -1, "x", 1.5)
+      c = .nil
+      do
+        s~peek(bad)
+      catch c = syntax
+      end
+      if c == .nil then self~fail("peek(" || bad || ") should have failed")
+      self~assertSame(93.907, c~code)
+    end
+    msg~result
+  finally
+    if s \== .nil then s~close
+    peer~close
+  end
+
+/* ---- shutdownInput (P9) -------------------------------------------------- */
+
+-- What had arrived is dropped, every read is at the end; writing goes on.
+::method test_shutdownInput_ends_the_input_and_writes_go_on
+  srv = oo:TCPServerSocket~new(0, "127.0.0.1")
+  s = .nil; c = .nil
+  do
+    s = oo:TCPSocket~new("127.0.0.1", srv~localPort)
+    c = srv~accept
+    s~readTimeout = 10; c~readTimeout = 10
+    s~lineOut("not read")
+    self~assertSame("n", c~peek(1))                -- it has arrived
+    self~assertSame(0, c~shutdownInput)
+    self~assertSame(0, c~chars)
+    self~assertSame(0, c~lines)
+    self~assertSame(0, c~available)
+    self~notreadyEOF(c, "lineIn")
+    self~notreadyEOF(c, "read")
+    self~notreadyEOF(c, "charIn")
+    self~notreadyEOF(c, "peek")
+    self~assertTrue(c~readable(0), "at the end, select says it is ready")
+    s~lineOut("not read either")
+    self~notreadyEOF(c, "lineIn")
+    self~assertSame(0, c~lineOut("still writing"))
+    self~assertSame("still writing", s~lineIn)
+    self~assertSame(0, c~shutdownInput)           -- twice: harmless
+  finally
+    if s \== .nil then s~close
+    if c \== .nil then c~close
+    srv~close
+  end
+
+-- The peer can go on sending: its writes are not refused and the
+-- connection is not reset (as the systems' own shutdown does on Windows
+-- and macOS); what it sends is thrown away as this end writes.
+::method test_shutdownInput_the_peer_goes_on_sending
+  srv = oo:TCPServerSocket~new(0, "127.0.0.1")
+  s = .nil; c = .nil
+  do
+    s = oo:TCPSocket~new("127.0.0.1", srv~localPort)
+    c = srv~accept
+    s~writeTimeout = 20; s~readTimeout = 20
+    c~shutdownInput
+    writer = .Flood~new~start("send", s, 8 * 1048576)   -- 8 MiB
+    loop 400 while \writer~completed
+      c~lineOut("tick")
+      call sysSleep 0.05
+    end
+    self~assertSame(0, writer~result, "the peer's writes all went")
+    self~assertSame("tick", s~lineIn)           -- the connection still works
+    self~notreadyEOF(c, "read")
+  finally
+    if s \== .nil then s~close
+    if c \== .nil then c~close
+    srv~close
+  end
+
+-- A read waiting in another activity ends, as at the end of the stream.
+::method test_shutdownInput_ends_a_read_that_waits
+  srv = oo:TCPServerSocket~new(0, "127.0.0.1")
+  s = .nil; c = .nil
+  do
+    s = oo:TCPSocket~new("127.0.0.1", srv~localPort)
+    c = srv~accept
+    reader = .Reader~new~start("lines", c, 1)
+    call sysSleep 0.3
+    t0 = .dateTime~new
+    self~assertSame(0, c~shutdownInput)
+    got = reader~result
+    waited = (.dateTime~new - t0)~totalSeconds
+    self~assertTrue(waited < 2, "the read ended (" || waited || "s)")
+    self~assertSame(0, got~items)
+    self~assertSame("NOTREADY:EOF", c~description)
+  finally
+    if s \== .nil then s~close
+    if c \== .nil then c~close
+    srv~close
+  end
+
+::method test_shutdownInput_on_a_closed_socket
+  srv = oo:TCPServerSocket~new(0, "127.0.0.1")
+  s = .nil
+  do
+    s = oo:TCPSocket~new("127.0.0.1", srv~localPort)
+    s~close
+    c = .nil
+    do
+      r = s~shutdownInput
+    catch c = notready
+    end
+    if c == .nil then self~fail("NOTREADY expected")
+    self~assertSame(1, s~shutdownInput)           -- untrapped
+    self~assertSame("NOTREADY:closed", s~description)
+    self~assertSame(93.902, argumentFails(s, "shutdownInput", 1))
+  finally
+    if s \== .nil then s~close
+    srv~close
+  end
+
+-- With shutdownOutput too, both ends see the end of the stream.
+::method test_shutdownInput_and_shutdownOutput
+  srv = oo:TCPServerSocket~new(0, "127.0.0.1")
+  s = .nil; c = .nil
+  do
+    s = oo:TCPSocket~new("127.0.0.1", srv~localPort)
+    c = srv~accept
+    s~readTimeout = 10
+    c~shutdownInput
+    c~shutdownOutput
+    self~notreadyEOF(s, "lineIn")
+    self~notreadyEOF(c, "lineIn")
+  finally
+    if s \== .nil then s~close
+    if c \== .nil then c~close
+    srv~close
+  end
+
+-- A read (lineIn, read, charIn, peek) that gets NOTREADY:EOF.
+::method notreadyEOF private
+  use arg s, how
+  c = .nil
+  do
+    s~send(how)
+  catch c = notready
+  end
+  if c == .nil then self~fail(how "should have raised NOTREADY")
+  self~assertSame("NOTREADY:EOF", s~description, how)
+
 /* ---- addresses ---------------------------------------------------------- */
 
 ::method test_addresses
@@ -1395,6 +1646,18 @@ noLine:
   return got
 
 -- Reads lines in its own activity.
+::class Flood
+-- Writes n bytes in 64 KiB pieces: 0 when all went, else the description.
+::method send
+  use arg s, n
+  piece = copies("x", 65536)
+  do n % 65536
+    if s~charOut(piece) \== 0 then return s~description
+  catch notready
+    return s~description
+  end
+  return 0
+
 ::class Reader
 ::method lines
   use strict arg s, n
@@ -1533,3 +1796,14 @@ noLine:
 ::routine isWindows
   parse source os .
   return os~upper~startsWith("WINDOWS")
+
+-- The code of the SYNTAX condition that sending name with the arguments
+-- raises (.nil if none).
+::routine argumentFails
+  use arg o, name, arg1
+  do
+    o~send(name, arg1)
+  catch c = syntax
+    return c~code
+  end
+  return .nil

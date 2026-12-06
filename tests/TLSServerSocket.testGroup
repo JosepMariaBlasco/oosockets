@@ -287,7 +287,112 @@ return testResult
     peer~close
   end
 
+/* ---- peek (P6) ---------------------------------------------------------- */
+
+-- One port for TLS and plain text: peek at the first byte (a TLS handshake
+-- begins with "16"x), then startTLSServer; what peek saw is not "data
+-- that arrived before the TLS handshake".
+::method test_peek_then_startTLSServer
+  srv = oo:TCPServerSocket~new(0, "127.0.0.1")
+  c = .nil
+  do
+    msg = .Client~new~start("echoOnce", srv~localPort, "over TLS")
+    c = srv~accept
+    c~readTimeout = 10
+    self~assertSame("16"x, c~peek(1))
+    c~startTLSServer(serverOptions("server.pem"))
+    self~assertTrue(c~secure)
+    c~lineOut(c~lineIn)
+    self~assertSame("over TLS", msg~result)
+    c~close
+    -- and a client in clear, on the same port
+    msg = .Client~new~start("plainLine", srv~localPort, "in clear")
+    c = srv~accept
+    c~readTimeout = 10
+    self~assertSame("i", c~peek(1))
+    self~assertSame("in clear", c~lineIn)
+    c~lineOut("ok")
+    msg~result
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
+
+-- Over TLS, peek sees the decrypted bytes and leaves them for read.
+::method test_peek_over_tls
+  srv = .TLSServerSocket~new(0, serverOptions("server.pem"), "127.0.0.1")
+  c = .nil
+  do
+    msg = .Client~new~start("echoOnce", srv~localPort, "peeked")
+    c = srv~accept
+    c~readTimeout = 10
+    self~assertSame("pee", c~peek(3))                -- the handshake happens here
+    self~assertSame("peeked", c~lineIn)
+    c~lineOut("peeked")
+    self~assertSame("peeked", msg~result)
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
+
+/* ---- shutdownInput (P9) -------------------------------------------------- */
+
+-- TLS cannot start once the input is shut down: the handshake reads.
+::method test_startTLSServer_after_shutdownInput
+  peer = .Peer~new
+  s = .nil
+  do
+    msg = peer~start("acceptAndClose")
+    s = oo:TCPSocket~new("127.0.0.1", peer~port)
+    s~shutdownInput
+    c = .nil
+    do
+      s~startTLSServer(serverOptions("server.pem"))
+    catch c = syntax
+    end
+    if c == .nil then self~fail("should have failed")
+    self~assertSame(48.4, c~code)
+    self~assertTrue(c~additional[1]~startsWith("the input has been shut down"), c~additional[1])
+    msg~result
+  finally
+    if s \== .nil then s~close
+    peer~close
+  end
+
+-- Over TLS, shutdownInput drops what arrives as in clear; writing goes on.
+::method test_shutdownInput_over_tls
+  srv = .TLSServerSocket~new(0, serverOptions("server.pem"), "127.0.0.1")
+  c = .nil
+  do
+    msg = .Client~new~start("linesThenRead", srv~localPort, 200)
+    c = srv~accept
+    c~readTimeout = 10
+    self~assertSame("line 1", c~lineIn)
+    c~shutdownInput
+    self~notreadyEOF(c)
+    loop 400 while \msg~completed
+      c~lineOut("tick")
+      call sysSleep 0.02
+    end
+    self~assertSame("tick", msg~result)
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
+
 /* ---- helpers ------------------------------------------------------------ */
+
+-- Reads, expecting NOTREADY:EOF.
+::method notreadyEOF private
+  use arg c
+  trapped = .false
+  do
+    c~read
+  catch notready
+    trapped = .true
+  end
+  self~assertTrue(trapped, "NOTREADY expected")
+  self~assertSame("NOTREADY:EOF", c~description)
 
 -- Reads a line, expecting NOTREADY.
 ::method notready private
@@ -342,6 +447,20 @@ return testResult
   end
   s~close
   return "connected"
+-- Sends n lines (the server reads the first and shuts its input down),
+-- then reads one line back.
+::method linesThenRead
+  use arg port, n
+  s = .TLSSocket~new("localhost", port, trustCA(), 10)
+  do
+    s~readTimeout = 10; s~writeTimeout = 10
+    do i = 1 to n
+      s~lineOut("line" i)
+    end
+    return s~lineIn
+  finally
+    s~close
+  end
 ::method plainLine
   use arg port, line
   s = oo:TCPSocket~new("127.0.0.1", port)

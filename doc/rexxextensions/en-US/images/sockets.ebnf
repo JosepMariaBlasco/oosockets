@@ -138,6 +138,9 @@ socket_noDelay
 socket_option
          ::= 'option(' name ( ',' value )? ')'
 
+socket_peek
+         ::= 'peek' ( '(' max ')' )?
+
 socket_protocol
          ::= 'protocol'
 
@@ -167,6 +170,9 @@ socket_secure
 
 socket_sendBufferSize
          ::= 'sendBufferSize' ( '=' bytes )?
+
+socket_shutdownInput
+         ::= 'shutdownInput'
 
 socket_shutdownOutput
          ::= 'shutdownOutput'
@@ -297,6 +303,9 @@ udpSocket_localAddress
 
 udpSocket_localPort
          ::= 'localPort'
+
+udpSocket_peek
+         ::= 'peek'
 
 udpSocket_readable
          ::= 'readable' ( '(' timeout ')' )?

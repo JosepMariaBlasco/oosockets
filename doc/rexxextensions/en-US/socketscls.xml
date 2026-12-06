@@ -638,7 +638,11 @@ What carries over:</para>
 <entry><classname>TCPServerSocket</classname>: <literal>new</literal> and
 <literal>accept</literal></entry></row>
 <row><entry><literal>SockShutDown</literal></entry>
-<entry><literal>shutdownOutput</literal></entry></row>
+<entry><literal>shutdownOutput</literal> (how 1),
+<literal>shutdownInput</literal> (how 0), both (how 2)</entry></row>
+<row><entry><literal>SockRecv</literal> and
+<literal>SockRecvFrom</literal> with <literal>MSG_PEEK</literal></entry>
+<entry><literal>peek</literal></entry></row>
 <row><entry><literal>SockGetPeerName</literal>,
 <literal>SockGetSockName</literal></entry>
 <entry><literal>remoteAddress</literal>, <literal>remotePort</literal>,
@@ -775,6 +779,8 @@ new = .TCPSocket~new("localhost", 8888)    -- oosockets.cls's TCPSocket
 <indexterm><primary>TCPSocket class</primary>
 <secondary>options method</secondary></indexterm>
 <indexterm><primary>TCPSocket class</primary>
+<secondary>peek method</secondary></indexterm>
+<indexterm><primary>TCPSocket class</primary>
 <secondary>protocol method</secondary></indexterm>
 <indexterm><primary>TCPSocket class</primary>
 <secondary>read method</secondary></indexterm>
@@ -794,6 +800,8 @@ new = .TCPSocket~new("localhost", 8888)    -- oosockets.cls's TCPSocket
 <secondary>secure method</secondary></indexterm>
 <indexterm><primary>TCPSocket class</primary>
 <secondary>sendBufferSize attribute</secondary></indexterm>
+<indexterm><primary>TCPSocket class</primary>
+<secondary>shutdownInput method</secondary></indexterm>
 <indexterm><primary>TCPSocket class</primary>
 <secondary>shutdownOutput method</secondary></indexterm>
 <indexterm><primary>TCPSocket class</primary>
@@ -905,6 +913,7 @@ methods it inherits read and write lines with
    <member><xref linkend="mthTCPSocketOption" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPSocketOptionsOfOne" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPSocketOptions" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthTCPSocketPeek" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPSocketProtocol" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPSocketRead" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPSocketReadable" xrefstyle="select:title"/></member>
@@ -915,6 +924,7 @@ methods it inherits read and write lines with
    <member><xref linkend="mthTCPSocketSay" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPSocketSecure" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPSocketSendBufferSize" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthTCPSocketShutdownInput" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPSocketShutdownOutput" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPSocketStartTLS" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPSocketStartTLSServer" xrefstyle="select:title"/></member>
@@ -2069,6 +2079,56 @@ say all~so_rcvbuf                                    -- the size of a new socket
 </section>
 
 
+<!-- peek method -->
+<section id="mthTCPSocketPeek"><title>&added53; peek</title>
+<indexterm><primary>peek method</primary>
+<secondary>of TCPSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/socket_peek.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns what <methodname>read</methodname> would return, up to
+<emphasis role="italic">max</emphasis> bytes, and leaves it where it is:
+the next read returns it again.  Like <methodname>read</methodname>, it
+waits only if nothing has arrived (at most
+<methodname>readTimeout</methodname>), and at the end of the connection it
+returns an empty string and raises <literal>NOTREADY</literal>.  Over TLS,
+it returns the bytes as they were sent, after decryption; on a socket
+accepted by a <classname>TLSServerSocket</classname>, the first
+<methodname>peek</methodname> makes the handshake, as the first read
+does.</para>
+
+<para>Bytes that <methodname>peek</methodname> has seen, and that have not
+been read, are not taken for bytes that arrived in clear before a TLS
+handshake (see <xref linkend="mthTCPSocketStartTLSServer"
+xrefstyle="select:title"/>).  So a server can serve TLS and plain text on
+one port: a TLS handshake begins with the byte <literal>"16"x</literal>,
+which no text protocol begins with.</para>
+
+<example>
+<title>One port for TLS and plain text</title>
+<programlisting>
+c = srv~accept
+if c~peek(1) == "16"x then c~startTLSServer(options)   -- a TLS client
+say c~lineIn                                           -- the first line, either way
+</programlisting>
+</example>
+
+<para><emphasis role="bold">Arguments:</emphasis></para>
+<variablelist>
+ <varlistentry><term><emphasis role="italic">max</emphasis></term>
+ <listitem><para>The largest number of bytes to return, a positive whole
+ number.  The default is 65536.</para></listitem></varlistentry>
+</variablelist>
+
+<para><emphasis role="bold">Returns:</emphasis> the bytes, which are still
+there to be read.</para>
+</section>
+
+
 <!-- protocol method -->
 <section id="mthTCPSocketProtocol"><title>&added53; protocol</title>
 <indexterm><primary>protocol method</primary>
@@ -2340,6 +2400,50 @@ before.</para>
 what is read back is the system&apos;s answer.  This is the system&apos;s
 buffer, and has nothing to do with the buffer of
 <methodname>bufferOutput</methodname>, which is the program&apos;s.</para>
+</section>
+
+
+<!-- shutdownInput method -->
+<section id="mthTCPSocketShutdownInput"><title>&added53; shutdownInput</title>
+<indexterm><primary>shutdownInput method</primary>
+<secondary>of TCPSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/socket_shutdownInput.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Ends this socket&apos;s input: from then on every read is at the end
+of the stream (it returns an empty string and raises
+<literal>NOTREADY</literal>, with the description
+<literal>NOTREADY:EOF</literal>), <methodname>chars</methodname>,
+<methodname>lines</methodname> and <methodname>available</methodname>
+return <literal>0</literal>, and what had arrived and had not been read is
+dropped.  A read that waits in another activity ends, as at the end of the
+stream.  Writing goes on as before.  TLS cannot start on the connection
+afterwards (<methodname>startTLS</methodname> and
+<methodname>startTLSServer</methodname> raise <literal>SYNTAX</literal>
+48.4).</para>
+
+<para>The peer is not told: TCP has no way to.  Its writes go on
+succeeding, and what it sends is taken in and thrown away whenever this
+socket is used (to read, to write, by <methodname>readable</methodname> or
+<xref linkend="mthNetworkSelect" xrefstyle="select:title"/>, and when it
+is closed).  A program that has shut its input down and goes on writing
+keeps the connection open in both directions; one that neither reads nor
+writes for a long time may leave a peer that sends a lot waiting until it
+does.</para>
+
+<para>The systems&apos; own <literal>shutdown</literal> of the input is not
+used, because what it does differs from system to system: Linux goes on
+delivering what arrives, FreeBSD and NetBSD drop it, Solaris drops it
+without limit, and Windows and macOS reset the connection when the peer
+goes on sending, after which neither end can write.</para>
+
+<para><emphasis role="bold">Returns:</emphasis> <literal>0</literal>, or
+<literal>1</literal> with <literal>NOTREADY</literal> on a closed
+socket.</para>
 </section>
 
 
@@ -3396,6 +3500,8 @@ The array is empty when the system decides.</para>
 <indexterm><primary>UDPSocket class</primary>
 <secondary>option method</secondary></indexterm>
 <indexterm><primary>UDPSocket class</primary>
+<secondary>peek method</secondary></indexterm>
+<indexterm><primary>UDPSocket class</primary>
 <secondary>readable method</secondary></indexterm>
 <indexterm><primary>UDPSocket class</primary>
 <secondary>receive method</secondary></indexterm>
@@ -3449,6 +3555,7 @@ sent.</para>
    <member><xref linkend="mthUDPSocketOption" xrefstyle="select:title"/></member>
    <member><xref linkend="mthUDPSocketOptions" xrefstyle="select:title"/></member>
    <member><xref linkend="mthUDPSocketOptionsClass" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthUDPSocketPeek" xrefstyle="select:title"/></member>
    <member><xref linkend="mthUDPSocketReadable" xrefstyle="select:title"/></member>
    <member><xref linkend="mthUDPSocketReceive" xrefstyle="select:title"/></member>
    <member><xref linkend="mthUDPSocketReceiveBufferSize" xrefstyle="select:title"/></member>
@@ -3789,6 +3896,33 @@ a datagram of 64 KiB).</para>
 
 <para><emphasis role="bold">Returns:</emphasis> a
 <classname>StringTable</classname>; a new one at every call.</para>
+</section>
+
+
+<!-- peek method -->
+<section id="mthUDPSocketPeek"><title>&added53; peek</title>
+<indexterm><primary>peek method</primary>
+<secondary>of UDPSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/udpSocket_peek.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>As <xref linkend="mthUDPSocketReceive" xrefstyle="select:title"/>,
+but the datagram is not taken: the next <methodname>receive</methodname>
+(or <methodname>peek</methodname>) returns it again.  It waits as
+<methodname>receive</methodname> does, at most
+<methodname>receiveTimeout</methodname>.  On a
+<classname>MulticastSocket</classname>, a datagram sent to a group it has
+not joined is not seen, as <methodname>receive</methodname> does not
+return it.</para>
+
+<para><emphasis role="bold">Returns:</emphasis> a
+<xref linkend="clsDatagram" xrefstyle="select:title"/>, or
+<literal>.nil</literal> if <methodname>receiveTimeout</methodname>
+expired.</para>
 </section>
 
 

@@ -358,6 +358,100 @@ return testResult
     gone~close
   end
 
+/* ---- peek (P6) ----------------------------------------------------------- */
+
+::method test_peek_then_receive
+  srv = .UDPSocket~new(0, "127.0.0.1")
+  c = .nil
+  do
+    c = .UDPSocket~new(0, "127.0.0.1")
+    srv~receiveTimeout = 5
+    c~send("first", "127.0.0.1", srv~localPort)
+    c~send("second", "127.0.0.1", srv~localPort)
+    d = srv~peek
+    self~assertTrue(d~isA(.Datagram))
+    self~assertSame("first", d~data)
+    self~assertSame("127.0.0.1", d~address)
+    self~assertSame(c~localPort, d~port)
+    self~assertSame("first", srv~peek~data)          -- still there
+    self~assertSame(5, srv~available)
+    self~assertSame("first", srv~receive~data)
+    self~assertSame("second", srv~peek~data)
+    self~assertSame("second", srv~receive~data)
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
+
+::method test_peek_an_empty_datagram
+  srv = .UDPSocket~new(0, "127.0.0.1")
+  c = .nil
+  do
+    c = .UDPSocket~new(0, "127.0.0.1")
+    srv~receiveTimeout = 5
+    c~send("", "127.0.0.1", srv~localPort)
+    self~assertSame("", srv~peek~data)
+    self~assertSame("", srv~receive~data)
+    srv~receiveTimeout = 0.1
+    self~assertSame(.nil, srv~receive)
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
+
+::method test_peek_timeout_returns_nil
+  s = .UDPSocket~new(0, "127.0.0.1")
+  do
+    s~receiveTimeout = 0.1
+    self~assertSame(.nil, s~peek)
+  finally
+    s~close
+  end
+
+::method test_peek_after_close
+  s = .UDPSocket~new(0, "127.0.0.1")
+  do
+    port = s~localPort
+    s~close
+    self~expectSyntax(.array~of(48.3, "the UDP socket is closed (port" port")"))
+    s~peek
+  finally
+    s~close
+  end
+
+-- On a socket without an address, IPv4 and IPv6 may come to it by two
+-- sockets underneath (NetBSD): what peek returns is what receive returns,
+-- also when something has come by the other one since.
+::method test_peek_then_receive_over_ipv4_and_ipv6
+  if \hasIpv6() then do
+    say "  (no IPv6 on this machine: test_peek_then_receive_over_ipv4_and_ipv6 checked nothing)"
+    return
+  end
+  srv = .UDPSocket~new
+  c4 = .nil; c6 = .nil
+  do
+    srv~receiveTimeout = 5
+    c4 = .UDPSocket~new(0, "127.0.0.1")
+    c6 = .UDPSocket~new(0, "::1")
+    c4~send("v4", "127.0.0.1", srv~localPort)
+    self~assertSame("v4", srv~peek~data)
+    c6~send("v6", "::1", srv~localPort)
+    call sysSleep 0.2
+    self~assertSame("v4", srv~peek~data)
+    self~assertSame("v4", srv~receive~data)
+    self~assertSame("v6", srv~receive~data)
+    c6~send("v6 again", "::1", srv~localPort)
+    self~assertSame("v6 again", srv~peek~data)
+    c4~send("v4 again", "127.0.0.1", srv~localPort)
+    call sysSleep 0.2
+    self~assertSame("v6 again", srv~receive~data)
+    self~assertSame("v4 again", srv~receive~data)
+  finally
+    if c4 \== .nil then c4~close
+    if c6 \== .nil then c6~close
+    srv~close
+  end
+
 /* ---- disconnect (P8) ---------------------------------------------------- */
 
 /* FreeBSD 14 has no disconnect (oosockets.cpp, udp_disconnect): 48.3, and

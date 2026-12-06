@@ -128,6 +128,32 @@ return testResult
     if s \== .nil then s~close
   end
 
+-- peek sees only what receive would return: a group's datagram that a
+-- member did not join is not peeked (it is dropped, as receive drops it).
+::method test_peek_only_the_groups_joined
+  g = group4()
+  a = member()
+  b = .nil; s = .nil
+  do
+    b = member(a~localPort)
+    b~joinGroup(g, lo())
+    s = sender()
+    s~send("for b", g, a~localPort)
+    self~assertSame("for b", b~peek~data)
+    self~assertSame("for b", b~receive~data)
+    a~receiveTimeout = 0.5
+    self~assertSame(.nil, a~peek)
+    a~joinGroup(g, lo())
+    s~send("for both", g, a~localPort)
+    self~assertSame("for both", a~peek~data)
+    self~assertSame("for both", a~receive~data)
+    self~assertSame("for both", b~receive~data)
+  finally
+    a~close
+    if b \== .nil then b~close
+    if s \== .nil then s~close
+  end
+
 -- Two members on one port, each of a group of its own: each gets its
 -- group's datagrams and nothing of the other's.
 ::method test_each_member_its_own_group
