@@ -3743,8 +3743,10 @@ on this system: <literal>SO_LINGER</literal> <literal>&quot;0 0&quot;</literal>,
 <classname>MulticastSocket</classname>, whose port is shared),
 <literal>SO_TYPE</literal> <literal>DGRAM</literal>, <literal>IPV6_V6ONLY</literal> <literal>0</literal> where there is
 IPv6 (the socket takes IPv4 and IPv6); for the
-other names, the system&apos;s values for a new UDP socket
-(<literal>.nil</literal> for the options of TCP).</para>
+other names, the values of a new UDP socket of ooSockets
+(<literal>.nil</literal> for the options of TCP; <literal>SO_RCVBUF</literal>
+and <literal>SO_SNDBUF</literal> as ooSockets sets them, large enough for
+a datagram of 64 KiB).</para>
 
 <para><emphasis role="bold">Returns:</emphasis> a
 <classname>StringTable</classname>; a new one at every call.</para>
@@ -4547,8 +4549,10 @@ of a new <classname>DTLSSocket</classname> made with
 <literal>0</literal>, <literal>SO_REUSEADDR</literal> and
 <literal>SO_REUSEPORT</literal> <literal>0</literal>,
 <literal>SO_TYPE</literal> <literal>DGRAM</literal>; for the other names,
-the system&apos;s values for a new UDP socket (<literal>.nil</literal> for
-the options of TCP).</para>
+the values of a new UDP socket of ooSockets (<literal>.nil</literal> for
+the options of TCP; <literal>SO_RCVBUF</literal> and
+<literal>SO_SNDBUF</literal> as ooSockets sets them, large enough for a
+datagram of 64 KiB).</para>
 
 <para><emphasis role="bold">Returns:</emphasis> a
 <classname>StringTable</classname>; a new one at every call.</para>
@@ -5119,8 +5123,10 @@ address on this system: <literal>SO_LINGER</literal> <literal>&quot;0 0&quot;</l
 <literal>SO_REUSEPORT</literal> <literal>0</literal>,
 <literal>SO_TYPE</literal> <literal>DGRAM</literal>, <literal>IPV6_V6ONLY</literal> <literal>0</literal> where there is
 IPv6 (the socket takes IPv4 and IPv6); for the
-other names, the system&apos;s values for a new UDP socket
-(<literal>.nil</literal> for the options of TCP).</para>
+other names, the values of a new UDP socket of ooSockets
+(<literal>.nil</literal> for the options of TCP; <literal>SO_RCVBUF</literal>
+and <literal>SO_SNDBUF</literal> as ooSockets sets them, large enough for
+a datagram of 64 KiB).</para>
 
 <para><emphasis role="bold">Returns:</emphasis> a
 <classname>StringTable</classname>; a new one at every call.</para>

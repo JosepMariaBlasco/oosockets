@@ -5294,6 +5294,8 @@ static int setPair(sock_t fd, const OptPair &p, int value)
 // define SO_RCVLOWAT, which it does not have, and an older Windows 10 has
 // not the keep-alive options its SDK names. The names oosockets.cls
 // answers, SO_TYPE and SO_ERROR are .nil here: oosockets.cls sets them.
+static void datagramBuffers(sock_t fd);
+
 RexxMethod2(RexxObjectPtr, socket_options, CSTRING, kind, CSTRING, first)
 {
     int type = strcmp(kind, "UDP") == 0 ? SOCK_DGRAM : SOCK_STREAM;
@@ -5301,6 +5303,13 @@ RexxMethod2(RexxObjectPtr, socket_options, CSTRING, kind, CSTRING, first)
     sock_t scratch[2];
     scratch[0] = socket(six ? AF_INET6 : AF_INET, type, 0);
     scratch[1] = socket(six ? AF_INET : AF_INET6, type, 0);
+    for (sock_t fd : scratch)
+    {
+        if (fd != BAD_SOCKET && type == SOCK_DGRAM)
+        {
+            datagramBuffers(fd);          // as every UDP socket of ours
+        }
+    }
     RexxStringTableObject all = context->NewStringTable();
     for (const OptInfo &o : optionTable)
     {
