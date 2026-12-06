@@ -6,6 +6,7 @@ on:
   workflow_dispatch:
   push:
     paths:
+      - 'scripts/oorexx-version.sh'
       - rxsock/**
       - .github/workflows/rxsock.yml
 
