@@ -21,4 +21,11 @@ cmake --build build-platform
 scripts/get-oorexxunit.sh
 # OOSOCKETS_GROUPS: only these groups (a system without OpenSSL 3: not TLS's)
 # shellcheck disable=SC2086
-scripts/test.sh "$root/build-platform" ${OOSOCKETS_GROUPS:-}
+# PROBE (openssl4-probe): each group alone, five minutes at most, TLS
+# first and DTLS last, so that one that hangs does not hide the others.
+rc=0
+for g in TLSSocket TLSServerSocket Socket ServerSocket UDPSocket MulticastSocket Select Options Halt DTLSSocket; do
+  [ -f "$root/tests/$g.testGroup" ] || continue
+  timeout 300 scripts/test.sh "$root/build-platform" $g || { echo "===== $g: exit $?"; rc=1; }
+done
+exit $rc

@@ -23,6 +23,9 @@ return testResult
 
 ::class "TLSSocket.testGroup" subclass ooTestCase public
 
+::method setUp            -- PROBE: which test hangs
+  say "  >" self~getName time("L")
+
 /* ---- connecting --------------------------------------------------------- */
 
 ::method test_echo_trusting_the_ca

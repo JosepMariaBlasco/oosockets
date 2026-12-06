@@ -16,6 +16,9 @@ return testResult
 
 ::class "DTLSSocket.testGroup" subclass ooTestCase public
 
+::method setUp            -- PROBE: which test hangs
+  say "  >" self~getName time("L")
+
 /* ---- serving ------------------------------------------------------------ */
 
 ::method test_echo

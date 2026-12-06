@@ -23,4 +23,4 @@ jobs:
           openssl version -a || true
           ls -l /usr/lib/libssl.so* /usr/lib/libcrypto.so* || true
       - run: scripts/platform-test.sh archlinux.x86_64
-        timeout-minutes: 40
+        timeout-minutes: 75
