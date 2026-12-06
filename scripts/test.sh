@@ -16,4 +16,5 @@ else
   export DYLD_LIBRARY_PATH="$build${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}"
 fi
 cd "$root/tests"
+rexx ../scripts/openssl-version.rex || true    # which OpenSSL, if any (Rony, 6/12/2026)
 rexx run.rex "${@:2}"

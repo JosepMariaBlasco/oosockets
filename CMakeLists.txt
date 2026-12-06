@@ -31,11 +31,12 @@ target_link_libraries(oosockets PRIVATE "${OOREXX_REXX_LIB}" "${OOREXX_REXXAPI_L
 # declarations of what it calls (src/ossl_decl.h, checked against OpenSSL's
 # headers by scripts/check-ossl-decl.sh), and loads OpenSSL the first time
 # it is needed (src/ossl.h), from OOSOCKETS_OPENSSL's directory if it is
-# set, else the system's (Linux), the OpenSSL 3 of Homebrew or MacPorts
+# set, else the system's (Linux), the OpenSSL of Homebrew or MacPorts
 # (macOS: the package manager keeps it current; Rony, 29/10/2026: ooSockets
 # ships none), or the DLLs next to oosockets.dll (Windows, where only DTLS
 # and OOSOCKETS_TLS=openssl use it: the rest is Schannel's). Without it the
-# plain sockets work and TLS says what to do.
+# plain sockets work and TLS says what to do. Any OpenSSL from 3.0 on is
+# taken, the newest found (Rony, 6/12/2026).
 target_link_libraries(oosockets PRIVATE ${CMAKE_DL_LIBS})
 
 # No rpath to the build machine's ooRexx (CMake's default build rpath; on

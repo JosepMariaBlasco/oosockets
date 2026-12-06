@@ -19,6 +19,6 @@ rm -rf build-platform
 cmake -S . -B build-platform -DCMAKE_BUILD_TYPE=Release -DOOREXX_HOME="$home" "$@"
 cmake --build build-platform
 scripts/get-oorexxunit.sh
-# OOSOCKETS_GROUPS: only these groups (a system without OpenSSL 3: not TLS's)
+# OOSOCKETS_GROUPS: only these groups (a system without OpenSSL: not TLS's)
 # shellcheck disable=SC2086
 scripts/test.sh "$root/build-platform" ${OOSOCKETS_GROUPS:-}

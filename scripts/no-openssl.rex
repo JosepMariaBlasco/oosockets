@@ -1,11 +1,11 @@
 #!/usr/bin/env rexx
-/* With no OpenSSL 3 to be found (the CI hides Homebrew's on macOS, or
+/* With no OpenSSL 3 or later to be found (the CI hides Homebrew's on macOS, or
    points OOSOCKETS_OPENSSL at a directory without one): every way into
    OpenSSL's TLS and DTLS must raise SYNTAX 48.4 saying what to do, and
    nothing else may break (the plain sockets' tests run after this). Needs
    oosockets.cls and its library on REXX_PATH and the library path.
      rexx no-openssl.rex <tests/certs> [windows]
-   The text expected: with OOSOCKETS_OPENSSL set, that OpenSSL 3 is not
+   The text expected: with OOSOCKETS_OPENSSL set, that OpenSSL 3 or later is not
    in its directory; else what each system says when it finds none by
    itself. windows: Windows, where Schannel does TLS without OpenSSL, and
    reads the certificate files: only the DTLS server, and everything with
@@ -19,18 +19,23 @@
   dir = value("OOSOCKETS_OPENSSL", , "ENVIRONMENT")
   parse source os .
   if dir \== "" then
-    want = "OpenSSL 3 not found in" dir "(OOSOCKETS_OPENSSL)"
+    want = "OpenSSL 3 or later not found in" dir "(OOSOCKETS_OPENSSL)"
   else if os~upper~pos("DARWIN") > 0 | os~upper~pos("MAC") > 0 then
-    want = "OpenSSL 3 not found; install it with ""brew install openssl@3"" or ""sudo port install openssl3"""
+    want = "OpenSSL 3 or later not found; install it with ""brew install openssl"" or ""sudo port install openssl"""
   else if os~upper~pos("WINDOWS") > 0 then do
     arch = "-x64"                       -- OpenSSL's own names; 32 bit has none
     if .RexxInfo~architecture == 32 then arch = ""
-    want = "OpenSSL 3 not found; put libssl-3"arch".dll and libcrypto-3"arch".dll next to oosockets.dll"
+    want = "OpenSSL 3 or later not found; put libssl-3"arch".dll and libcrypto-3"arch".dll (or those of a later OpenSSL) next to oosockets.dll"
   end
   else
-    want = "OpenSSL 3 not found; install it with the system's package manager"
+    want = "OpenSSL 3 or later not found; install it with the system's package manager"
   say "expected:" want
   failures = 0
+  v = .TLSOptions~openSSLVersion                -- no OpenSSL: .nil
+  if v == .nil then say "ok: TLSOptions~openSSLVersion is .nil"
+  else do
+    say "FAILED: TLSOptions~openSSLVersion is" v; failures += 1
+  end
   srv = .TCPServerSocket~new(0, "127.0.0.1")
   port = srv~localPort
   do

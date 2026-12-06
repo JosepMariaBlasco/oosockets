@@ -65,14 +65,15 @@ A program uses it with the directive</para>
 ::requires "oosockets.cls"
 </programlisting>
 
-<para>TLS and DTLS are provided by the system&apos;s own TLS or by OpenSSL 3,
-kept up to date by the system.  On Windows, TLS uses Schannel, Windows&apos;
+<para>TLS and DTLS are provided by the system&apos;s own TLS or by OpenSSL,
+version 3 or later, kept up to date by the system.  On Windows, TLS uses Schannel, Windows&apos;
 own TLS, and DTLS uses OpenSSL (Schannel&apos;s DTLS server cannot be made
 to work, and its DTLS client cannot send DTLS&apos;s closing message).
 ooRexx does not include OpenSSL: to use DTLS on Windows, put the DLLs of
-OpenSSL 3 (<filename>libssl-3-x64.dll</filename> and
+OpenSSL 3 or later (for OpenSSL 3, <filename>libssl-3-x64.dll</filename> and
 <filename>libcrypto-3-x64.dll</filename>; on 32-bit Windows,
-<filename>libssl-3.dll</filename> and <filename>libcrypto-3.dll</filename>)
+<filename>libssl-3.dll</filename> and <filename>libcrypto-3.dll</filename>;
+for a later version its number in place of the 3)
 next to <filename>oosockets.dll</filename>, or name their directory in the
 environment variable <envar>OOSOCKETS_OPENSSL</envar>; they are loaded only
 when OpenSSL is needed.  Without them everything else works,
@@ -92,14 +93,20 @@ there under the name
 <literal>oosockets-</literal><replaceable>processid</replaceable><literal>-</literal><replaceable>random</replaceable>
 and deleted right after; one left by a process killed in between is deleted
 by the next ooSockets server.  On Linux and the other Unix-like systems the
-library uses the system&apos;s OpenSSL 3.  On macOS,
-which has none that fits, it uses the OpenSSL 3 of Homebrew
-(<command>brew install openssl@3</command>) or MacPorts
-(<command>sudo port install openssl3</command>).  On a system without
-OpenSSL 3 the plain
+library uses the system&apos;s OpenSSL (<filename>libssl.so.</filename><replaceable>N</replaceable>,
+and the names FreeBSD and NetBSD give OpenSSL 3).  On macOS,
+which has none that fits, it uses the OpenSSL of Homebrew
+(<command>brew install openssl</command>, or
+<command>openssl@</command><replaceable>N</replaceable>) or MacPorts
+(<command>sudo port install openssl</command>).  Any OpenSSL from 3.0 on is
+taken if it has every function ooSockets calls, so that a later version
+works without a new ooSockets; where several are installed, the newest.
+<xref linkend="mthTLSOptionsOpenSSLVersion" xrefstyle="select:title"/>
+tells which one was taken.  On a system without
+OpenSSL 3 or later the plain
 sockets work, and the TLS and DTLS classes raise a
 <literal>SYNTAX</literal> condition saying what to install.  OpenSSL is
-loaded the first time it is needed; to use another OpenSSL 3, set the
+loaded the first time it is needed; to use another OpenSSL, set the
 environment variable <envar>OOSOCKETS_OPENSSL</envar> to its directory (the
 one with <filename>libssl</filename>), and the library uses that one and
 no other.  On every
@@ -3155,6 +3162,8 @@ port 9999</literal>.</para>
 <indexterm><primary>TLSOptions class</primary>
 <secondary>new method</secondary></indexterm>
 <indexterm><primary>TLSOptions class</primary>
+<secondary>openSSLVersion method</secondary></indexterm>
+<indexterm><primary>TLSOptions class</primary>
 <secondary>trust method</secondary></indexterm>
 <indexterm><primary>TLSOptions class</primary>
 <secondary>trusted method</secondary></indexterm>
@@ -3191,6 +3200,7 @@ verification of certificates off.</para>
    <member><xref linkend="mthTLSOptionsCertificate" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTLSOptionsMinVersion" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTLSOptionsNew" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthTLSOptionsOpenSSLVersion" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTLSOptionsTrust" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTLSOptionsTrusted" xrefstyle="select:title"/></member>
   </simplelist>
@@ -3282,6 +3292,33 @@ server.p12: ...</literal>).</para>
 certificates trusted explicitly (the system decides), no certificate of
 its own, and <methodname>minVersion</methodname>
 <literal>"1.2"</literal>.</para>
+</section>
+
+
+<!-- openSSLVersion method -->
+<section id="mthTLSOptionsOpenSSLVersion"><title>&added53; openSSLVersion (Class Method)</title>
+<indexterm><primary>openSSLVersion method</primary>
+<secondary>of TLSOptions class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/tlsOptions_openSSLVersion.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns the version of the OpenSSL that ooSockets uses, as OpenSSL
+writes it, and loads OpenSSL if it has not been loaded yet; returns
+<literal>.nil</literal> if there is none (see the beginning of this
+chapter for where ooSockets looks: any OpenSSL from 3.0 on is taken, the
+newest found).  On Windows, TLS is Schannel&apos;s whatever this method
+returns, unless <envar>OOSOCKETS_TLS</envar> is
+<literal>openssl</literal>: OpenSSL is used for DTLS.</para>
+
+<programlisting language="rexx">
+say .TLSOptions~openSSLVersion     -- e.g. OpenSSL 3.5.1 1 Jul 2025
+
+::requires "oosockets.cls"
+</programlisting>
 </section>
 
 

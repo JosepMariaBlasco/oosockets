@@ -12,7 +12,7 @@
 
   parse source . . fileSpec
   group = .TestGroup~new(fileSpec)
-  if tlsAvailable() then group~add(.TLSSocket.testGroup)     -- needs OpenSSL 3 (peer.cls)
+  if tlsAvailable() then group~add(.TLSSocket.testGroup)     -- needs OpenSSL 3 or later (peer.cls)
   if group~isAutomatedTest then return group
   testResult = group~suite~execute~~print
 return testResult
@@ -24,6 +24,23 @@ return testResult
 ::class "TLSSocket.testGroup" subclass ooTestCase public
 
 /* ---- connecting --------------------------------------------------------- */
+
+-- Which OpenSSL ooSockets took (Rony, 6/12/2026): any from 3.0 on, the
+-- newest found; its version string. .nil only where there is none, which
+-- this group allows only on Windows (TLS is Schannel's there).
+::method test_the_openssl_version
+  v = oo:TLSOptions~openSSLVersion
+  parse source os .
+  if v == .nil then do
+    self~assertTrue(os~upper~pos("WINDOWS") > 0, "no OpenSSL, and TLS runs")
+    return
+  end
+  self~assertTrue(v~startsWith("OpenSSL "), v)
+  parse var v . major "." .
+  self~assertTrue(major~dataType("W"), v)
+  self~assertTrue(major >= 3, v)
+  self~assertSame(v, oo:TLSOptions~openSSLVersion)     -- loaded once
+  say "  ("v")"
 
 ::method test_echo_trusting_the_ca
   peer = .Peer~new

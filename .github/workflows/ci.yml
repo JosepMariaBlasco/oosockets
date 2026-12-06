@@ -180,7 +180,7 @@ jobs:
           (cd tests && OOSOCKETS_OPENSSL="$dir" rexx run.rex TLSSocket DTLSSocket) || rc=1
           exit $rc
 
-      # macOS without OpenSSL 3 (Homebrew's hidden): the library still loads,
+      # macOS without OpenSSL (Homebrew's hidden): the library still loads,
       # the plain sockets work, and TLS says what to install; and
       # OOSOCKETS_OPENSSL, naming a copy of Homebrew's somewhere else, finds it.
       - name: Without OpenSSL (macOS)
@@ -190,11 +190,18 @@ jobs:
           o="$(brew --prefix)/opt/openssl@3"
           mkdir -p "$RUNNER_TEMP/ossl"
           cp "$o/lib/libssl.3.dylib" "$o/lib/libcrypto.3.dylib" "$RUNNER_TEMP/ossl/"
-          sudo mv "$o" "$o.hidden"
+          # every OpenSSL of Homebrew's out of sight (openssl@3, openssl@4,
+          # openssl): ooSockets takes any from 3 on
+          hidden=""
+          for d in "$(brew --prefix)"/opt/openssl*; do
+            [ -e "$d" ] || continue
+            sudo mv "$d" "$d.hidden"; hidden="$hidden $d"
+          done
+          echo "hidden:$hidden"
           export REXX_PATH="$PWD/build:$PWD/tests:$PWD/tests/framework" DYLD_LIBRARY_PATH="$PWD/build"
           rc=0
           rexx scripts/no-openssl.rex "$PWD/tests/certs/" || rc=1
           (cd tests && rexx run.rex TCPSocket TCPServerSocket UDPSocket MulticastSocket) || rc=1   # Halt has TLS tests
           (cd tests && OOSOCKETS_OPENSSL="$RUNNER_TEMP/ossl" rexx run.rex TLSSocket) || rc=1
-          sudo mv "$o.hidden" "$o"
+          for d in $hidden; do sudo mv "$d.hidden" "$d"; done
           exit $rc

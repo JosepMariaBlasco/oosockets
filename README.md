@@ -240,26 +240,30 @@ s~close
   checks it on its own, as best it can, and may refuse a revoked
   certificate; Linux and Windows do not.
 - Underneath, OpenSSL does the TLS, kept up to date by the system: on
-  Linux, the system's; on macOS, the OpenSSL 3 of **Homebrew** (`brew
-  install openssl@3`) or **MacPorts** (`sudo port install openssl3`),
-  since macOS has none that fits and ooSockets ships none. The library
-  loads OpenSSL the first time TLS is used: without it the plain sockets
-  work, and TLS raises `TLS error: OpenSSL 3 not found; install it with
-  ...`. To use another OpenSSL 3, name its directory (the one with
-  `libssl`) in the environment variable **`OOSOCKETS_OPENSSL`**; ooSockets
-  then uses that one and no other.
+  Linux, the system's; on macOS, the OpenSSL of **Homebrew** (`brew
+  install openssl`, or `openssl@3`) or **MacPorts** (`sudo port install
+  openssl`), since macOS has none that fits and ooSockets ships none. Any
+  OpenSSL from 3.0 on is taken if it has every function ooSockets calls
+  (OpenSSL 4 too, and a later one without a new ooSockets); with several,
+  the newest. `.TLSOptions~openSSLVersion` says which one it took. The
+  library loads OpenSSL the first time TLS is used: without it the plain
+  sockets work, and TLS raises `TLS error: OpenSSL 3 or later not found;
+  install it with ...`. To use another OpenSSL, name its directory (the
+  one with `libssl`) in the environment variable **`OOSOCKETS_OPENSSL`**;
+  ooSockets then uses that one and no other.
 - **On Windows**, TLS is Windows' own, **Schannel**, kept up to date by
   Windows Update: `TLSSocket`, `TLSServerSocket`, `startTLS` and
   `startTLSServer`. DTLS is OpenSSL's: the server (`DTLSServerSocket`),
   since Schannel's cannot be made to work, and the client (`DTLSSocket`),
   since Schannel's cannot send DTLS's closing message (`close_notify`)
   (`probes/schannel/`). The Windows zip has OpenSSL 3's DLLs
-  (`libssl-3-x64.dll`, `libcrypto-3-x64.dll`), loaded only when DTLS (or
+  (`libssl-3-x64.dll`, `libcrypto-3-x64.dll`; a later OpenSSL's, with its
+  number, are taken too), loaded only when DTLS (or
   `OOSOCKETS_TLS`, below) needs them: keep them next to `oosockets.dll`.
   Without them everything else works, certificate files included (Windows
-  reads them itself), the DTLS server raises `TLS error: OpenSSL 3 not
-  found; ...`, and the DTLS client is Schannel's: it works, but a server is
-  not told when it closes. `OOSOCKETS_OPENSSL` names another OpenSSL 3's
+  reads them itself), the DTLS server raises `TLS error: OpenSSL 3 or
+  later not found; ...`, and the DTLS client is Schannel's: it works, but a server is
+  not told when it closes. `OOSOCKETS_OPENSSL` names another OpenSSL's
   directory, as elsewhere (a newer one, say, with a fix not yet in the
   zip). The environment variable **`OOSOCKETS_TLS`** set to `openssl`
   makes Windows use OpenSSL for everything, and set to `schannel`, Schannel
