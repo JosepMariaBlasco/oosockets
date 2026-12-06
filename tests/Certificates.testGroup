@@ -94,8 +94,8 @@ return testResult
 -- Certificates made here, byte by byte (nothing checks their signature):
 -- how names, times and alternative names are read.
 ::method test_names_as_rfc_4514_writes_them
-  -- the first of the name comes last; a set of two; the characters that
-  -- are escaped
+  -- C, O, a set of two (OU and CN), CN: the first of the name comes last;
+  -- the characters that are escaped
   subject = name(set(pair("550406"x, printable("AT"))), -
                  set(pair("55040A"x, utf8("Acme, Inc."))), -
                  set(pair("55040B"x, utf8("a+b")) -
@@ -105,19 +105,22 @@ return testResult
   self~assertSame('CN=\#\"\<\;\>\\,OU=a\+b+CN=\ x\ ,O=Acme\, Inc.,C=AT', c~subject)
 
 ::method test_the_kinds_of_strings
-  -- BMPString (two bytes a character), UniversalString (four), Teletex
-  -- (taken as Latin-1): all as UTF-8
+  -- BMPString (two bytes a character: G, u with a diaeresis, t),
+  -- UniversalString (four: A, the euro sign), Teletex (taken as Latin-1:
+  -- e with an acute accent): all as UTF-8
   subject = name(set(pair("550403"x, tlv("1E"x, "004700FC0074"x))), -
                  set(pair("55040A"x, tlv("1C"x, "00000041000020AC"x))), -
-                 set(pair("55040B"x, tlv("14"x, "E9"x))))                    -- "é"
+                 set(pair("55040B"x, tlv("14"x, "E9"x))))
   c = .Certificate~new(certificate(subject))
   self~assertSame("OU=" || "C3A9"x || ",O=A" || "E282AC"x || ",CN=G" || "C3BC"x || "t", c~subject)
 
 ::method test_attributes_without_a_short_name
+  -- DC, emailAddress, 1.3.6.1.4.1.311.20.2, and a serialNumber that is not a
+  -- string (an INTEGER): "#" and its bytes
   subject = name(set(pair("0992268993F22C640119"x, tlv("16"x, "example"))), -
                  set(pair("2A864886F70D010901"x, tlv("16"x, "a@b.example"))), -
                  set(pair("2B0601040182371402"x, utf8("x"))), -
-                 set(pair("550405"x, tlv("02"x, "07"x))))                     -- serialNumber, not a string
+                 set(pair("550405"x, tlv("02"x, "07"x))))
   c = .Certificate~new(certificate(subject))
   self~assertSame("serialNumber=#020107,1.3.6.1.4.1.311.20.2=x,emailAddress=a@b.example,DC=example", c~subject)
 
@@ -138,6 +141,9 @@ return testResult
   self~notOne(certificate(name(), tlv("17"x, "2602010000Z"), tlv("17"x, "500101000000Z"), "01"x))
 
 ::method test_alternative_names
+  -- a DNS name; 192.0.2.1; IPv6 as RFC 5952 writes it (2001:db8::1, ::,
+  -- zeros at the end, the first of two runs, one zero not shortened); four
+  -- bytes too few (left out); a mail address, a URI; an otherName (left out)
   alt = tlv("82"x, "www.example.org") || tlv("87"x, "C0000201"x) || -
         tlv("87"x, "20010DB8000000000000000000000001"x) || -
         tlv("87"x, "00000000000000000000000000000000"x) || -
@@ -146,7 +152,7 @@ return testResult
         tlv("87"x, "20010DB8000000010002000300040005"x) || -
         tlv("87"x, "0102"x) || -
         tlv("81"x, "me@example.org") || tlv("86"x, "https://example.org/") || -
-        tlv("A0"x, tlv("06"x, "2A03"x))                                      -- otherName: left out
+        tlv("A0"x, tlv("06"x, "2A03"x))
   c = .Certificate~new(certificate(name(), , , , alt))
   expected = "www.example.org 192.0.2.1 2001:db8::1 :: 2001:db8:0:1:: 2001::1:0:0:1:2 2001:db8:0:1:2:3:4:5 me@example.org https://example.org/"
   self~assertSame(expected, c~names~makeString("L", " "))
