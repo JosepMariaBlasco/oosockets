@@ -214,6 +214,40 @@ jobs:
           (cd tests && OOSOCKETS_OPENSSL="$dir" rexx run.rex TLSSocket DTLSSocket) || rc=1
           exit $rc
 
+      # OOSOCKETS_OPENSSL naming an OpenSSL outside the system's directories
+      # (Rony's F12, 6/12/2026): its libssl must get the libcrypto beside it,
+      # not the system's (OpenSSL's build sets no RUNPATH). An OpenSSL 3.5,
+      # built here once and cached; the system's is 3.0.
+      - name: OpenSSL 3.5 of its own (Linux)
+        if: runner.os == 'Linux'
+        id: own-openssl
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/openssl-3.5
+          key: openssl-3.5.4-ubuntu-24.04-v1
+      - name: Build OpenSSL 3.5 (Linux)
+        if: runner.os == 'Linux' && steps.own-openssl.outputs.cache-hit != 'true'
+        timeout-minutes: 20
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL -o o.tar.gz https://github.com/openssl/openssl/releases/download/openssl-3.5.4/openssl-3.5.4.tar.gz
+          tar xzf o.tar.gz
+          cd openssl-3.5.4
+          ./Configure --prefix="$RUNNER_TEMP/openssl-3.5" --libdir=lib no-tests no-docs > /dev/null
+          make -j4 > /dev/null
+          make install_sw > /dev/null
+      - name: OOSOCKETS_OPENSSL with an OpenSSL of its own (Linux)
+        if: runner.os == 'Linux'
+        timeout-minutes: 10
+        run: |
+          export REXX_PATH="$PWD/build:$PWD/tests:$PWD/tests/framework" LD_LIBRARY_PATH="$PWD/build"
+          dir="$RUNNER_TEMP/openssl-3.5/lib"
+          ls "$dir"
+          v=$(OOSOCKETS_OPENSSL="$dir" rexx -e 'say .TLSOptions~openSSLVersion; ::requires "oosockets.cls"')
+          echo "taken: $v"
+          case "$v" in "OpenSSL 3.5.4 "*) ;; *) echo "expected OpenSSL 3.5.4"; exit 1;; esac
+          cd tests && OOSOCKETS_OPENSSL="$dir" rexx run.rex TLSSocket TLSServerSocket DTLSSocket
+
       # macOS without OpenSSL (Homebrew's hidden): the library still loads,
       # the plain sockets work, and TLS says what to install; and
       # OOSOCKETS_OPENSSL, naming a copy of Homebrew's somewhere else, finds it.

@@ -112,7 +112,9 @@ sockets work, and the TLS and DTLS classes raise a
 loaded the first time it is needed; to use another OpenSSL, set the
 environment variable <envar>OOSOCKETS_OPENSSL</envar> to its directory (the
 one with <filename>libssl</filename>), and the library uses that one and
-no other.  On every
+no other, with the <filename>libcrypto</filename> of the same directory
+(where a <filename>libssl</filename> there does not load, the condition
+says why).  On every
 system, the operating system decides which certificates are trusted (see
 <xref linkend="socketsTrust" xrefstyle="select:title"/>).</para>
 
@@ -3651,12 +3653,19 @@ server.p12: ...</literal>).</para>
   <literal>"1.3"</literal>.</para></listitem></varlistentry>
   <varlistentry><term><emphasis role="bold">minVersion set:</emphasis></term>
   <listitem><para>Sets it to <literal>"1.2"</literal> or
-  <literal>"1.3"</literal>.  DTLS has no version 1.3: a
-  <classname>DTLSSocket</classname> or a
-  <classname>DTLSServerSocket</classname> made with
-  <literal>"1.3"</literal> raises a <literal>SYNTAX</literal> condition
-  (<literal>48.4</literal>, <literal>DTLS 1.3 is not
-  supported</literal>).</para></listitem></varlistentry>
+  <literal>"1.3"</literal>.  For DTLS, version 1.3 needs an OpenSSL that
+  has it (OpenSSL 4 has, OpenSSL 3 has not; see
+  <xref linkend="mthTLSOptionsOpenSSLVersion" xrefstyle="select:title"/>):
+  a <classname>DTLSSocket</classname> made with <literal>"1.3"</literal>
+  where the OpenSSL taken has no DTLS 1.3 raises a
+  <literal>SYNTAX</literal> condition (<literal>48.4</literal>,
+  <literal>TLS error: DTLS 1.3 is not supported (OpenSSL 3.0.13) (localhost,
+  port 4433).</literal>; on Windows without OpenSSL, <literal>(Schannel)</literal>).
+  A <classname>DTLSServerSocket</classname> cannot take DTLS 1.3 yet,
+  whatever the OpenSSL: made with <literal>"1.3"</literal>, it raises
+  <literal>48.4</literal>, <literal>TLS error: DTLS 1.3 is not supported by
+  DTLSServerSocket yet (port 4433).</literal>, and it agrees on DTLS 1.2
+  with every client.</para></listitem></varlistentry>
 </variablelist>
 </section>
 
@@ -5198,6 +5207,7 @@ s~close
    <member><xref linkend="mthDTLSSocketOption" xrefstyle="select:title"/></member>
    <member><xref linkend="mthDTLSSocketOptions" xrefstyle="select:title"/></member>
    <member><xref linkend="mthDTLSSocketOptionsClass" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthDTLSSocketPeek" xrefstyle="select:title"/></member>
    <member><xref linkend="mthDTLSSocketPeerCertificate" xrefstyle="select:title"/></member>
    <member><xref linkend="mthDTLSSocketPeerCertificates" xrefstyle="select:title"/></member>
    <member><xref linkend="mthDTLSSocketProtocol" xrefstyle="select:title"/></member>
@@ -5426,6 +5436,38 @@ datagram of 64 KiB).</para>
 </section>
 
 
+<!-- peek method -->
+<section id="mthDTLSSocketPeek"><title>&added53; peek</title>
+<indexterm><primary>peek method</primary>
+<secondary>of DTLSSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/dtlsSocket_peek.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>As <xref linkend="mthDTLSSocketReceive" xrefstyle="select:title"/>,
+but the datagram is not taken: the next <methodname>receive</methodname>
+(or <methodname>peek</methodname>) returns it again.  It waits as
+<methodname>receive</methodname> does, at most
+<methodname>receiveTimeout</methodname>, and
+<methodname>readable</methodname> sees the datagram as waiting.  On a
+socket a <classname>DTLSServerSocket</classname> accepted, the first
+<methodname>peek</methodname> ends the handshake, as the first
+<methodname>receive</methodname> does, and a failed handshake raises the
+same <literal>SYNTAX</literal> condition.  Once the peer has closed the
+connection, <methodname>peek</methodname> raises what
+<methodname>receive</methodname> raises, and so does the next
+<methodname>receive</methodname>.</para>
+
+<para><emphasis role="bold">Returns:</emphasis> a
+<xref linkend="clsDatagram" xrefstyle="select:title"/>, or
+<literal>.nil</literal> if <methodname>receiveTimeout</methodname>
+expired.</para>
+</section>
+
+
 <!-- peerCertificate method -->
 <section id="mthDTLSSocketPeerCertificate"><title>&added53; peerCertificate</title>
 <indexterm><primary>peerCertificate method</primary>
@@ -5483,7 +5525,9 @@ handshake as <methodname>peerCertificate</methodname>.</para>
 </imageobject>
 </mediaobject>
 
-<para>Returns the protocol in use, <literal>DTLSv1.2</literal>.</para>
+<para>Returns the protocol in use, <literal>DTLSv1.2</literal> or
+<literal>DTLSv1.3</literal> (a client with an OpenSSL that has DTLS 1.3,
+talking to a server that has it too).</para>
 </section>
 
 

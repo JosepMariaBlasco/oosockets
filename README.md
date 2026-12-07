@@ -560,7 +560,11 @@ s~close
   handshake failed: tlsv1 alert unknown ca (127.0.0.1, port 50123)`), and
   the server goes on. The server answers handshakes while something waits
   on it: `accept`, or a `receive` or `send` on one of its clients.
-- `protocol` (`DTLSv1.2`), `cipher`; DTLS 1.2 (OpenSSL has no DTLS 1.3 yet).
+- `peek`, as `receive`, but the datagram stays for the next `receive`.
+- `protocol` (`DTLSv1.2`, or `DTLSv1.3` with an OpenSSL that has it,
+  OpenSSL 4), `cipher`. `minVersion "1.3"` on a client where the OpenSSL
+  taken has no DTLS 1.3 is 48.4 (`DTLS 1.3 is not supported (OpenSSL
+  3.0.13)`); a `DTLSServerSocket` does DTLS 1.2 only, for now.
 - Every error is a SYNTAX condition, 48.4: `TLS error: certificate has
   expired (localhost, port 4433)`; once the peer has closed, `receive`
   raises `TLS error: the peer closed the connection (localhost, port

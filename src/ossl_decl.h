@@ -211,8 +211,9 @@ int i2d_X509(const X509 *a, unsigned char **out);
 #define TLS1_2_VERSION                               0x303
 #define TLS1_3_VERSION                               0x304
 #define DTLS1_2_VERSION                              0xfefd
-// DTLS1_3_VERSION: not defined. No OpenSSL 3.0 has DTLS 1.3; the library
-// says so (minVersion "1.3" of a DTLS class).
+#define DTLS1_3_VERSION                              0xfefc
+// (OpenSSL 4 has DTLS 1.3, 3.x not: OpenSSL is asked at run time, see
+// dtls13Here in oosockets.cpp.)
 
 #define EVP_MAX_MD_SIZE                              64
 #define PKCS12_R_MAC_VERIFY_FAILURE                  113

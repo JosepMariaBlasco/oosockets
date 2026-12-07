@@ -451,6 +451,9 @@ dtlsSocket_peerCertificates
 dtlsSocket_protocol
          ::= 'protocol'
 
+dtlsSocket_peek
+         ::= 'peek'
+
 dtlsSocket_readable
          ::= 'readable' ( '(' timeout ')' )?
 

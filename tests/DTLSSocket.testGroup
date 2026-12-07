@@ -408,12 +408,148 @@ return testResult
   self~assertSame("unknown host (no-such-host.invalid, port 4433)", c~additional[1])
   self~assertSame("SOCKET", c~additional[5])
 
+-- DTLS 1.3 where the OpenSSL taken has it (OpenSSL 4), decided at run time;
+-- else 48.4, naming the OpenSSL (Rony, 6/12/2026). With it, the client tries
+-- to connect: to a port where nobody answers, it fails otherwise.
 ::method test_dtls_1_3
   opts = trustCA()
   opts~minVersion = "1.3"
   c = connectFails("127.0.0.1", 9, opts, 1)
-  -- OpenSSL 3 has no DTLS 1.3 yet
-  self~assertTrue(c~additional[1]~startsWith("DTLS 1.3 is not supported"), c~additional[1])
+  self~assertSame(48.4, c~code)
+  text = c~additional[1]
+  if schannel() then do
+    self~assertSame("DTLS 1.3 is not supported (Schannel) (127.0.0.1, port 9)", text)
+    return
+  end
+  parse value .TLSOptions~openSSLVersion with name version .
+  if text~startsWith("DTLS 1.3 is not supported") then
+    self~assertSame("DTLS 1.3 is not supported (" || name version") (127.0.0.1, port 9)", text)
+  else
+    self~assertTrue(version~left(1) >= 4, "OpenSSL" version "has DTLS 1.3?" text)
+
+-- A DTLSServerSocket cannot do DTLS 1.3 yet (DTLSv1_listen cannot: OpenSSL
+-- 4's manual); a DTLS 1.3 server is P24, after ooRexx 5.3.0.
+::method test_a_dtls_1_3_server
+  opts = serverOptions("server.pem")
+  opts~minVersion = "1.3"
+  self~expectSyntax(.array~of(48.4, "DTLS 1.3 is not supported by DTLSServerSocket yet (127.0.0.1, port 0)"))
+  .DTLSServerSocket~new(0, opts, "127.0.0.1")
+
+/* ---- peek (P6, Rony's 4.3 of 6/12/2026) --------------------------------- */
+
+-- peek returns the next datagram and leaves it: a second peek and the
+-- receive after it return the same one; readable sees it waiting.
+::method test_peek
+  srv = newServer()
+  s = .nil
+  do
+    msg = .Server~new~start("echoAll", srv)
+    s = .DTLSSocket~new("localhost", srv~localPort, trustCA(), 10)
+    s~receiveTimeout = 10
+    s~send("one")
+    d1 = s~peek
+    self~assertTrue(d1~isA(.Datagram))
+    self~assertSame("ONE", d1~data)
+    self~assertTrue(s~readable(0))
+    d2 = s~peek
+    self~assertSame("ONE", d2~data)
+    d3 = s~receive
+    self~assertSame("ONE", d3~data)
+    self~assertSame(d1~address, d3~address)
+    self~assertSame(d1~port, d3~port)
+    self~assertSame(srv~localPort, d3~port)
+    self~assertFalse(s~readable(0))
+    s~send("bye")
+    self~assertSame("BYE", s~receive~data)
+    self~assertSame(2, msg~result)
+  finally
+    if s \== .nil then s~close
+    srv~close
+  end
+
+::method test_peek_timeout
+  srv = newServer()
+  s = .nil
+  do
+    msg = .Server~new~start("acceptAndWait", srv)
+    s = .DTLSSocket~new("localhost", srv~localPort, trustCA(), 10)
+    s~receiveTimeout = 0.3
+    self~assertSame(.nil, s~peek)
+    s~send("done")
+    self~assertSame("done", msg~result)
+  finally
+    if s \== .nil then s~close
+    srv~close
+  end
+
+-- On a client a DTLSServerSocket accepted, the first peek makes the
+-- handshake, as the first receive does.
+::method test_peek_makes_the_handshake
+  srv = newServer()
+  c = .nil
+  do
+    msg = .Client~new~start("echoOnce", srv~localPort, "Hello")
+    c = srv~accept
+    c~receiveTimeout = 10
+    d = c~peek                                 -- the handshake ends here
+    self~assertSame("DTLSv1.2", c~protocol)
+    self~assertSame("Hello", d~data)
+    d = c~receive
+    self~assertSame("Hello", d~data)
+    c~send(d~data~upper)
+    self~assertSame("HELLO DTLSv1.2", msg~result)
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
+
+-- ... and a handshake that fails is 48.4 there.
+::method test_peek_and_a_failing_handshake
+  srv = newServer()
+  c = .nil
+  do
+    bad = .Client~new~start("connectOnly", srv~localPort, .nil)  -- the system's trust: not the test CA
+    c = srv~accept
+    c~receiveTimeout = 10
+    co = .nil
+    do
+      c~peek
+    catch co = syntax
+    end
+    if co == .nil then self~fail("peek should have failed")
+    self~assertSame(48.4, co~code)
+    self~assertTrue(co~additional[1]~startsWith("handshake failed: "), co~additional[1])
+    self~assertTrue(bad~result~startsWith("48.4 certificate "), bad~result)
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
+
+-- Once the peer has closed, peek raises what receive raises, and the next
+-- receive raises it too.
+::method test_peek_after_the_peer_closed
+  srv = newServer()
+  s = .nil
+  do
+    msg = .Server~new~start("acceptAndClose", srv)
+    s = .DTLSSocket~new("localhost", srv~localPort, trustCA(), 10)
+    s~receiveTimeout = 10
+    self~assertSame("closed", msg~result)
+    expected = "the peer closed the connection (localhost, port" srv~localPort")"
+    do what over "peek", "peek", "receive"
+      co = .nil
+      do
+        s~sendWith(what, .array~new)          -- not send: a DTLSSocket has its own
+      catch co = syntax
+      end
+      if co == .nil then self~fail(what "should have failed")
+      self~assertSame(48.4, co~code)
+      self~assertSame(expected, co~additional[1])
+    end
+  finally
+    if s \== .nil then s~close
+    srv~close
+  end
 
 /* ---- options (Rony's R10) ------------------------------------------------- */
 
@@ -928,7 +1064,18 @@ return testResult
   srv~acceptTimeout = seconds
   do
     c = srv~accept
-    if c \== .nil then c~close
+    if c \== .nil then do
+      -- the server's side of the handshake ends on its first receive: wait
+      -- there until the client gives up (its alert raises SYNTAX here), so
+      -- that the server's port is still open while the client checks the
+      -- certificate (closing at once raced the client: "connection refused")
+      c~receiveTimeout = seconds
+      do
+        c~receive
+      catch syntax
+      end
+      c~close
+    end
   catch syntax
   finally
     srv~close
