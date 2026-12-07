@@ -49,13 +49,13 @@ socket_options
          ::= 'options'
 
 socket_resolve
-         ::= 'resolve(' host ')'
+         ::= 'resolve(' host ( ',' timeout )? ')'
 
 socket_hostName
-         ::= 'hostName(' address ')'
+         ::= 'hostName(' address ( ',' timeout )? ')'
 
 socket_canonicalName
-         ::= 'canonicalName(' host ')'
+         ::= 'canonicalName(' host ( ',' timeout )? ')'
 
 socket_localHostName
          ::= 'localHostName'

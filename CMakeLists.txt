@@ -39,6 +39,12 @@ target_link_libraries(oosockets PRIVATE "${OOREXX_REXX_LIB}" "${OOREXX_REXXAPI_L
 # taken, the newest found (Rony, 6/12/2026).
 target_link_libraries(oosockets PRIVATE ${CMAKE_DL_LIBS})
 
+# A lookup that may ask the network is made in a thread of its own, so that
+# it can be limited and halted (P21, "Lookups" in oosockets.cpp).
+set(THREADS_PREFER_PTHREAD_FLAG ON)
+find_package(Threads REQUIRED)
+target_link_libraries(oosockets PRIVATE Threads::Threads)
+
 # No rpath to the build machine's ooRexx (CMake's default build rpath; on
 # Linux it also ended in an empty entry, the current directory). Linux: none
 # (the library needs nothing of ooRexx's at load time). macOS: as ooRexx's
