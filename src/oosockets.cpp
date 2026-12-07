@@ -178,9 +178,13 @@ struct PeerCheck
     // also once the connection has failed or is closed.
     bool peerKept = false;
     std::vector<std::string> peerDers;
+    // ... and, for a client, the names of the authorities the server named
+    // when it asked for a certificate, each as DER (acceptedIssuers).
+    std::vector<std::string> issuerNames;
 };
 
 static void sslPeerCertificates(SSL *ssl, std::vector<std::string> &ders);
+static void sslIssuerNames(SSL *ssl, std::vector<std::string> &names);
 
 #ifdef _WIN32
 struct Sch;                      // a Schannel connection (see "Schannel")
@@ -1402,6 +1406,10 @@ static TlsOutcome tlsRun(Sock *s, bool hasDeadline, Clock::time_point deadline, 
             if (!s->peerKept && SSL_is_init_finished(s->ssl))
             {
                 sslPeerCertificates(s->ssl, s->peerDers);
+                if (!s->peerIsClient)
+                {
+                    sslIssuerNames(s->ssl, s->issuerNames);
+                }
                 s->peerKept = true;
             }
             if (rc > 0)
@@ -2364,8 +2372,17 @@ struct SchCred
     // asks, 2 it must have one), and the certificates trusted explicitly.
     int clientCert = 0;
     std::vector<std::string> trusted;
+    // ... in a store, whose names go with its request (hRootStore)
+    HCERTSTORE roots = nullptr;
     SchCred(const CredHandle &c) : h(c) { }
-    ~SchCred() { FreeCredentialsHandle(&h); }
+    ~SchCred()
+    {
+        FreeCredentialsHandle(&h);
+        if (roots != nullptr)
+        {
+            CertCloseStore(roots, 0);
+        }
+    }
 };
 
 struct WinIdentity;                    // a certificate and its key (see "certificate files, read by Windows")
@@ -2407,10 +2424,12 @@ struct Sch
     std::vector<std::string> peerChain;
     unsigned long long sentSeq0 = 0;
     std::string checkedDer;            // the server's certificate as checked
+    std::vector<std::string> issuers;  // a client: the authorities the server named (DER)
     Sch() { memset(&sizes, 0, sizeof(sizes)); }
 };
 
 static void schPeerCertificates(Sch *c, std::vector<std::string> &ders);
+static void schIssuerNames(Sch *c);
 
 static void schFree(Sch *c)
 {
@@ -2443,8 +2462,11 @@ static const DWORD SCH_EVERY_PROTOCOL = SP_PROT_TLS1_0 | SP_PROT_TLS1_1 | SP_PRO
 
 // Credentials: SCH_CREDENTIALS (Windows 10 1809 and later), with every
 // protocol but those enabled disabled; before that, SCHANNEL_CRED.
+// roots: a server's store of the certificates it trusts, whose names go
+// with its request for a client's certificate.
 static SECURITY_STATUS schCredentials(ULONG direction, DWORD flags, DWORD enabled, PCCERT_CONTEXT cert,
-                                      std::shared_ptr<SchCred> &out, bool legacyOnly = false)
+                                      std::shared_ptr<SchCred> &out, bool legacyOnly = false,
+                                      HCERTSTORE roots = nullptr)
 {
     TimeStamp expiry;
     CredHandle h;
@@ -2459,6 +2481,7 @@ static SECURITY_STATUS schCredentials(ULONG direction, DWORD flags, DWORD enable
         sc.cCreds = 1;
         sc.paCred = &cert;
     }
+    sc.hRootStore = roots;
     tp.grbitDisabledProtocols = SCH_EVERY_PROTOCOL & ~enabled;
     sc.cTlsParameters = 1;
     sc.pTlsParameters = &tp;
@@ -2479,6 +2502,7 @@ static SECURITY_STATUS schCredentials(ULONG direction, DWORD flags, DWORD enable
             lc.cCreds = 1;
             lc.paCred = &cert;
         }
+        lc.hRootStore = roots;
         lc.grbitEnabledProtocols = enabled;
         st = AcquireCredentialsHandleW(nullptr, (LPWSTR)UNISP_NAME_W, direction, nullptr,
                                        &lc, nullptr, nullptr, &h, &expiry);
@@ -2898,6 +2922,10 @@ static SchWant schHandshake(Sock *s, Sch *c, SchOutcome &o)
         {
             continue;
         }
+        if (st == SEC_I_INCOMPLETE_CREDENTIALS || st == SEC_I_CONTINUE_NEEDED || st == SEC_E_OK)
+        {
+            schIssuerNames(c);                // the authorities the server named, if it asked
+        }
         if (st == SEC_I_INCOMPLETE_CREDENTIALS && rounds < 16)
         {
             // the server asks for a certificate of ours: there is none
@@ -2979,6 +3007,7 @@ static SchWant schHandshake(Sock *s, Sch *c, SchOutcome &o)
             QueryContextAttributesW(&c->ctx, SECPKG_ATTR_STREAM_SIZES, &c->sizes);
             c->identity.reset();              // the client's key is not needed any more
             schPeerCertificates(c, s->peerDers);
+            s->issuerNames = c->issuers;
             s->peerKept = true;
             c->done = true;                   // what is left in in is the server's data
         }
@@ -3333,6 +3362,31 @@ static void schPeerCertificates(Sch *c, std::vector<std::string> &ders)
         }
     }
     CertFreeCertificateContext(leaf);
+}
+
+// The names of the authorities the server named when it asked this client
+// for a certificate, each as DER, where Schannel gives them (kept from the
+// first time it does).
+static void schIssuerNames(Sch *c)
+{
+    if (!c->haveCtx || c->server || !c->issuers.empty())
+    {
+        return;
+    }
+    SecPkgContext_IssuerListInfoEx list;
+    memset(&list, 0, sizeof(list));
+    if (QueryContextAttributesW(&c->ctx, SECPKG_ATTR_ISSUER_LIST_EX, &list) != SEC_E_OK)
+    {
+        return;
+    }
+    for (DWORD i = 0; list.aIssuers != nullptr && i < list.cIssuers; i++)
+    {
+        c->issuers.push_back(std::string((const char *)list.aIssuers[i].pbData, list.aIssuers[i].cbData));
+    }
+    if (list.aIssuers != nullptr)
+    {
+        FreeContextBuffer(list.aIssuers);
+    }
 }
 
 static RexxArrayObject schRecvResult(RexxMethodContext *context, Sock *s, size_t max, double timeout, bool peek)
@@ -4197,17 +4251,38 @@ static bool schServerCredentials(RexxMethodContext *context, const TlsSettings &
     {
         flags |= SCH_CRED_MANUAL_CRED_VALIDATION;
     }
-    SECURITY_STATUS st = schCredentials(SECPKG_CRED_INBOUND, flags, enabled, id.cert, out);
+    // The certificates it trusts, in a store of its own: Schannel names
+    // them in its request for the client's certificate (the list of
+    // authorities), where the machine lets it: since Windows 8 only if the
+    // registry's SendTrustedIssuerList is 1 (Rony, 7/12/2026).
+    std::vector<std::string> trusted;
+    HCERTSTORE roots = nullptr;
+    if (t.clientCert > 0)
+    {
+        trusted = trustedDers(context, t.trusted);
+        roots = CertOpenStore(CERT_STORE_PROV_MEMORY, 0, 0, 0, nullptr);
+        for (const std::string &der : trusted)
+        {
+            if (roots != nullptr)
+            {
+                CertAddEncodedCertificateToStore(roots, X509_ASN_ENCODING, (const BYTE *)der.data(),
+                                                 (DWORD)der.size(), CERT_STORE_ADD_ALWAYS, nullptr);
+            }
+        }
+    }
+    SECURITY_STATUS st = schCredentials(SECPKG_CRED_INBOUND, flags, enabled, id.cert, out, false, roots);
     if (st != SEC_E_OK)
     {
+        if (roots != nullptr)
+        {
+            CertCloseStore(roots, 0);
+        }
         why = "Schannel cannot use it: " + secText(st);
         return false;
     }
     out->clientCert = t.clientCert;
-    if (t.clientCert > 0)
-    {
-        out->trusted = trustedDers(context, t.trusted);
-    }
+    out->trusted = trusted;
+    out->roots = roots;
     return true;                       // the key is deleted with id
 }
 
@@ -4519,6 +4594,26 @@ static SSL_CTX *serverContext(RexxMethodContext *context, const TlsSettings &t, 
     {
         setTrust(context, ctx, t.trusted);
         SSL_CTX_set_verify(ctx, SSL_VERIFY_PEER | (t.clientCert == 2 ? SSL_VERIFY_FAIL_IF_NO_PEER_CERT : 0), nullptr);
+        // The names of the certificates it trusts go with its request for
+        // the client's certificate (certificate_authorities), so that a
+        // client knows which of its certificates will do (Rony, 7/12/2026).
+        size_t count = context->ArrayItems(t.trusted);
+        for (size_t i = 1; i <= count; i++)
+        {
+            RexxObjectPtr item = context->ArrayAt(t.trusted, i);
+            if (item == NULLOBJECT)
+            {
+                continue;
+            }
+            RexxStringObject der = context->ObjectToString(item);
+            const unsigned char *p = (const unsigned char *)context->StringData(der);
+            X509 *x = d2i_X509(nullptr, &p, (long)context->StringLength(der));
+            if (x != nullptr)
+            {
+                SSL_CTX_add_client_CA(ctx, x);
+                X509_free(x);
+            }
+        }
     }
     return ctx;
 }
@@ -4694,6 +4789,27 @@ static void sslPeerCertificates(SSL *ssl, std::vector<std::string> &ders)
     }
 }
 
+// The names of the authorities a server named when it asked this client
+// for a certificate (certificate_authorities; TLS 1.2: its
+// CertificateRequest), each as DER, in its order: OpenSSL's. (For a client;
+// a server's SSL_get_client_CA_list is the list it sends.)
+static void sslIssuerNames(SSL *ssl, std::vector<std::string> &names)
+{
+    struct stack_st_X509_NAME *list = SSL_get_client_CA_list(ssl);
+    int count = list != nullptr ? OPENSSL_sk_num((const OPENSSL_STACK *)list) : 0;
+    for (int i = 0; i < count; i++)
+    {
+        const struct X509_name_st *name = (const struct X509_name_st *)OPENSSL_sk_value((const OPENSSL_STACK *)list, i);
+        unsigned char *der = nullptr;
+        int len = name != nullptr ? i2d_X509_NAME(name, &der) : 0;
+        if (len > 0)
+        {
+            names.push_back(std::string((const char *)der, (size_t)len));
+            OPENSSL_free(der);
+        }
+    }
+}
+
 // status ("OK", "PENDING", "NONE") and the certificates, as a result.
 static RexxArrayObject peerCertificatesResult(RexxMethodContext *context, const char *status,
                                               const std::vector<std::string> &ders)
@@ -4735,6 +4851,22 @@ RexxMethod1(RexxArrayObject, socket_peer_certificates, CSELF, cself)
 #endif
     }
     return peerCertificatesResult(context, status, ders);
+}
+
+// nAcceptedIssuers: "OK" and the names of the authorities the server named
+// when it asked this client for a certificate, each as DER (an empty array:
+// it named none, did not ask, the handshake has not ended, or this is a
+// server's socket).
+RexxMethod1(RexxArrayObject, socket_accepted_issuers, CSELF, cself)
+{
+    Sock *s = (Sock *)cself;
+    std::vector<std::string> names;
+    if (s != nullptr)
+    {
+        std::lock_guard<std::mutex> guard(s->mu);
+        names = s->issuerNames;
+    }
+    return peerCertificatesResult(context, "OK", names);
 }
 
 // Certificate's nSha256(data): "OK" and data's SHA-256 (32 bytes), for a
@@ -9558,6 +9690,8 @@ static void schDtlsStep(DtlsEndpoint *ep, DtlsConn *c, std::string *d)
         SetContextAttributesW(&x->ctx, SECPKG_ATTR_DTLS_MTU, &mtu, sizeof(mtu));
         x->identity.reset();               // the client's key is not needed any more
         schPeerCertificates(x, c->peerDers);
+        schIssuerNames(x);
+        c->issuerNames = x->issuers;
         c->peerKept = true;
         x->done = true;
         c->state = DtlsConn::OPEN;
@@ -9752,6 +9886,10 @@ static void driveConn(DtlsEndpoint *ep, DtlsConn *c)
         if (rc == 1)
         {
             sslPeerCertificates(c->ssl, c->peerDers);
+            if (!c->peerIsClient)
+            {
+                sslIssuerNames(c->ssl, c->issuerNames);
+            }
             c->peerKept = true;
             c->state = DtlsConn::OPEN;
         }
@@ -10790,6 +10928,19 @@ RexxMethod1(RexxArrayObject, dtls_peer_certificates, CSELF, cself)
     return peerCertificatesResult(context, status, ders);
 }
 
+// nAcceptedIssuers: as a TCPSocket's.
+RexxMethod1(RexxArrayObject, dtls_accepted_issuers, CSELF, cself)
+{
+    DtlsHandle *h = handleOf(cself);
+    std::vector<std::string> names;
+    if (h != nullptr && h->conn != nullptr)
+    {
+        std::lock_guard<std::mutex> guard(h->ep->mu);
+        names = h->conn->issuerNames;
+    }
+    return peerCertificatesResult(context, "OK", names);
+}
+
 // nAddress(which): "L" ours, "R" the peer's: "OK", address, port.
 RexxMethod2(RexxArrayObject, dtls_address, CSELF, cself, CSTRING, which)
 {
@@ -11329,6 +11480,7 @@ static RexxMethodEntry oosockets_methods[] =
     REXX_METHOD(socket_starttls_server, socket_starttls_server),
     REXX_METHOD(socket_tlsinfo,  socket_tlsinfo),
     REXX_METHOD(socket_peer_certificates, socket_peer_certificates),
+    REXX_METHOD(socket_accepted_issuers, socket_accepted_issuers),
     REXX_METHOD(tls_sha256,      tls_sha256),
     REXX_METHOD(server_tls,      server_tls),
     REXX_METHOD(tls_check_identity, tls_check_identity),
@@ -11353,6 +11505,7 @@ static RexxMethodEntry oosockets_methods[] =
     REXX_METHOD(dtls_peek,       dtls_peek),
     REXX_METHOD(dtls_info,       dtls_info),
     REXX_METHOD(dtls_peer_certificates, dtls_peer_certificates),
+    REXX_METHOD(dtls_accepted_issuers, dtls_accepted_issuers),
     REXX_METHOD(dtls_handshake,  dtls_handshake),
     REXX_METHOD(dtls_address,    dtls_address),
     REXX_METHOD(dtls_option,     dtls_option),

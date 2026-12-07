@@ -27,7 +27,6 @@ return testResult
     c = srv~accept
     self~assertTrue(c~isA(.TLSSocket))
     self~assertTrue(c~secure)
-    self~assertSame("", c~protocol)                  -- no handshake yet
     c~readTimeout = 10
     self~assertSame("Hello, TLS server", c~lineIn)   -- the handshake, then the line
     self~assertSame("TLSv1.3", c~protocol)

@@ -268,9 +268,8 @@ return testResult
     msg = .Client~new~start("echoOnce", srv~localPort, "hello", clientOptions("client.pem"))
     c = srv~accept
     c~readTimeout = 10
-    self~assertSame("", c~protocol)                     -- no handshake yet
-    self~assertSame(.nil, c~peerCertificate)
-    self~assertTrue(c~protocol~startsWith("TLSv1."), c~protocol)   -- made
+    self~assertSame(.nil, c~peerCertificate)            -- makes the handshake
+    self~assertTrue(c~protocol~startsWith("TLSv1."), c~protocol)
     self~assertSame(0, c~peerCertificates~items)
     c~lineOut(c~lineIn)
     self~assertSame("hello", msg~result)
@@ -470,45 +469,255 @@ return testResult
     srv~close
   end
 
--- Nothing trusted explicitly: the system decides, and it has never heard
--- of the clients' test authority.
-::method test_the_system_decides_on_a_client_certificate
+-- A server that asks says whose certificates it takes: with nothing
+-- trusted explicitly it is not made (the system's trusted certificates are
+-- another set on every system, and the public authorities': Rony,
+-- 7/12/2026).
+::method test_a_server_that_asks_must_trust
+  do mode over .array~of("request", "require")
+    opts = serverOptions("server.pem")
+    opts~clientCertificate = mode
+    co = .nil
+    do
+      srv = .TLSServerSocket~new(0, opts, "127.0.0.1")
+      srv~close
+    catch co = syntax
+    end
+    if co == .nil then self~fail('a server with "'mode'" and nothing trusted should have failed')
+    self~assertSame(88.938, co~code)
+    self~assertSame('TLSOptions~clientCertificate "'mode'" cannot be used with the system''s trusted certificates;' -
+                    'use TLSOptions~trust with the clients'' certificates or their CA.', co~message)
+  end
+  -- startTLSServer too, before anything is sent: the connection is still in clear
   opts = serverOptions("server.pem")
   opts~clientCertificate = "require"
-  -- with startTLSServer, whose condition says more
-  peer = .Peer~new
-  s = .nil
+  srv = oo:TCPServerSocket~new(0, "127.0.0.1")
+  s = .nil; c = .nil
   do
-    msg = .Starter~new~start("serve", peer~server, opts)
-    s = oo:TCPSocket~new("localhost", peer~port)
-    s~readTimeout = 10
+    s = oo:TCPSocket~new("127.0.0.1", srv~localPort)
+    c = srv~accept
+    co = .nil
     do
-      s~startTLS(, clientOptions("client.pem"))
-      s~lineOut("hello")
-      s~lineIn
-    catch notready
-    catch syntax
+      c~startTLSServer(opts)
+    catch co = syntax
     end
-    r = msg~result
-    self~assertTrue(r~startsWith("48.4 certificate is not trusted"), r)
+    if co == .nil then self~fail("startTLSServer with nothing trusted should have failed")
+    self~assertSame(88.938, co~code)
+    self~assertFalse(c~secure)
+    c~lineOut("still in clear")
+    s~readTimeout = 10
+    self~assertSame("still in clear", s~lineIn)
   finally
     if s \== .nil then s~close
-    peer~close
+    if c \== .nil then c~close
+    srv~close
   end
-  -- and a TLSServerSocket
+  -- naming the system's own bundle is a program's way to have its authorities
+  -- (where there is such a file)
+  bundle = "/etc/ssl/certs/ca-certificates.crt"
+  if sysIsFile(bundle) then do
+    opts = serverOptions("server.pem")~trust(bundle)
+    opts~clientCertificate = "request"
+    srv = .TLSServerSocket~new(0, opts, "127.0.0.1")
+    srv~close
+  end
+
+-- The server trusts the client's own certificate, one an authority issued,
+-- and not the authority: that client and no other of its authority's
+-- (what a server does instead of pinning; Rony, 7/12/2026).
+::method test_trusting_a_clients_own_certificate_that_an_authority_issued
+  opts = serverOptions("server.pem")~trust(certFile("client.pem"))
+  opts~clientCertificate = "require"
+  self~assertSame(1, opts~trusted~items)
   srv = .TLSServerSocket~new(0, opts, "127.0.0.1")
   c = .nil
   do
     msg = .Client~new~start("echoOnce", srv~localPort, "hello", clientOptions("client.pem"))
     c = srv~accept
     c~readTimeout = 10
+    self~assertSame("CN=ooSockets test client,OU=Tests,O=ooSockets,C=AT", c~peerCertificate~subject)
+    c~lineOut(c~lineIn)
+    self~assertSame("hello", msg~result)
+    c~close
+    -- the keystore has the same certificate
+    msg = .Client~new~start("echoOnce", srv~localPort, "again", clientOptions("client.p12"))
+    c = srv~accept
+    c~readTimeout = 10
+    c~lineOut(c~lineIn)
+    self~assertSame("again", msg~result)
+    c~close
+    -- and no other
+    msg = .Client~new~start("echoOnce", srv~localPort, "hello", clientOptions("otherclient.pem"))
+    c = srv~accept
+    c~readTimeout = 10
     self~notready(c)
     self~assertTrue(c~description~startsWith("ERROR:TLS handshake failed: certificate is not trusted"), c~description)
-    say "  (the server's side:" c~description")"
     msg~result
   finally
     if c \== .nil then c~close
     srv~close
+  end
+
+/* ---- protocol and cipher make the handshake too -------------------------- */
+
+-- As peerCertificate: on an accepted socket, not yet read or written
+-- (Rony, 7/12/2026).
+::method test_protocol_and_cipher_make_the_handshake
+  srv = .TLSServerSocket~new(0, serverOptions("server.pem"), "127.0.0.1")
+  c = .nil
+  do
+    do which over .array~of("protocol", "cipher")
+      msg = .Client~new~start("echoOnce", srv~localPort, "hello", trustCA())
+      c = srv~accept
+      c~readTimeout = 10
+      first = c~send(which)
+      self~assertTrue(first \== "", which)
+      if which == "protocol" then self~assertTrue(first~startsWith("TLSv1."), first)
+      self~assertTrue(c~cipher \== "" & c~protocol \== "")
+      c~lineOut(c~lineIn)
+      self~assertSame("hello", msg~result)
+      self~assertSame(first, c~send(which))
+      c~close
+    end
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
+
+-- ... and when it fails: NOTREADY, and "".
+::method test_protocol_and_a_handshake_that_fails
+  srv = .TLSServerSocket~new(0, askingOptions("require"), "127.0.0.1")
+  c = .nil
+  do
+    do which over .array~of("protocol", "cipher")
+      msg = .Client~new~start("echoOnce", srv~localPort, "hello", trustCA())
+      c = srv~accept
+      c~readTimeout = 10
+      trapped = .false; got = "?"
+      do
+        got = c~send(which)
+      catch notready
+        trapped = .true
+      end
+      self~assertTrue(trapped, "NOTREADY expected of" which)
+      self~assertSame("ERROR", c~state)
+      self~assertSame("ERROR:TLS handshake failed: the client sent no certificate", c~description)
+      self~assertSame("", c~send(which))                -- not trapped: ""
+      c~close
+      msg~result
+    end
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
+
+-- A client that says nothing: at most readTimeout.
+::method test_protocol_waits_at_most_readTimeout
+  srv = .TLSServerSocket~new(0, serverOptions("server.pem"), "127.0.0.1")
+  s = .nil; c = .nil
+  do
+    s = oo:TCPSocket~new("127.0.0.1", srv~localPort)   -- no TLS: no handshake comes
+    c = srv~accept
+    c~readTimeout = 0.5
+    started = .DateTime~new
+    trapped = .false
+    do
+      c~protocol
+    catch notready
+      trapped = .true
+    end
+    waited = (.DateTime~new - started)~totalSeconds
+    self~assertTrue(trapped, "NOTREADY expected")
+    self~assertSame("NOTREADY:TIMEOUT", c~description)
+    self~assertTrue(waited >= 0.4 & waited < 5, waited)
+  finally
+    if s \== .nil then s~close
+    if c \== .nil then c~close
+    srv~close
+  end
+
+/* ---- the authorities a server names (acceptedIssuers) -------------------- */
+
+-- A server that asks names the certificates it trusts, in their order, and
+-- the client reads the names (Rony, 7/12/2026). Schannel's server names
+-- them only where the machine lets it (the registry's
+-- SendTrustedIssuerList; OOSOCKETS_TEST_ISSUER_LIST=1 says it is set).
+::method test_acceptedIssuers
+  expected = "CN=ooSockets test client CA|CN=someone else"
+  do mode over .array~of("require", "request")
+    opts = serverOptions("server.pem")~trust(certFile("clientca.pem"))~trust(certFile("otherclient.pem"))
+    opts~clientCertificate = mode
+    srv = .TLSServerSocket~new(0, opts, "127.0.0.1")
+    c = .nil
+    do
+      msg = .Client~new~start("issuers", srv~localPort, clientOptions("client.pem"))
+      c = srv~accept
+      c~readTimeout = 10
+      c~lineOut(c~lineIn)
+      self~assertSame(0, c~acceptedIssuers~items)       -- a server's socket has none
+      self~issuersAre(expected, msg~result, mode)
+      c~close
+      -- a client without a certificate is told too
+      if mode == "request" then do
+        msg = .Client~new~start("issuers", srv~localPort, trustCA())
+        c = srv~accept
+        c~readTimeout = 10
+        c~lineOut(c~lineIn)
+        self~issuersAre(expected, msg~result, "request, no certificate")
+      end
+    finally
+      if c \== .nil then c~close
+      srv~close
+    end
+  end
+
+-- A server that does not ask names none; nor is there any without TLS.
+::method test_acceptedIssuers_of_a_server_that_does_not_ask
+  srv = .TLSServerSocket~new(0, serverOptions("server.pem")~trust(certFile("clientca.pem")), "127.0.0.1")
+  c = .nil
+  do
+    msg = .Client~new~start("issuers", srv~localPort, clientOptions("client.pem"))
+    c = srv~accept
+    c~readTimeout = 10
+    c~lineOut(c~lineIn)
+    self~assertSame("", msg~result)
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
+  peer = .Peer~new
+  s = .nil
+  do
+    peer~start("echo")
+    s = oo:TCPSocket~new("localhost", peer~port)
+    list = s~acceptedIssuers
+    self~assertTrue(list~isA(.Array))
+    self~assertSame(0, list~items)
+  finally
+    if s \== .nil then s~close
+    peer~close
+  end
+
+-- With startTLS and startTLSServer.
+::method test_acceptedIssuers_after_startTLS
+  peer = .Peer~new
+  s = .nil
+  do
+    msg = .Starter~new~start("serve", peer~server, askingOptions("require"))
+    s = oo:TCPSocket~new("localhost", peer~port)
+    s~readTimeout = 10
+    self~assertSame(0, s~acceptedIssuers~items)
+    s~startTLS(, clientOptions("client.pem"))
+    self~issuersAre("CN=ooSockets test client CA", s~acceptedIssuers~makeString("L", "|"), "startTLS")
+    again = s~acceptedIssuers                           -- an array of its own each time
+    again~append("more")
+    self~assertTrue(s~acceptedIssuers~items < again~items)
+    s~lineOut("hello")
+    self~assertSame("CN=ooSockets test client,OU=Tests,O=ooSockets,C=AT", s~lineIn)
+    self~assertSame("served", msg~result)
+  finally
+    if s \== .nil then s~close
+    peer~close
   end
 
 -- STARTTLS, the server's side: the handshake is made at once, and what is
@@ -707,6 +916,17 @@ return testResult
   if co == .nil then self~fail("not a certificate, and taken for one:" data~left(20)~c2x)
   self~assertSame(88.917, co~code)
 
+-- The names a client read (joined by "|") are those expected. Schannel's
+-- server sends them only where the machine lets it: there, none or all,
+-- unless OOSOCKETS_TEST_ISSUER_LIST=1 says the machine does.
+::method issuersAre private
+  use arg expected, got, what
+  if schannelTLS(), value("OOSOCKETS_TEST_ISSUER_LIST", , "ENVIRONMENT") \== "1" then do
+    say "  (Schannel," what": the server named" got~countStr("|") + (got \== "") "authorities)"
+    if got == "" then return
+  end
+  self~assertSame(expected, got, what)
+
 -- Reads a line, expecting NOTREADY.
 ::method notready private
   use arg c
@@ -740,6 +960,26 @@ return testResult
     s~close
   end
 
+-- Sends a line, reads the answer and returns the authorities the server
+-- named, joined by "|"; "failed: " and why, if it cannot.
+::method issuers
+  use arg port, options
+  do
+    s = .TLSSocket~new("localhost", port, options, 10)
+  catch c = syntax
+    return "failed:" c~additional[1]
+  end
+  do
+    s~readTimeout = 10
+    s~lineOut("hello")
+    s~lineIn
+    return s~acceptedIssuers~makeString("L", "|")
+  catch notready
+    return "failed:" s~description
+  finally
+    s~close
+  end
+
 -- A server that starts TLS itself (STARTTLS's side of a server).
 ::class Starter
 ::method serve
@@ -757,6 +997,11 @@ return testResult
   finally
     c~close
   end
+
+-- Whether TLS is Schannel's here (Windows, unless OOSOCKETS_TLS=openssl).
+::routine schannelTLS
+  parse source os .
+  return os~upper~startsWith("WINDOWS") & value("OOSOCKETS_TLS", , "ENVIRONMENT")~lower \== "openssl"
 
 ::routine trustCA
   return .TLSOptions~new~trust(certFile("ca.pem"))

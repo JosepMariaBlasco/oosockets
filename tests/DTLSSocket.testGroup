@@ -846,6 +846,89 @@ return testResult
     srv~close
   end
 
+-- A server that asks says whose certificates it takes (as TLSServerSocket).
+::method test_a_server_that_asks_must_trust
+  do mode over .array~of("request", "require")
+    opts = serverOptions("server.pem")
+    opts~clientCertificate = mode
+    co = .nil
+    do
+      srv = .DTLSServerSocket~new(0, opts, "127.0.0.1")
+      srv~close
+    catch co = syntax
+    end
+    if co == .nil then self~fail('a server with "'mode'" and nothing trusted should have failed')
+    self~assertSame(88.938, co~code)
+    self~assertTrue(co~message~pos("TLSOptions~trust") > 0, co~message)
+  end
+
+-- protocol and cipher wait for the handshake of an accepted client, as
+-- peerCertificate (Rony, 7/12/2026).
+::method test_protocol_and_cipher_wait_for_the_handshake
+  srv = .DTLSServerSocket~new(0, serverOptions("server.pem"), "127.0.0.1")
+  c = .nil
+  do
+    do which over .array~of("protocol", "cipher")
+      msg = .Client~new~start("echoOnce", srv~localPort, "hello")
+      c = srv~accept
+      c~receiveTimeout = 10
+      first = c~sendWith(which, .array~new)             -- before anything is received
+      self~assertTrue(first \== "", which)
+      if which == "protocol" then self~assertTrue(first~startsWith("DTLSv1."), first)
+      c~send(c~receive~data)
+      self~assertTrue(msg~result~startsWith("hello DTLSv1."))
+      c~close
+    end
+    -- a handshake that fails is a SYNTAX condition there, as a send's
+    srv~close
+    srv = .DTLSServerSocket~new(0, askingOptions("require"), "127.0.0.1")
+    bad = .Client~new~start("connectOnly", srv~localPort)
+    c = srv~accept
+    c~receiveTimeout = 10
+    co = .nil
+    do
+      c~protocol
+    catch co = syntax
+    end
+    if co == .nil then self~fail("protocol should have failed: the client sent no certificate")
+    self~assertSame(48.4, co~code)
+    self~assertTrue(co~additional[1]~startsWith("handshake failed: the client sent no certificate ("), co~additional[1])
+    bad~result
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
+
+-- The authorities a server that asks names, read by the client (OpenSSL's
+-- client; Schannel's gives them where it has them).
+::method test_acceptedIssuers
+  opts = serverOptions("server.pem")~trust(certFile("clientca.pem"))~trust(certFile("otherclient.pem"))
+  opts~clientCertificate = "request"
+  srv = .DTLSServerSocket~new(0, opts, "127.0.0.1")
+  c = .nil
+  do
+    msg = .Client~new~start("issuers", srv~localPort)
+    c = srv~accept
+    c~receiveTimeout = 10
+    c~send(c~receive~data)
+    self~assertSame(0, c~acceptedIssuers~items)         -- a server's has none
+    got = msg~result
+    if schannel() then say "  (Schannel's DTLS client: the server named" got~countStr("|") + (got \== "") "authorities)"
+    if \schannel() | got \== "" then self~assertSame("CN=ooSockets test client CA|CN=someone else", got)
+    c~close
+    -- a server that does not ask names none
+    srv~close
+    srv = .DTLSServerSocket~new(0, serverOptions("server.pem")~trust(certFile("clientca.pem")), "127.0.0.1")
+    msg = .Client~new~start("issuers", srv~localPort)
+    c = srv~accept
+    c~receiveTimeout = 10
+    c~send(c~receive~data)
+    self~assertSame("", msg~result)
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
+
 ::method test_pin
   f = .Certificate~new(certData("server.pem"))~fingerprint
   other = .Certificate~new(certData("selfsigned.pem"))~fingerprint
@@ -955,6 +1038,18 @@ return testResult
     s~close
   end
   return r "|" s~peerCertificate~subject
+-- The authorities the server named, joined by "|".
+::method issuers
+  use arg port, options = (trustCA())
+  s = .DTLSSocket~new("localhost", port, options, 10)
+  do
+    s~receiveTimeout = 10
+    s~send("hello")
+    s~receive
+    return s~acceptedIssuers~makeString("L", "|")
+  finally
+    s~close
+  end
 ::method connectOnly
   use arg port, options = (trustCA()), timeout = 10
   do
