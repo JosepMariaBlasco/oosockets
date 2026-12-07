@@ -1,0 +1,510 @@
+#!/usr/bin/env rexx
+/* Lookups that can be limited and halted (P21): the timeout of
+   Network~resolve, hostName and canonicalName; connectTimeout, which also
+   covers the lookup of the host; and HALT while a name is being looked
+   up, in every method that takes a name.
+
+   "localhost" takes no time to look up, so the tests make its lookup
+   slow: OOSOCKETS_TEST_LOOKUP_DELAY (milliseconds) makes every lookup
+   that asks the system's resolver wait that long before it asks. An
+   address is never looked up, and is not delayed. Each test has a delay
+   of its own: a lookup that is under way, or was answered less than a
+   second ago, answers the same question again, and the delay is part of
+   the question.                                                         */
+
+  parse source . . fileSpec
+  group = .TestGroup~new(fileSpec)
+  group~add(.Lookup.testGroup)
+  if group~isAutomatedTest then return group
+  testResult = group~suite~execute~~print
+return testResult
+
+::requires 'ooTest.frm'
+::requires 'oosockets.cls' namespace oo
+::requires 'peer.cls'
+
+::class "Lookup.testGroup" subclass ooTestCase public
+
+-- The delay of every lookup from now on; 0: none.
+::method delay private
+  use arg ms
+  if ms == 0 then call value "OOSOCKETS_TEST_LOOKUP_DELAY", .nil, "ENVIRONMENT"
+  else call value "OOSOCKETS_TEST_LOOKUP_DELAY", ms, "ENVIRONMENT"
+
+::method tearDown
+  self~delay(0)
+
+-- The condition must be a timeout that came within two seconds: the
+-- lookup it limited takes five or more.
+::method assertTimedOut private
+  use arg c, code, message, took
+  self~assertFalse(c == .nil, "no condition:" message)
+  if c == .nil then return
+  self~assertSame(code, c~code)
+  self~assertSame(message, c~message)
+  self~assertSame("ETIMEDOUT", c~additional[2])
+  self~assertTrue(took < 2, "it took" took "s")
+
+/* ---- the timeout of resolve, hostName, canonicalName ------------------------ */
+
+::method test_a_timeout_that_is_not_needed
+  self~assertTrue(oo:Network~resolve("localhost", 30)~items > 0)
+  self~assertTrue(oo:Network~canonicalName("localhost", 30)~length > 0)   -- the machine's own name, on some systems
+  name = oo:Network~hostName("127.0.0.1", 30)
+  self~assertTrue(name~length > 0)
+  self~assertTrue(oo:Network~resolve("localhost", .nil)~items > 0, ".nil is no timeout")
+
+-- An address is not looked up: no time is needed for it.
+::method test_an_address_needs_no_time
+  self~delay(5001)
+  self~assertSame("192.0.2.1", oo:Network~resolve("192.0.2.1", 0)[1])
+  self~assertSame("192.0.2.1", oo:Network~canonicalName("192.0.2.1", 0))
+
+::method test_resolve_times_out
+  self~delay(5002)
+  c = .nil; started = time("E")
+  do
+    x = oo:Network~resolve("localhost", 0.3)
+  catch c = syntax
+  end
+  took = time("E") - started
+  self~assertTimedOut(c, 48.3, "Socket error: timed out (localhost).", took)
+  self~assertTrue(took >= 0.25, "it took only" took "s")
+
+::method test_resolve_with_no_time_at_all
+  self~delay(5003)
+  c = .nil; started = time("E")
+  do
+    x = oo:Network~resolve("localhost", 0)
+  catch c = syntax
+  end
+  self~assertTimedOut(c, 48.3, "Socket error: timed out (localhost).", time("E") - started)
+
+::method test_hostName_times_out
+  self~delay(5004)
+  c = .nil; started = time("E")
+  do
+    x = oo:Network~hostName("127.0.0.1", 0.3)
+  catch c = syntax
+  end
+  self~assertTimedOut(c, 48.3, "Socket error: timed out (127.0.0.1).", time("E") - started)
+
+::method test_canonicalName_times_out
+  self~delay(5005)
+  c = .nil; started = time("E")
+  do
+    x = oo:Network~canonicalName("localhost", 0.3)
+  catch c = syntax
+  end
+  self~assertTimedOut(c, 48.3, "Socket error: timed out (localhost).", time("E") - started)
+
+-- A slow lookup that ends within its timeout is a lookup like any other.
+::method test_a_slow_lookup_within_its_timeout
+  self~delay(306)
+  started = time("E")
+  addresses = oo:Network~resolve("localhost", 30)
+  took = time("E") - started
+  self~assertTrue(addresses~items > 0)
+  self~assertTrue(took >= 0.25, "the lookup was not slow:" took "s")
+
+::method test_a_timeout_must_be_a_number_of_seconds
+  do m over .array~of("resolve", "hostName", "canonicalName")
+    what = "localhost"
+    if m == "hostName" then what = "127.0.0.1"
+    c = .nil
+    do
+      x = oo:Network~send(m, what, "soon")
+    catch c = syntax
+    end
+    self~assertFalse(c == .nil, m": no condition")
+    if c \== .nil then self~assertSame(88.917, c~code, m)
+    c = .nil
+    do
+      x = oo:Network~send(m, what, -1)
+    catch c = syntax
+    end
+    self~assertFalse(c == .nil, m": no condition")
+    if c \== .nil then self~assertSame(88.925, c~code, m)
+    c = .nil
+    do
+      x = oo:Network~send(m, what, 1, 2)
+    catch c = syntax
+    end
+    self~assertFalse(c == .nil, m": no condition")
+    if c \== .nil then self~assertSame(93.902, c~code, m)
+  end
+
+-- The same question, asked again while its lookup is under way, joins
+-- that lookup: the answer comes when the first lookup has it.
+::method test_the_same_question_joins_the_lookup_under_way
+  self~delay(1507)
+  c = .nil; started = time("E")
+  do
+    x = oo:Network~resolve("localhost", 0.2)
+  catch c = syntax
+  end
+  self~assertFalse(c == .nil, "the first lookup was not slow")
+  addresses = oo:Network~resolve("localhost")
+  took = time("E") - started
+  self~assertTrue(addresses~items > 0)
+  self~assertTrue(took >= 1.4, "answered before the lookup could end:" took "s")
+  self~assertTrue(took < 2.9, "a second lookup was made:" took "s")
+
+-- Many lookups at a time, each in its own activity.
+::method test_lookups_from_several_activities
+  self~delay(308)
+  asker = .Asker~new
+  messages = .array~new
+  do i = 1 to 8
+    messages~append(asker~start("resolve", "localhost"))
+  end
+  do m over messages
+    self~assertTrue(m~result > 0)
+  end
+
+/* ---- connectTimeout covers the lookup --------------------------------------- */
+
+::method test_connectTimeout_covers_the_lookup
+  peer = .Peer~new
+  do
+    self~delay(5009)
+    c = .nil; started = time("E")
+    do
+      s = oo:TCPSocket~new("localhost", peer~port, 0.3)
+      s~close
+    catch c = syntax
+    end
+    self~assertTimedOut(c, 48.3, "Socket error: timed out (localhost, port" peer~port").", time("E") - started)
+  finally
+    peer~close
+  end
+
+-- The time of the lookup counts: the connection has what is left.
+::method test_a_connection_after_a_slow_lookup
+  peer = .Peer~new
+  s = .nil
+  do
+    echo = peer~start("echo")
+    self~delay(310)
+    started = time("E")
+    s = oo:TCPSocket~new("localhost", peer~port, 30)
+    self~assertTrue(time("E") - started >= 0.25, "the lookup was not slow")
+    s~lineOut("after the lookup")
+    self~assertSame("after the lookup", s~lineIn)
+    s~lineOut("bye")
+    self~assertSame(2, echo~result~items)
+  finally
+    if s \== .nil then s~close
+    peer~close
+  end
+
+-- Of several hosts, each is looked up, all at the same time.
+::method test_a_list_of_hosts_is_looked_up_at_once
+  peer = .Peer~new
+  s = .nil
+  do
+    echo = peer~start("echo")
+    self~delay(411)
+    started = time("E")
+    s = oo:TCPSocket~new(.array~of("LOCALHOST", "localhost", "127.0.0.1"), peer~port, 30)
+    took = time("E") - started
+    self~assertTrue(took >= 0.35, "the lookups were not slow")
+    self~assertTrue(took < 0.8 + 2, "one lookup after the other:" took "s")
+    s~lineOut("bye")
+    self~assertSame(1, echo~result~items)
+  finally
+    if s \== .nil then s~close
+    peer~close
+  end
+
+-- The local address, a name, is looked up within the timeout as well.
+::method test_connectTimeout_covers_the_local_address
+  peer = .Peer~new
+  do
+    self~delay(5012)
+    c = .nil; started = time("E")
+    do
+      s = oo:TCPSocket~new("127.0.0.1", peer~port, 0.3, "localhost")
+      s~close
+    catch c = syntax
+    end
+    self~assertTimedOut(c, 48.3, "Socket error: timed out (127.0.0.1, port" peer~port").", time("E") - started)
+  finally
+    peer~close
+  end
+
+::method test_tls_connectTimeout_covers_the_lookup
+  if \tlsAvailable() then return
+  self~delay(5013)
+  c = .nil; started = time("E")
+  do
+    s = oo:TLSSocket~new("localhost", 9, , 0.3)
+    s~close
+  catch c = syntax
+  end
+  self~assertTimedOut(c, 48.4, "TLS error: timed out (localhost, port 9).", time("E") - started)
+
+::method test_dtls_connectTimeout_covers_the_lookup
+  if \dtlsAvailable() then return
+  self~delay(5014)
+  c = .nil; started = time("E")
+  do
+    s = oo:DTLSSocket~new("localhost", 9, , 0.3)
+    s~close
+  catch c = syntax
+  end
+  self~assertTimedOut(c, 48.4, "TLS error: timed out (localhost, port 9).", time("E") - started)
+
+/* ---- UDP: a name is looked up, however long it takes ------------------------ */
+
+::method test_a_datagram_to_a_name_after_a_slow_lookup
+  r = oo:UDPSocket~new(0, "127.0.0.1")
+  s = .nil
+  do
+    r~receiveTimeout = 30
+    s = oo:UDPSocket~new(0, "127.0.0.1")
+    self~delay(315)
+    started = time("E")
+    s~send("after the lookup", "localhost", r~localPort)
+    self~assertTrue(time("E") - started >= 0.25, "the lookup was not slow")
+    d = r~receive
+    self~assertFalse(d == .nil, "no datagram")
+    if d \== .nil then self~assertSame("after the lookup", d~data)
+  finally
+    if s \== .nil then s~close
+    r~close
+  end
+
+/* ---- HALT while a name is looked up ----------------------------------------- */
+
+-- Starts asker~method(arg1, arg2) in an activity, halts it once it is
+-- waiting for its lookup, and returns what it returned ("HALT at <line>"
+-- when the HALT reached its line).
+::method halted private
+  use arg method, arg1 = .nil, arg2 = .nil
+  asker = .Asker~new
+  msg = asker~start(method, arg1, arg2)
+  call sysSleep 0.5                          -- it is waiting by now
+  self~assertFalse(msg~completed, method": the call did not wait")
+  started = time("E")
+  msg~halt
+  do 100 while \msg~completed                -- 5 s at most
+    call sysSleep 0.05
+  end
+  took = time("E") - started
+  self~assertTrue(msg~completed, method": the HALT did not stop the wait")
+  if \msg~completed then return "still waiting"
+  self~assertTrue(took < 2, method": the HALT took" took "s")
+  return msg~result
+
+::method test_halt_resolve
+  self~delay(8016)
+  self~assertSame("HALT at" .Asker~line("resolveHalted"), self~halted("resolveHalted", "localhost"))
+
+::method test_halt_hostName
+  self~delay(8017)
+  self~assertSame("HALT at" .Asker~line("hostNameHalted"), self~halted("hostNameHalted", "127.0.0.1"))
+
+::method test_halt_canonicalName
+  self~delay(8018)
+  self~assertSame("HALT at" .Asker~line("canonicalNameHalted"), self~halted("canonicalNameHalted", "localhost"))
+
+::method test_halt_a_connection
+  self~delay(8019)
+  self~assertSame("HALT at" .Asker~line("connectHalted"), self~halted("connectHalted", "localhost", 9))
+
+::method test_halt_a_server
+  self~delay(8020)
+  self~assertSame("HALT at" .Asker~line("serverHalted"), self~halted("serverHalted", "localhost"))
+
+::method test_halt_a_udp_socket
+  self~delay(8021)
+  self~assertSame("HALT at" .Asker~line("udpHalted"), self~halted("udpHalted", "localhost"))
+
+::method test_halt_a_datagram
+  s = oo:UDPSocket~new(0, "127.0.0.1")
+  do
+    self~delay(8022)
+    self~assertSame("HALT at" .Asker~line("sendHalted"), self~halted("sendHalted", s, "localhost"))
+    self~delay(0)
+    -- the socket is as it was
+    r = oo:UDPSocket~new(0, "127.0.0.1")
+    do
+      r~receiveTimeout = 30
+      s~send("after the HALT", "127.0.0.1", r~localPort)
+      d = r~receive
+      self~assertFalse(d == .nil, "no datagram")
+      if d \== .nil then self~assertSame("after the HALT", d~data)
+    finally
+      r~close
+    end
+  finally
+    s~close
+  end
+
+::method test_halt_a_udp_connect
+  s = oo:UDPSocket~new(0, "127.0.0.1")
+  do
+    self~delay(8023)
+    self~assertSame("HALT at" .Asker~line("udpConnectHalted"), self~halted("udpConnectHalted", s, "localhost"))
+    self~assertSame("", s~remoteAddress, "the socket was connected")
+  finally
+    s~close
+  end
+
+::method test_halt_a_group_by_name
+  s = oo:MulticastSocket~new(0)
+  do
+    self~delay(8024)
+    self~assertSame("HALT at" .Asker~line("joinHalted"), self~halted("joinHalted", s, "localhost"))
+  finally
+    s~close
+  end
+
+::method test_halt_a_dtls_connection
+  if \dtlsAvailable() then return
+  self~delay(8025)
+  self~assertSame("HALT at" .Asker~line("dtlsHalted"), self~halted("dtlsHalted", "localhost", 9))
+
+::method test_halt_a_dtls_server
+  if \dtlsAvailable() then return
+  self~delay(8026)
+  self~assertSame("HALT at" .Asker~line("dtlsServerHalted"), self~halted("dtlsServerHalted", "localhost"))
+
+
+/* What asks, in its own activity. */
+::class Asker
+::method line class
+  use arg name
+  src = .context~package~source
+  inMethod = .false
+  do i = 1 to src~items
+    if src[i]~strip~caselessEquals("::method" name) then inMethod = .true
+    else if inMethod, src[i]~strip == "-- waits:" then return i + 1
+  end
+  return -1
+
+::method resolve
+  use arg host
+  return oo:Network~resolve(host)~items
+
+::method resolveHalted
+  use arg host
+  do
+    -- waits:
+    x = oo:Network~resolve(host)
+  catch halt
+    return "HALT at" sigl
+  end
+  return "resolved" x~items
+
+::method hostNameHalted
+  use arg address
+  do
+    -- waits:
+    x = oo:Network~hostName(address)
+  catch halt
+    return "HALT at" sigl
+  end
+  return "name" x
+
+::method canonicalNameHalted
+  use arg host
+  do
+    -- waits:
+    x = oo:Network~canonicalName(host)
+  catch halt
+    return "HALT at" sigl
+  end
+  return "name" x
+
+::method connectHalted
+  use arg host, port
+  do
+    -- waits:
+    s = oo:TCPSocket~new(host, port)
+  catch halt
+    return "HALT at" sigl
+  catch syntax
+    return "not connected"
+  end
+  s~close
+  return "connected"
+
+::method serverHalted
+  use arg address
+  do
+    -- waits:
+    s = oo:TCPServerSocket~new(0, address)
+  catch halt
+    return "HALT at" sigl
+  end
+  s~close
+  return "listening"
+
+::method udpHalted
+  use arg address
+  do
+    -- waits:
+    s = oo:UDPSocket~new(0, address)
+  catch halt
+    return "HALT at" sigl
+  end
+  s~close
+  return "open"
+
+::method sendHalted
+  use arg s, host
+  do
+    -- waits:
+    s~send("a datagram", host, 9)
+  catch halt
+    return "HALT at" sigl
+  end
+  return "sent"
+
+::method udpConnectHalted
+  use arg s, host
+  do
+    -- waits:
+    s~connect(host, 9)
+  catch halt
+    return "HALT at" sigl
+  end
+  return "connected"
+
+::method joinHalted
+  use arg s, group
+  do
+    -- waits:
+    s~joinGroup(group)
+  catch halt
+    return "HALT at" sigl
+  catch syntax
+    return "not joined"
+  end
+  return "joined"
+
+::method dtlsHalted
+  use arg host, port
+  do
+    -- waits:
+    s = oo:DTLSSocket~new(host, port)
+  catch halt
+    return "HALT at" sigl
+  catch syntax
+    return "not connected"
+  end
+  s~close
+  return "connected"
+
+::method dtlsServerHalted
+  use arg address
+  do
+    -- waits:
+    s = oo:DTLSServerSocket~new(0, serverOptions("server.p12"), address)
+  catch halt
+    return "HALT at" sigl
+  end
+  s~close
+  return "listening"

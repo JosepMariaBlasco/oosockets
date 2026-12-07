@@ -125,8 +125,11 @@ client~close; srv~close
   socket whose read was halted goes on working, and nothing that arrives
   later is lost; a write may have sent part of its data; after a halted
   TLS handshake, close the socket. An idle wait costs nothing measurable
-  (it wakes 10 times a second: 0.2 % of a CPU on Linux). The time spent
-  looking up a host name cannot be halted.
+  (it wakes 10 times a second: 0.2 % of a CPU on Linux). Looking up a
+  host name is such a wait too: it can be halted, `connectTimeout` covers
+  it, and `.Network~resolve(host, timeout)`, `canonicalName` and
+  `hostName` limit it (the lookup is made in a thread of its own, which
+  the system's resolver ends when it will).
 - `rxsock`, `socket.cls` and `streamsocket.cls` are untouched, and have no
   class name in common with `oosockets.cls` (theirs are `Socket`,
   `InetAddress`, `HostInfo` and `StreamSocket`): a program can require both.
