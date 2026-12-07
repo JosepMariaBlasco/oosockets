@@ -345,9 +345,12 @@ items: what follows <literal>Socket error:</literal> or <literal>TLS
 error:</literal> in the message; the name of the system&apos;s error
 (<literal>ECONNREFUSED</literal>, <literal>EAI_NONAME</literal>, the name of
 a Windows, macOS or OpenSSL error); its number; the system&apos;s own text
-for it; and where it failed, <literal>SOCKET</literal> or
-<literal>TLS</literal>.  The name, the number and the text are the
-system&apos;s own.</para>
+for it; and where it failed, <literal>SOCKET</literal>,
+<literal>TLS</literal> or, for an answer of a name server to
+<link linkend="mthNetworkLookup">lookup</link>, <literal>DNS</literal>.
+The name, the number and the text are the system&apos;s own (for
+<literal>DNS</literal>, the name and number of the DNS&apos;s answer
+code, <literal>NXDOMAIN</literal> and 3).</para>
 
 <programlisting language="rexx">
 signal on syntax
@@ -6318,6 +6321,343 @@ attribute.</para>
 <!-- ================================================================== -->
 <!--  Network Class                                                   -->
 <!-- ================================================================== -->
+<section id="clsDNSRecord"><title>&added53; DNSRecord Class</title>
+<indexterm><primary>DNSRecord class</primary></indexterm>
+<indexterm><primary>DNSRecord class</primary>
+<secondary>address attribute</secondary></indexterm>
+<indexterm><primary>DNSRecord class</primary>
+<secondary>data attribute</secondary></indexterm>
+<indexterm><primary>DNSRecord class</primary>
+<secondary>host attribute</secondary></indexterm>
+<indexterm><primary>DNSRecord class</primary>
+<secondary>makeString method</secondary></indexterm>
+<indexterm><primary>DNSRecord class</primary>
+<secondary>name attribute</secondary></indexterm>
+<indexterm><primary>DNSRecord class</primary>
+<secondary>port attribute</secondary></indexterm>
+<indexterm><primary>DNSRecord class</primary>
+<secondary>preference attribute</secondary></indexterm>
+<indexterm><primary>DNSRecord class</primary>
+<secondary>priority attribute</secondary></indexterm>
+<indexterm><primary>DNSRecord class</primary>
+<secondary>string method</secondary></indexterm>
+<indexterm><primary>DNSRecord class</primary>
+<secondary>strings attribute</secondary></indexterm>
+<indexterm><primary>DNSRecord class</primary>
+<secondary>text attribute</secondary></indexterm>
+<indexterm><primary>DNSRecord class</primary>
+<secondary>ttl attribute</secondary></indexterm>
+<indexterm><primary>DNSRecord class</primary>
+<secondary>type attribute</secondary></indexterm>
+<indexterm><primary>DNSRecord class</primary>
+<secondary>weight attribute</secondary></indexterm>
+
+<para>One record of the DNS, as <xref linkend="mthNetworkLookup"
+xrefstyle="select:title"/> returns them: its name, type, time to live and
+data, and the values of its type in attributes of their own
+(<methodname>preference</methodname> and <methodname>host</methodname>
+for an <literal>MX</literal> record, for example); an attribute that is
+not of the record&apos;s type is <literal>.nil</literal>.  Its string
+value is its data.</para>
+
+<table id="ooRexxDNSRecordClass" frame="all" pgwide="1">
+<title>DNSRecord Class</title>
+<tgroup cols="1">
+<tbody>
+ <row><entry align="center"><emphasis role="bold">Object</emphasis></entry>
+ </row>
+ <row><entry>Methods inherited from the Object class</entry>
+ </row>
+ <row><entry align="center"><emphasis role="bold">DNSRecord</emphasis></entry>
+ </row>
+ <row><entry>
+  <simplelist columns="3">
+   <member><xref linkend="mthDNSRecordAddress" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthDNSRecordData" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthDNSRecordHost" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthDNSRecordMakeString" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthDNSRecordName" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthDNSRecordPort" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthDNSRecordPreference" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthDNSRecordPriority" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthDNSRecordString" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthDNSRecordStrings" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthDNSRecordText" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthDNSRecordTtl" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthDNSRecordType" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthDNSRecordWeight" xrefstyle="select:title"/></member>
+  </simplelist>
+ </entry></row>
+</tbody>
+</tgroup>
+</table>
+
+<programlisting language="rexx">
+do r over .Network~lookup("example.com", "MX")
+  say r~preference r~host        -- e.g. 10 mail.example.com
+end
+
+::requires "oosockets.cls"
+</programlisting>
+
+
+<!-- address attribute -->
+<section id="mthDNSRecordAddress"><title>&added53; address (Attribute)</title>
+<indexterm><primary>address attribute</primary>
+<secondary>of DNSRecord class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/dnsRecord_address.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns the address of an <literal>A</literal> record
+(<literal>"192.0.2.1"</literal>) or of an <literal>AAAA</literal> record,
+written as RFC 5952 says (<literal>"2001:db8::1"</literal>);
+<literal>.nil</literal> for the other types.  This is a read-only
+attribute.</para>
+</section>
+
+
+<!-- data attribute -->
+<section id="mthDNSRecordData"><title>&added53; data (Attribute)</title>
+<indexterm><primary>data attribute</primary>
+<secondary>of DNSRecord class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/dnsRecord_data.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns the record&apos;s data as a zone file writes it: the
+address of an <literal>A</literal> or <literal>AAAA</literal> record, the
+name of a <literal>CNAME</literal>, <literal>NS</literal> or
+<literal>PTR</literal> record, <literal>"10 mail.example.com"</literal>
+for an <literal>MX</literal> record, <literal>"10 5 5060
+sip.example.com"</literal> for an <literal>SRV</literal> record, and the
+strings of a <literal>TXT</literal> record, each in double quotes, with
+<literal>\</literal> before a double quote or a backslash in it.  This is
+a read-only attribute.</para>
+</section>
+
+
+<!-- host attribute -->
+<section id="mthDNSRecordHost"><title>&added53; host (Attribute)</title>
+<indexterm><primary>host attribute</primary>
+<secondary>of DNSRecord class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/dnsRecord_host.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns the name the record points to: the name of a
+<literal>CNAME</literal>, <literal>NS</literal> or <literal>PTR</literal>
+record, the mail server of an <literal>MX</literal> record, the target of
+an <literal>SRV</literal> record; <literal>.nil</literal> for the other
+types.  The name is written without its final dot; the root
+(<literal>"."</literal>, an <literal>MX</literal> record that says the
+domain takes no mail) is <literal>"."</literal>.  This is a read-only
+attribute.</para>
+</section>
+
+
+<!-- makeString method -->
+<section id="mthDNSRecordMakeString"><title>&added53; makeString</title>
+<indexterm><primary>makeString method</primary>
+<secondary>of DNSRecord class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/dnsRecord_makeString.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns <methodname>data</methodname>.</para>
+</section>
+
+
+<!-- name attribute -->
+<section id="mthDNSRecordName"><title>&added53; name (Attribute)</title>
+<indexterm><primary>name attribute</primary>
+<secondary>of DNSRecord class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/dnsRecord_name.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns the name the record is of, without its final dot.  It
+is the name asked for, or, when that name is an alias, another one: the
+records of the type asked for are returned whatever name they are
+of.  This is a read-only attribute.</para>
+</section>
+
+
+<!-- port attribute -->
+<section id="mthDNSRecordPort"><title>&added53; port (Attribute)</title>
+<indexterm><primary>port attribute</primary>
+<secondary>of DNSRecord class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/dnsRecord_port.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns the port of an <literal>SRV</literal> record;
+<literal>.nil</literal> for the other types.  This is a read-only
+attribute.</para>
+</section>
+
+
+<!-- preference attribute -->
+<section id="mthDNSRecordPreference"><title>&added53; preference (Attribute)</title>
+<indexterm><primary>preference attribute</primary>
+<secondary>of DNSRecord class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/dnsRecord_preference.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns the preference of an <literal>MX</literal> record: the
+mail server with the lowest is tried first.  <literal>.nil</literal> for
+the other types.  This is a read-only attribute.</para>
+</section>
+
+
+<!-- priority attribute -->
+<section id="mthDNSRecordPriority"><title>&added53; priority (Attribute)</title>
+<indexterm><primary>priority attribute</primary>
+<secondary>of DNSRecord class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/dnsRecord_priority.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns the priority of an <literal>SRV</literal> record: the
+target with the lowest is tried first.  <literal>.nil</literal> for the
+other types.  This is a read-only attribute.</para>
+</section>
+
+
+<!-- string method -->
+<section id="mthDNSRecordString"><title>&added53; string</title>
+<indexterm><primary>string method</primary>
+<secondary>of DNSRecord class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/dnsRecord_string.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns <methodname>data</methodname>, so that
+<literal>say r</literal> shows the record.</para>
+</section>
+
+
+<!-- strings attribute -->
+<section id="mthDNSRecordStrings"><title>&added53; strings (Attribute)</title>
+<indexterm><primary>strings attribute</primary>
+<secondary>of DNSRecord class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/dnsRecord_strings.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns an <classname>Array</classname> with the strings of a
+<literal>TXT</literal> record, each of at most 255 bytes, as they
+are in the record; <literal>.nil</literal> for the other
+types.  This is a read-only attribute.</para>
+</section>
+
+
+<!-- text attribute -->
+<section id="mthDNSRecordText"><title>&added53; text (Attribute)</title>
+<indexterm><primary>text attribute</primary>
+<secondary>of DNSRecord class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/dnsRecord_text.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns the strings of a <literal>TXT</literal> record joined,
+with nothing between them: a long text, such as an SPF policy or a DKIM
+key, is split into strings of 255 bytes at most, and is read
+so.  <literal>.nil</literal> for the other types.  This is a read-only
+attribute.</para>
+</section>
+
+
+<!-- ttl attribute -->
+<section id="mthDNSRecordTtl"><title>&added53; ttl (Attribute)</title>
+<indexterm><primary>ttl attribute</primary>
+<secondary>of DNSRecord class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/dnsRecord_ttl.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns the seconds the record may be kept (its time to
+live).  This is a read-only attribute.</para>
+</section>
+
+
+<!-- type attribute -->
+<section id="mthDNSRecordType"><title>&added53; type (Attribute)</title>
+<indexterm><primary>type attribute</primary>
+<secondary>of DNSRecord class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/dnsRecord_type.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns the record&apos;s type, in upper case:
+<literal>"A"</literal>, <literal>"AAAA"</literal>,
+<literal>"CNAME"</literal>, <literal>"MX"</literal>,
+<literal>"NS"</literal>, <literal>"PTR"</literal>,
+<literal>"SRV"</literal> or <literal>"TXT"</literal>.  This is a
+read-only attribute.</para>
+</section>
+
+
+<!-- weight attribute -->
+<section id="mthDNSRecordWeight"><title>&added53; weight (Attribute)</title>
+<indexterm><primary>weight attribute</primary>
+<secondary>of DNSRecord class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/dnsRecord_weight.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns the weight of an <literal>SRV</literal> record: among
+targets of the same priority, how often each is to be chosen, in
+proportion.  <literal>.nil</literal> for the other types.  This is a
+read-only attribute.</para>
+</section>
+
+</section>
+
+
 <section id="clsNetwork"><title>&added53; Network Class</title>
 <indexterm><primary>Network class</primary></indexterm>
 <indexterm><primary>Network class</primary>
@@ -6331,12 +6671,14 @@ attribute.</para>
 <indexterm><primary>Network class</primary>
 <secondary>localHostName method</secondary></indexterm>
 <indexterm><primary>Network class</primary>
+<secondary>lookup method</secondary></indexterm>
+<indexterm><primary>Network class</primary>
 <secondary>resolve method</secondary></indexterm>
 <indexterm><primary>Network class</primary>
 <secondary>select method</secondary></indexterm>
 
 <para>What is not a socket&apos;s own: looking up names and addresses,
-this machine&apos;s name, addresses and interfaces, and waiting on
+and the other records of the DNS, this machine&apos;s name, addresses and interfaces, and waiting on
 several sockets, of any of the classes, at once.  It has only class
 methods; it makes no instances.  A lookup that fails raises a
 <literal>SYNTAX</literal> condition with code <literal>48.3</literal>
@@ -6360,6 +6702,7 @@ xrefstyle="select:title"/>).</para>
    <member><xref linkend="mthNetworkInterfaces" xrefstyle="select:title"/></member>
    <member><xref linkend="mthNetworkLocalAddresses" xrefstyle="select:title"/></member>
    <member><xref linkend="mthNetworkLocalHostName" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthNetworkLookup" xrefstyle="select:title"/></member>
    <member><xref linkend="mthNetworkResolve" xrefstyle="select:title"/></member>
    <member><xref linkend="mthNetworkSelect" xrefstyle="select:title"/></member>
   </simplelist>
@@ -6371,6 +6714,7 @@ xrefstyle="select:title"/>).</para>
 <programlisting language="rexx">
 say .Network~resolve("localhost")~toString(, " ")  -- e.g. ::1 127.0.0.1
 say .Network~hostName("127.0.0.1")   -- localhost
+say .Network~lookup("example.com", "MX")[1]~host  -- its mail server
 ready = .Network~select(.array~of(server, udp), 5)  -- whichever is ready
 
 ::requires "oosockets.cls"
@@ -6533,6 +6877,94 @@ the command <command>hostname</command> shows).</para>
 
 <programlisting language="rexx">
 say .Network~localHostName
+
+::requires "oosockets.cls"
+</programlisting>
+</section>
+
+
+<!-- lookup method -->
+<section id="mthNetworkLookup"><title>&added53; lookup (Class Method)</title>
+<indexterm><primary>lookup method</primary>
+<secondary>of Network class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/socket_lookup.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Asks the DNS for the records of a name of one type: the mail
+servers of a domain (<literal>MX</literal>), the servers of a service
+(<literal>SRV</literal>), the texts of a domain (<literal>TXT</literal>),
+and so on.  Each record is a <xref linkend="clsDNSRecord"
+xrefstyle="select:title"/>, with its type&apos;s values in attributes of
+their own.</para>
+
+<para>The name servers asked are the system&apos;s: on Unix those of
+<filename>/etc/resolv.conf</filename> (this machine, if it has none), on
+Windows those of the interfaces that are up.  They are asked one after
+the other, in rounds, until one answers: each is waited for, and the
+rounds made, as the <literal>timeout</literal> and
+<literal>attempts</literal> options of
+<filename>/etc/resolv.conf</filename> say (5 seconds and 2 rounds when
+they say nothing, and on Windows).  A server that answers with an error
+is left for the next one.  The question goes over UDP; an answer that does
+not fit in a datagram is asked for again over TCP.  The name is taken as
+it is: no domain is added to it, and the hosts file is not read.</para>
+
+<para>A name that does not exist raises a <literal>SYNTAX</literal>
+condition (<literal>48.3</literal>, <literal>Socket error: name not found
+(no-such-name.example.org).</literal>).  When no server answers, the
+error of the last one is raised: what it answered (<literal>Socket
+error: the name server failed (example.org).</literal>), what its socket
+met (<literal>Socket error: connection refused (192.0.2.53, port
+53).</literal>), or <literal>Socket error: timed out
+(example.org).</literal>.  The name of the error is the second item of
+the condition&apos;s additional information (<literal>NXDOMAIN</literal>,
+<literal>SERVFAIL</literal>, <literal>REFUSED</literal>,
+<literal>ETIMEDOUT</literal>), and its fifth item is
+<literal>DNS</literal> where the name server said it.  A HALT ends the
+wait at the caller&apos;s line.</para>
+
+<para><emphasis role="bold">Arguments:</emphasis></para>
+<variablelist>
+ <varlistentry><term><emphasis role="italic">name</emphasis></term>
+ <listitem><para>A domain name, with or without its final dot.  For
+ <literal>PTR</literal>, an IPv4 or IPv6 address can be given: its
+ reverse name is asked for (<literal>192.0.2.1</literal> is
+ <literal>1.2.0.192.in-addr.arpa</literal>).</para></listitem></varlistentry>
+ <varlistentry><term><emphasis role="italic">type</emphasis></term>
+ <listitem><para>One of <literal>"A"</literal>, <literal>"AAAA"</literal>,
+ <literal>"CNAME"</literal>, <literal>"MX"</literal>,
+ <literal>"NS"</literal>, <literal>"PTR"</literal>,
+ <literal>"SRV"</literal> or <literal>"TXT"</literal>, in upper or lower
+ case.</para></listitem></varlistentry>
+ <varlistentry><term><emphasis role="italic">timeout</emphasis></term>
+ <listitem><para>The seconds the whole lookup may take, every server and
+ round included; when they run out, a <literal>SYNTAX</literal>
+ condition is raised (<literal>48.3</literal>, <literal>Socket error:
+ timed out (example.org).</literal>).  If omitted or
+ <literal>.nil</literal>, as long as the servers and rounds
+ take.</para></listitem></varlistentry>
+</variablelist>
+
+<para><emphasis role="bold">Returns:</emphasis> an
+<classname>Array</classname> of <classname>DNSRecord</classname>
+objects, in the order of the answer, empty when the name has no records
+of the type.  Their order says nothing: an <literal>MX</literal> or
+<literal>SRV</literal> record&apos;s own values say which to try
+first.</para>
+
+<programlisting language="rexx">
+mx = .Network~lookup("example.com", "MX")
+do r over mx
+  say r~preference r~host              -- e.g. 10 mail.example.com
+end
+do r over .Network~lookup("example.com", "TXT", 5)
+  if r~text~startsWith("v=spf1") then say "SPF:" r~text
+end
+say .Network~lookup("192.0.2.1", "PTR")[1]~host
 
 ::requires "oosockets.cls"
 </programlisting>

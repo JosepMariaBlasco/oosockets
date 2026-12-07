@@ -62,7 +62,7 @@ client~close; srv~close
   (localhost, port 4433).`). `condition("A")` holds what follows `TCPSocket
   error:` or `TLS error:`, the system's name for the error
   (`ECONNREFUSED`), its number, its own text (`Connection refused`), and
-  where it failed: `SOCKET` or `TLS`. A mistake of the program (a port
+  where it failed: `SOCKET`, `TLS`, or `DNS` (a name server's answer). A mistake of the program (a port
   out of range, a value of the wrong kind) is one of ooRexx's 88.9xx
   conditions (`Argument port must be in the range 0 to 65535; found
   "70000".`). Once connected, the
@@ -134,6 +134,13 @@ client~close; srv~close
   it, and `.Network~resolve(host, timeout)`, `canonicalName` and
   `hostName` limit it (the lookup is made in a thread of its own, which
   the system's resolver ends when it will).
+- The DNS's other records: `.Network~lookup(name, type [, timeout])`, for
+  `A`, `AAAA`, `CNAME`, `MX`, `NS`, `PTR` (also of an address), `SRV` and
+  `TXT`, returns `DNSRecord` objects (`r~preference r~host` for an MX
+  record; `r~text` for a TXT record's strings joined). The name servers
+  are the system's (`/etc/resolv.conf`; Windows' interfaces'), asked by
+  ooSockets itself over UDP, and TCP when the answer does not fit. A name
+  that does not exist: 48.3 `name not found`.
 - `rxsock`, `socket.cls` and `streamsocket.cls` are untouched, and have no
   class name in common with `oosockets.cls` (theirs are `Socket`,
   `InetAddress`, `HostInfo` and `StreamSocket`): a program can require both.

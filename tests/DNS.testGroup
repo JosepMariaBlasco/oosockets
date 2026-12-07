@@ -1,0 +1,561 @@
+#!/usr/bin/env rexx
+/* Network~lookup (P21's second half): the DNS records of a name, asked of
+   the name servers over UDP, and over TCP when the answer does not fit.
+
+   The tests do not depend on the network: each has a name server of its
+   own, a .DnsServer on this machine (UDP and TCP on one port), which
+   answers what the test told it to, and Network~lookup asks it instead of
+   the system's: OOSOCKETS_TEST_DNS, "timeout rounds address port
+   [address port]...", says where and how (the seconds each server is
+   waited for, and how many rounds). The server keeps what it was asked.  */
+
+  parse source . . fileSpec
+  group = .TestGroup~new(fileSpec)
+  group~add(.DNS.testGroup)
+  if group~isAutomatedTest then return group
+  testResult = group~suite~execute~~print
+return testResult
+
+::requires 'ooTest.frm'
+::requires 'oosockets.cls' namespace oo
+
+::class "DNS.testGroup" subclass ooTestCase public
+
+::method setUp
+  expose servers
+  servers = .array~new
+
+::method tearDown
+  expose servers
+  call value "OOSOCKETS_TEST_DNS", .nil, "ENVIRONMENT"
+  do s over servers
+    s~stop
+  end
+
+-- A new server, which lookup asks from now on (with others, after it).
+::method server private
+  expose servers
+  use arg timeout = 2, rounds = 1
+  s = .DnsServer~new
+  servers~append(s)
+  where = ""
+  do x over servers
+    where = where "127.0.0.1" x~port
+  end
+  call value "OOSOCKETS_TEST_DNS", timeout rounds where, "ENVIRONMENT"
+  return s
+
+-- lookup's condition, or .nil if it raised none.
+::method lookupFails private
+  use arg name, type, timeout = .nil
+  c = .nil
+  do
+    x = oo:Network~lookup(name, type, timeout)
+  catch c = syntax
+  end
+  return c
+
+/* ---- Each type ------------------------------------------------------------ */
+
+::method test_a
+  s = self~server
+  s~answer("example.test A", rr("@", 1, 300, "C0000201"x), rr("@", 1, 300, "C0000202"x))
+  r = oo:Network~lookup("example.test", "a")
+  self~assertSame(2, r~items)
+  self~assertTrue(r[1]~isA(oo:DNSRecord))
+  self~assertSame("example.test", r[1]~name)
+  self~assertSame("A", r[1]~type)
+  self~assertSame(300, r[1]~ttl)
+  self~assertSame("192.0.2.1", r[1]~address)
+  self~assertSame("192.0.2.1", r[1]~data)
+  self~assertSame("192.0.2.1", r[1]~string)
+  self~assertSame("192.0.2.2", r[2]~address)
+  self~assertSame(.nil, r[1]~host)
+  self~assertSame(.nil, r[1]~preference)
+  self~assertSame(.nil, r[1]~strings)
+
+::method test_aaaa_is_written_as_rfc_5952_says
+  s = self~server
+  s~answer("example.test AAAA", -
+    rr("@", 28, 60, "20010DB8000000000000000000000001"x), -
+    rr("@", 28, 60, "20010DB8000000000001000000000001"x), -
+    rr("@", 28, 60, "20010DB800000001000100010001000A"x), -
+    rr("@", 28, 60, "00000000000000000000000000000001"x), -
+    rr("@", 28, 60, "20010DB8000000010000000000000000"x))
+  r = oo:Network~lookup("example.test", "AAAA")
+  self~assertSame("2001:db8::1", r[1]~address)
+  self~assertSame("2001:db8::1:0:0:1", r[2]~address)      -- the first of two runs of equal length
+  self~assertSame("2001:db8:0:1:1:1:1:a", r[3]~address)   -- one zero group is not ::
+  self~assertSame("::1", r[4]~address)
+  self~assertSame("2001:db8:0:1::", r[5]~address)
+
+-- MX, with the mail server's name compressed: "mail" and a pointer to the
+-- name of the question.
+::method test_mx
+  s = self~server
+  s~answer("example.test MX", -
+    rr("@", 15, 3600, "000A"x || "04"x"mail" || "C00C"x), -
+    rr("@", 15, 3600, "0014"x || dnsName("backup.example.org")))
+  r = oo:Network~lookup("example.test", "MX")
+  self~assertSame(2, r~items)
+  self~assertSame(10, r[1]~preference)
+  self~assertSame("mail.example.test", r[1]~host)
+  self~assertSame("10 mail.example.test", r[1]~data)
+  self~assertSame(20, r[2]~preference)
+  self~assertSame("backup.example.org", r[2]~host)
+  self~assertSame(.nil, r[1]~address)
+
+::method test_srv
+  s = self~server
+  s~answer("_sip._tcp.example.test SRV", rr("@", 33, 86400, "000A000513C4"x || dnsName("sip.example.test")))
+  r = oo:Network~lookup("_sip._tcp.example.test", "SRV")
+  self~assertSame(1, r~items)
+  self~assertSame(10, r[1]~priority)
+  self~assertSame(5, r[1]~weight)
+  self~assertSame(5060, r[1]~port)
+  self~assertSame("sip.example.test", r[1]~host)
+  self~assertSame("10 5 5060 sip.example.test", r[1]~data)
+
+-- TXT: its strings, those strings joined (as SPF and DKIM read them), and
+-- data as a zone file writes it, quoted.
+::method test_txt
+  s = self~server
+  part1 = "v=spf1 include:a.example.test"
+  part2 = ' ~all "quoted" \'
+  s~answer("example.test TXT", -
+    rr("@", 16, 300, part1~length~d2c || part1 || part2~length~d2c || part2), -
+    rr("@", 16, 300, "00"x))
+  r = oo:Network~lookup("example.test", "TXT")
+  self~assertSame(2, r~items)
+  self~assertSame(2, r[1]~strings~items)
+  self~assertSame(part1, r[1]~strings[1])
+  self~assertSame(part2, r[1]~strings[2])
+  self~assertSame(part1 || part2, r[1]~text)
+  self~assertSame('"v=spf1 include:a.example.test" " ~all \"quoted\" \\"', r[1]~data)
+  self~assertSame(1, r[2]~strings~items)                 -- one empty string
+  self~assertSame("", r[2]~text)
+  self~assertSame('""', r[2]~data)
+
+::method test_cname_ns_ptr
+  s = self~server
+  s~answer("www.example.test CNAME", rr("@", 5, 300, dnsName("example.test")))
+  s~answer("example.test NS", rr("@", 2, 300, dnsName("ns1.example.test")), rr("@", 2, 300, "03"x"ns2" || "C00C"x))
+  s~answer("1.2.0.192.in-addr.arpa PTR", rr("@", 12, 300, dnsName("host.example.test")))
+  self~assertSame("example.test", oo:Network~lookup("www.example.test", "CNAME")[1]~host)
+  r = oo:Network~lookup("example.test", "NS")
+  self~assertSame("ns1.example.test ns2.example.test", r[1]~host r[2]~host)
+  r = oo:Network~lookup("1.2.0.192.in-addr.arpa", "PTR")
+  self~assertSame("host.example.test", r[1]~host)
+  self~assertSame("1.2.0.192.in-addr.arpa", r[1]~name)
+
+-- For PTR, an address is asked as its reverse name.
+::method test_ptr_of_an_address
+  s = self~server
+  s~answer("1.2.0.192.in-addr.arpa PTR", rr("@", 12, 300, dnsName("v4.example.test")))
+  v6 = "1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.8.b.d.0.1.0.0.2.ip6.arpa"
+  s~answer(v6 "PTR", rr("@", 12, 300, dnsName("v6.example.test")))
+  s~answer("4.0.3.0.2.0.1.0.f.f.f.f.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.ip6.arpa PTR", -
+    rr("@", 12, 300, dnsName("mapped.example.test")))
+  self~assertSame("v4.example.test", oo:Network~lookup("192.0.2.1", "PTR")[1]~host)
+  self~assertSame("v6.example.test", oo:Network~lookup("2001:DB8::1", "PTR")[1]~host)
+  self~assertSame("v6.example.test", oo:Network~lookup("2001:db8:0:0:0:0:0:1", "PTR")[1]~host)
+  self~assertSame("mapped.example.test", oo:Network~lookup("::ffff:1.2.3.4", "PTR")[1]~host)
+
+-- Only the records of the type asked for: a CNAME before the A records
+-- of the name it points to is not returned with them.
+::method test_only_the_type_asked_for
+  s = self~server
+  s~answer("www.example.test A", -
+    rr("@", 5, 300, dnsName("example.test")), -
+    rr("example.test", 1, 300, "C0000201"x))
+  r = oo:Network~lookup("www.example.test", "A")
+  self~assertSame(1, r~items)
+  self~assertSame("example.test", r[1]~name)
+  self~assertSame("192.0.2.1", r[1]~address)
+
+-- A name with no records of the type: none, and no condition.
+::method test_no_records_of_the_type
+  s = self~server
+  s~answer("example.test MX")
+  r = oo:Network~lookup("example.test", "MX")
+  self~assertTrue(r~isA(.array))
+  self~assertSame(0, r~items)
+
+-- A final dot changes nothing; the root is ".".
+::method test_final_dot_and_the_root
+  s = self~server
+  s~answer("example.test MX", rr("@", 15, 60, "0000"x || "00"x))   -- "null MX" (RFC 7505)
+  r = oo:Network~lookup("example.test.", "MX")
+  self~assertSame(".", r[1]~host)
+  self~assertSame("0 .", r[1]~data)
+  self~assertSame("example.test MX", s~asked[1]~subWord(2))
+
+/* ---- How it is asked ------------------------------------------------------ */
+
+-- The question is sent with EDNS (answers up to 1232 bytes); an answer
+-- that does not fit comes truncated, and is asked again over TCP.
+::method test_a_truncated_answer_is_asked_over_tcp
+  s = self~server
+  long = "x"~copies(200)
+  records = .array~new
+  do i = 1 to 20
+    records~append(rr("@", 16, 60, long~length~d2c || long))
+  end
+  s~answer("big.example.test TXT", records, "truncate")
+  r = oo:Network~lookup("big.example.test", "TXT")
+  self~assertSame(20, r~items)
+  self~assertSame(long, r[20]~text)
+  self~assertSame("udp+edns big.example.test TXT", s~asked[1])
+  self~assertSame("tcp+edns big.example.test TXT", s~asked[2])
+
+-- A server that does not know EDNS (FORMERR) is asked again without it.
+::method test_formerr_with_edns_is_asked_again_without_it
+  s = self~server
+  s~answer("old.example.test A", rr("@", 1, 60, "C0000201"x), "noEdns")
+  r = oo:Network~lookup("old.example.test", "A")
+  self~assertSame("192.0.2.1", r[1]~address)
+  self~assertSame("udp+edns old.example.test A", s~asked[1])
+  self~assertSame("udp old.example.test A", s~asked[2])
+
+-- A datagram that is not the answer (another id) is dropped, and the
+-- answer that follows it is taken.
+::method test_another_id_is_dropped
+  s = self~server
+  s~answer("example.test A", rr("@", 1, 60, "C0000201"x), "wrongIdFirst")
+  r = oo:Network~lookup("example.test", "A")
+  self~assertSame("192.0.2.1", r[1]~address)
+
+-- A server that fails (SERVFAIL) is left for the next one.
+::method test_the_next_server_after_one_that_fails
+  first = self~server
+  second = self~server
+  first~answer("example.test A", "rcode 2")
+  second~answer("example.test A", rr("@", 1, 60, "C0000201"x))
+  r = oo:Network~lookup("example.test", "A")
+  self~assertSame("192.0.2.1", r[1]~address)
+  self~assertSame(1, first~asked~items)
+  self~assertSame(1, second~asked~items)
+
+-- A server that does not answer is waited for (here 0.3 seconds) and left
+-- for the next one.
+::method test_the_next_server_after_one_that_is_silent
+  first = self~server(0.3)
+  second = self~server(0.3)
+  first~answer("example.test A", "silent")
+  second~answer("example.test A", rr("@", 1, 60, "C0000201"x))
+  call time "R"
+  r = oo:Network~lookup("example.test", "A")
+  took = time("E")
+  self~assertSame("192.0.2.1", r[1]~address)
+  self~assertTrue(took >= 0.25 & took < 2, "took" took)
+
+/* ---- Errors --------------------------------------------------------------- */
+
+::method test_a_name_that_does_not_exist
+  s = self~server
+  s~answer("nothing.example.test A", "rcode 3")
+  c = self~lookupFails("nothing.example.test", "A")
+  self~assertNotSame(.nil, c)
+  self~assertSame(48.3, c~code)
+  self~assertSame("Socket error: name not found (nothing.example.test).", c~message)
+  self~assertSame("name not found (nothing.example.test)", c~additional[1])
+  self~assertSame("NXDOMAIN", c~additional[2])
+  self~assertSame(3, c~additional[3])
+  self~assertSame("DNS", c~additional[5])
+  self~assertSame(1, s~asked~items)                      -- final: no other server, no other round
+
+-- Every server fails: the last one's error.
+::method test_every_server_fails
+  s = self~server(2, 2)
+  s~answer("example.test A", "rcode 5")
+  c = self~lookupFails("example.test", "A")
+  self~assertNotSame(.nil, c)
+  self~assertSame(48.3, c~code)
+  self~assertSame("the name server refused the question (example.test)", c~additional[1])
+  self~assertSame("REFUSED", c~additional[2])
+  self~assertSame(5, c~additional[3])
+  self~assertSame(2, s~asked~items)                      -- two rounds
+
+::method test_servfail
+  s = self~server
+  s~answer("example.test A", "rcode 2")
+  c = self~lookupFails("example.test", "A")
+  self~assertSame("the name server failed (example.test)", c~additional[1])
+  self~assertSame("SERVFAIL", c~additional[2])
+
+-- No server there: the socket's own error, which says where.
+::method test_no_server_there
+  u = .UDPSocket~new(0, "127.0.0.1")
+  port = u~localPort                         -- free once closed, most likely
+  u~close
+  call value "OOSOCKETS_TEST_DNS", "1 1 127.0.0.1" port, "ENVIRONMENT"
+  c = self~lookupFails("example.test", "A")
+  self~assertNotSame(.nil, c)
+  self~assertSame(48.3, c~code)
+  -- "connection refused (127.0.0.1, port n)" where the system says so
+  -- (Linux, macOS, Windows); a timeout where it says nothing
+  self~assertTrue(c~additional[1]~pos("127.0.0.1, port" port) > 0 | c~additional[2] == "ETIMEDOUT", c~additional[1])
+
+-- timeout: all of the lookup, every server and round.
+::method test_timeout
+  s = self~server(5, 2)
+  s~answer("slow.example.test A", "silent")
+  call time "R"
+  c = self~lookupFails("slow.example.test", "A", 0.5)
+  took = time("E")
+  self~assertNotSame(.nil, c)
+  self~assertSame(48.3, c~code)
+  self~assertSame("timed out (slow.example.test)", c~additional[1])
+  self~assertSame("ETIMEDOUT", c~additional[2])
+  self~assertTrue(took >= 0.4 & took < 2, "took" took)
+
+-- Without a timeout, the servers' own (here 0.3 seconds, two rounds).
+::method test_the_servers_timeout
+  s = self~server(0.3, 2)
+  s~answer("slow.example.test A", "silent")
+  call time "R"
+  c = self~lookupFails("slow.example.test", "A")
+  took = time("E")
+  self~assertSame("timed out (slow.example.test)", c~additional[1])
+  self~assertSame(2, s~asked~items)
+  self~assertTrue(took >= 0.5 & took < 3, "took" took)
+
+-- An answer that cannot be read (here an A record of 3 bytes).
+::method test_an_answer_that_cannot_be_read
+  s = self~server
+  s~answer("bad.example.test A", rr("@", 1, 60, "C00002"x))
+  c = self~lookupFails("bad.example.test", "A")
+  self~assertSame("the name server's answer could not be read (bad.example.test)", c~additional[1])
+  self~assertSame("BADANSWER", c~additional[2])
+
+-- A HALT ends the wait at the caller's line.
+::method test_halt
+  s = self~server(5, 2)
+  s~answer("slow.example.test A", "silent")
+  asker = .Asker~new
+  msg = asker~start("lookupHalted", "slow.example.test")
+  call sysSleep 0.5
+  self~assertFalse(msg~completed, "the lookup did not wait")
+  call time "R"
+  msg~halt
+  do 100 while \msg~completed
+    call sysSleep 0.05
+  end
+  took = time("E")
+  self~assertTrue(msg~completed, "the HALT did not stop the wait")
+  self~assertTrue(took < 2, "the HALT took" took "s")
+  if msg~completed then self~assertSame("HALT at" .Asker~line("lookupHalted"), msg~result)
+
+/* ---- Arguments ------------------------------------------------------------ */
+
+::method test_a_type_that_is_not_one
+  self~expectSyntax(88.916)
+  x = oo:Network~lookup("example.test", "SOA")
+
+::method test_an_empty_name
+  self~expectSyntax(88.908)
+  x = oo:Network~lookup("", "A")
+
+::method test_a_name_that_is_not_one
+  do name over .array~of("a..example.test", "x"~copies(64)".example.test", ("x"~copies(63)".")~copies(4)"test")
+    c = .nil
+    do
+      x = oo:Network~lookup(name, "A")
+    catch c = syntax
+    end
+    self~assertNotSame(.nil, c, name)
+    self~assertSame(88.917, c~code, name)
+  end
+
+::method test_a_bad_timeout
+  self~expectSyntax(88.925)
+  x = oo:Network~lookup("example.test", "A", -1)
+
+
+/* ---- The test's name server ----------------------------------------------- */
+
+-- A name server on 127.0.0.1, UDP and TCP on one port. answer(question
+-- [, record...] [, how]) says what to answer to "name TYPE": the records
+-- given (each made by rr), or with how: "rcode n" (no records, that
+-- answer code), "silent" (no answer at all), "truncate" (over UDP only the
+-- header, truncated; the records over TCP), "noEdns" (FORMERR to a
+-- question with EDNS), "wrongIdFirst" (a datagram with another id first).
+-- A question it was not told of: NXDOMAIN. asked: an Array of what it was
+-- asked, "udp name TYPE" ("udp+edns", "tcp", "tcp+edns").
+::class DnsServer
+::method init
+  expose udp tcp port answers asked stopped
+  udp = oo:UDPSocket~new(0, "127.0.0.1")
+  port = udp~localPort
+  tcp = oo:TCPServerSocket~new(port, "127.0.0.1")
+  answers = .stringTable~new
+  asked = .array~new
+  stopped = .false
+  udp~receiveTimeout = 0.1
+  tcp~acceptTimeout = 0.1
+  self~start("serveUdp")
+  self~start("serveTcp")
+
+::attribute port get
+::attribute asked get unguarded
+
+::method answer unguarded
+  expose answers
+  use arg question, ...
+  records = .array~new; how = ""
+  do i = 2 to arg()
+    a = arg(i)
+    if a~isA(.array) then records~appendAll(a)
+    else if wordPos(a~word(1), "rcode silent truncate noEdns wrongIdFirst") > 0 then how = a
+    else records~append(a)
+  end
+  parse var question name type
+  answers[name~lower type~upper] = .array~of(records, how)
+
+::method stop unguarded
+  expose udp tcp stopped
+  stopped = .true
+  call sysSleep 0.15
+  udp~close; tcp~close
+
+::method serveUdp unguarded
+  expose udp stopped
+  do while \stopped
+    d = .nil
+    do
+      d = udp~receive
+    catch syntax
+      leave
+    end
+    if d == .nil then iterate
+    replies = self~reply(d~data, "udp")
+    do r over replies
+      do
+        udp~send(r, d~address, d~port)
+      catch syntax
+      end
+    end
+  end
+
+::method serveTcp unguarded
+  expose tcp stopped
+  do while \stopped
+    c = .nil
+    do
+      c = tcp~accept
+    catch syntax
+      leave
+    end
+    if c == .nil then iterate
+    do
+      c~readTimeout = 2
+      n = c~charIn(, 2)
+      if n~length == 2 then do
+        q = c~charIn(, n~c2d)
+        do r over self~reply(q, "tcp")
+          c~charOut(r~length~d2c(2) || r)
+        end
+      end
+    catch syntax
+    finally
+      c~close
+    end
+  end
+
+-- The datagrams (or messages) that answer the question q.
+::method reply unguarded
+  expose answers asked
+  use arg q, how
+  numeric digits 12
+  id = q~left(2)
+  edns = q~substr(11, 2) \== "0000"x
+  pos = 13; labels = .array~new
+  loop
+    n = q~subchar(pos)~c2d
+    if n == 0 then leave
+    labels~append(q~substr(pos + 1, n))
+    pos += n + 1
+  end
+  name = labels~makeString("L", ".")
+  if name == "" then name = "."
+  code = q~substr(pos + 1, 2)~c2d
+  qend = pos + 4                              -- the question ends here
+  question = q~substr(13, qend - 12)
+  type = typeName(code)
+  if edns then asked~append(how"+edns" name type)
+  else asked~append(how name type)
+  what = answers[name~lower type]
+  if what == .nil then return .array~of(header(id, 3, 0, 0) || question)
+  parse value what[2] with how2 n2 .
+  records = what[1]
+  select
+    when how2 == "silent" then return .array~new
+    when how2 == "rcode" then return .array~of(header(id, n2, 0, 0) || question)
+    when how2 == "noEdns", edns then return .array~of(header(id, 1, 0, 0) || question)
+    when how2 == "truncate", how == "udp" then return .array~of(header(id, 0, 0, 1) || question)
+    otherwise nop
+  end
+  reply = header(id, 0, records~items, 0) || question
+  do r over records
+    reply ||= r
+  end
+  if how2 == "wrongIdFirst" then
+    return .array~of(((id~c2d + 1) // 65536)~d2c(2) || reply~substr(3), reply)
+  return .array~of(reply)
+
+::class Asker
+::method line class
+  use arg name
+  src = .context~package~source
+  inMethod = .false
+  do i = 1 to src~items
+    if src[i]~strip~caselessEquals("::method" name) then inMethod = .true
+    else if inMethod, src[i]~strip == "-- waits:" then return i + 1
+  end
+  return -1
+
+::method lookupHalted
+  use arg name
+  do
+    -- waits:
+    x = oo:Network~lookup(name, "A")
+  catch halt
+    return "HALT at" sigl
+  end
+  return "answered" x~items
+
+-- A header: id, an answer (QR) to a question with recursion desired and
+-- available, the answer code, one question, the answers; tc: truncated.
+::routine header
+  use arg id, rcode, answers, tc
+  flags = "81"x
+  if tc then flags = "83"x
+  return id || flags || (128 + rcode)~d2c || "0001"x || answers~d2c(2) || "0000"x || "0000"x
+
+-- A record: its name ("@": a pointer to the question's name), type, class
+-- IN, ttl, and data.
+::routine rr
+  use arg name, type, ttl, data
+  if name == "@" then owner = "C00C"x
+  else owner = dnsName(name)
+  return owner || type~d2c(2) || "0001"x || ttl~d2c(4) || data~length~d2c(2) || data
+
+-- A name as the DNS writes it, without compression.
+::routine dnsName
+  use arg name
+  out = ""
+  rest = name
+  loop while rest \== ""
+    parse var rest label "." rest
+    out ||= label~length~d2c || label
+  end
+  return out || "00"x
+
+::routine typeName
+  use arg code
+  names = .stringTable~new
+  names[1] = "A"; names[2] = "NS"; names[5] = "CNAME"; names[12] = "PTR"
+  names[15] = "MX"; names[16] = "TXT"; names[28] = "AAAA"; names[33] = "SRV"
+  n = names[code]
+  if n == .nil then return code
+  return n

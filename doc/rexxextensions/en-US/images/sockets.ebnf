@@ -57,6 +57,9 @@ socket_hostName
 socket_canonicalName
          ::= 'canonicalName(' host ( ',' timeout )? ')'
 
+socket_lookup
+         ::= 'lookup(' name ',' type ( ',' timeout )? ')'
+
 socket_localHostName
          ::= 'localHostName'
 
@@ -539,6 +542,52 @@ datagram_port
 
 datagram_string
          ::= 'string'
+
+/* ======================================================================== */
+/* DNSRecord class                                                          */
+/* ======================================================================== */
+
+dnsRecord_address
+         ::= 'address'
+
+dnsRecord_data
+         ::= 'data'
+
+dnsRecord_host
+         ::= 'host'
+
+dnsRecord_makeString
+         ::= 'makeString'
+
+dnsRecord_name
+         ::= 'name'
+
+dnsRecord_port
+         ::= 'port'
+
+dnsRecord_preference
+         ::= 'preference'
+
+dnsRecord_priority
+         ::= 'priority'
+
+dnsRecord_string
+         ::= 'string'
+
+dnsRecord_strings
+         ::= 'strings'
+
+dnsRecord_text
+         ::= 'text'
+
+dnsRecord_ttl
+         ::= 'ttl'
+
+dnsRecord_type
+         ::= 'type'
+
+dnsRecord_weight
+         ::= 'weight'
 
 /* ======================================================================== */
 /* NetworkInterface class                                                   */
