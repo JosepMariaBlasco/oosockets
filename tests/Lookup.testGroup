@@ -49,7 +49,7 @@ return testResult
 
 ::method test_a_timeout_that_is_not_needed
   self~assertTrue(oo:Network~resolve("localhost", 30)~items > 0)
-  self~assertSame("localhost", oo:Network~canonicalName("localhost", 30)~lower~left(9))
+  self~assertTrue(oo:Network~canonicalName("localhost", 30)~length > 0)   -- the machine's own name, on some systems
   name = oo:Network~hostName("127.0.0.1", 30)
   self~assertTrue(name~length > 0)
   self~assertTrue(oo:Network~resolve("localhost", .nil)~items > 0, ".nil is no timeout")
