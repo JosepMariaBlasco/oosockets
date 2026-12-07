@@ -414,7 +414,8 @@ with one of ooRexx&apos;s own codes for it, the same on every system
  attribute.</literal>).</para></listitem></varlistentry>
  <varlistentry><term><literal>88.938</literal></term>
  <listitem><para>Something this object cannot take, and what to use
- instead: the options of an accepted <classname>DTLSSocket</classname>, a
+ instead: a server&apos;s options that ask its clients for a certificate
+ and trust none, the options of an accepted <classname>DTLSSocket</classname>, a
  collection of addresses for <methodname>TLSSocket~new</methodname>, a host
  and port for a connected <classname>UDPSocket</classname>,
  <literal>SO_LINGER</literal> of a socket that has no connection to
@@ -652,16 +653,28 @@ to <literal>"request"</literal> (a client may have none) or
 <literal>"require"</literal> (a client without one fails the handshake),
 and trusts, with <methodname>trust</methodname>, the authority that
 issued its clients&apos; certificates, or those certificates themselves.
-Without <methodname>trust</methodname> the system decides, as for a
-server&apos;s certificate.  A certificate that a client presents is always
-verified, also with <literal>"request"</literal>, and one that is not good
-fails the handshake.</para></listitem>
+A server that asks must say so whose certificates it takes: without
+<methodname>trust</methodname> it is not made, and a
+<literal>SYNTAX</literal> condition (<literal>88.938</literal>) says what
+is missing.  The system&apos;s trusted certificates are not used for
+clients: they are another set on every system, and those of the public
+authorities, so that a server would take anyone with a certificate of any
+of them.  (A program that wants that names the system&apos;s file of them
+in <methodname>trust</methodname>.)  A certificate that a client presents
+is always verified, also with <literal>"request"</literal>, and one that
+is not good fails the handshake.</para></listitem>
 <listitem><para>The client gives its own certificate and key with
 <xref linkend="mthTLSOptionsCertificate" xrefstyle="select:title"/>, as a
 server gives its own; it is presented only to a server that asks for
 one.</para></listitem>
 <listitem><para>The server reads who its client is with
 <methodname>peerCertificate</methodname>.</para></listitem>
+<listitem><para>With its request, the server names the certificates it
+trusts, and the client reads those names with
+<methodname>acceptedIssuers</methodname> (of a
+<link linkend="mthTCPSocketAcceptedIssuers">TCPSocket</link> and of a
+<link linkend="mthDTLSSocketAcceptedIssuers">DTLSSocket</link>): which of
+its certificates will do, or why the one it has did not.</para></listitem>
 </itemizedlist>
 
 <programlisting language="rexx">
@@ -676,9 +689,24 @@ say who~subject                       -- CN=Ada,O=Example,C=AT
 -- a client
 opts = .TLSOptions~new~trust("server-ca.pem")~certificate("ada.p12", "secret")
 s = .TLSSocket~new("server.example.org", 9999, opts)
+say s~acceptedIssuers~makeString("L", "; ")   -- CN=Example Clients CA,O=Example,C=AT
 
 ::requires "oosockets.cls"
 </programlisting>
+
+<para>A server that takes only certain clients, and not every one its
+authority issued a certificate to, trusts those clients&apos; certificates
+themselves instead of the authority (a server has no
+<methodname>pin</methodname>).</para>
+
+<para>The list of authorities is sent by OpenSSL always.  Windows&apos;
+own TLS (Schannel) sends it only where the machine is set to: since
+Windows 8 and Windows Server 2012 it does not, unless the registry value
+<literal>SendTrustedIssuerList</literal> (under
+<literal>HKLM\SYSTEM\CurrentControlSet\Control\SecurityProviders\SCHANNEL</literal>)
+is 1; <classname>oosockets.cls</classname> does not change a setting of
+the whole machine.  A client of such a server reads an empty list, and
+the handshake is not affected.</para>
 
 <para>What is wrong with a client&apos;s certificate reads the same on every
 system, for the server: <literal>the client sent no certificate</literal>,
@@ -866,6 +894,8 @@ new = .TCPSocket~new("localhost", 8888)    -- oosockets.cls's TCPSocket
 <indexterm><primary>TCPSocket class</primary>
 <secondary>abort method</secondary></indexterm>
 <indexterm><primary>TCPSocket class</primary>
+<secondary>acceptedIssuers method</secondary></indexterm>
+<indexterm><primary>TCPSocket class</primary>
 <secondary>bufferOutput attribute</secondary></indexterm>
 <indexterm><primary>TCPSocket class</primary>
 <secondary>charIn method</secondary></indexterm>
@@ -1025,6 +1055,7 @@ methods it inherits read and write lines with
  <row><entry>
   <simplelist columns="3">
    <member><xref linkend="mthTCPSocketAbort" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthTCPSocketAcceptedIssuers" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPSocketAvailable" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPSocketBufferOutput" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPSocketCharIn" xrefstyle="select:title"/></member>
@@ -1105,6 +1136,44 @@ closed has no effect.</para>
 <programlisting language="rexx">
 if \valid(request) then s~abort   -- not worth an answer, nor a wait
 else s~close
+</programlisting>
+</section>
+
+
+<!-- acceptedIssuers method -->
+<section id="mthTCPSocketAcceptedIssuers"><title>&added53; acceptedIssuers</title>
+<indexterm><primary>acceptedIssuers method</primary>
+<secondary>of TCPSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/socket_acceptedIssuers.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns the authorities the server named when it asked this client
+for a certificate in the TLS handshake, as an
+<classname>Array</classname> of names, in the server&apos;s order.  Each is
+a distinguished name in the form of a certificate&apos;s
+<link linkend="mthCertificateSubject">subject</link>, read the same way on
+every system (<literal>CN=Example Clients CA,O=Example,C=AT</literal>): a
+certificate that will do is one of those named, or was issued by one of
+them (its <link linkend="mthCertificateIssuer">issuer</link>).  A server
+made with <classname>oosockets.cls</classname> names the certificates its
+<classname>TLSOptions</classname> trust (see
+<xref linkend="socketsClientCertificates" xrefstyle="select:title"/>).</para>
+
+<para>The array is empty when the server did not ask for a certificate, or
+asked and named none; on a server&apos;s socket; and without TLS.  It is a
+new array at every call.  The names are still there once the socket is
+closed.</para>
+
+<para><emphasis role="bold">Example:</emphasis></para>
+<programlisting language="rexx">
+s = .TLSSocket~new("server.example.org", 9999, opts)
+do name over s~acceptedIssuers
+  say "the server takes certificates of" name
+end
 </programlisting>
 </section>
 
@@ -1283,6 +1352,11 @@ number.</para>
 empty string before.  The name is the TLS library&apos;s: for TLS 1.2,
 OpenSSL&apos;s <literal>ECDHE-RSA-AES256-GCM-SHA384</literal> is
 Schannel&apos;s <literal>TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384</literal>.</para>
+
+<para>On a socket that a <classname>TLSServerSocket</classname> accepted,
+whose handshake has not been made yet, <methodname>cipher</methodname>
+makes it, as <link linkend="mthTCPSocketProtocol">protocol</link>
+does.</para>
 </section>
 
 
@@ -2346,6 +2420,15 @@ been made yet, as <methodname>peerCertificate</methodname>.</para>
 <para>Returns the TLS protocol in use, <literal>TLSv1.3</literal> or
 <literal>TLSv1.2</literal>, once TLS has started, and an empty string
 before.</para>
+
+<para>On a socket that a <classname>TLSServerSocket</classname> accepted,
+the handshake happens on the first read or write; if neither has been
+made yet, <methodname>protocol</methodname> makes the handshake, as
+<link linkend="mthTCPSocketPeerCertificate">peerCertificate</link> and
+<link linkend="mthTCPSocketCipher">cipher</link> do, waiting at most
+<methodname>readTimeout</methodname>.  If the handshake fails,
+<literal>NOTREADY</literal> is raised, as a read would raise it, and an
+empty string returned.</para>
 </section>
 
 
@@ -3398,7 +3481,11 @@ end
 <literal>"request"</literal> or <literal>"require"</literal> asks its
 clients for a certificate, and reads it with
 <link linkend="mthTCPSocketPeerCertificate">peerCertificate</link> (see
-<xref linkend="socketsClientCertificates" xrefstyle="select:title"/>).</para>
+<xref linkend="socketsClientCertificates" xrefstyle="select:title"/>).
+Such options must trust the clients&apos; certificates or their authority
+(<xref linkend="mthTLSOptionsTrust" xrefstyle="select:title"/>): otherwise
+<methodname>new</methodname> raises a <literal>SYNTAX</literal> condition
+(<literal>88.938</literal>).</para>
 
 <table id="ooRexxTLSServerSocketClass" frame="all" pgwide="1">
 <title>TLSServerSocket Class</title>
@@ -3626,10 +3713,18 @@ server.p12: ...</literal>).</para>
   With <literal>"require"</literal> a client that presents none fails the
   handshake.  A certificate that a client presents is verified either way,
   with the certificates trusted (<xref linkend="mthTLSOptionsTrust"
-  xrefstyle="select:title"/>) or, if none is, by the system; one that is
-  not good fails the handshake.  The server reads it with
-  <methodname>peerCertificate</methodname>.  The attribute says nothing to
-  a client.  See <xref linkend="socketsClientCertificates"
+  xrefstyle="select:title"/>); one that is not good fails the handshake.
+  The server reads it with <methodname>peerCertificate</methodname>, and
+  names the certificates it trusts to its clients
+  (<link linkend="mthTCPSocketAcceptedIssuers">acceptedIssuers</link>).
+  Options that ask, <literal>"request"</literal> or
+  <literal>"require"</literal>, and trust nothing cannot make a server:
+  <classname>TLSServerSocket</classname>&apos;s and
+  <classname>DTLSServerSocket</classname>&apos;s <methodname>new</methodname>
+  and <methodname>startTLSServer</methodname> raise a
+  <literal>SYNTAX</literal> condition (<literal>88.938</literal>).  The
+  attribute says nothing to a client.  See
+  <xref linkend="socketsClientCertificates"
   xrefstyle="select:title"/>.</para></listitem></varlistentry>
 </variablelist>
 </section>
@@ -4022,7 +4117,9 @@ xrefstyle="select:title"/>.  This is a read-only attribute.</para>
 addresses the certificate is for (what a client checks the host name
 against: <literal>www.example.org</literal>, <literal>192.0.2.1</literal>,
 <literal>2001:db8::1</literal>), and its mail addresses and URIs, in the
-order they have in the certificate.  The array is empty for a certificate
+order they have in the certificate.  An IPv6 address is written as RFC
+5952 recommends, one that holds an IPv4 address with it in IPv4&apos;s
+form (<literal>::ffff:192.0.2.1</literal>).  The array is empty for a certificate
 without them; it is a new array at every call.</para>
 </section>
 
@@ -4160,10 +4257,24 @@ least, separated by commas, as in
 have their short names (<literal>CN</literal>, <literal>O</literal>,
 <literal>OU</literal>, <literal>L</literal>, <literal>ST</literal>,
 <literal>C</literal>, <literal>DC</literal>, <literal>UID</literal>,
-<literal>STREET</literal>, <literal>emailAddress</literal>); another has
-its object identifier in numbers.  The text is in UTF-8; a comma, a plus
-sign and the other characters that mean something in a distinguished name
-have a backslash before them.  This is a read-only attribute.</para>
+<literal>STREET</literal>), and the others that certificates use the
+names OpenSSL gives them (<literal>emailAddress</literal>,
+<literal>serialNumber</literal>, <literal>SN</literal>,
+<literal>GN</literal>, <literal>title</literal>,
+<literal>initials</literal>, <literal>pseudonym</literal>,
+<literal>postalCode</literal>, <literal>businessCategory</literal>,
+<literal>organizationIdentifier</literal>,
+<literal>jurisdictionC</literal>, <literal>jurisdictionST</literal>,
+<literal>jurisdictionL</literal>).  Any other part has its object
+identifier in numbers, and its value as a number sign and the bytes of
+its encoding in hexadecimal, as RFC 4514 says
+(<literal>1.3.6.1.4.1.311.20.2=#0C0178</literal>).  The text is in UTF-8;
+a comma, a plus sign and the other characters that mean something in a
+distinguished name have a backslash before them, and a control character
+is a backslash and its two hexadecimal digits (<literal>\0A</literal>),
+so that a name is always one line.  Within a part of several values
+(<literal>CN=Ada+UID=ada1</literal>), these are in the certificate&apos;s
+order.  This is a read-only attribute.</para>
 
 <para>The names a client checks the host name against are not here but in
 <xref linkend="mthCertificateNames" xrefstyle="select:title"/>.</para>
@@ -5117,6 +5228,8 @@ port 5000</literal>.</para>
 <section id="clsDTLSSocket"><title>&added53; DTLSSocket Class</title>
 <indexterm><primary>DTLSSocket class</primary></indexterm>
 <indexterm><primary>DTLSSocket class</primary>
+<secondary>acceptedIssuers method</secondary></indexterm>
+<indexterm><primary>DTLSSocket class</primary>
 <secondary>cipher method</secondary></indexterm>
 <indexterm><primary>DTLSSocket class</primary>
 <secondary>close method</secondary></indexterm>
@@ -5199,6 +5312,7 @@ s~close
  </row>
  <row><entry>
   <simplelist columns="3">
+   <member><xref linkend="mthDTLSSocketAcceptedIssuers" xrefstyle="select:title"/></member>
    <member><xref linkend="mthDTLSSocketCipher" xrefstyle="select:title"/></member>
    <member><xref linkend="mthDTLSSocketClose" xrefstyle="select:title"/></member>
    <member><xref linkend="mthDTLSSocketLocalAddress" xrefstyle="select:title"/></member>
@@ -5228,6 +5342,26 @@ s~close
 </table>
 
 
+<!-- acceptedIssuers method -->
+<section id="mthDTLSSocketAcceptedIssuers"><title>&added53; acceptedIssuers</title>
+<indexterm><primary>acceptedIssuers method</primary>
+<secondary>of DTLSSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/dtlsSocket_acceptedIssuers.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns the authorities the server named when it asked this client
+for a certificate in the handshake, as an <classname>Array</classname> of
+names, as <link linkend="mthTCPSocketAcceptedIssuers">TCPSocket&apos;s
+acceptedIssuers</link>.  The array is empty when the server did not ask
+or named none, and on a socket that a
+<classname>DTLSServerSocket</classname> accepted.</para>
+</section>
+
+
 <!-- cipher method -->
 <section id="mthDTLSSocketCipher"><title>&added53; cipher</title>
 <indexterm><primary>cipher method</primary>
@@ -5240,7 +5374,10 @@ s~close
 </mediaobject>
 
 <para>Returns the name of the cipher suite in use, for example
-<literal>ECDHE-RSA-AES256-GCM-SHA384</literal>.</para>
+<literal>ECDHE-RSA-AES256-GCM-SHA384</literal>.  On a socket that a
+<classname>DTLSServerSocket</classname> accepted, it waits for the
+handshake to end, as <link linkend="mthDTLSSocketProtocol">protocol</link>
+does.</para>
 </section>
 
 
@@ -5528,6 +5665,13 @@ handshake as <methodname>peerCertificate</methodname>.</para>
 <para>Returns the protocol in use, <literal>DTLSv1.2</literal> or
 <literal>DTLSv1.3</literal> (a client with an OpenSSL that has DTLS 1.3,
 talking to a server that has it too).</para>
+
+<para>On a socket that a <classname>DTLSServerSocket</classname> accepted,
+<methodname>protocol</methodname> waits for the handshake to end, as
+<link linkend="mthDTLSSocketPeerCertificate">peerCertificate</link> and
+the first <methodname>send</methodname> do, at most
+<methodname>receiveTimeout</methodname>; a failed handshake is a
+<literal>SYNTAX</literal> condition (<literal>48.4</literal>).</para>
 </section>
 
 

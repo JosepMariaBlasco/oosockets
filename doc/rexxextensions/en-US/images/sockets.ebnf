@@ -75,6 +75,9 @@ socket_select
 socket_abort
          ::= 'abort'
 
+socket_acceptedIssuers
+         ::= 'acceptedIssuers'
+
 socket_available
          ::= 'available'
 
@@ -423,6 +426,9 @@ multicastSocket_timeToLive
 
 dtlsSocket_new
          ::= 'new(' host ',' port ( ',' options? ( ',' connectTimeout )? )? ')'
+
+dtlsSocket_acceptedIssuers
+         ::= 'acceptedIssuers'
 
 dtlsSocket_cipher
          ::= 'cipher'
