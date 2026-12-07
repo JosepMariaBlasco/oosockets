@@ -115,14 +115,43 @@ return testResult
   self~assertSame("OU=" || "C3A9"x || ",O=A" || "E282AC"x || ",CN=G" || "C3BC"x || "t", c~subject)
 
 ::method test_attributes_without_a_short_name
-  -- DC, emailAddress, 1.3.6.1.4.1.311.20.2, and a serialNumber that is not a
-  -- string (an INTEGER): "#" and its bytes
+  -- DC, emailAddress, and a serialNumber that is not a string (an INTEGER):
+  -- "#" and its bytes; a type without a name, 1.3.6.1.4.1.311.20.2: its
+  -- numbers, "#" and the bytes of its value, whatever it is (RFC 4514, 2.4)
   subject = name(set(pair("0992268993F22C640119"x, tlv("16"x, "example"))), -
                  set(pair("2A864886F70D010901"x, tlv("16"x, "a@b.example"))), -
                  set(pair("2B0601040182371402"x, utf8("x"))), -
                  set(pair("550405"x, tlv("02"x, "07"x))))
   c = .Certificate~new(certificate(subject))
-  self~assertSame("serialNumber=#020107,1.3.6.1.4.1.311.20.2=x,emailAddress=a@b.example,DC=example", c~subject)
+  self~assertSame("serialNumber=#020107,1.3.6.1.4.1.311.20.2=#0C0178,emailAddress=a@b.example,DC=example", c~subject)
+
+-- The other types certificates use have OpenSSL's names (Rony, 7/12/2026).
+::method test_more_attributes_with_a_name
+  subject = name(set(pair("550411"x, utf8("1020"))), -
+                 set(pair("55040F"x, utf8("Private Organization"))), -
+                 set(pair("550441"x, utf8("al"))), -
+                 set(pair("55042B"x, utf8("AL"))), -
+                 set(pair("550461"x, utf8("VATAT-U12345678"))), -
+                 set(pair("2B0601040182373C020103"x, printable("AT"))), -
+                 set(pair("2B0601040182373C020102"x, utf8("Wien"))), -
+                 set(pair("2B0601040182373C020101"x, utf8("Wien"))), -
+                 set(pair("550409"x, utf8("Main St 1"))), -
+                 set(pair("550404"x, utf8("Lovelace"))), -
+                 set(pair("55042A"x, utf8("Ada"))), -
+                 set(pair("55040C"x, utf8("Dr"))), -
+                 set(pair("0992268993F22C640101"x, utf8("ada1"))))
+  c = .Certificate~new(certificate(subject))
+  self~assertSame("UID=ada1,title=Dr,GN=Ada,SN=Lovelace,STREET=Main St 1,jurisdictionL=Wien,jurisdictionST=Wien," || -
+                  "jurisdictionC=AT,organizationIdentifier=VATAT-U12345678,initials=AL,pseudonym=al," || -
+                  "businessCategory=Private Organization,postalCode=1020", c~subject)
+
+-- A name is always one line: the control characters are "\" and two
+-- hexadecimal digits (Rony, 7/12/2026).
+::method test_control_characters_in_a_name
+  subject = name(set(pair("550403"x, utf8("a" || "01"x || "b" || "0A"x || "c" || "7F"x || "00"x || "1F"x || "d"))))
+  c = .Certificate~new(certificate(subject))
+  self~assertSame("CN=a\01b\0Ac\7F\00\1Fd", c~subject)
+  self~assertSame(0, c~subject~verify(xrange("00"x, "1F"x) || "7F"x, "M"))
 
 ::method test_times_and_serial
   -- UTCTime: 50 to 99 are 19xx; GeneralizedTime has the century
@@ -143,7 +172,9 @@ return testResult
 ::method test_alternative_names
   -- a DNS name; 192.0.2.1; IPv6 as RFC 5952 writes it (2001:db8::1, ::,
   -- zeros at the end, the first of two runs, one zero not shortened); four
-  -- bytes too few (left out); a mail address, a URI; an otherName (left out)
+  -- bytes too few (left out); an IPv4 address mapped into IPv6, with its
+  -- last four bytes as IPv4's (RFC 5952, 5); a mail address, a URI; an
+  -- otherName (left out)
   alt = tlv("82"x, "www.example.org") || tlv("87"x, "C0000201"x) || -
         tlv("87"x, "20010DB8000000000000000000000001"x) || -
         tlv("87"x, "00000000000000000000000000000000"x) || -
@@ -151,10 +182,11 @@ return testResult
         tlv("87"x, "20010000000000010000000000010002"x) || -
         tlv("87"x, "20010DB8000000010002000300040005"x) || -
         tlv("87"x, "0102"x) || -
+        tlv("87"x, "00000000000000000000FFFFC0000201"x) || -
         tlv("81"x, "me@example.org") || tlv("86"x, "https://example.org/") || -
         tlv("A0"x, tlv("06"x, "2A03"x))
   c = .Certificate~new(certificate(name(), , , , alt))
-  expected = "www.example.org 192.0.2.1 2001:db8::1 :: 2001:db8:0:1:: 2001::1:0:0:1:2 2001:db8:0:1:2:3:4:5 me@example.org https://example.org/"
+  expected = "www.example.org 192.0.2.1 2001:db8::1 :: 2001:db8:0:1:: 2001::1:0:0:1:2 2001:db8:0:1:2:3:4:5 ::ffff:192.0.2.1 me@example.org https://example.org/"
   self~assertSame(expected, c~names~makeString("L", " "))
 
 /* ---- peerCertificate ---------------------------------------------------- */

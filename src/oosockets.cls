@@ -2127,7 +2127,12 @@ notOne:
       if av == .nil then return .nil
       if av~items \== 2 then return .nil
       if av[1]~tag \== "06" then return .nil
-      texts~append(attributeName(av[1]~value(d)) || "=" || attributeValue(d, av[2]))
+      type = attributeName(av[1]~value(d))
+      -- a type without a name: its value is "#" and the hexadecimal of its
+      -- DER, whatever it is (RFC 4514, 2.4)
+      if type~verify("0123456789.") == 0 then
+        texts~append(type"=#" || d~substr(av[2]~at, av[2]~next - av[2]~at)~c2x)
+      else texts~append(type"="attributeValue(d, av[2]))
     end
     out~append(texts~makeString("L", "+"))
   end
@@ -2138,8 +2143,8 @@ notOne:
   end
   return text
 
--- An attribute's name: the short ones of RFC 4514 and a few more that
--- certificates use; else its object identifier in numbers.
+-- An attribute's name: the short ones of RFC 4514 and, for the other types
+-- certificates use, OpenSSL's; else its object identifier in numbers.
 ::routine attributeName
   use arg oid
   hex = oid~c2x
@@ -2158,6 +2163,14 @@ notOne:
     when "0992268993F22C640119" then return "DC"
     when "0992268993F22C640101" then return "UID"
     when "2A864886F70D010901" then return "emailAddress"
+    when "550411" then return "postalCode"
+    when "55040F" then return "businessCategory"
+    when "550441" then return "pseudonym"
+    when "55042B" then return "initials"
+    when "550461" then return "organizationIdentifier"
+    when "2B0601040182373C020103" then return "jurisdictionC"
+    when "2B0601040182373C020102" then return "jurisdictionST"
+    when "2B0601040182373C020101" then return "jurisdictionL"
     otherwise nop
   end
   -- the first byte is 40 * first + second; then base 128, the last byte of
@@ -2176,8 +2189,9 @@ notOne:
   return text
 
 -- An attribute's value as RFC 4514 writes it: its text in UTF-8, the
--- characters with a meaning there escaped; what is not a string, "#" and
--- its bytes in hexadecimal.
+-- characters with a meaning there escaped, and the control characters
+-- (below 32, and 127) as "\" and two hexadecimal digits, so that a name is
+-- always one line; what is not a string, "#" and its bytes in hexadecimal.
 ::routine attributeValue
   use arg d, item
   v = item~value(d)
@@ -2193,7 +2207,7 @@ notOne:
     c = text~subchar(i)
     select
       when '"+,;<>\'~pos(c) > 0 then out = out"\"c
-      when c == "00"x then out = out"\00"
+      when c << " " | c == "7F"x then out = out"\"c~c2x
       when c == " ", (i == 1 | i == text~length) then out = out"\ "
       when c == "#", i == 1 then out = out"\#"
       otherwise out = out || c
@@ -2246,6 +2260,8 @@ notOne:
   if v~length == 4 then
     return v~subchar(1)~c2d"."v~subchar(2)~c2d"."v~subchar(3)~c2d"."v~subchar(4)~c2d
   if v~length \== 16 then return ""
+  -- an IPv4 address mapped into IPv6: "::ffff:192.0.2.1" (RFC 5952, 5)
+  if v~left(12) == "00000000000000000000FFFF"x then return "::ffff:"addressText(v~right(4))
   groups = .array~new
   do i = 1 to 15 by 2
     groups~append(v~substr(i, 2)~c2x~strip("L", "0")~lower)
