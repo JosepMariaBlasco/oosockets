@@ -385,9 +385,19 @@ return testResult
 ::class DnsServer
 ::method init
   expose udp tcp port answers asked stopped
-  udp = oo:UDPSocket~new(0, "127.0.0.1")
-  port = udp~localPort
-  tcp = oo:TCPServerSocket~new(port, "127.0.0.1")
+  -- The port the system gives the UDP socket may be taken for TCP, or, on
+  -- Windows, reserved ("permission denied", CI 7/12/2026): another, then.
+  tcp = .nil
+  do 20 until tcp \== .nil
+    udp = oo:UDPSocket~new(0, "127.0.0.1")
+    port = udp~localPort
+    do
+      tcp = oo:TCPServerSocket~new(port, "127.0.0.1")
+    catch syntax
+      udp~close
+    end
+  end
+  if tcp == .nil then raise syntax 40.900 array("no port free for both UDP and TCP")
   answers = .stringTable~new
   asked = .array~new
   stopped = .false
