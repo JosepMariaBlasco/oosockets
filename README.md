@@ -362,8 +362,11 @@ say s~peerCertificate~notAfter              -- 2027-03-01T12:00:00.000000
   for a server that asks for them); `certificate`, this end's own (a
   server's always; a client's, for a server that asks).
 - `clientCertificate` is `"none"` (the default), `"request"` or
-  `"require"`. A certificate a client presents is always verified, with
-  what `trust` gave or, without it, by the system; one that is not good
+  `"require"`. A server that asks must `trust` its clients' certificates
+  or their authority: without, it is not made (SYNTAX 88.938); the
+  system's trusted certificates, the public authorities' and another set
+  on every system, are not used for clients. A certificate a client
+  presents is always verified; one that is not good
   fails the handshake, and so does none with `"require"`. The server's
   side reads the same on every system: `ERROR:TLS handshake failed: the
   client sent no certificate`, `... certificate is not trusted`, `...
@@ -377,9 +380,13 @@ say s~peerCertificate~notAfter              -- 2027-03-01T12:00:00.000000
   `serial`, `fingerprint` (SHA-256, 64 hexadecimal digits), `pem`, `der`.
   `peerCertificates` returns it and the others the peer sent. On an
   accepted socket whose handshake has not been made, `peerCertificate`
-  makes it. The fields are read by `oosockets.cls` itself, so they read
+  makes it, and so do `protocol` and `cipher`. The fields are read by `oosockets.cls` itself, so they read
   the same whichever TLS made the connection. `.Certificate~new(data)`
   reads one from a file's contents (PEM or DER).
+- A server that asks names the certificates it trusts, and its client
+  reads the names with `acceptedIssuers` (an array, in the form of
+  `subject`): which of its certificates will do. Windows' own TLS sends
+  them only where the machine's `SendTrustedIssuerList` is 1.
 - `TLSOptions~pin(fingerprint)`: a client takes a server only if its
   certificate has that fingerprint, besides verifying it as ever; any of
   several pinned will do. A server does not pin: it trusts its clients'
