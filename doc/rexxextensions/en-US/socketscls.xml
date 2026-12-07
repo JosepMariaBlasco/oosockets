@@ -2933,8 +2933,8 @@ expired.</para>
 </imageobject>
 </mediaobject>
 
-<para>Stops listening.  The sockets already accepted are not
-affected.</para>
+<para>Stops listening, on every address.  The sockets already accepted
+are not affected.</para>
 
 <para><emphasis role="bold">Returns:</emphasis> <literal>READY:</literal>.</para>
 </section>
@@ -2952,7 +2952,8 @@ affected.</para>
 </mediaobject>
 
 <para>Returns the address the socket listens on (<literal>::</literal> or
-<literal>0.0.0.0</literal> for every address).</para>
+<literal>0.0.0.0</literal> for every address).  On a name with several
+addresses, the first one it listens on.</para>
 </section>
 
 
@@ -2997,8 +2998,14 @@ it), a <literal>SYNTAX</literal> condition is raised
  <varlistentry><term><emphasis role="italic">address</emphasis></term>
  <listitem><para>The address to listen on, one of the machine&apos;s, for
  example <literal>"127.0.0.1"</literal> to accept connections from this
- machine only.  If omitted or empty, every address, IPv6 and
- IPv4.</para></listitem></varlistentry>
+ machine only.  If omitted or empty, every address, IPv6 and IPv4.  A name
+ is looked up, and the socket listens on every address it has, on the same
+ port: <literal>"localhost"</literal> is usually <literal>::1</literal> and
+ <literal>127.0.0.1</literal>, and a server on it is reached by clients of
+ IPv6 and of IPv4.  An address of the name that is not on this machine, or
+ of a family the machine does not have, is left out; if any other address
+ cannot be used (another socket listens on its port), the condition is
+ raised, and the socket listens on none.</para></listitem></varlistentry>
  <varlistentry><term><emphasis role="italic">backlog</emphasis></term>
  <listitem><para>How many connections the system may hold while they wait
  for <methodname>accept</methodname>.  If omitted or 0, the
@@ -3027,7 +3034,10 @@ first, and returns the value it has then.  The names, the values and the
 conditions raised are those of the
 <link linkend="mthTCPSocketOption">option</link> method of the
 <classname>TCPSocket</classname> class, and
-<literal>.TCPSocket~options</literal> has the names.  For a
+<literal>.TCPSocket~options</literal> has the names.  On a name with
+several addresses, an option is set on every address that has it (an
+option of IPv6 is not set on an address of IPv4), and the value returned is
+that of the first address.  For a
 <classname>TCPServerSocket</classname>:</para>
 <itemizedlist>
 <listitem><para><literal>SO_RCVTIMEO</literal> is the
@@ -3438,7 +3448,8 @@ prepares TLS with the server&apos;s certificate.</para>
  if the client is to present one.</para></listitem></varlistentry>
  <varlistentry><term><emphasis role="italic">address</emphasis></term>
  <listitem><para>The address to listen on.  If omitted or empty, every
- address, IPv6 and IPv4.</para></listitem></varlistentry>
+ address, IPv6 and IPv4; a name, every address it has, as for
+ <link linkend="mthTCPServerSocketNew">TCPServerSocket</link>.</para></listitem></varlistentry>
  <varlistentry><term><emphasis role="italic">backlog</emphasis></term>
  <listitem><para>How many connections the system may hold while they wait
  for <methodname>accept</methodname>.  If omitted or 0, the

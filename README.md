@@ -48,6 +48,10 @@ client~close; srv~close
   the destination of `.output`. `lineIn` takes lines ending in LF or CRLF;
   `lineOut` writes CRLF (the network protocols' line end), or what
   `lineEnd` says.
+- A server on a name listens on every address of it, on one port:
+  `.TCPServerSocket~new(8888, "localhost")` takes the clients of `::1` and
+  of `127.0.0.1`. An address of the name that this machine does not have
+  is left out; one that cannot be used (its port taken) fails the server.
 - Strings are bytes, and so is the network: nothing is converted.
 - Failing to connect or to listen is a SYNTAX condition, **48.3**:
   `Socket error: connection refused (localhost, port 8888).` The TLS
