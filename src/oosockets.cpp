@@ -4271,13 +4271,45 @@ static bool schServerCredentials(RexxMethodContext *context, const TlsSettings &
     {
         trusted = trustedDers(context, t.trusted);
         roots = CertOpenStore(CERT_STORE_PROV_MEMORY, 0, 0, 0, nullptr);
+        const char *probeMode = getenv("OOSOCKETS_PROBE_ROOTS");
+        std::string mode = probeMode != nullptr ? probeMode : "all";
+        size_t added = 0;
         for (const std::string &der : trusted)
         {
-            if (roots != nullptr)
+            if (roots != nullptr && mode != "none")
             {
-                CertAddEncodedCertificateToStore(roots, X509_ASN_ENCODING, (const BYTE *)der.data(),
-                                                 (DWORD)der.size(), CERT_STORE_ADD_ALWAYS, nullptr);
+                PCCERT_CONTEXT x = nullptr;
+                if (CertAddEncodedCertificateToStore(roots, X509_ASN_ENCODING, (const BYTE *)der.data(),
+                                                     (DWORD)der.size(), CERT_STORE_ADD_ALWAYS, &x))
+                {
+                    bool ca = false;
+                    PCERT_EXTENSION e = CertFindExtension(szOID_BASIC_CONSTRAINTS2, x->pCertInfo->cExtension,
+                                                          x->pCertInfo->rgExtension);
+                    if (e != nullptr)
+                    {
+                        CERT_BASIC_CONSTRAINTS2_INFO info;
+                        DWORD size = sizeof(info);
+                        ca = CryptDecodeObject(X509_ASN_ENCODING, szOID_BASIC_CONSTRAINTS2, e->Value.pbData,
+                                               e->Value.cbData, 0, &info, &size) && info.fCA;
+                    }
+                    if (mode == "ca" && !ca)
+                    {
+                        CertDeleteCertificateFromStore(CertDuplicateCertificateContext(x));
+                    }
+                    else
+                    {
+                        added++;
+                    }
+                    CertFreeCertificateContext(x);
+                }
             }
+        }
+        fprintf(stderr, "    [probe] roots mode %s: %lu of %lu in hRootStore\n", mode.c_str(),
+                (unsigned long)added, (unsigned long)trusted.size());
+        if (added == 0 && roots != nullptr)
+        {
+            CertCloseStore(roots, 0);
+            roots = nullptr;
         }
     }
     SECURITY_STATUS st = schCredentials(SECPKG_CRED_INBOUND, flags, enabled, id.cert, out, false, roots);
