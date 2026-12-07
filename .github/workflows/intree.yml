@@ -7,6 +7,15 @@ name: In ooRexx's tree
 # run with that ooRexx alone. macOS: universal, ooRexx's deployment target.
 on:
   workflow_dispatch:
+    inputs:
+      main:
+        description: main/trunk revision (empty, the newest)
+        required: false
+        default: ""
+      test:
+        description: test/trunk revision (empty, the newest)
+        required: false
+        default: ""
   push:
     paths:
       - 'scripts/oorexx-version.sh'
@@ -18,8 +27,33 @@ on:
       - '.github/workflows/intree.yml'
 
 jobs:
+  # ooRexx: the newest main/trunk and test/trunk revisions, asked once, so
+  # that every job of the run builds and tests the same two (the family's
+  # rule, 7/12/2026: nothing pinned); by hand, the revisions given.
+  revisions:
+    name: ooRexx revisions
+    runs-on: ubuntu-24.04
+    outputs:
+      main: ${{ steps.r.outputs.main }}
+      test: ${{ steps.r.outputs.test }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: r
+        env:
+          OOREXX_REV: ${{ inputs.main }}
+          OOREXX_TEST_REV: ${{ inputs.test }}
+        run: |
+          . scripts/oorexx-version.sh
+          echo "main=$OOREXX_REV" >> "$GITHUB_OUTPUT"
+          echo "test=$OOREXX_TEST_REV" >> "$GITHUB_OUTPUT"
+          echo "ooRexx: main/trunk r$OOREXX_REV, test/trunk r$OOREXX_TEST_REV" | tee -a "$GITHUB_STEP_SUMMARY"
+
   intree:
     name: ${{ matrix.os }}${{ matrix.arch == 'x86' && ' 32 bit' || '' }}
+    needs: revisions
+    env:
+      OOREXX_REV: ${{ needs.revisions.outputs.main }}
+      OOREXX_TEST_REV: ${{ needs.revisions.outputs.test }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
