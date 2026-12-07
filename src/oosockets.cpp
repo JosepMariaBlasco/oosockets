@@ -10113,6 +10113,11 @@ static int dtlsWait(DtlsEndpoint *ep, std::unique_lock<std::mutex> &lk, bool has
 
 /* ---- results ----------------------------------------------------------------- */
 
+// DTLS 1.3's number (OpenSSL 4's DTLS1_3_VERSION; OpenSSL 3's headers have none).
+#ifndef DTLS1_3_VERSION
+  #define DTLS1_3_VERSION 0xfefc
+#endif
+
 static int dtlsMinVersion(const char *v)
 {
     return strcmp(v, "1.3") == 0 ? DTLS1_3_VERSION : DTLS1_2_VERSION;

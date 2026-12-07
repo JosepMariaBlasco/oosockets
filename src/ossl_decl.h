@@ -211,9 +211,9 @@ int i2d_X509(const X509 *a, unsigned char **out);
 #define TLS1_2_VERSION                               0x303
 #define TLS1_3_VERSION                               0x304
 #define DTLS1_2_VERSION                              0xfefd
-#define DTLS1_3_VERSION                              0xfefc
-// (OpenSSL 4 has DTLS 1.3, 3.x not: OpenSSL is asked at run time, see
-// dtls13Here in oosockets.cpp.)
+// DTLS1_3_VERSION: not here, since OpenSSL 3's headers, which this file is
+// checked against, have none; OpenSSL 4 has DTLS 1.3, and oosockets.cpp
+// asks the OpenSSL taken at run time (dtls13Here).
 
 #define EVP_MAX_MD_SIZE                              64
 #define PKCS12_R_MAC_VERIFY_FAILURE                  113
