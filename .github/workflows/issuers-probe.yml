@@ -30,7 +30,7 @@ jobs:
           build: windows.x86_64
       - name: Build
         run: |
-          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DOOREXX_HOME="$OOREXX_HOME" -DCMAKE_CXX_FLAGS="/DOOSOCKETS_PROBE_ISSUERS /EHsc"
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DOOREXX_HOME="$OOREXX_HOME" -DCMAKE_CXX_FLAGS="-DOOSOCKETS_PROBE_ISSUERS -EHsc"
           cmake --build build --config Release
       - name: Probe
         run: probes/issuers/run.sh "$PWD/build/Release"
