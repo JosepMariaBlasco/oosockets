@@ -71,6 +71,91 @@ return testResult
     srv~close
   end
 
+-- P15: a server on a name listens on every address of it, on one port, so
+-- that "localhost" (::1 and 127.0.0.1 where there is IPv6) takes clients of
+-- IPv6 and of IPv4. Each address is connected to while accept waits.
+::method test_a_name_listens_on_every_address
+  addrs = oo:Network~resolve("localhost")
+  srv = .TCPServerSocket~new(0, "localhost")
+  c = .nil
+  do
+    self~assertTrue(addrs~hasItem(srv~localAddress))
+    do a over addrs
+      msg = .Client~new~start("connect", a, srv~localPort, "to" a)
+      c = srv~accept
+      self~assertSame(a, c~localAddress)     -- where it arrived (the source may differ: 127.0.0.2 from 127.0.0.1)
+      self~assertSame("to" a, c~lineIn)
+      c~close; c = .nil
+      msg~result
+    end
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
+
+-- readable (Network~select) sees a client on any of the addresses.
+::method test_a_name_is_readable_on_its_last_address
+  addrs = oo:Network~resolve("localhost")
+  srv = .TCPServerSocket~new(0, "localhost")
+  c = .nil
+  do
+    self~assertFalse(srv~readable(0))
+    msg = .Client~new~start("connect", addrs[addrs~last], srv~localPort)
+    self~assertTrue(srv~readable(10))
+    c = srv~accept
+    self~assertSame(addrs[addrs~last], c~localAddress)
+    self~assertSame("hello", c~lineIn)
+    msg~result
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
+
+-- If one of the name's addresses cannot be used, the server fails and
+-- listens on none: here 127.0.0.1's port is taken, ::1's (if any) free.
+::method test_a_name_with_an_address_in_use
+  if \oo:Network~resolve("localhost")~hasItem("127.0.0.1") then do
+    say "  (localhost is not 127.0.0.1 here: test_a_name_with_an_address_in_use checked nothing)"
+    return
+  end
+  other = .TCPServerSocket~new(0, "127.0.0.1")
+  srv = .nil
+  do
+    port = other~localPort
+    c = .nil
+    do
+      srv = .TCPServerSocket~new(port, "localhost")
+    catch c = syntax
+    end
+    self~assertNotSame(.nil, c)
+    self~assertSame(48.3, c~code)
+    self~assertSame("address already in use (localhost, port" port")", c~additional[1])
+    if hasIpv6() then do                     -- ::1's port was given back
+      v6 = .TCPServerSocket~new(port, "::1")
+      v6~close
+    end
+  finally
+    if srv \== .nil then srv~close
+    other~close
+  end
+
+-- close ends an accept that waits on every address of a name.
+::method test_close_ends_an_accept_on_a_name
+  srv = .TCPServerSocket~new(0, "localhost")
+  do
+    closer = .Closer~new~start("close", srv)
+    c = .nil
+    do
+      srv~accept
+    catch c = syntax
+    end
+    self~assertNotSame(.nil, c)
+    self~assertSame(48.3, c~code)
+    closer~result
+  finally
+    srv~close
+  end
+
 ::method test_accept_timeout_returns_nil
   srv = .TCPServerSocket~new(0, "127.0.0.1")
   do
@@ -133,6 +218,13 @@ return testResult
   finally
     s~close
   end
+  return 0
+
+::class Closer
+::method close
+  use strict arg srv
+  call SysSleep 0.3
+  srv~close
   return 0
 
 ::routine hasIpv6
