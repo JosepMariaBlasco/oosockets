@@ -3,10 +3,19 @@ name: Platforms
 # ooSockets on the platforms ooRexx is built for, besides those of the CI
 # (ci.yml: Ubuntu, macOS arm64 and x86_64, Windows 64 and 32 bit): other
 # Linuxes, 32-bit Linux, ARM (64 and 32 bit), FreeBSD, NetBSD, OpenIndiana
-# and Solaris. Each job: scripts/platform-test.sh (ooRexx as SourceForge
-# builds it for the platform, or from SVN; the library built; every test).
+# and Solaris. Each job: scripts/platform-test.sh (ooRexx's main/trunk built
+# from SVN at the run's revision; the library built; every test).
 on:
   workflow_dispatch:
+    inputs:
+      main:
+        description: main/trunk revision (empty, the newest)
+        required: false
+        default: ""
+      test:
+        description: test/trunk revision (empty, the newest)
+        required: false
+        default: ""
   push:
     paths:
       - 'scripts/oorexx-version.sh'
@@ -17,8 +26,33 @@ on:
       - '.github/workflows/platforms.yml'
 
 jobs:
+  # ooRexx: the newest main/trunk and test/trunk revisions, asked once, so
+  # that every job of the run builds and tests the same two (the family's
+  # rule, 7/12/2026: nothing pinned); by hand, the revisions given.
+  revisions:
+    name: ooRexx revisions
+    runs-on: ubuntu-24.04
+    outputs:
+      main: ${{ steps.r.outputs.main }}
+      test: ${{ steps.r.outputs.test }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: r
+        env:
+          OOREXX_REV: ${{ inputs.main }}
+          OOREXX_TEST_REV: ${{ inputs.test }}
+        run: |
+          . scripts/oorexx-version.sh
+          echo "main=$OOREXX_REV" >> "$GITHUB_OUTPUT"
+          echo "test=$OOREXX_TEST_REV" >> "$GITHUB_OUTPUT"
+          echo "ooRexx: main/trunk r$OOREXX_REV, test/trunk r$OOREXX_TEST_REV" | tee -a "$GITHUB_STEP_SUMMARY"
+
   linux:
     name: ${{ matrix.where }}
+    needs: revisions
+    env:
+      OOREXX_REV: ${{ needs.revisions.outputs.main }}
+      OOREXX_TEST_REV: ${{ needs.revisions.outputs.test }}
     runs-on: ubuntu-24.04
     container: ${{ matrix.image }}
     strategy:
@@ -46,9 +80,13 @@ jobs:
         env:
           OOSOCKETS_GROUPS: ${{ matrix.groups }}
 
-  # 32 bit on Linux: SourceForge has no such build of ooRexx; from SVN, -m32.
+  # 32 bit on Linux: ooRexx from SVN, -m32.
   linux-i386:
     name: linux i386 (32 bit)
+    needs: revisions
+    env:
+      OOREXX_REV: ${{ needs.revisions.outputs.main }}
+      OOREXX_TEST_REV: ${{ needs.revisions.outputs.test }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -71,6 +109,10 @@ jobs:
 
   arm64:
     name: linux aarch64
+    needs: revisions
+    env:
+      OOREXX_REV: ${{ needs.revisions.outputs.main }}
+      OOREXX_TEST_REV: ${{ needs.revisions.outputs.test }}
     runs-on: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@v4
@@ -78,20 +120,28 @@ jobs:
       - run: scripts/platform-test.sh ubuntu2204.aarch64
         timeout-minutes: 30
 
-  # 32-bit ARM: a Debian 13 armv7 container on the arm64 runner, with
-  # SourceForge's Raspberry Pi OS (32 bit) build of ooRexx.
+  # 32-bit ARM: a Debian 13 armv7 container on the arm64 runner, ooRexx
+  # built from SVN in it.
   arm32:
     name: linux armv7 (32 bit)
+    needs: revisions
+    env:
+      OOREXX_REV: ${{ needs.revisions.outputs.main }}
+      OOREXX_TEST_REV: ${{ needs.revisions.outputs.test }}
     runs-on: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@v4
       - run: |
-          docker run --rm --platform linux/arm/v7 -v "$PWD:/w" -w /w debian:13 \
+          docker run --rm --platform linux/arm/v7 -e OOREXX_REV -e OOREXX_TEST_REV -v "$PWD:/w" -w /w debian:13 \
             sh -c 'sh scripts/platform-tools.sh svn && scripts/platform-test.sh raspberrypios32.armv7l'
         timeout-minutes: 40
 
   freebsd:
     name: freebsd 14
+    needs: revisions
+    env:
+      OOREXX_REV: ${{ needs.revisions.outputs.main }}
+      OOREXX_TEST_REV: ${{ needs.revisions.outputs.test }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -100,12 +150,17 @@ jobs:
         with:
           release: "14.3"
           usesh: true
+          envs: 'OOREXX_REV OOREXX_TEST_REV'
           prepare: sh scripts/platform-tools.sh svn || pkg install -y cmake bash curl unzip subversion
           run: bash scripts/platform-test.sh freebsd14.amd64
 
   # A MulticastSocket without an address is two sockets here (IPv6, IPv4): oosockets.cpp, MCAST_SPLIT.
   netbsd:
     name: netbsd
+    needs: revisions
+    env:
+      OOREXX_REV: ${{ needs.revisions.outputs.main }}
+      OOREXX_TEST_REV: ${{ needs.revisions.outputs.test }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -113,6 +168,7 @@ jobs:
         timeout-minutes: 30
         with:
           usesh: true
+          envs: 'OOREXX_REV OOREXX_TEST_REV'
           # ncurses: ooRexx's orxncurses does not build against NetBSD's own curses
           prepare: /usr/sbin/pkg_add cmake bash curl unzip subversion-base mozilla-rootcerts-openssl ncurses
           run: |
@@ -123,6 +179,10 @@ jobs:
 
   openindiana:
     name: openindiana
+    needs: revisions
+    env:
+      OOREXX_REV: ${{ needs.revisions.outputs.main }}
+      OOREXX_TEST_REV: ${{ needs.revisions.outputs.test }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -130,11 +190,16 @@ jobs:
         timeout-minutes: 30
         with:
           usesh: true
+          envs: 'OOREXX_REV OOREXX_TEST_REV'
           prepare: pkg install -q --accept gcc-13 cmake bash curl unzip developer/versioning/subversion developer/build/gnu-make || true
           run: bash scripts/platform-test.sh openindiana.amd64
 
   solaris:
     name: solaris 11.4
+    needs: revisions
+    env:
+      OOREXX_REV: ${{ needs.revisions.outputs.main }}
+      OOREXX_TEST_REV: ${{ needs.revisions.outputs.test }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -143,5 +208,6 @@ jobs:
         with:
           release: "11.4-gcc"
           usesh: true
+          envs: 'OOREXX_REV OOREXX_TEST_REV'
           prepare: pkg install -q --accept developer/build/cmake developer/versioning/subversion || true
           run: bash scripts/platform-test.sh solaris11.i386

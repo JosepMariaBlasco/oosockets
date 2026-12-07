@@ -572,10 +572,11 @@ ooRexx builds and installs `oosockets` and `oosockets.cls` itself (main/trunk
 r13722 and later). What follows builds this working copy apart, against an
 installed ooRexx, to try a change.
 
-Needs CMake, a C++11 compiler, an installed ooRexx 5.x (trunk r13807, see
-`scripts/oorexx-version.sh`; `scripts/get-oorexx.sh trunk <name> <dir>`
-gets SourceForge's portable build of it, or builds it from SourceForge's
-SVN if there is none, as the CI does), and nothing else: not OpenSSL,
+Needs CMake, a C++11 compiler, an installed ooRexx 5.x (main/trunk r13857
+or later, the newest it has been verified on: `scripts/oorexx-version.sh`;
+`scripts/get-oorexx.sh trunk <name> <dir>` builds main/trunk's newest
+revision from SourceForge's SVN, or `OOREXX_REV`'s, as the CI does: each
+run names the revisions it used), and nothing else: not OpenSSL,
 which the library neither links nor needs to build (it has its own
 declarations of what it calls, `src/ossl_decl.h`, and loads OpenSSL when
 it is first needed, `src/ossl.h`). 64 and 32 bit.
@@ -597,7 +598,8 @@ scripts/test.sh            # fetches ooRexxUnit the first time
 ```
 
 The tests use ooRexxUnit, ooRexx's own test framework, from ooRexx's test
-suite at the revision in `scripts/oorexx-version.sh`. The TLS tests use
+suite: test/trunk's newest revision, or `OOREXX_TEST_REV`'s
+(`scripts/oorexx-version.sh`). The TLS tests use
 the certificates in `tests/certs/` (made by `scripts/make-test-certs.sh`);
 those that need real servers (badssl.com) run only with
 `OOSOCKETS_ONLINE=1`, as the CI does.

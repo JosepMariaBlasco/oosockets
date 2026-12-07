@@ -1,24 +1,21 @@
 #!/usr/bin/env bash
 # Gets an ooRexx to build and test against.
 #   scripts/get-oorexx.sh <version> <build> <dest>
-#   version: "trunk": main/trunk at the revision in scripts/oorexx-version.sh,
-#            SourceForge's 5.3.0 beta portable build of it; if SourceForge
-#            has none for this platform (its build machine has been down
-#            before), checked out from SourceForge's SVN and built here,
-#            unless OOREXX_SVN_FALLBACK=no (then exit status 3);
-#            "svn": that revision from SVN, always (needs svn, cmake and a
-#            C++ compiler; Linux, also ncurses' headers; Windows, the MSVC
-#            environment, as from vcvars64.bat);
+#   version: "trunk" (or "svn"): main/trunk at its newest revision, or
+#            OOREXX_REV's (scripts/oorexx-version.sh), checked out from
+#            SourceForge's SVN and built here (needs svn, cmake and a C++
+#            compiler; Linux, also ncurses' headers; Windows, the MSVC
+#            environment, as from vcvars64.bat). Not SourceForge's builds:
+#            it keeps only its five newest (the family's rule, 7/12/2026);
 #            "intree": as svn, with ooSockets put into ooRexx's tree first
 #            (integration/apply.sh), so that ooRexx's own build makes and
 #            installs the library and oosockets.cls;
 #            "latest": the newest 5.3.0 beta portable build SourceForge has
-#            for this platform (builds appear there as trunk moves, platform
-#            by platform), or trunk if that build is older than our
-#            revision; or "5.2.0"
+#            for this platform, or trunk if that build is older than trunk's
+#            revision; or "5.2.0" (these two: the workflow "Stress")
 #   While integration/messages/r<revision> exists (the messages ooSockets
-#   adds to rexxmsg.xml, not in SVN yet), trunk and svn build that revision
-#   from SVN with those files copied over it: SourceForge's builds lack them.
+#   adds to rexxmsg.xml, not in SVN yet), that revision is built with those
+#   files copied over it.
 #   build:   SourceForge's platform name, e.g. ubuntu2204.x86_64,
 #            macos.arm64.x86_64, windows.x86_64 (for trunk, only a name)
 # Prints the ooRexx home directory (with bin/, lib/, include/), and nothing
@@ -44,7 +41,8 @@ own_only() {
 }
 
 # trunk: checked out (not exported, so that the build knows its revision
-# and "rexx -v" says it), built, installed in the portable builds' layout.
+# and "rexx -v" says it, and the Rexx Parser that ships with ooRexx loads),
+# built, installed in the portable builds' layout.
 from_svn() {
   local rev="$OOREXX_REV" src="$dest/src-r$OOREXX_REV" bld="$dest/build-r$OOREXX_REV"
   local home="$dest/oorexx-5.3.0-$OOREXX_REV.$build-svn${intree:+-intree}"
@@ -124,22 +122,8 @@ download() {
   rm -f "$zip"
 }
 
-# trunk: SourceForge's build of our revision, else SVN's.
-from_family() {
-  # SourceForge's builds lack the messages ooSockets adds: SVN's, with them.
-  if [ ! -d "$here/../integration/messages/r$OOREXX_REV" ] && portable "$OOREXX_REV"; then
-    echo "ooRexx 5.3.0 beta r$OOREXX_REV, SourceForge's build for $build" >&2; return
-  fi
-  if [ "${OOREXX_SVN_FALLBACK:-yes}" = no ]; then
-    echo "SourceForge has no build of r$OOREXX_REV for $build" >&2; exit 3
-  fi
-  echo "SourceForge has no build of r$OOREXX_REV for $build: from SVN instead" >&2
-  from_svn
-}
-
 case "$version" in
-  trunk) from_family; exit 0 ;;
-  svn) from_svn; exit 0 ;;
+  trunk|svn) from_svn; exit 0 ;;
   intree) intree=yes; from_svn; exit 0 ;;
   latest)
     rev="$(curl -fsSL --retry 3 "https://sourceforge.net/projects/oorexx/files/oorexx/5.3.0beta/portable/" \
@@ -147,7 +131,7 @@ case "$version" in
            | sed 's/^oorexx-5\.3\.0-\([0-9]*\)\..*/\1/' | sort -n | tail -1)" || rev=""
     if [ -z "$rev" ] || [ "$rev" -lt "$OOREXX_REV" ]; then
       echo "ooRexx 5.3.0 beta: the newest build for $build is r${rev:-none}, older than r$OOREXX_REV: trunk instead" >&2
-      from_family; exit 0
+      from_svn; exit 0
     fi
     echo "ooRexx 5.3.0 beta, the newest build for $build: r$rev" >&2
     portable "$rev" || { echo "no download of r$rev for $build" >&2; exit 1; }

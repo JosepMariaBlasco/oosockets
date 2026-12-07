@@ -4,10 +4,44 @@ on:
   push:
   pull_request:
   workflow_dispatch:
+    inputs:
+      main:
+        description: main/trunk revision (empty, the newest)
+        required: false
+        default: ""
+      test:
+        description: test/trunk revision (empty, the newest)
+        required: false
+        default: ""
 
 jobs:
+  # ooRexx: the newest main/trunk and test/trunk revisions, asked once, so
+  # that every job of the run builds and tests the same two (the family's
+  # rule, 7/12/2026: nothing pinned); by hand, the revisions given.
+  revisions:
+    name: ooRexx revisions
+    runs-on: ubuntu-24.04
+    outputs:
+      main: ${{ steps.r.outputs.main }}
+      test: ${{ steps.r.outputs.test }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: r
+        env:
+          OOREXX_REV: ${{ inputs.main }}
+          OOREXX_TEST_REV: ${{ inputs.test }}
+        run: |
+          . scripts/oorexx-version.sh
+          echo "main=$OOREXX_REV" >> "$GITHUB_OUTPUT"
+          echo "test=$OOREXX_TEST_REV" >> "$GITHUB_OUTPUT"
+          echo "ooRexx: main/trunk r$OOREXX_REV, test/trunk r$OOREXX_TEST_REV" | tee -a "$GITHUB_STEP_SUMMARY"
+
   test:
     name: ${{ matrix.os }}${{ matrix.arch == 'x86' && ' 32 bit' || '' }}
+    needs: revisions
+    env:
+      OOREXX_REV: ${{ needs.revisions.outputs.main }}
+      OOREXX_TEST_REV: ${{ needs.revisions.outputs.test }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -30,8 +64,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # ooRexx: main/trunk at the revision in scripts/oorexx-version.sh,
-      # SourceForge's build (from SVN, cached, only if it has none).
+      # ooRexx: main/trunk at the run's revision (the job "revisions"),
+      # built from SVN, cached per revision.
       - name: Install ooRexx
         uses: ./.github/actions/oorexx
         with:
