@@ -400,8 +400,11 @@ return testResult
     srv~close
   end
 
+-- connectTimeout covers the lookup (P21), and a resolver may take more than
+-- five seconds to say that a name does not exist (NetBSD's VM, 7/12/2026):
+-- time enough for it.
 ::method test_unknown_host
-  c = connectFails("no-such-host.invalid", 4433, trustCA(), 5)
+  c = connectFails("no-such-host.invalid", 4433, trustCA(), 60)
   self~assertSame("unknown host (no-such-host.invalid, port 4433)", c~additional[1])
   self~assertSame("SOCKET", c~additional[5])
 
