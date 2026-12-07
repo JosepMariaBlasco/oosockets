@@ -2924,6 +2924,12 @@ static SchWant schHandshake(Sock *s, Sch *c, SchOutcome &o)
         }
         if (st == SEC_I_INCOMPLETE_CREDENTIALS || st == SEC_I_CONTINUE_NEEDED || st == SEC_E_OK)
         {
+#ifdef OOSOCKETS_PROBE_ISSUERS
+            if (!c->server)
+            {
+                fprintf(stderr, "    [probe] ISC returned %08lx\n", (unsigned long)st);
+            }
+#endif
             schIssuerNames(c);                // the authorities the server named, if it asked
         }
         if (st == SEC_I_INCOMPLETE_CREDENTIALS && rounds < 16)
@@ -3375,7 +3381,11 @@ static void schIssuerNames(Sch *c)
     }
     SecPkgContext_IssuerListInfoEx list;
     memset(&list, 0, sizeof(list));
-    if (QueryContextAttributesW(&c->ctx, SECPKG_ATTR_ISSUER_LIST_EX, &list) != SEC_E_OK)
+    SECURITY_STATUS qs = QueryContextAttributesW(&c->ctx, SECPKG_ATTR_ISSUER_LIST_EX, &list);
+#ifdef OOSOCKETS_PROBE_ISSUERS
+    fprintf(stderr, "    [probe] ISSUER_LIST_EX: %08lx, %lu issuers\n", (unsigned long)qs, (unsigned long)list.cIssuers);
+#endif
+    if (qs != SEC_E_OK)
     {
         return;
     }

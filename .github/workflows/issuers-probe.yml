@@ -1,0 +1,36 @@
+name: Issuers probe
+
+# Measures the list of authorities a server names with its request for a
+# client's certificate, with Schannel (probes/issuers/). By hand, or when
+# the probe changes.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - probes/issuers/**
+      - .github/workflows/issuers-probe.yml
+
+jobs:
+  probe:
+    runs-on: windows-2022
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: ooRexx revisions
+        run: |
+          . scripts/oorexx-version.sh
+          echo "OOREXX_REV=$OOREXX_REV" >> "$GITHUB_ENV"
+          echo "OOREXX_TEST_REV=$OOREXX_TEST_REV" >> "$GITHUB_ENV"
+      - name: Install ooRexx
+        uses: ./.github/actions/oorexx
+        with:
+          build: windows.x86_64
+      - name: Build
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DOOREXX_HOME="$OOREXX_HOME" -DCMAKE_CXX_FLAGS="/DOOSOCKETS_PROBE_ISSUERS /EHsc"
+          cmake --build build --config Release
+      - name: Probe
+        run: probes/issuers/run.sh "$PWD/build/Release"
