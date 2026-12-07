@@ -3709,7 +3709,8 @@ halted:
     end
   end
   if left >= 0, (.DateTime~new - started)~totalSeconds >= left then last = .nil
-  if last == .nil | last[1] == "TIMEOUT" then
+  if last == .nil then last = .array~of("TIMEOUT")
+  if last[1] == "TIMEOUT" then
     raise syntax 48.3 array("timed out ("name")", "ETIMEDOUT", 0, "", "DNS")
   if last[1] == "ERROR" then                -- the socket's own, which says the server
     raise syntax 48.3 array(last[2], last[3], last[4], last[5], last[6])
