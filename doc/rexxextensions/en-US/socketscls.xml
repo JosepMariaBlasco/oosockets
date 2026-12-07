@@ -699,14 +699,20 @@ authority issued a certificate to, trusts those clients&apos; certificates
 themselves instead of the authority (a server has no
 <methodname>pin</methodname>).</para>
 
-<para>The list of authorities is sent by OpenSSL always.  Windows&apos;
-own TLS (Schannel) sends it only where the machine is set to: since
-Windows 8 and Windows Server 2012 it does not, unless the registry value
+<para>This is so with OpenSSL.  Windows&apos; own TLS (Schannel) decides
+the list by itself: a server names none, since Windows 8 and Windows
+Server 2012, unless the registry value
 <literal>SendTrustedIssuerList</literal> (under
 <literal>HKLM\SYSTEM\CurrentControlSet\Control\SecurityProviders\SCHANNEL</literal>)
-is 1; <classname>oosockets.cls</classname> does not change a setting of
-the whole machine.  A client of such a server reads an empty list, and
-the handshake is not affected.</para>
+is 1, and then it names the machine&apos;s trusted roots, not the
+certificates its options trust; and a client is given the names a TLS 1.2
+server sent, not those of a TLS 1.3 server, so that
+<methodname>acceptedIssuers</methodname> may return an empty array there
+although the server named some.  The handshake itself is not affected: a
+client presents its certificate whatever the list says, and the server
+verifies it with the certificates its options trust.  With the
+environment variable <envar>OOSOCKETS_TLS</envar> set to
+<literal>openssl</literal>, Windows is as the other systems.</para>
 
 <para>What is wrong with a client&apos;s certificate reads the same on every
 system, for the server: <literal>the client sent no certificate</literal>,
@@ -1160,7 +1166,8 @@ every system (<literal>CN=Example Clients CA,O=Example,C=AT</literal>): a
 certificate that will do is one of those named, or was issued by one of
 them (its <link linkend="mthCertificateIssuer">issuer</link>).  A server
 made with <classname>oosockets.cls</classname> names the certificates its
-<classname>TLSOptions</classname> trust (see
+<classname>TLSOptions</classname> trust; with Windows&apos; own TLS, a
+server and a client are limited in this (see
 <xref linkend="socketsClientCertificates" xrefstyle="select:title"/>).</para>
 
 <para>The array is empty when the server did not ask for a certificate, or
@@ -3716,7 +3723,8 @@ server.p12: ...</literal>).</para>
   xrefstyle="select:title"/>); one that is not good fails the handshake.
   The server reads it with <methodname>peerCertificate</methodname>, and
   names the certificates it trusts to its clients
-  (<link linkend="mthTCPSocketAcceptedIssuers">acceptedIssuers</link>).
+  (<link linkend="mthTCPSocketAcceptedIssuers">acceptedIssuers</link>;
+  not with Windows&apos; own TLS).
   Options that ask, <literal>"request"</literal> or
   <literal>"require"</literal>, and trust nothing cannot make a server:
   <classname>TLSServerSocket</classname>&apos;s and

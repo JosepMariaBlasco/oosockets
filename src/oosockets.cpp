@@ -2372,17 +2372,8 @@ struct SchCred
     // asks, 2 it must have one), and the certificates trusted explicitly.
     int clientCert = 0;
     std::vector<std::string> trusted;
-    // ... in a store, whose names go with its request (hRootStore)
-    HCERTSTORE roots = nullptr;
     SchCred(const CredHandle &c) : h(c) { }
-    ~SchCred()
-    {
-        FreeCredentialsHandle(&h);
-        if (roots != nullptr)
-        {
-            CertCloseStore(roots, 0);
-        }
-    }
+    ~SchCred() { FreeCredentialsHandle(&h); }
 };
 
 struct WinIdentity;                    // a certificate and its key (see "certificate files, read by Windows")
@@ -2462,11 +2453,8 @@ static const DWORD SCH_EVERY_PROTOCOL = SP_PROT_TLS1_0 | SP_PROT_TLS1_1 | SP_PRO
 
 // Credentials: SCH_CREDENTIALS (Windows 10 1809 and later), with every
 // protocol but those enabled disabled; before that, SCHANNEL_CRED.
-// roots: a server's store of the certificates it trusts, whose names go
-// with its request for a client's certificate.
 static SECURITY_STATUS schCredentials(ULONG direction, DWORD flags, DWORD enabled, PCCERT_CONTEXT cert,
-                                      std::shared_ptr<SchCred> &out, bool legacyOnly = false,
-                                      HCERTSTORE roots = nullptr)
+                                      std::shared_ptr<SchCred> &out, bool legacyOnly = false)
 {
     TimeStamp expiry;
     CredHandle h;
@@ -2481,7 +2469,6 @@ static SECURITY_STATUS schCredentials(ULONG direction, DWORD flags, DWORD enable
         sc.cCreds = 1;
         sc.paCred = &cert;
     }
-    sc.hRootStore = roots;
     tp.grbitDisabledProtocols = SCH_EVERY_PROTOCOL & ~enabled;
     sc.cTlsParameters = 1;
     sc.pTlsParameters = &tp;
@@ -2502,7 +2489,6 @@ static SECURITY_STATUS schCredentials(ULONG direction, DWORD flags, DWORD enable
             lc.cCreds = 1;
             lc.paCred = &cert;
         }
-        lc.hRootStore = roots;
         lc.grbitEnabledProtocols = enabled;
         st = AcquireCredentialsHandleW(nullptr, (LPWSTR)UNISP_NAME_W, direction, nullptr,
                                        &lc, nullptr, nullptr, &h, &expiry);
@@ -3366,7 +3352,8 @@ static void schPeerCertificates(Sch *c, std::vector<std::string> &ders)
 
 // The names of the authorities the server named when it asked this client
 // for a certificate, each as DER, where Schannel gives them (kept from the
-// first time it does).
+// first time it does): it gives TLS 1.2's, with the server's request, and
+// not TLS 1.3's (measured, probes/issuers/).
 static void schIssuerNames(Sch *c)
 {
     if (!c->haveCtx || c->server || !c->issuers.empty())
@@ -4251,38 +4238,25 @@ static bool schServerCredentials(RexxMethodContext *context, const TlsSettings &
     {
         flags |= SCH_CRED_MANUAL_CRED_VALIDATION;
     }
-    // The certificates it trusts, in a store of its own: Schannel names
-    // them in its request for the client's certificate (the list of
-    // authorities), where the machine lets it: since Windows 8 only if the
-    // registry's SendTrustedIssuerList is 1 (Rony, 7/12/2026).
-    std::vector<std::string> trusted;
-    HCERTSTORE roots = nullptr;
-    if (t.clientCert > 0)
-    {
-        trusted = trustedDers(context, t.trusted);
-        roots = CertOpenStore(CERT_STORE_PROV_MEMORY, 0, 0, 0, nullptr);
-        for (const std::string &der : trusted)
-        {
-            if (roots != nullptr)
-            {
-                CertAddEncodedCertificateToStore(roots, X509_ASN_ENCODING, (const BYTE *)der.data(),
-                                                 (DWORD)der.size(), CERT_STORE_ADD_ALWAYS, nullptr);
-            }
-        }
-    }
-    SECURITY_STATUS st = schCredentials(SECPKG_CRED_INBOUND, flags, enabled, id.cert, out, false, roots);
+    // The names of the certificates it trusts are not given to Schannel for
+    // its request (the credentials' hRootStore). Windows sends a list of
+    // authorities only where the machine's SendTrustedIssuerList is 1, and
+    // there, measured on Windows Server 2022 (probes/issuers/), that store's
+    // names are followed by those of all the machine's roots, and a store
+    // without a real authority's certificate (a client's own, trusted as it
+    // is) fails every TLS 1.3 handshake. So Schannel names what Windows
+    // does on its own: nothing, or the machine's roots.
+    SECURITY_STATUS st = schCredentials(SECPKG_CRED_INBOUND, flags, enabled, id.cert, out);
     if (st != SEC_E_OK)
     {
-        if (roots != nullptr)
-        {
-            CertCloseStore(roots, 0);
-        }
         why = "Schannel cannot use it: " + secText(st);
         return false;
     }
     out->clientCert = t.clientCert;
-    out->trusted = trusted;
-    out->roots = roots;
+    if (t.clientCert > 0)
+    {
+        out->trusted = trustedDers(context, t.trusted);
+    }
     return true;                       // the key is deleted with id
 }
 

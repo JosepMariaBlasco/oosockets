@@ -639,9 +639,10 @@ return testResult
 /* ---- the authorities a server names (acceptedIssuers) -------------------- */
 
 -- A server that asks names the certificates it trusts, in their order, and
--- the client reads the names (Rony, 7/12/2026). Schannel's server names
--- them only where the machine lets it (the registry's
--- SendTrustedIssuerList; OOSOCKETS_TEST_ISSUER_LIST=1 says it is set).
+-- the client reads the names (Rony, 7/12/2026). With OpenSSL; with
+-- Windows' own TLS the server names what Windows does (nothing, or the
+-- machine's roots), and the client is given only a TLS 1.2 server's names
+-- (measured: probes/issuers/).
 ::method test_acceptedIssuers
   expected = "CN=ooSockets test client CA|CN=someone else"
   do mode over .array~of("require", "request")
@@ -916,14 +917,15 @@ return testResult
   if co == .nil then self~fail("not a certificate, and taken for one:" data~left(20)~c2x)
   self~assertSame(88.917, co~code)
 
--- The names a client read (joined by "|") are those expected. Schannel's
--- server sends them only where the machine lets it: there, none or all,
--- unless OOSOCKETS_TEST_ISSUER_LIST=1 says the machine does.
+-- The names a client read (joined by "|") are those expected. With
+-- Schannel they are Windows' own, if any: said, not judged; but the
+-- connection was made.
 ::method issuersAre private
   use arg expected, got, what
-  if schannelTLS(), value("OOSOCKETS_TEST_ISSUER_LIST", , "ENVIRONMENT") \== "1" then do
-    say "  (Schannel," what": the server named" got~countStr("|") + (got \== "") "authorities)"
-    if got == "" then return
+  if schannelTLS() then do
+    say "  (Schannel," what": the client read" got~countStr("|") + (got \== "") "names)"
+    self~assertFalse(got~startsWith("failed:"), got)
+    return
   end
   self~assertSame(expected, got, what)
 

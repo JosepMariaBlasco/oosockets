@@ -385,8 +385,11 @@ say s~peerCertificate~notAfter              -- 2027-03-01T12:00:00.000000
   reads one from a file's contents (PEM or DER).
 - A server that asks names the certificates it trusts, and its client
   reads the names with `acceptedIssuers` (an array, in the form of
-  `subject`): which of its certificates will do. Windows' own TLS sends
-  them only where the machine's `SendTrustedIssuerList` is 1.
+  `subject`): which of its certificates will do. Windows' own TLS decides
+  the list itself (none, or the machine's roots where its
+  `SendTrustedIssuerList` is 1), and gives a client only a TLS 1.2
+  server's names (`probes/issuers/`); with `OOSOCKETS_TLS=openssl` Windows
+  is as the others.
 - `TLSOptions~pin(fingerprint)`: a client takes a server only if its
   certificate has that fingerprint, besides verifying it as ever; any of
   several pinned will do. A server does not pin: it trusts its clients'

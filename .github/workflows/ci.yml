@@ -162,15 +162,15 @@ jobs:
           OOSOCKETS_TLS: openssl
         run: scripts/test.sh "$PWD/build/Release"
 
-      # Windows: Schannel's server names the authorities it accepts (the
-      # certificates its TLSOptions~trust has) only where the machine-wide
-      # registry value SendTrustedIssuerList is 1 (0 since Windows 8; Rony,
-      # 7/12/2026). Here it is set, and the test must then read the names.
+      # Windows: Schannel's server names authorities with its request for a
+      # client's certificate only where the machine-wide registry value
+      # SendTrustedIssuerList is 1 (0 since Windows 8), and then the
+      # machine's roots (probes/issuers/). Client certificates must work on
+      # such a machine too, a client's own certificate trusted as it is
+      # included: the tests again, with the value set.
       - name: Schannel with SendTrustedIssuerList (Windows)
         if: runner.os == 'Windows'
         timeout-minutes: 10
-        env:
-          OOSOCKETS_TEST_ISSUER_LIST: 1
         run: |
           reg add 'HKLM\SYSTEM\CurrentControlSet\Control\SecurityProviders\SCHANNEL' //v SendTrustedIssuerList //t REG_DWORD //d 1 //f
           scripts/test.sh "$PWD/build/Release" Certificates

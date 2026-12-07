@@ -874,7 +874,9 @@ halted:
     names the certificates it trusts), an array of names in the form of
     Certificate's subject, in the server's order: which of its certificates
     a client could present. Empty when the server did not ask, or named
-    none; on a server's socket; and without TLS. */
+    none; on a server's socket; and without TLS. (Windows' own TLS decides
+    the list a server sends, and gives a client only a TLS 1.2 server's:
+    see the chapter.) */
 ::method acceptedIssuers unguarded
   expose tls
   if \tls then return .array~new
