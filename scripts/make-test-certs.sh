@@ -21,11 +21,28 @@
 # (The last three: the key formats Windows reads by itself.)
 #   ec.p12            ec.pem as PKCS#12 (password "test"): an EC key through
 #                     Windows' PKCS#12 import
+# For client certificates (mutual TLS: TLSOptions~clientCertificate):
+#   clientca.pem      a second authority, the one a server trusts its clients
+#                     with
+#   client.pem        a client's certificate (C=AT, O=ooSockets, OU=Tests,
+#                     CN=ooSockets test client; client@example.org), for
+#                     clientAuth, signed by clientca.pem; with its key (PEM),
+#                     and the same as client.p12 (password "test")
+#   otherclient.pem   a client's certificate signed by itself (not by
+#                     clientca.pem), with its key
+#
+#   scripts/make-test-certs.sh            all of them, anew
+#   scripts/make-test-certs.sh clients    only the last four (the others
+#                                         are left as they are)
 set -euo pipefail
+only="${1:-all}"
 cd "$(dirname "$0")/../tests"
-rm -rf certs; mkdir certs; cd certs
+if [ "$only" = all ]; then rm -rf certs; mkdir certs; fi
+cd certs
 w=$(mktemp -d); trap 'rm -rf "$w"' EXIT
 days=36500                                        # a hundred years
+
+if [ "$only" = all ]; then
 
 openssl req -x509 -newkey rsa:2048 -nodes -keyout "$w/ca.key" -out ca.pem -days $days \
   -subj "/CN=ooSockets test CA" -addext basicConstraints=critical,CA:TRUE \
@@ -93,5 +110,29 @@ self rsa -newkey rsa:2048
 { cat "$w/rsa.crt"; openssl rsa -in "$w/rsa.key" -traditional 2>/dev/null; } > pkcs1.pem
 { cat "$w/rsa.crt"; openssl pkcs8 -topk8 -in "$w/rsa.key" -v2 aes-256-cbc -passout pass:test; } > encrypted.pem
 
-rm -f ca.srl
+fi   # all
+
+# The clients' authority and certificates.
+openssl req -x509 -newkey rsa:2048 -nodes -keyout "$w/clientca.key" -out clientca.pem -days $days \
+  -subj "/CN=ooSockets test client CA" -addext basicConstraints=critical,CA:TRUE \
+  -addext keyUsage=critical,keyCertSign,cRLSign 2>/dev/null
+cat > "$w/client.ext" <<EOF
+basicConstraints=critical,CA:FALSE
+keyUsage=critical,digitalSignature,keyEncipherment
+extendedKeyUsage=clientAuth
+subjectAltName=email:client@example.org
+EOF
+openssl req -newkey rsa:2048 -nodes -keyout "$w/client.key" -out "$w/client.csr" \
+  -subj "/C=AT/O=ooSockets/OU=Tests/CN=ooSockets test client" 2>/dev/null
+openssl x509 -req -in "$w/client.csr" -CA clientca.pem -CAkey "$w/clientca.key" -CAcreateserial \
+  -out "$w/client.crt" -days $days -extfile "$w/client.ext" 2>/dev/null
+cat "$w/client.crt" "$w/client.key" > client.pem
+openssl pkcs12 -export -in "$w/client.crt" -inkey "$w/client.key" -certfile clientca.pem \
+  -out client.p12 -passout pass:test
+openssl req -x509 -newkey rsa:2048 -nodes -keyout "$w/other.key" -out "$w/other.crt" -days $days \
+  -subj "/CN=someone else" -addext extendedKeyUsage=clientAuth \
+  -addext keyUsage=critical,digitalSignature,keyEncipherment 2>/dev/null
+cat "$w/other.crt" "$w/other.key" > otherclient.pem
+
+rm -f ca.srl clientca.srl
 ls -l

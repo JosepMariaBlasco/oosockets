@@ -10,7 +10,8 @@
    itself. windows: Windows, where Schannel does TLS without OpenSSL, and
    reads the certificate files: only the DTLS server, and everything with
    OOSOCKETS_TLS=openssl, need OpenSSL; the DTLS client, which uses OpenSSL
-   when it can, is then Schannel's.                                       */
+   when it can, is then Schannel's (which cannot present a certificate of
+   the client's own: that needs OpenSSL too).                             */
 
   parse arg certs mode
   sep = .file~separator
@@ -47,6 +48,9 @@
       opts = .TLSOptions~new~certificate(certs"server.pem")
       call try "DTLSServerSocket~new", 'x = .DTLSServerSocket~new(0, opts, "127.0.0.1")'
       call schannelDTLS port
+      -- ... but not with a certificate of the client's own: that needs OpenSSL
+      cert = .TLSOptions~new~certificate(certs"client.pem")
+      call try "DTLSSocket~new with a client's certificate", 'x = .DTLSSocket~new("127.0.0.1",' port', cert, 2)'
       call value "OOSOCKETS_TLS", "openssl", "ENVIRONMENT"
     end
     call try "TLSSocket~new", 'x = .TLSSocket~new("127.0.0.1",' port', , 5)'
@@ -98,7 +102,7 @@ works: procedure expose failures opts
   say "ok:" what "works"
   return
 
-try: procedure expose want failures s opts
+try: procedure expose want failures s opts cert
   use arg what, code
   do
     interpret code

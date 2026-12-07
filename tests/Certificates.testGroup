@@ -1,0 +1,801 @@
+#!/usr/bin/env rexx
+/* Certificates: the peer's (peerCertificate and the class Certificate), a
+   client's own (mutual TLS: TLSOptions~certificate for a client,
+   TLSOptions~clientCertificate for a server), and TLSOptions~pin. The other
+   end runs in another activity. DTLS's are in DTLSSocket.testGroup.     */
+
+  parse source . . fileSpec
+  group = .TestGroup~new(fileSpec)
+  if tlsAvailable() then group~add(.Certificates.testGroup)     -- needs OpenSSL 3 or later (peer.cls)
+  if group~isAutomatedTest then return group
+  testResult = group~suite~execute~~print
+return testResult
+
+::requires 'ooTest.frm'
+::requires 'oosockets.cls' namespace oo
+::requires 'peer.cls'
+
+/* Certificates: the peer's (peerCertificate, the class Certificate), a
+   client's own (mutual TLS: TLSOptions~certificate for a client,
+   TLSOptions~clientCertificate for a server), and TLSOptions~pin. DTLS's
+   are in DTLSSocket.testGroup.                                           */
+
+::class "Certificates.testGroup" subclass ooTestCase public
+
+/* ---- the class Certificate ---------------------------------------------- */
+
+::method test_a_certificates_fields
+  c = .Certificate~new(fileOf("server.pem"))
+  self~assertSame("CN=localhost", c~subject)
+  self~assertSame("CN=ooSockets test CA", c~issuer)
+  self~assertSame("CN=localhost", c~string)
+  self~assertSame("localhost,127.0.0.1,::1", c~names~makeString("L", ","))
+  self~assertTrue(c~notBefore~isA(.DateTime))
+  self~assertTrue(c~notAfter~isA(.DateTime))
+  self~assertTrue(c~notBefore < .DateTime~new)
+  self~assertTrue(c~notAfter > .DateTime~new)
+  self~assertSame(0, c~notAfter~offset~totalSeconds)    -- UTC
+  self~assertTrue(c~serial~dataType("X") & c~serial \== "", c~serial)
+  self~assertSame(64, c~fingerprint~length)
+  self~assertTrue(c~fingerprint~dataType("X"))
+  self~assertSame(c~fingerprint, .Certificate~fingerprintOf(c~der))
+  -- names is a copy
+  c~names~append("more")
+  self~assertSame(3, c~names~items)
+
+::method test_pem_and_der
+  c = .Certificate~new(fileOf("server.pem"))
+  pem = c~pem
+  self~assertTrue(pem~startsWith("-----BEGIN CERTIFICATE-----" || "0a"x), pem~left(40))
+  self~assertTrue(pem~endsWith("-----END CERTIFICATE-----" || "0a"x))
+  do line over pem~makeArray
+    self~assertTrue(line~length <= 64, line)
+  end
+  again = .Certificate~new(pem)
+  self~assertSame(c~fingerprint, again~fingerprint)
+  self~assertSame(c~der, again~der)
+  self~assertSame(c~subject, .Certificate~new(c~der)~subject)
+  self~assertSame("30"x, c~der~left(1))
+  -- the first certificate of a file with several (and a key)
+  self~assertSame("CN=ooSockets test client CA", .Certificate~new(fileOf("clientca.pem"))~subject)
+
+::method test_a_subject_of_several_parts
+  c = .Certificate~new(fileOf("client.pem"))
+  self~assertSame("CN=ooSockets test client,OU=Tests,O=ooSockets,C=AT", c~subject)
+  self~assertSame("CN=ooSockets test client CA", c~issuer)
+  self~assertSame("client@example.org", c~names~makeString("L", ","))
+
+-- SHA-256("abc"), FIPS 180's example.
+::method test_fingerprintOf
+  self~assertSame("BA7816BF8F01CFEA414140DE5DAE2223B00361A396177A9CB410FF61F20015AD", .Certificate~fingerprintOf("abc"))
+
+::method test_not_a_certificate
+  self~notOne("hello")
+  self~notOne("")
+  self~notOne("-----BEGIN CERTIFICATE-----" || "0a"x || "not base64 !!!" || "0a"x || "-----END CERTIFICATE-----")
+  self~notOne("-----BEGIN CERTIFICATE-----" || "0a"x || "aGVsbG8=")
+  der = .Certificate~new(fileOf("server.pem"))~der
+  self~notOne(der~left(der~length - 1))                 -- cut short
+  self~notOne(der || "00"x)                             -- something after it
+  self~notOne(der~left(300))
+  self~notOne("3003020101"x)                            -- DER, not a certificate
+  -- every prefix is refused, none raises anything else
+  do n = 1 to der~length - 1 by 7
+    self~notOne(der~left(n))
+  end
+  co = .nil
+  do
+    .Certificate~new
+  catch co = syntax
+  end
+  if co == .nil then self~fail("new without an argument should have failed")
+  self~assertSame(93.901, co~code)
+
+-- Certificates made here, byte by byte (nothing checks their signature):
+-- how names, times and alternative names are read.
+::method test_names_as_rfc_4514_writes_them
+  -- C, O, a set of two (OU and CN), CN: the first of the name comes last;
+  -- the characters that are escaped
+  subject = name(set(pair("550406"x, printable("AT"))), -
+                 set(pair("55040A"x, utf8("Acme, Inc."))), -
+                 set(pair("55040B"x, utf8("a+b")) -
+                     || pair("550403"x, utf8(" x "))), -
+                 set(pair("550403"x, utf8('#"<;>\'))))
+  c = .Certificate~new(certificate(subject))
+  self~assertSame('CN=\#\"\<\;\>\\,OU=a\+b+CN=\ x\ ,O=Acme\, Inc.,C=AT', c~subject)
+
+::method test_the_kinds_of_strings
+  -- BMPString (two bytes a character: G, u with a diaeresis, t),
+  -- UniversalString (four: A, the euro sign), Teletex (taken as Latin-1:
+  -- e with an acute accent): all as UTF-8
+  subject = name(set(pair("550403"x, tlv("1E"x, "004700FC0074"x))), -
+                 set(pair("55040A"x, tlv("1C"x, "00000041000020AC"x))), -
+                 set(pair("55040B"x, tlv("14"x, "E9"x))))
+  c = .Certificate~new(certificate(subject))
+  self~assertSame("OU=" || "C3A9"x || ",O=A" || "E282AC"x || ",CN=G" || "C3BC"x || "t", c~subject)
+
+::method test_attributes_without_a_short_name
+  -- DC, emailAddress, 1.3.6.1.4.1.311.20.2, and a serialNumber that is not a
+  -- string (an INTEGER): "#" and its bytes
+  subject = name(set(pair("0992268993F22C640119"x, tlv("16"x, "example"))), -
+                 set(pair("2A864886F70D010901"x, tlv("16"x, "a@b.example"))), -
+                 set(pair("2B0601040182371402"x, utf8("x"))), -
+                 set(pair("550405"x, tlv("02"x, "07"x))))
+  c = .Certificate~new(certificate(subject))
+  self~assertSame("serialNumber=#020107,1.3.6.1.4.1.311.20.2=x,emailAddress=a@b.example,DC=example", c~subject)
+
+::method test_times_and_serial
+  -- UTCTime: 50 to 99 are 19xx; GeneralizedTime has the century
+  c = .Certificate~new(certificate(name(), tlv("17"x, "991231235959Z"), tlv("18"x, "21260102030405Z"), "00FF01"x))
+  self~assertSame("1999-12-31T23:59:59.000000", c~notBefore~string)
+  self~assertSame("2126-01-02T03:04:05.000000", c~notAfter~string)
+  self~assertSame("FF01", c~serial)                     -- without the sign's byte
+  self~assertSame("", c~subject)
+  self~assertSame(0, c~names~items)
+  c = .Certificate~new(certificate(name(), tlv("17"x, "490101000000Z"), tlv("17"x, "500101000000Z"), "00"x))
+  self~assertSame("2049-01-01T00:00:00.000000", c~notBefore~string)
+  self~assertSame("1950-01-01T00:00:00.000000", c~notAfter~string)
+  self~assertSame("00", c~serial)
+  -- a date that is none
+  self~notOne(certificate(name(), tlv("17"x, "260231000000Z"), tlv("17"x, "500101000000Z"), "01"x))
+  self~notOne(certificate(name(), tlv("17"x, "2602010000Z"), tlv("17"x, "500101000000Z"), "01"x))
+
+::method test_alternative_names
+  -- a DNS name; 192.0.2.1; IPv6 as RFC 5952 writes it (2001:db8::1, ::,
+  -- zeros at the end, the first of two runs, one zero not shortened); four
+  -- bytes too few (left out); a mail address, a URI; an otherName (left out)
+  alt = tlv("82"x, "www.example.org") || tlv("87"x, "C0000201"x) || -
+        tlv("87"x, "20010DB8000000000000000000000001"x) || -
+        tlv("87"x, "00000000000000000000000000000000"x) || -
+        tlv("87"x, "20010DB8000000010000000000000000"x) || -
+        tlv("87"x, "20010000000000010000000000010002"x) || -
+        tlv("87"x, "20010DB8000000010002000300040005"x) || -
+        tlv("87"x, "0102"x) || -
+        tlv("81"x, "me@example.org") || tlv("86"x, "https://example.org/") || -
+        tlv("A0"x, tlv("06"x, "2A03"x))
+  c = .Certificate~new(certificate(name(), , , , alt))
+  expected = "www.example.org 192.0.2.1 2001:db8::1 :: 2001:db8:0:1:: 2001::1:0:0:1:2 2001:db8:0:1:2:3:4:5 me@example.org https://example.org/"
+  self~assertSame(expected, c~names~makeString("L", " "))
+
+/* ---- peerCertificate ---------------------------------------------------- */
+
+::method test_the_servers_certificate
+  peer = .Peer~new
+  s = .nil
+  do
+    msg = peer~start("tlsEcho")
+    s = .TLSSocket~new("localhost", peer~port, trustCA())
+    c = s~peerCertificate
+    self~assertTrue(c~isA(.Certificate))
+    self~assertSame("CN=localhost", c~subject)
+    self~assertSame("CN=ooSockets test CA", c~issuer)
+    self~assertSame(.Certificate~new(fileOf("server.pem"))~fingerprint, c~fingerprint)
+    self~assertSame(c, s~peerCertificate)               -- the same object
+    chain = s~peerCertificates
+    self~assertTrue(chain~items >= 1)
+    self~assertSame(c, chain[1])
+    do i = 2 to chain~items                             -- each signed by the next
+      self~assertSame(chain[i - 1]~issuer, chain[i]~subject)
+    end
+    chain~append("more")                                -- a copy
+    self~assertSame(chain~items - 1, s~peerCertificates~items)
+    s~lineOut("bye")
+    s~close
+    msg~result
+    -- still there once closed
+    self~assertSame("CN=localhost", s~peerCertificate~subject)
+  finally
+    if s \== .nil then s~close
+    peer~close
+  end
+
+::method test_without_tls
+  peer = .Peer~new
+  s = .nil
+  do
+    msg = peer~start("echo")
+    s = oo:TCPSocket~new("127.0.0.1", peer~port)
+    self~assertSame(.nil, s~peerCertificate)
+    self~assertSame(0, s~peerCertificates~items)
+    s~lineOut("bye")
+    msg~result
+  finally
+    if s \== .nil then s~close
+    peer~close
+  end
+
+::method test_after_startTLS
+  peer = .Peer~new
+  s = .nil
+  do
+    msg = peer~start("startTLSEcho")
+    s = oo:TCPSocket~new("localhost", peer~port)
+    s~readTimeout = 10
+    s~lineIn
+    self~assertSame(.nil, s~peerCertificate)            -- not yet
+    s~lineOut("STARTTLS")
+    s~lineIn
+    s~startTLS(, trustCA())
+    self~assertSame("CN=localhost", s~peerCertificate~subject)
+    s~lineOut("hello")
+    self~assertSame("hello", s~lineIn)
+    msg~result
+  finally
+    if s \== .nil then s~close
+    peer~close
+  end
+
+-- A server that does not ask its clients for a certificate has none of
+-- theirs; and peerCertificate, on a socket just accepted, makes the
+-- handshake first.
+::method test_a_server_that_does_not_ask
+  srv = .TLSServerSocket~new(0, serverOptions("server.pem"), "127.0.0.1")
+  c = .nil
+  do
+    self~assertSame("none", serverOptions("server.pem")~clientCertificate)
+    msg = .Client~new~start("echoOnce", srv~localPort, "hello", clientOptions("client.pem"))
+    c = srv~accept
+    c~readTimeout = 10
+    self~assertSame("", c~protocol)                     -- no handshake yet
+    self~assertSame(.nil, c~peerCertificate)
+    self~assertTrue(c~protocol~startsWith("TLSv1."), c~protocol)   -- made
+    self~assertSame(0, c~peerCertificates~items)
+    c~lineOut(c~lineIn)
+    self~assertSame("hello", msg~result)
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
+
+/* ---- a client's certificate (mutual TLS) -------------------------------- */
+
+::method test_a_client_certificate
+  srv = .TLSServerSocket~new(0, askingOptions("require"), "127.0.0.1")
+  c = .nil
+  do
+    msg = .Client~new~start("echoOnce", srv~localPort, "hello", clientOptions("client.pem"))
+    c = srv~accept
+    c~readTimeout = 10
+    self~assertSame("hello", c~lineIn)
+    who = c~peerCertificate
+    self~assertSame("CN=ooSockets test client,OU=Tests,O=ooSockets,C=AT", who~subject)
+    self~assertSame("CN=ooSockets test client CA", who~issuer)
+    self~assertSame("client@example.org", who~names[1])
+    self~assertSame(.Certificate~new(fileOf("client.pem"))~fingerprint, who~fingerprint)
+    c~lineOut("hello" who~subject~word(1))
+    self~assertSame("hello CN=ooSockets", msg~result)
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
+
+-- The server looks at who it is before it reads anything: peerCertificate
+-- makes the handshake. And a keystore (PKCS#12) as the client's.
+::method test_who_is_it_before_reading
+  srv = .TLSServerSocket~new(0, askingOptions("require"), "127.0.0.1")
+  c = .nil
+  do
+    msg = .Client~new~start("echoOnce", srv~localPort, "hello", clientOptions("client.p12"))
+    c = srv~accept
+    c~readTimeout = 10
+    self~assertSame("CN=ooSockets test client,OU=Tests,O=ooSockets,C=AT", c~peerCertificate~subject)
+    chain = c~peerCertificates
+    do i = 2 to chain~items                             -- the keystore has its authority's too
+      self~assertSame(chain[i - 1]~issuer, chain[i]~subject)
+    end
+    c~lineOut(c~lineIn)
+    self~assertSame("hello", msg~result)
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
+
+-- "require", and a client that has none: the handshake fails for the
+-- server ("the client sent no certificate"); the client learns of it in
+-- the handshake or, with TLS 1.3, when it first reads.
+::method test_require_and_a_client_without_one
+  srv = .TLSServerSocket~new(0, askingOptions("require"), "127.0.0.1")
+  c = .nil
+  do
+    msg = .Client~new~start("echoOnce", srv~localPort, "hello", trustCA())
+    c = srv~accept
+    c~readTimeout = 10
+    self~notready(c)
+    self~assertSame("ERROR", c~state)
+    self~assertSame("ERROR:TLS handshake failed: the client sent no certificate", c~description)
+    self~assertSame(.nil, c~peerCertificate)
+    c~close
+    r = msg~result
+    self~assertTrue(r~startsWith("failed: "), r)
+    say "  (the client's side:" r")"
+    -- the server goes on
+    msg = .Client~new~start("echoOnce", srv~localPort, "next", clientOptions("client.pem"))
+    c = srv~accept
+    c~readTimeout = 10
+    c~lineOut(c~lineIn)
+    self~assertSame("next", msg~result)
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
+
+-- ... and when the server asks who it is first: NOTREADY there, and .nil.
+::method test_peerCertificate_and_a_handshake_that_fails
+  srv = .TLSServerSocket~new(0, askingOptions("require"), "127.0.0.1")
+  c = .nil
+  do
+    msg = .Client~new~start("echoOnce", srv~localPort, "hello", trustCA())
+    c = srv~accept
+    c~readTimeout = 10
+    trapped = .false; who = "?"
+    do
+      who = c~peerCertificate
+    catch notready
+      trapped = .true
+    end
+    self~assertTrue(trapped, "NOTREADY expected")
+    self~assertSame("ERROR", c~state)
+    self~assertSame("ERROR:TLS handshake failed: the client sent no certificate", c~description)
+    -- not trapped, it returns .nil (and an empty array)
+    self~assertSame(.nil, c~peerCertificate)
+    self~assertSame(0, c~peerCertificates~items)
+    c~close
+    msg~result
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
+
+-- "request": a client may have none.
+::method test_request_and_a_client_without_one
+  srv = .TLSServerSocket~new(0, askingOptions("request"), "127.0.0.1")
+  c = .nil
+  do
+    msg = .Client~new~start("echoOnce", srv~localPort, "hello", trustCA())
+    c = srv~accept
+    c~readTimeout = 10
+    self~assertSame("hello", c~lineIn)
+    self~assertSame(.nil, c~peerCertificate)
+    c~lineOut("anonymous")
+    self~assertSame("anonymous", msg~result)
+    c~close
+    -- and one that has it is known
+    msg = .Client~new~start("echoOnce", srv~localPort, "hello", clientOptions("client.pem"))
+    c = srv~accept
+    c~readTimeout = 10
+    self~assertSame("CN=ooSockets test client,OU=Tests,O=ooSockets,C=AT", c~peerCertificate~subject)
+    c~lineOut(c~lineIn)
+    self~assertSame("hello", msg~result)
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
+
+-- A certificate the server does not trust fails the handshake, with
+-- "request" too.
+::method test_a_client_certificate_that_is_not_trusted
+  do mode over .array~of("require", "request")
+    srv = .TLSServerSocket~new(0, askingOptions(mode), "127.0.0.1")
+    c = .nil
+    do
+      msg = .Client~new~start("echoOnce", srv~localPort, "hello", clientOptions("otherclient.pem"))
+      c = srv~accept
+      c~readTimeout = 10
+      self~notready(c)
+      self~assertSame("ERROR", c~state)
+      self~assertTrue(c~description~startsWith("ERROR:TLS handshake failed: certificate is not trusted"), c~description)
+      if mode == "require" then say "  (the server's side:" c~description")"
+      self~assertSame(.nil, c~peerCertificate)
+      self~assertTrue(msg~result~startsWith("failed: "))
+    finally
+      if c \== .nil then c~close
+      srv~close
+    end
+  end
+
+-- The server trusts the client's own certificate, as it is (no authority).
+::method test_trusting_the_clients_own_certificate
+  opts = serverOptions("server.pem")~trust(certFile("otherclient.pem"))
+  opts~clientCertificate = "require"
+  srv = .TLSServerSocket~new(0, opts, "127.0.0.1")
+  c = .nil
+  do
+    msg = .Client~new~start("echoOnce", srv~localPort, "hello", clientOptions("otherclient.pem"))
+    c = srv~accept
+    c~readTimeout = 10
+    self~assertSame("CN=someone else", c~peerCertificate~subject)
+    c~lineOut(c~lineIn)
+    self~assertSame("hello", msg~result)
+    c~close
+    -- and no other
+    msg = .Client~new~start("echoOnce", srv~localPort, "hello", clientOptions("client.pem"))
+    c = srv~accept
+    c~readTimeout = 10
+    self~notready(c)
+    self~assertTrue(c~description~startsWith("ERROR:TLS handshake failed: certificate is not trusted"), c~description)
+    msg~result
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
+
+-- A server's certificate is not a client's (its extended key usage).
+::method test_a_servers_certificate_as_a_clients
+  opts = serverOptions("server.pem")~trust(certFile("ca.pem"))
+  opts~clientCertificate = "require"
+  srv = .TLSServerSocket~new(0, opts, "127.0.0.1")
+  c = .nil
+  do
+    msg = .Client~new~start("echoOnce", srv~localPort, "hello", clientOptions("server.pem"))
+    c = srv~accept
+    c~readTimeout = 10
+    self~notready(c)
+    self~assertTrue(c~description~startsWith("ERROR:TLS handshake failed: certificate is not for a TLS client"), c~description)
+    say "  (the server's side:" c~description")"
+    msg~result
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
+
+-- Nothing trusted explicitly: the system decides, and it has never heard
+-- of the clients' test authority.
+::method test_the_system_decides_on_a_client_certificate
+  opts = serverOptions("server.pem")
+  opts~clientCertificate = "require"
+  -- with startTLSServer, whose condition says more
+  peer = .Peer~new
+  s = .nil
+  do
+    msg = .Starter~new~start("serve", peer~server, opts)
+    s = oo:TCPSocket~new("localhost", peer~port)
+    s~readTimeout = 10
+    do
+      s~startTLS(, clientOptions("client.pem"))
+      s~lineOut("hello")
+      s~lineIn
+    catch notready
+    catch syntax
+    end
+    r = msg~result
+    self~assertTrue(r~startsWith("48.4 certificate is not trusted"), r)
+  finally
+    if s \== .nil then s~close
+    peer~close
+  end
+  -- and a TLSServerSocket
+  srv = .TLSServerSocket~new(0, opts, "127.0.0.1")
+  c = .nil
+  do
+    msg = .Client~new~start("echoOnce", srv~localPort, "hello", clientOptions("client.pem"))
+    c = srv~accept
+    c~readTimeout = 10
+    self~notready(c)
+    self~assertTrue(c~description~startsWith("ERROR:TLS handshake failed: certificate is not trusted"), c~description)
+    say "  (the server's side:" c~description")"
+    msg~result
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
+
+-- STARTTLS, the server's side: the handshake is made at once, and what is
+-- wrong with the client's certificate is a SYNTAX condition there.
+::method test_startTLSServer_asks_for_one
+  peer = .Peer~new
+  s = .nil
+  do
+    msg = .Starter~new~start("serve", peer~server, askingOptions("require"))
+    s = oo:TCPSocket~new("localhost", peer~port)
+    s~readTimeout = 10
+    s~startTLS(, clientOptions("client.pem"))
+    s~lineOut("hello")
+    self~assertSame("CN=ooSockets test client,OU=Tests,O=ooSockets,C=AT", s~lineIn)
+    self~assertSame("served", msg~result)
+    s~close
+    -- without one
+    msg = .Starter~new~start("serve", peer~server, askingOptions("require"))
+    s = oo:TCPSocket~new("localhost", peer~port)
+    s~readTimeout = 10
+    port = s~localPort
+    do
+      s~startTLS(, trustCA())
+      s~lineOut("hello")
+      s~lineIn
+    catch notready
+    catch syntax
+    end
+    r = msg~result
+    self~assertSame("48.4 the client sent no certificate (127.0.0.1, port" port")", r)
+  finally
+    if s \== .nil then s~close
+    peer~close
+  end
+
+::method test_clientCertificate
+  opts = .TLSOptions~new
+  self~assertSame("none", opts~clientCertificate)
+  opts~clientCertificate = "require"
+  self~assertSame("require", opts~clientCertificate)
+  opts~clientCertificate = "Request"                    -- in any case
+  self~assertSame("request", opts~clientCertificate)
+  opts~clientCertificate = "NONE"
+  self~assertSame("none", opts~clientCertificate)
+  co = .nil
+  do
+    opts~clientCertificate = "maybe"
+  catch co = syntax
+  end
+  if co == .nil then self~fail("clientCertificate = maybe should have failed")
+  self~assertSame(88.916, co~code)
+  self~assertTrue(co~message~pos("clientCertificate") > 0, co~message)
+  self~assertSame("none", opts~clientCertificate)
+
+-- A client with a certificate, and a clientCertificate (a server's word),
+-- connects as ever to a server that asks for nothing.
+::method test_a_clients_options_with_everything
+  peer = .Peer~new
+  s = .nil
+  do
+    msg = peer~start("tlsEcho")
+    opts = clientOptions("client.p12")
+    opts~clientCertificate = "require"
+    s = .TLSSocket~new("localhost", peer~port, opts)
+    s~lineOut("bye")
+    s~close
+    self~assertSame("bye", msg~result[1])
+  finally
+    if s \== .nil then s~close
+    peer~close
+  end
+
+/* ---- pin ---------------------------------------------------------------- */
+
+::method test_pin
+  f = .Certificate~new(fileOf("server.pem"))~fingerprint
+  peer = .Peer~new
+  s = .nil
+  do
+    -- as it is; in lower case with colons, as openssl x509 -fingerprint
+    -- and the browsers show it; one of several
+    colons = ""
+    do i = 1 to 64 by 2
+      colons = colons || f~substr(i, 2)~lower
+      if i < 63 then colons = colons":"
+    end
+    other = .Certificate~new(fileOf("selfsigned.pem"))~fingerprint
+    do opts over .array~of(trustCA()~pin(f), trustCA()~pin(colons), trustCA()~pin(other)~pin(f))
+      msg = peer~start("tlsEcho")
+      s = .TLSSocket~new("localhost", peer~port, opts)
+      s~lineOut("bye")
+      s~close
+      self~assertSame("bye", msg~result[1])
+    end
+    self~assertSame(other f, trustCA()~pin(other)~pin(colons)~pins~makeString("L", " "))
+  finally
+    if s \== .nil then s~close
+    peer~close
+  end
+
+-- Verified, but not the certificate pinned: no connection.
+::method test_a_certificate_that_is_not_pinned
+  other = .Certificate~new(fileOf("selfsigned.pem"))~fingerprint
+  peer = .Peer~new
+  do
+    msg = peer~start("tlsEcho")
+    co = .nil
+    do
+      s = .TLSSocket~new("localhost", peer~port, trustCA()~pin(other))
+    catch co = syntax
+    end
+    if co == .nil then self~fail("a certificate that is not pinned should have failed")
+    self~assertSame(48.4, co~code)
+    self~assertSame("certificate is not one of those pinned (localhost, port" peer~port")", co~additional[1])
+    self~assertSame("TLS", co~additional[5])
+    msg~result
+    -- the pin does not replace the verification: pinned, but not trusted
+    msg = peer~start("tlsEcho", "selfsigned.pem")
+    co = .nil
+    do
+      s = .TLSSocket~new("localhost", peer~port, trustCA()~pin(other))
+    catch co = syntax
+    end
+    if co == .nil then self~fail("a pinned certificate that is not trusted should have failed")
+    self~assertTrue(co~additional[1]~startsWith("certificate is not trusted"), co~additional[1])
+    msg~result
+  finally
+    peer~close
+  end
+
+::method test_pin_with_startTLS
+  f = .Certificate~new(fileOf("server.pem"))~fingerprint
+  other = .Certificate~new(fileOf("selfsigned.pem"))~fingerprint
+  peer = .Peer~new
+  s = .nil
+  do
+    msg = peer~start("tlsEcho")
+    s = oo:TCPSocket~new("localhost", peer~port)
+    s~startTLS(, trustCA()~pin(f))
+    s~lineOut("bye")
+    s~close
+    msg~result
+    msg = peer~start("tlsEcho")
+    s = oo:TCPSocket~new("localhost", peer~port)
+    co = .nil
+    do
+      s~startTLS(, trustCA()~pin(other))
+    catch co = syntax
+    end
+    if co == .nil then self~fail("startTLS with another pin should have failed")
+    self~assertSame("certificate is not one of those pinned (localhost, port" peer~port")", co~additional[1])
+    self~assertSame("UNKNOWN", s~state)                 -- closed
+    msg~result
+  finally
+    if s \== .nil then s~close
+    peer~close
+  end
+
+::method test_what_is_not_a_fingerprint
+  do bad over .array~of("", "abc", "6B:6B", copies("G", 64), copies("A", 63), copies("A", 65), copies("A", 128))
+    co = .nil
+    do
+      .TLSOptions~new~pin(bad)
+    catch co = syntax
+    end
+    if co == .nil then self~fail("pin("bad") should have failed")
+    self~assertSame(88.917, co~code)
+  end
+  self~assertSame(0, .TLSOptions~new~pins~items)
+  opts = .TLSOptions~new~pin(copies("ab", 32))
+  opts~pins~append("more")                              -- a copy
+  self~assertSame(copies("AB", 32), opts~pins~makeString("L", " "))
+
+-- A server does not pin: it says so.
+::method test_a_server_cannot_pin
+  opts = serverOptions("server.pem")~pin(copies("A", 64))
+  co = .nil
+  do
+    srv = .TLSServerSocket~new(0, opts, "127.0.0.1")
+  catch co = syntax
+  end
+  if co == .nil then self~fail("a server with a pin should have failed")
+  self~assertSame(88.938, co~code)
+  self~assertTrue(co~message~pos("TLSOptions~pin") > 0 & co~message~pos("TLSOptions~trust") > 0, co~message)
+
+/* ---- helpers ------------------------------------------------------------ */
+
+-- .Certificate~new(data) must refuse data.
+::method notOne private
+  use arg data
+  co = .nil
+  do
+    .Certificate~new(data)
+  catch co = syntax
+  end
+  if co == .nil then self~fail("not a certificate, and taken for one:" data~left(20)~c2x)
+  self~assertSame(88.917, co~code)
+
+-- Reads a line, expecting NOTREADY.
+::method notready private
+  use arg c
+  trapped = .false
+  do
+    c~lineIn
+  catch notready
+    trapped = .true
+  end
+  self~assertTrue(trapped, "NOTREADY expected")
+
+
+-- The other end, in another activity.
+::class Client
+-- Sends a line and returns the answer; "failed: " and why, if it cannot
+-- connect or gets no answer.
+::method echoOnce
+  use arg port, line, options
+  do
+    s = .TLSSocket~new("localhost", port, options, 10)
+  catch c = syntax
+    return "failed:" c~additional[1]
+  end
+  do
+    s~readTimeout = 10
+    s~lineOut(line)
+    return s~lineIn
+  catch notready
+    return "failed:" s~description
+  finally
+    s~close
+  end
+
+-- A server that starts TLS itself (STARTTLS's side of a server).
+::class Starter
+::method serve
+  use arg srv, options
+  c = srv~accept
+  do
+    c~readTimeout = 10
+    c~startTLSServer(options)
+    c~lineIn
+    c~lineOut(c~peerCertificate~subject)
+    return "served"
+  catch co = syntax
+    say "  (startTLSServer:" co~additional[1] "|" co~additional[2] co~additional[3] "|" co~additional[4]")"
+    return co~code co~additional[1]
+  finally
+    c~close
+  end
+
+::routine trustCA
+  return .TLSOptions~new~trust(certFile("ca.pem"))
+
+-- A client's options: the test CA trusted, and its own certificate.
+::routine clientOptions
+  use arg file
+  return trustCA()~certificate(certFile(file), "test")
+
+-- A server's options that ask its clients for a certificate, and trust
+-- the clients' test authority.
+::routine askingOptions
+  use arg mode
+  opts = serverOptions("server.pem")~trust(certFile("clientca.pem"))
+  opts~clientCertificate = mode
+  return opts
+
+-- What a file of tests/certs/ holds.
+::routine fileOf
+  use arg name
+  f = .stream~new(certFile(name))
+  data = f~charIn(1, f~chars)
+  f~close
+  return data
+
+/* ---- DER, to make certificates with ------------------------------------- */
+
+::routine tlv
+  use arg tag, content
+  n = content~length
+  if n < 128 then return tag || n~d2c || content
+  l = n~d2c
+  return tag || (128 + l~length)~d2c || l || content
+
+::routine utf8
+  use arg text
+  return tlv("0C"x, text)
+
+::routine printable
+  use arg text
+  return tlv("13"x, text)
+
+-- An attribute and its value.
+::routine pair
+  use arg oid, value
+  return tlv("30"x, tlv("06"x, oid) || value)
+
+::routine set
+  use arg pairs
+  return tlv("31"x, pairs)
+
+-- A name: its sets, in the order they are in the certificate.
+::routine name
+  all = ""
+  do i = 1 to arg()
+    all = all || arg(i)
+  end
+  return tlv("30"x, all)
+
+-- A certificate for subject (a name), with these times and serial number,
+-- and these alternative names; unsigned.
+::routine certificate
+  use arg subject, notBefore = (tlv("17"x, "260101000000Z")), notAfter = (tlv("17"x, "270101000000Z")), serial = "01"x, alt = ""
+  algorithm = tlv("30"x, tlv("06"x, "2A864886F70D01010B"x) || "0500"x)
+  issuer = name(set(pair("550403"x, utf8("made by the tests"))))
+  key = tlv("30"x, algorithm || tlv("03"x, "00"x))
+  tbs = tlv("A0"x, tlv("02"x, "02"x)) || tlv("02"x, serial) || algorithm || issuer ||,
+        tlv("30"x, notBefore || notAfter) || subject || key
+  if alt \== "" then do
+    extension = tlv("30"x, tlv("06"x, "551D11"x) || tlv("04"x, tlv("30"x, alt)))
+    other = tlv("30"x, tlv("06"x, "551D13"x) || tlv("01"x, "FF"x) || tlv("04"x, "3000"x))   -- basicConstraints, critical
+    tbs = tbs || tlv("A3"x, tlv("30"x, other || extension))
+  end
+  return tlv("30"x, tlv("30"x, tbs) || algorithm || tlv("03"x, "00"x))

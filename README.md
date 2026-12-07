@@ -263,7 +263,8 @@ s~close
   Without them everything else works, certificate files included (Windows
   reads them itself), the DTLS server raises `TLS error: OpenSSL 3 or
   later not found; ...`, and the DTLS client is Schannel's: it works, but a server is
-  not told when it closes. `OOSOCKETS_OPENSSL` names another OpenSSL's
+  not told when it closes, and it cannot present a certificate of the
+  client's own (a `DTLSSocket` made with one raises the same error). `OOSOCKETS_OPENSSL` names another OpenSSL's
   directory, as elsewhere (a newer one, say, with a fix not yet in the
   zip). The environment variable **`OOSOCKETS_TLS`** set to `openssl`
   makes Windows use OpenSSL for everything, and set to `schannel`, Schannel
@@ -275,7 +276,9 @@ s~close
   server needs its private key in the user's key store while its
   credentials are made: it is put there under a name `oosockets-<process
   id>-<random>` and deleted right after; one left by a process killed in
-  between is deleted by the next ooSockets server.
+  between is deleted by the next ooSockets server. A Schannel
+  client that has a certificate of its own has its key there in the
+  same way, until its handshake is over.
 
 ### A TLS server
 
@@ -321,7 +324,53 @@ notready:
   accepted plain `TCPSocket`, after the protocol's own command (SMTP's
   `STARTTLS`): the handshake is made then, and failing it is a SYNTAX
   condition, 48.4, as for `startTLS`.
-- Client certificates (mutual TLS) are not supported yet.
+
+### Client certificates (mutual TLS), and whom a connection is with
+
+```rexx
+-- the server asks its clients for a certificate, and reads it
+opts = .TLSOptions~new~certificate("server.p12", "secret")~trust("clients-ca.pem")
+opts~clientCertificate = "require"          -- or "request": a client may have none
+srv = .TLSServerSocket~new(9999, opts)
+c = srv~accept
+who = c~peerCertificate                     -- the handshake is made here
+say who~subject                             -- CN=Ada,O=Example,C=AT
+
+-- a client presents its own
+opts = .TLSOptions~new~trust("server-ca.pem")~certificate("ada.p12", "secret")
+s = .TLSSocket~new("server.example.org", 9999, opts)
+say s~peerCertificate~notAfter              -- 2027-03-01T12:00:00.000000
+::requires "oosockets.cls"
+```
+
+- One `TLSOptions` says the same for whichever end uses it: `trust`, whose
+  certificates this end takes (the server's, for a client; its clients',
+  for a server that asks for them); `certificate`, this end's own (a
+  server's always; a client's, for a server that asks).
+- `clientCertificate` is `"none"` (the default), `"request"` or
+  `"require"`. A certificate a client presents is always verified, with
+  what `trust` gave or, without it, by the system; one that is not good
+  fails the handshake, and so does none with `"require"`. The server's
+  side reads the same on every system: `ERROR:TLS handshake failed: the
+  client sent no certificate`, `... certificate is not trusted`, `...
+  certificate is not for a TLS client`. With TLS 1.3 the client learns of
+  it only after its own handshake: its `TLSSocket` is made, and its first
+  read raises NOTREADY.
+- `peerCertificate` returns a `Certificate`, or `.nil` (no TLS; the other
+  end presented none): `subject` and `issuer` (as RFC 4514 writes them:
+  `CN=www.example.org,O=Example,C=AT`), `notBefore` and `notAfter`
+  (`.DateTime`, UTC), `names` (the DNS names and addresses it is for),
+  `serial`, `fingerprint` (SHA-256, 64 hexadecimal digits), `pem`, `der`.
+  `peerCertificates` returns it and the others the peer sent. On an
+  accepted socket whose handshake has not been made, `peerCertificate`
+  makes it. The fields are read by `oosockets.cls` itself, so they read
+  the same whichever TLS made the connection. `.Certificate~new(data)`
+  reads one from a file's contents (PEM or DER).
+- `TLSOptions~pin(fingerprint)`: a client takes a server only if its
+  certificate has that fingerprint, besides verifying it as ever; any of
+  several pinned will do. A server does not pin: it trusts its clients'
+  certificates themselves.
+- The same for DTLS (`DTLSSocket`, `DTLSServerSocket`).
 
 ### A certificate for a test server, with Java's keytool
 

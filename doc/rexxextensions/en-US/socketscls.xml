@@ -80,7 +80,9 @@ when OpenSSL is needed.  Without them everything else works,
 certificate files included (Windows reads them), the DTLS server raises a
 <literal>SYNTAX</literal> condition saying what is missing, and the DTLS
 client uses Schannel, so a server is not told when a
-<classname>DTLSSocket</classname> on Windows closes.  Setting the
+<classname>DTLSSocket</classname> on Windows closes; Schannel&apos;s DTLS
+client cannot present a certificate of the client&apos;s own, so a
+<classname>DTLSSocket</classname> made with one raises the same condition.  Setting the
 environment variable <envar>OOSOCKETS_TLS</envar> to
 <literal>openssl</literal> makes Windows use OpenSSL for everything, and
 setting it to <literal>schannel</literal>, Schannel for everything it can,
@@ -92,7 +94,8 @@ key in the user&apos;s key store while its credentials are made: it is put
 there under the name
 <literal>oosockets-</literal><replaceable>processid</replaceable><literal>-</literal><replaceable>random</replaceable>
 and deleted right after; one left by a process killed in between is deleted
-by the next ooSockets server.  On Linux and the other Unix-like systems the
+by the next ooSockets server.  A Schannel client that has a certificate of
+its own has its key there in the same way, until its handshake is over.  On Linux and the other Unix-like systems the
 library uses the system&apos;s OpenSSL (<filename>libssl.so.</filename><replaceable>N</replaceable>,
 and the names FreeBSD and NetBSD give OpenSSL 3).  On macOS,
 which has none that fits, it uses the OpenSSL of Homebrew
@@ -143,8 +146,14 @@ strings it is given, and converts nothing.</para>
  <varlistentry>
   <term><xref linkend="clsTLSOptions" xrefstyle="select:title"/></term>
   <listitem><para>The settings of TLS and DTLS: the certificates trusted
-   explicitly, a server&apos;s own certificate, and the oldest version
-   accepted.</para></listitem>
+   explicitly, this end&apos;s own certificate, whether a server asks its
+   clients for one, and the oldest version accepted.</para></listitem>
+ </varlistentry>
+ <varlistentry>
+  <term><xref linkend="clsCertificate" xrefstyle="select:title"/></term>
+  <listitem><para>A certificate: the one the other end of a TLS or DTLS
+   connection presented, as <methodname>peerCertificate</methodname>
+   returns it.</para></listitem>
  </varlistentry>
  <varlistentry>
   <term><xref linkend="clsUDPSocket" xrefstyle="select:title"/></term>
@@ -377,13 +386,15 @@ with one of ooRexx&apos;s own codes for it, the same on every system
  <listitem><para>An option&apos;s name that is not a string; options that
  are not a <classname>TLSOptions</classname>; not one of the values
  allowed (<methodname>select</methodname>&apos;s mode,
- <methodname>minVersion</methodname>).</para></listitem></varlistentry>
+ <methodname>minVersion</methodname>,
+ <methodname>clientCertificate</methodname>).</para></listitem></varlistentry>
  <varlistentry><term><literal>88.917</literal></term>
  <listitem><para>Any other value that is not valid, saying what is
  expected: an empty collection of addresses, a name that is not an index
  of <literal>.TCPSocket~options</literal>, a <methodname>linger</methodname>
  that is not <literal>.nil</literal> or a number of seconds, a
  <classname>TLSOptions</classname> without the server&apos;s
+ certificate, a fingerprint that is not one, data that is not a
  certificate.</para></listitem></varlistentry>
  <varlistentry><term><literal>88.925</literal>, <literal>88.927</literal></term>
  <listitem><para>A negative timeout; a value that is not
@@ -400,7 +411,7 @@ with one of ooRexx&apos;s own codes for it, the same on every system
  collection of addresses for <methodname>TLSSocket~new</methodname>, a host
  and port for a connected <classname>UDPSocket</classname>,
  <literal>SO_LINGER</literal> of a socket that has no connection to
- close.</para></listitem></varlistentry>
+ close, a pin for a server.</para></listitem></varlistentry>
  <varlistentry><term><literal>93.906</literal>, <literal>93.907</literal>, <literal>93.914</literal>, <literal>93.958</literal></term>
  <listitem><para>The stream methods: a length (<methodname>charIn</methodname>)
  or a maximum (<methodname>read</methodname>) that is not valid, a
@@ -592,6 +603,97 @@ not needed by <literal>oosockets.cls</literal>, but macOS&apos;s own clients
 refuse a certificate without them.  The rules for certificates keep
 tightening: a command that worked at one date may need changes at a later
 one.</para>
+
+<section id="socketsClientCertificates"><title>Client Certificates (Mutual TLS)</title>
+<indexterm><primary>oosockets.cls</primary><secondary>client certificates</secondary></indexterm>
+<indexterm><primary>TLS</primary><secondary>client certificates</secondary></indexterm>
+<indexterm><primary>mutual TLS</primary></indexterm>
+
+<para>A server may ask its clients for a certificate too, so that each end
+knows who the other is (mutual TLS): many company services, MQTT brokers
+and devices require it.  One <classname>TLSOptions</classname> object says
+the same for whichever end uses it:</para>
+
+<itemizedlist>
+<listitem><para>The server sets
+<xref linkend="mthTLSOptionsClientCertificate" xrefstyle="select:title"/>
+to <literal>"request"</literal> (a client may have none) or
+<literal>"require"</literal> (a client without one fails the handshake),
+and trusts, with <methodname>trust</methodname>, the authority that
+issued its clients&apos; certificates, or those certificates themselves.
+Without <methodname>trust</methodname> the system decides, as for a
+server&apos;s certificate.  A certificate that a client presents is always
+verified, also with <literal>"request"</literal>, and one that is not good
+fails the handshake.</para></listitem>
+<listitem><para>The client gives its own certificate and key with
+<xref linkend="mthTLSOptionsCertificate" xrefstyle="select:title"/>, as a
+server gives its own; it is presented only to a server that asks for
+one.</para></listitem>
+<listitem><para>The server reads who its client is with
+<methodname>peerCertificate</methodname>.</para></listitem>
+</itemizedlist>
+
+<programlisting language="rexx">
+-- the server
+opts = .TLSOptions~new~certificate("server.p12", "secret")~trust("clients-ca.pem")
+opts~clientCertificate = "require"
+srv = .TLSServerSocket~new(9999, opts)
+c = srv~accept
+who = c~peerCertificate               -- the handshake is made here
+say who~subject                       -- CN=Ada,O=Example,C=AT
+
+-- a client
+opts = .TLSOptions~new~trust("server-ca.pem")~certificate("ada.p12", "secret")
+s = .TLSSocket~new("server.example.org", 9999, opts)
+
+::requires "oosockets.cls"
+</programlisting>
+
+<para>What is wrong with a client&apos;s certificate reads the same on every
+system, for the server: <literal>the client sent no certificate</literal>,
+<literal>certificate is not trusted</literal>, <literal>certificate has
+expired</literal>, <literal>certificate is not for a TLS client</literal>
+(its extended key usage must allow <literal>clientAuth</literal>, if it
+has one).  For a <classname>TLSServerSocket</classname> or a
+<classname>DTLSServerSocket</classname> it follows <literal>handshake
+failed:</literal> in the socket&apos;s description or in the condition
+(<literal>ERROR:TLS handshake failed: the client sent no
+certificate</literal>).  The client is told by a TLS alert, whose text is
+the system&apos;s; and with TLS 1.3 it is told only after its own handshake
+has ended: its <classname>TLSSocket</classname> is made, and its first
+read raises <literal>NOTREADY</literal>.</para>
+</section>
+
+<section id="socketsPeerCertificate"><title>Whom a Connection Is With</title>
+<indexterm><primary>oosockets.cls</primary><secondary>the peer&apos;s certificate</secondary></indexterm>
+
+<para><methodname>peerCertificate</methodname>, of a
+<link linkend="mthTCPSocketPeerCertificate">TCPSocket</link> and of a
+<link linkend="mthDTLSSocketPeerCertificate">DTLSSocket</link>, returns the
+certificate the other end presented, as a
+<xref linkend="clsCertificate" xrefstyle="select:title"/> object: whom it
+is for, who issued it, from when until when it is valid, the names it is
+for, and its fingerprint.  It has been verified already: the handshake
+fails otherwise.  <methodname>peerCertificates</methodname> returns it
+followed by the other certificates the other end sent.</para>
+
+<programlisting language="rexx">
+s = .TLSSocket~new("www.example.org", 443)
+c = s~peerCertificate
+say c~subject                         -- CN=www.example.org
+say c~issuer                          -- CN=Example CA,O=Example,C=AT
+say c~notAfter                        -- 2027-03-01T12:00:00.000000
+say c~names~makeString("L", ", ")     -- www.example.org, example.org
+say c~fingerprint                     -- 64 hexadecimal digits
+
+::requires "oosockets.cls"
+</programlisting>
+
+<para>A client that knows which certificate its server must have can
+insist on it with <xref linkend="mthTLSOptionsPin"
+xrefstyle="select:title"/>: besides the verification, which stays, the
+server&apos;s certificate must have one of the fingerprints pinned.</para>
+</section>
 </section>
 
 <!-- ================================================================== -->
@@ -781,6 +883,10 @@ new = .TCPSocket~new("localhost", 8888)    -- oosockets.cls's TCPSocket
 <indexterm><primary>TCPSocket class</primary>
 <secondary>peek method</secondary></indexterm>
 <indexterm><primary>TCPSocket class</primary>
+<secondary>peerCertificate method</secondary></indexterm>
+<indexterm><primary>TCPSocket class</primary>
+<secondary>peerCertificates method</secondary></indexterm>
+<indexterm><primary>TCPSocket class</primary>
 <secondary>protocol method</secondary></indexterm>
 <indexterm><primary>TCPSocket class</primary>
 <secondary>read method</secondary></indexterm>
@@ -914,6 +1020,8 @@ methods it inherits read and write lines with
    <member><xref linkend="mthTCPSocketOptionsOfOne" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPSocketOptions" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPSocketPeek" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthTCPSocketPeerCertificate" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthTCPSocketPeerCertificates" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPSocketProtocol" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPSocketRead" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPSocketReadable" xrefstyle="select:title"/></member>
@@ -2129,6 +2237,69 @@ there to be read.</para>
 </section>
 
 
+<!-- peerCertificate method -->
+<section id="mthTCPSocketPeerCertificate"><title>&added53; peerCertificate</title>
+<indexterm><primary>peerCertificate method</primary>
+<secondary>of TCPSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/socket_peerCertificate.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns the certificate the other end presented in the TLS
+handshake, as a <xref linkend="clsCertificate" xrefstyle="select:title"/>
+object: for a client, the server&apos;s; for a server that asked its client
+for one (see <xref linkend="mthTLSOptionsClientCertificate"
+xrefstyle="select:title"/>), the client&apos;s.  Returns
+<literal>.nil</literal> without TLS, and when the other end presented none
+(a server that did not ask, or a client that had none for a server that
+only requested one).  The certificate has been verified: a handshake with
+one that is not good fails.  It is still returned once the socket is
+closed.</para>
+
+<para>On a socket that a <classname>TLSServerSocket</classname> accepted,
+the handshake happens on the first read or write; if neither has been
+made yet, <methodname>peerCertificate</methodname> makes the handshake,
+waiting at most <methodname>readTimeout</methodname>, so that a server can
+ask who its client is before it reads anything.  If the handshake fails,
+<literal>NOTREADY</literal> is raised, as a read would raise it, and
+<literal>.nil</literal> returned.</para>
+
+<programlisting language="rexx">
+c = srv~accept                        -- srv asks its clients for a certificate
+who = c~peerCertificate
+if who == .nil then say "a client without a certificate"
+else say "serving" who~subject
+</programlisting>
+</section>
+
+
+<!-- peerCertificates method -->
+<section id="mthTCPSocketPeerCertificates"><title>&added53; peerCertificates</title>
+<indexterm><primary>peerCertificates method</primary>
+<secondary>of TCPSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/socket_peerCertificates.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns an <classname>Array</classname> of the certificates the other
+end presented in the TLS handshake, as
+<xref linkend="clsCertificate" xrefstyle="select:title"/> objects: its own
+first (what <methodname>peerCertificate</methodname> returns), then the
+certificate of the authority that issued it, and so on, as far as it sent
+them (the root is usually not sent).  The array is empty without TLS and
+when the other end presented none; it is a new array at every call.  Only
+the first certificate says who the other end is: the others are those it
+sent to help verify it.  On an accepted socket whose handshake has not
+been made yet, as <methodname>peerCertificate</methodname>.</para>
+</section>
+
+
 <!-- protocol method -->
 <section id="mthTCPSocketProtocol"><title>&added53; protocol</title>
 <indexterm><primary>protocol method</primary>
@@ -2495,7 +2666,8 @@ would otherwise be taken as if they had come over TLS.</para>
  The default is the host this socket was made with.</para></listitem></varlistentry>
  <varlistentry><term><emphasis role="italic">options</emphasis></term>
  <listitem><para>A <xref linkend="clsTLSOptions" xrefstyle="select:title"/>
- object.</para></listitem></varlistentry>
+ object: the certificates trusted, the client&apos;s own certificate for a
+ server that asks for one, the fingerprints pinned.</para></listitem></varlistentry>
 </variablelist>
 
 <para><emphasis role="bold">Returns:</emphasis> the socket, which is still
@@ -2542,7 +2714,9 @@ bytes that arrived in clear and were not read are refused.</para>
  <varlistentry><term><emphasis role="italic">options</emphasis></term>
  <listitem><para>A <xref linkend="clsTLSOptions" xrefstyle="select:title"/>
  object with the server&apos;s certificate (see
- <xref linkend="mthTLSOptionsCertificate" xrefstyle="select:title"/>).</para></listitem></varlistentry>
+ <xref linkend="mthTLSOptionsCertificate" xrefstyle="select:title"/>); and
+ with <xref linkend="mthTLSOptionsClientCertificate" xrefstyle="select:title"/>,
+ if the client is to present one.</para></listitem></varlistentry>
 </variablelist>
 
 <para><emphasis role="bold">Returns:</emphasis> the socket.</para>
@@ -3053,8 +3227,10 @@ conditions; its <methodname>secure</methodname> method returns
 
 <para>A peer that closes the connection without TLS&apos;s own closing
 message (<literal>close_notify</literal>), as many HTTP servers do, is
-taken as the end of the stream.  Client certificates (mutual TLS) are not
-supported.</para>
+taken as the end of the stream.  A client that has a certificate of its
+own, for a server that asks for one, gives it in its
+<classname>TLSOptions</classname> (see
+<xref linkend="socketsClientCertificates" xrefstyle="select:title"/>).</para>
 
 <table id="ooRexxTLSSocketClass" frame="all" pgwide="1">
 <title>TLSSocket Class</title>
@@ -3126,7 +3302,8 @@ the handshake fails, a <literal>SYNTAX</literal> condition is raised
  <varlistentry><term><emphasis role="italic">options</emphasis></term>
  <listitem><para>A <xref linkend="clsTLSOptions" xrefstyle="select:title"/>
  object.  If omitted, the system decides which certificates are trusted,
- and TLS 1.2 and 1.3 are accepted.</para></listitem></varlistentry>
+ TLS 1.2 and 1.3 are accepted, and the client has no certificate of its
+ own.</para></listitem></varlistentry>
  <varlistentry><term><emphasis role="italic">connectTimeout</emphasis></term>
  <listitem><para>The seconds the connection and the handshake may take
  together.  If omitted or <literal>.nil</literal>, no limit.</para></listitem></varlistentry>
@@ -3172,6 +3349,13 @@ loop
   .Session~new(srv~accept)~start("serve")   -- as in Example 2
 end
 </programlisting>
+
+<para>A server whose <classname>TLSOptions</classname> have
+<xref linkend="mthTLSOptionsClientCertificate" xrefstyle="select:title"/>
+<literal>"request"</literal> or <literal>"require"</literal> asks its
+clients for a certificate, and reads it with
+<link linkend="mthTCPSocketPeerCertificate">peerCertificate</link> (see
+<xref linkend="socketsClientCertificates" xrefstyle="select:title"/>).</para>
 
 <table id="ooRexxTLSServerSocketClass" frame="all" pgwide="1">
 <title>TLSServerSocket Class</title>
@@ -3221,7 +3405,9 @@ prepares TLS with the server&apos;s certificate.</para>
  <varlistentry><term><emphasis role="italic">options</emphasis></term>
  <listitem><para>A <xref linkend="clsTLSOptions" xrefstyle="select:title"/>
  object with the server&apos;s certificate (see
- <xref linkend="mthTLSOptionsCertificate" xrefstyle="select:title"/>).</para></listitem></varlistentry>
+ <xref linkend="mthTLSOptionsCertificate" xrefstyle="select:title"/>); and
+ with <xref linkend="mthTLSOptionsClientCertificate" xrefstyle="select:title"/>,
+ if the client is to present one.</para></listitem></varlistentry>
  <varlistentry><term><emphasis role="italic">address</emphasis></term>
  <listitem><para>The address to listen on.  If omitted or empty, every
  address, IPv6 and IPv4.</para></listitem></varlistentry>
@@ -3262,21 +3448,33 @@ port 9999</literal>.</para>
 <indexterm><primary>TLSOptions class</primary>
 <secondary>certificate method</secondary></indexterm>
 <indexterm><primary>TLSOptions class</primary>
+<secondary>clientCertificate attribute</secondary></indexterm>
+<indexterm><primary>TLSOptions class</primary>
 <secondary>minVersion attribute</secondary></indexterm>
 <indexterm><primary>TLSOptions class</primary>
 <secondary>new method</secondary></indexterm>
 <indexterm><primary>TLSOptions class</primary>
 <secondary>openSSLVersion method</secondary></indexterm>
 <indexterm><primary>TLSOptions class</primary>
+<secondary>pin method</secondary></indexterm>
+<indexterm><primary>TLSOptions class</primary>
+<secondary>pins method</secondary></indexterm>
+<indexterm><primary>TLSOptions class</primary>
 <secondary>trust method</secondary></indexterm>
 <indexterm><primary>TLSOptions class</primary>
 <secondary>trusted method</secondary></indexterm>
 
 <para>The settings of a TLS or DTLS connection: the certificates trusted
-explicitly, the certificate a server presents, and the oldest version of
-the protocol accepted.  The methods <methodname>trust</methodname> and
-<methodname>certificate</methodname> return the
-<classname>TLSOptions</classname> object, so that they can be
+explicitly, the certificate this end presents, whether a server asks its
+clients for a certificate, the fingerprints a client pins, and the oldest
+version of the protocol accepted.  One <classname>TLSOptions</classname>
+object says the same for whichever end uses it:
+<methodname>trust</methodname>, whose certificates this end takes (the
+server&apos;s, for a client; its clients&apos;, for a server that asks for
+them); <methodname>certificate</methodname>, this end&apos;s own.  The
+methods <methodname>trust</methodname>,
+<methodname>certificate</methodname> and <methodname>pin</methodname>
+return the <classname>TLSOptions</classname> object, so that they can be
 chained:</para>
 
 <programlisting language="rexx">
@@ -3302,9 +3500,12 @@ verification of certificates off.</para>
  <row><entry>
   <simplelist columns="3">
    <member><xref linkend="mthTLSOptionsCertificate" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthTLSOptionsClientCertificate" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTLSOptionsMinVersion" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTLSOptionsNew" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTLSOptionsOpenSSLVersion" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthTLSOptionsPin" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthTLSOptionsPins" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTLSOptionsTrust" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTLSOptionsTrusted" xrefstyle="select:title"/></member>
   </simplelist>
@@ -3328,9 +3529,13 @@ verification of certificates off.</para>
 <para>Sets the certificate this end presents, with its private key: what a
 <classname>TLSServerSocket</classname>, a
 <classname>DTLSServerSocket</classname> or
-<methodname>startTLSServer</methodname> needs.  A file that cannot be used
-(no private key, a wrong password, a key that is not the
-certificate&apos;s) raises a <literal>SYNTAX</literal> condition
+<methodname>startTLSServer</methodname> needs; and what a client (a
+<classname>TLSSocket</classname>, <methodname>startTLS</methodname>, a
+<classname>DTLSSocket</classname>) presents to a server that asks its
+clients for a certificate (see
+<xref linkend="socketsClientCertificates" xrefstyle="select:title"/>).  A
+file that cannot be used (no private key, a wrong password, a key that is
+not the certificate&apos;s) raises a <literal>SYNTAX</literal> condition
 (<literal>48.4</literal>, <literal>TLS error: cannot use
 server.p12: ...</literal>).</para>
 
@@ -3350,6 +3555,39 @@ server.p12: ...</literal>).</para>
 
 <para><emphasis role="bold">Returns:</emphasis> the
 <classname>TLSOptions</classname> object.</para>
+</section>
+
+
+<!-- clientCertificate attribute -->
+<section id="mthTLSOptionsClientCertificate"><title>&added53; clientCertificate (Attribute)</title>
+<indexterm><primary>clientCertificate attribute</primary>
+<secondary>of TLSOptions class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/tlsOptions_clientCertificate.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<variablelist>
+  <varlistentry><term><emphasis role="bold">clientCertificate get:</emphasis></term>
+  <listitem><para>Returns whether a server asks its clients for a
+  certificate: <literal>"none"</literal> (the default),
+  <literal>"request"</literal> or
+  <literal>"require"</literal>.</para></listitem></varlistentry>
+  <varlistentry><term><emphasis role="bold">clientCertificate set:</emphasis></term>
+  <listitem><para>Sets it, in upper or lower case.  With
+  <literal>"none"</literal> the server does not ask.  With
+  <literal>"request"</literal> it asks, and a client may present none.
+  With <literal>"require"</literal> a client that presents none fails the
+  handshake.  A certificate that a client presents is verified either way,
+  with the certificates trusted (<xref linkend="mthTLSOptionsTrust"
+  xrefstyle="select:title"/>) or, if none is, by the system; one that is
+  not good fails the handshake.  The server reads it with
+  <methodname>peerCertificate</methodname>.  The attribute says nothing to
+  a client.  See <xref linkend="socketsClientCertificates"
+  xrefstyle="select:title"/>.</para></listitem></varlistentry>
+</variablelist>
 </section>
 
 
@@ -3394,8 +3632,9 @@ server.p12: ...</literal>).</para>
 
 <para>Returns a new <classname>TLSOptions</classname> object, with no
 certificates trusted explicitly (the system decides), no certificate of
-its own, and <methodname>minVersion</methodname>
-<literal>"1.2"</literal>.</para>
+its own, <methodname>clientCertificate</methodname>
+<literal>"none"</literal>, nothing pinned, and
+<methodname>minVersion</methodname> <literal>"1.2"</literal>.</para>
 </section>
 
 
@@ -3426,6 +3665,77 @@ say .TLSOptions~openSSLVersion     -- e.g. OpenSSL 3.5.1 1 Jul 2025
 </section>
 
 
+<!-- pin method -->
+<section id="mthTLSOptionsPin"><title>&added53; pin</title>
+<indexterm><primary>pin method</primary>
+<secondary>of TLSOptions class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/tlsOptions_pin.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Pins a certificate: a client (a <classname>TLSSocket</classname>,
+<methodname>startTLS</methodname>, a <classname>DTLSSocket</classname>)
+takes a server only if its certificate has this fingerprint, besides
+verifying it as ever (the pin adds to the verification, it does not
+replace it).  It may be called more than once: a server whose certificate
+has any of the fingerprints pinned will do, which lets a server change its
+certificate.  A server whose certificate is verified and is not one of
+those pinned raises a <literal>SYNTAX</literal> condition
+(<literal>48.4</literal>, <literal>TLS error: certificate is not one of
+those pinned (www.example.org, port 443).</literal>), before the client
+has sent or read anything.</para>
+
+<para>A server cannot pin its clients&apos; certificates: it trusts those
+certificates themselves, with <methodname>trust</methodname>.  A
+<classname>TLSOptions</classname> object with a pin, given to a
+<classname>TLSServerSocket</classname>, a
+<classname>DTLSServerSocket</classname> or
+<methodname>startTLSServer</methodname>, raises a
+<literal>SYNTAX</literal> condition (<literal>88.938</literal>).</para>
+
+<para><emphasis role="bold">Arguments:</emphasis></para>
+<variablelist>
+ <varlistentry><term><emphasis role="italic">fingerprint</emphasis></term>
+ <listitem><para>The SHA-256 fingerprint of the certificate: 64 hexadecimal
+ digits, in upper or lower case, with or without colons or blanks between
+ them, as <xref linkend="mthCertificateFingerprint" xrefstyle="select:title"/>
+ returns it and as <command>openssl x509 -fingerprint -sha256</command> or
+ a browser shows it.  Anything else raises a <literal>SYNTAX</literal>
+ condition (<literal>88.917</literal>).</para></listitem></varlistentry>
+</variablelist>
+
+<para><emphasis role="bold">Returns:</emphasis> the
+<classname>TLSOptions</classname> object.</para>
+
+<programlisting language="rexx">
+pin = "6B:6B:8D:97:F8:4B:45:58:80:5C:E2:98:E3:93:7D:27:57:0C:F3:DD:E1:AC:98:5B:62:CE:55:D9:2F:6F:2E:A7"
+s = .TLSSocket~new("www.example.org", 443, .TLSOptions~new~pin(pin))
+
+::requires "oosockets.cls"
+</programlisting>
+</section>
+
+
+<!-- pins method -->
+<section id="mthTLSOptionsPins"><title>&added53; pins</title>
+<indexterm><primary>pins method</primary>
+<secondary>of TLSOptions class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/tlsOptions_pins.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns the fingerprints pinned, as an <classname>Array</classname>
+of strings of 64 hexadecimal digits, in upper case.  The array is empty
+when nothing is pinned.</para>
+</section>
+
+
 <!-- trust method -->
 <section id="mthTLSOptionsTrust"><title>&added53; trust</title>
 <indexterm><primary>trust method</primary>
@@ -3442,7 +3752,12 @@ From then on, only the certificates trusted so count: the system&apos;s
 trusted roots no longer do (see <xref linkend="socketsTrust"
 xrefstyle="select:title"/>).  It may be called more than once, to trust the
 certificates of several files.  A file that cannot be used raises a
-<literal>SYNTAX</literal> condition (<literal>48.4</literal>).</para>
+<literal>SYNTAX</literal> condition (<literal>48.4</literal>).  For a
+client, these are the certificates its server&apos;s certificate is verified
+with; for a server that asks its clients for a certificate
+(<xref linkend="mthTLSOptionsClientCertificate" xrefstyle="select:title"/>),
+those its clients&apos; certificates are verified with: the authority that
+issued them, or the clients&apos; certificates themselves.</para>
 
 <para><emphasis role="bold">Arguments:</emphasis></para>
 <variablelist>
@@ -3477,6 +3792,334 @@ The array is empty when the system decides.</para>
 
 </section>
 <!-- End of TLSOptions class -->
+
+<!-- ================================================================== -->
+<!--  Certificate Class                                               -->
+<!-- ================================================================== -->
+<section id="clsCertificate"><title>&added53; Certificate Class</title>
+<indexterm><primary>Certificate class</primary></indexterm>
+<indexterm><primary>Certificate class</primary>
+<secondary>der attribute</secondary></indexterm>
+<indexterm><primary>Certificate class</primary>
+<secondary>fingerprint attribute</secondary></indexterm>
+<indexterm><primary>Certificate class</primary>
+<secondary>fingerprintOf method</secondary></indexterm>
+<indexterm><primary>Certificate class</primary>
+<secondary>issuer attribute</secondary></indexterm>
+<indexterm><primary>Certificate class</primary>
+<secondary>names method</secondary></indexterm>
+<indexterm><primary>Certificate class</primary>
+<secondary>new method</secondary></indexterm>
+<indexterm><primary>Certificate class</primary>
+<secondary>notAfter attribute</secondary></indexterm>
+<indexterm><primary>Certificate class</primary>
+<secondary>notBefore attribute</secondary></indexterm>
+<indexterm><primary>Certificate class</primary>
+<secondary>pem method</secondary></indexterm>
+<indexterm><primary>Certificate class</primary>
+<secondary>serial attribute</secondary></indexterm>
+<indexterm><primary>Certificate class</primary>
+<secondary>string method</secondary></indexterm>
+<indexterm><primary>Certificate class</primary>
+<secondary>subject attribute</secondary></indexterm>
+
+<para>An X.509 certificate, read: whom a TLS or DTLS connection is with.
+<link linkend="mthTCPSocketPeerCertificate">peerCertificate</link> and
+<link linkend="mthTCPSocketPeerCertificates">peerCertificates</link>
+return them (see <xref linkend="socketsPeerCertificate"
+xrefstyle="select:title"/>); a program can also make one from a
+certificate&apos;s bytes, to see what a file holds or to get the
+fingerprint to pin.  Its string value is its subject, so that
+<literal>say c</literal> shows whom the certificate is for.</para>
+
+<para>The fields are read from the certificate&apos;s bytes by
+<literal>oosockets.cls</literal> itself, so that they read the same on
+every system, whichever TLS made the connection.  A
+<classname>Certificate</classname> object says what a certificate holds;
+it does not verify it: the handshake does.</para>
+
+<programlisting language="rexx">
+f = .stream~new("server.pem")
+c = .Certificate~new(f~charIn(1, f~chars))
+f~close
+say c                                 -- CN=localhost
+say c~notAfter                        -- 2126-10-02T10:59:38.000000
+say c~fingerprint                     -- for TLSOptions~pin
+
+::requires "oosockets.cls"
+</programlisting>
+
+<table id="ooRexxCertificateClass" frame="all" pgwide="1">
+<title>Certificate Class</title>
+<tgroup cols="1">
+<tbody>
+ <row><entry align="center"><emphasis role="bold">Object</emphasis></entry>
+ </row>
+ <row><entry>Methods inherited from the Object class</entry>
+ </row>
+ <row><entry align="center"><emphasis role="bold">Certificate</emphasis></entry>
+ </row>
+ <row><entry>
+  <simplelist columns="3">
+   <member><xref linkend="mthCertificateDer" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthCertificateFingerprint" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthCertificateFingerprintOf" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthCertificateIssuer" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthCertificateNames" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthCertificateNew" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthCertificateNotAfter" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthCertificateNotBefore" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthCertificatePem" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthCertificateSerial" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthCertificateString" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthCertificateSubject" xrefstyle="select:title"/></member>
+  </simplelist>
+ </entry></row>
+</tbody>
+</tgroup>
+</table>
+
+
+<!-- der attribute -->
+<section id="mthCertificateDer"><title>&added53; der (Attribute)</title>
+<indexterm><primary>der attribute</primary>
+<secondary>of Certificate class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/certificate_der.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns the certificate&apos;s bytes, in DER form.  This is a
+read-only attribute.</para>
+</section>
+
+
+<!-- fingerprint attribute -->
+<section id="mthCertificateFingerprint"><title>&added53; fingerprint (Attribute)</title>
+<indexterm><primary>fingerprint attribute</primary>
+<secondary>of Certificate class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/certificate_fingerprint.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns the certificate&apos;s SHA-256 fingerprint, the hash of its
+bytes: 64 hexadecimal digits, in upper case, without separators.  It
+tells one certificate from every other, and is what
+<xref linkend="mthTLSOptionsPin" xrefstyle="select:title"/> takes.  This is
+a read-only attribute.</para>
+</section>
+
+
+<!-- fingerprintOf method -->
+<section id="mthCertificateFingerprintOf"><title>&added53; fingerprintOf (Class Method)</title>
+<indexterm><primary>fingerprintOf method</primary>
+<secondary>of Certificate class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/certificate_fingerprintOf.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns the SHA-256 hash of a string, as 64 hexadecimal digits in
+upper case: the fingerprint of a certificate whose bytes, in DER form,
+the string is.</para>
+
+<para><emphasis role="bold">Arguments:</emphasis></para>
+<variablelist>
+ <varlistentry><term><emphasis role="italic">der</emphasis></term>
+ <listitem><para>The bytes.</para></listitem></varlistentry>
+</variablelist>
+</section>
+
+
+<!-- issuer attribute -->
+<section id="mthCertificateIssuer"><title>&added53; issuer (Attribute)</title>
+<indexterm><primary>issuer attribute</primary>
+<secondary>of Certificate class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/certificate_issuer.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns the issuer, who signed the certificate, as a distinguished
+name in the same form as <xref linkend="mthCertificateSubject"
+xrefstyle="select:title"/>.  This is a read-only attribute.</para>
+</section>
+
+
+<!-- names method -->
+<section id="mthCertificateNames"><title>&added53; names</title>
+<indexterm><primary>names method</primary>
+<secondary>of Certificate class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/certificate_names.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns the subject&apos;s alternative names, as an
+<classname>Array</classname> of strings: the DNS names and the IP
+addresses the certificate is for (what a client checks the host name
+against: <literal>www.example.org</literal>, <literal>192.0.2.1</literal>,
+<literal>2001:db8::1</literal>), and its mail addresses and URIs, in the
+order they have in the certificate.  The array is empty for a certificate
+without them; it is a new array at every call.</para>
+</section>
+
+
+<!-- new method -->
+<section id="mthCertificateNew"><title>&added53; new (Class Method)</title>
+<indexterm><primary>new method</primary>
+<secondary>of Certificate class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/certificate_new.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns a new <classname>Certificate</classname> for the certificate
+in <emphasis role="italic">data</emphasis>.  What is not a certificate
+raises a <literal>SYNTAX</literal> condition
+(<literal>88.917</literal>).</para>
+
+<para><emphasis role="bold">Arguments:</emphasis></para>
+<variablelist>
+ <varlistentry><term><emphasis role="italic">data</emphasis></term>
+ <listitem><para>A string: the certificate&apos;s bytes in DER form, or PEM
+ text (the contents of a <filename>.pem</filename> file), of which the
+ first certificate is taken.</para></listitem></varlistentry>
+</variablelist>
+</section>
+
+
+<!-- notAfter attribute -->
+<section id="mthCertificateNotAfter"><title>&added53; notAfter (Attribute)</title>
+<indexterm><primary>notAfter attribute</primary>
+<secondary>of Certificate class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/certificate_notAfter.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns the moment the certificate&apos;s validity ends, as a
+<classname>DateTime</classname> object, in UTC.  This is a read-only
+attribute.</para>
+
+<programlisting language="rexx">
+days = (s~peerCertificate~notAfter - .DateTime~new)~days
+say "the server's certificate expires in" days "days"
+</programlisting>
+</section>
+
+
+<!-- notBefore attribute -->
+<section id="mthCertificateNotBefore"><title>&added53; notBefore (Attribute)</title>
+<indexterm><primary>notBefore attribute</primary>
+<secondary>of Certificate class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/certificate_notBefore.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns the moment the certificate&apos;s validity begins, as a
+<classname>DateTime</classname> object, in UTC.  This is a read-only
+attribute.</para>
+</section>
+
+
+<!-- pem method -->
+<section id="mthCertificatePem"><title>&added53; pem</title>
+<indexterm><primary>pem method</primary>
+<secondary>of Certificate class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/certificate_pem.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns the certificate as PEM text: its bytes in base64, in lines
+of 64 characters, between a <literal>-----BEGIN CERTIFICATE-----</literal>
+and an <literal>-----END CERTIFICATE-----</literal> line.  Written to a
+file, it is a certificate file that <xref linkend="mthTLSOptionsTrust"
+xrefstyle="select:title"/> takes.</para>
+</section>
+
+
+<!-- serial attribute -->
+<section id="mthCertificateSerial"><title>&added53; serial (Attribute)</title>
+<indexterm><primary>serial attribute</primary>
+<secondary>of Certificate class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/certificate_serial.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns the certificate&apos;s serial number, the number its issuer
+gave it, in hexadecimal.  This is a read-only attribute.</para>
+</section>
+
+
+<!-- string method -->
+<section id="mthCertificateString"><title>&added53; string</title>
+<indexterm><primary>string method</primary>
+<secondary>of Certificate class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/certificate_string.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns the subject.</para>
+</section>
+
+
+<!-- subject attribute -->
+<section id="mthCertificateSubject"><title>&added53; subject (Attribute)</title>
+<indexterm><primary>subject attribute</primary>
+<secondary>of Certificate class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/certificate_subject.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns the subject, whom the certificate is for, as a distinguished
+name in the form of RFC 4514: its parts from the most specific to the
+least, separated by commas, as in
+<literal>CN=www.example.org,O=Example,C=AT</literal>.  The usual parts
+have their short names (<literal>CN</literal>, <literal>O</literal>,
+<literal>OU</literal>, <literal>L</literal>, <literal>ST</literal>,
+<literal>C</literal>, <literal>DC</literal>, <literal>UID</literal>,
+<literal>STREET</literal>, <literal>emailAddress</literal>); another has
+its object identifier in numbers.  The text is in UTF-8; a comma, a plus
+sign and the other characters that mean something in a distinguished name
+have a backslash before them.  This is a read-only attribute.</para>
+
+<para>The names a client checks the host name against are not here but in
+<xref linkend="mthCertificateNames" xrefstyle="select:title"/>.</para>
+</section>
+
+</section>
+<!-- End of Certificate class -->
 
 <!-- ================================================================== -->
 <!--  UDPSocket Class                                                 -->
@@ -4437,6 +5080,10 @@ port 5000</literal>.</para>
 <indexterm><primary>DTLSSocket class</primary>
 <secondary>options method</secondary></indexterm>
 <indexterm><primary>DTLSSocket class</primary>
+<secondary>peerCertificate method</secondary></indexterm>
+<indexterm><primary>DTLSSocket class</primary>
+<secondary>peerCertificates method</secondary></indexterm>
+<indexterm><primary>DTLSSocket class</primary>
 <secondary>protocol method</secondary></indexterm>
 <indexterm><primary>DTLSSocket class</primary>
 <secondary>readable method</secondary></indexterm>
@@ -4466,7 +5113,9 @@ server&apos;s certificate was verified, as for a
 xrefstyle="select:title"/>).  As with a <classname>UDPSocket</classname>,
 each <methodname>send</methodname> is one datagram, and datagrams may be
 lost or arrive in another order: DTLS protects them, it does not deliver
-them.  The version of DTLS is 1.2.</para>
+them.  The version of DTLS is 1.2.  Client certificates, the peer&apos;s
+certificate and pins are as for TLS (see
+<xref linkend="socketsClientCertificates" xrefstyle="select:title"/>).</para>
 
 <para>A client makes a <classname>DTLSSocket</classname> with
 <methodname>new</methodname>; a server gets one for each client from
@@ -4507,6 +5156,8 @@ s~close
    <member><xref linkend="mthDTLSSocketOption" xrefstyle="select:title"/></member>
    <member><xref linkend="mthDTLSSocketOptions" xrefstyle="select:title"/></member>
    <member><xref linkend="mthDTLSSocketOptionsClass" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthDTLSSocketPeerCertificate" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthDTLSSocketPeerCertificates" xrefstyle="select:title"/></member>
    <member><xref linkend="mthDTLSSocketProtocol" xrefstyle="select:title"/></member>
    <member><xref linkend="mthDTLSSocketReadable" xrefstyle="select:title"/></member>
    <member><xref linkend="mthDTLSSocketReceive" xrefstyle="select:title"/></member>
@@ -4729,6 +5380,52 @@ datagram of 64 KiB).</para>
 
 <para><emphasis role="bold">Returns:</emphasis> a
 <classname>StringTable</classname>; a new one at every call.</para>
+</section>
+
+
+<!-- peerCertificate method -->
+<section id="mthDTLSSocketPeerCertificate"><title>&added53; peerCertificate</title>
+<indexterm><primary>peerCertificate method</primary>
+<secondary>of DTLSSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/dtlsSocket_peerCertificate.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns the certificate the other end presented in the handshake,
+as a <xref linkend="clsCertificate" xrefstyle="select:title"/> object: for
+a client, the server&apos;s; for a server that asked its client for one
+(see <xref linkend="mthTLSOptionsClientCertificate"
+xrefstyle="select:title"/>), the client&apos;s, or <literal>.nil</literal>
+if it presented none.  The certificate has been verified.  It is still
+returned once the socket is closed.</para>
+
+<para>On a socket that a <classname>DTLSServerSocket</classname> accepted,
+<methodname>peerCertificate</methodname> waits for the handshake to end,
+as the first <methodname>send</methodname> does, at most
+<methodname>receiveTimeout</methodname>; a failed handshake is a
+<literal>SYNTAX</literal> condition (<literal>48.4</literal>).</para>
+</section>
+
+
+<!-- peerCertificates method -->
+<section id="mthDTLSSocketPeerCertificates"><title>&added53; peerCertificates</title>
+<indexterm><primary>peerCertificates method</primary>
+<secondary>of DTLSSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/dtlsSocket_peerCertificates.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns an <classname>Array</classname> of the certificates the other
+end presented in the handshake, its own first, as
+<link linkend="mthTCPSocketPeerCertificates">TCPSocket&apos;s
+peerCertificates</link>.  On an accepted socket, it waits for the
+handshake as <methodname>peerCertificate</methodname>.</para>
 </section>
 
 
@@ -5038,6 +5735,13 @@ waits on it: an <methodname>accept</methodname>, or a
 of the sockets it accepted.  Closing the server ends the connections it
 accepted.</para>
 
+<para>A server whose <classname>TLSOptions</classname> have
+<xref linkend="mthTLSOptionsClientCertificate" xrefstyle="select:title"/>
+<literal>"request"</literal> or <literal>"require"</literal> asks its
+clients for a certificate, as a <classname>TLSServerSocket</classname>
+does, and reads it with
+<link linkend="mthDTLSSocketPeerCertificate">peerCertificate</link>.</para>
+
 <programlisting language="rexx">
 opts = .TLSOptions~new~certificate("server.p12", "secret")
 srv = .DTLSServerSocket~new(4433, opts)
@@ -5198,7 +5902,9 @@ if it was made with port 0.</para>
  <varlistentry><term><emphasis role="italic">options</emphasis></term>
  <listitem><para>A <xref linkend="clsTLSOptions" xrefstyle="select:title"/>
  object with the server&apos;s certificate (see
- <xref linkend="mthTLSOptionsCertificate" xrefstyle="select:title"/>).</para></listitem></varlistentry>
+ <xref linkend="mthTLSOptionsCertificate" xrefstyle="select:title"/>); and
+ with <xref linkend="mthTLSOptionsClientCertificate" xrefstyle="select:title"/>,
+ if the client is to present one.</para></listitem></varlistentry>
  <varlistentry><term><emphasis role="italic">address</emphasis></term>
  <listitem><para>The address to receive on.  If omitted or empty, every
  address, IPv6 and IPv4.</para></listitem></varlistentry>

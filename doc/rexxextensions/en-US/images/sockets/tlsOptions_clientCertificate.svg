@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="419" height="157">
+         <defs>
+            <style type="text/css">
+               @namespace "http://www.w3.org/2000/svg";
+               .line                 {fill: none; stroke: #1F1F1F;}
+               .bold-line            {stroke: #0A0A0A; shape-rendering: crispEdges; stroke-width:
+               2; }
+               .thin-line            {stroke: #0F0F0F; shape-rendering: crispEdges}
+               .filled               {fill: #1F1F1F; stroke: none;}
+               text.terminal         {font-family: Verdana, Sans-serif;
+               font-size: 12px;
+               fill: #0A0A0A;
+               font-weight: bold;
+               }
+               text.nonterminal      {font-family: Verdana, Sans-serif; font-style: italic;
+               font-size: 12px;
+               fill: #0D0D0D;
+               }
+               text.regexp           {font-family: Verdana, Sans-serif;
+               font-size: 12px;
+               fill: #0F0F0F;
+               }
+               rect, circle, polygon {fill: #1F1F1F; stroke: #1F1F1F;}
+               rect.terminal         {fill: #CCCCCC; stroke: #1F1F1F;}
+               rect.nonterminal      {fill: #E3E3E3; stroke: #1F1F1F;}
+               rect.text             {fill: none; stroke: none;}
+               polygon.regexp        {fill: #EFEFEF; stroke: #1F1F1F;}
+
+            </style>
+         </defs>
+         <polygon points="9 17 1 13 1 21"/>
+         <polygon points="17 17 9 13 9 21"/>
+         <rect x="31" y="3" width="126" height="32" rx="10"/>
+         <rect x="29" y="1" width="126" height="32" class="terminal" rx="10"/>
+         <text class="terminal" x="39" y="21">clientCertificate</text>
+         <rect x="197" y="35" width="30" height="32" rx="10"/>
+         <rect x="195" y="33" width="30" height="32" class="terminal" rx="10"/>
+         <text class="terminal" x="205" y="53">=</text>
+         <rect x="267" y="35" width="66" height="32" rx="10"/>
+         <rect x="265" y="33" width="66" height="32" class="terminal" rx="10"/>
+         <text class="terminal" x="275" y="53">&quot;none&quot;</text>
+         <rect x="267" y="79" width="84" height="32" rx="10"/>
+         <rect x="265" y="77" width="84" height="32" class="terminal" rx="10"/>
+         <text class="terminal" x="275" y="97">&quot;request&quot;</text>
+         <rect x="267" y="123" width="82" height="32" rx="10"/>
+         <rect x="265" y="121" width="82" height="32" class="terminal" rx="10"/>
+         <text class="terminal" x="275" y="141">&quot;require&quot;</text>
+         <polygon points="409 17 417 13 417 21"/>
+         <polygon points="409 17 401 13 401 21"/>
+         <path class="line" d="M17 17 h2 M19 17 h10 M155 17 h10 M165 17 h20 M185 17 h214
+            M165 17 q10 0 10 10 v12 q0 10 10 10 M185 49 h10 M225 49 h10 M235 49 h20 M255 49 h10
+            M331 49 h10 M341 49 h38 M235 49 q10 0 10 10 v24 q0 10 10 10 M255 93 h10 M349 93 h10
+            M359 93 q10 0 10 -10 v-24 q0 -10 10 -10 M235 49 q10 0 10 10 v68 q0 10 10 10 M255 137 h10
+            M347 137 h10 M357 137 h2 M359 137 q10 0 10 -10 v-68 q0 -10 10 -10
+            M379 49 q10 0 10 -10 v-12 q0 -10 10 -10 M399 17 h3"/>
+</svg>
