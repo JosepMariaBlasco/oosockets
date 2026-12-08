@@ -15,6 +15,16 @@ export PATH="$home/bin:$PATH"
 export LD_LIBRARY_PATH="$home/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 rexx -v > /dev/null          # it runs here at all
 echo "===== $(rexx -v | head -1); $(rexx -v | grep -i 'addressing')"
+# A second loopback address, which Linux has already: the tests of a socket
+# on every address (P26) answer a client of it. Where it cannot be added,
+# they leave it out.
+as_root() { if [ "$(id -u)" = 0 ]; then "$@"; elif command -v sudo > /dev/null; then sudo "$@"; else "$@"; fi; }
+case "$(uname -s)" in
+  FreeBSD|NetBSD|OpenBSD|DragonFly)
+    as_root ifconfig lo0 alias 127.0.0.2 netmask 255.255.255.255 || echo "===== no 127.0.0.2" ;;
+  SunOS)
+    as_root ifconfig lo0 addif 127.0.0.2 netmask 255.0.0.0 up || echo "===== no 127.0.0.2" ;;
+esac
 rm -rf build-platform
 cmake -S . -B build-platform -DCMAKE_BUILD_TYPE=Release -DOOREXX_HOME="$home" "$@"
 cmake --build build-platform

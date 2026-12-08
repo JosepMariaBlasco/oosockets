@@ -511,6 +511,69 @@ return testResult
     srv~close
   end
 
+/* ---- a socket on every address (P26) -------------------------------------- */
+
+-- A UDPSocket made without an address is told where each datagram was sent
+-- to, and its answer leaves from there: a client connected to that address
+-- (127.0.0.2, say, which the system would not choose to answer from) gets
+-- it. Also its peek, and a connected client's send.
+::method test_every_address_replies_from_the_address_its_datagram_came_to
+  srv = .UDPSocket~new
+  c = .nil
+  do
+    srv~receiveTimeout = 5
+    do round = 1 to 2
+      do a over everyAddressHere()
+        c = .UDPSocket~new
+        c~receiveTimeout = 5
+        c~connect(a, srv~localPort)
+        c~send("question" round)
+        p = srv~peek
+        self~assertNotSame(.nil, p, "nothing came to" a)
+        self~assertSame(a, p~localAddress)
+        d = srv~receive
+        self~assertSame("question" round, d~data)
+        self~assertSame(a, d~localAddress)
+        srv~send("answer" round, d~address, d~port)
+        r = c~receive
+        self~assertNotSame(.nil, r, "no answer from" a)
+        self~assertSame("answer" round, r~data)
+        self~assertSame(a, r~address)
+        c~close; c = .nil
+      end
+    end
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
+
+-- Two peers that sent to two addresses: each answer from its own, also
+-- when the answers go out after both questions came.
+::method test_every_address_remembers_each_peer
+  addrs = everyAddressHere()
+  if addrs~items < 2 then return                  -- a machine of one address
+  srv = .UDPSocket~new
+  c1 = .nil; c2 = .nil
+  do
+    srv~receiveTimeout = 5
+    c1 = .UDPSocket~new; c1~receiveTimeout = 5
+    c2 = .UDPSocket~new; c2~receiveTimeout = 5
+    c1~connect(addrs[1], srv~localPort)
+    c2~connect(addrs[2], srv~localPort)
+    c1~send("one"); d1 = srv~receive
+    c2~send("two"); d2 = srv~receive
+    self~assertSame(addrs[1], d1~localAddress)
+    self~assertSame(addrs[2], d2~localAddress)
+    srv~send("for one", d1~address, d1~port)
+    srv~send("for two", d2~address, d2~port)
+    self~assertSame("for one", c1~receive~data)
+    self~assertSame("for two", c2~receive~data)
+  finally
+    if c1 \== .nil then c1~close
+    if c2 \== .nil then c2~close
+    srv~close
+  end
+
 -- To someone no datagram came from: from the first socket of its family.
 ::method test_send_on_a_name_to_a_new_peer
   name = severalName()
@@ -572,7 +635,7 @@ return testResult
     c = .UDPSocket~new(0, "127.0.0.1")
     c~send("x", "127.0.0.1", srv~localPort)
     srv~receiveTimeout = 5
-    self~assertSame(srv~localAddress, srv~receive~localAddress)
+    self~assertSame("127.0.0.1", srv~receive~localAddress)   -- where it was sent to (P26)
     self~assertSame("", .Datagram~new("data", "127.0.0.1", 9)~localAddress)
     self~expectSyntax(93.902)
     x = srv~localAddresses("x")

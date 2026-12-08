@@ -253,6 +253,32 @@
   if name == "" then name = "localhost"
   return name
 
+-- The addresses a socket on every address is tested with (P26): 127.0.0.1;
+-- ::1 and 127.0.0.2 where this machine has them (127.0.0.2: Linux and
+-- Windows, and where the workflows add it); and the machine's own
+-- addresses, but not those of a link alone.
+::routine everyAddressHere public
+  list = .array~of("127.0.0.1")
+  do a over "::1", "127.0.0.2"
+    if usableHere(a) then list~append(a)
+  end
+  do a over oo:Network~localAddresses
+    if list~hasItem(a) then iterate
+    if a~pos("%") > 0 | a~left(4)~lower == "fe80" | a~left(8) == "169.254." then iterate
+    if usableHere(a) then list~append(a)
+  end
+  return list
+
+::routine usableHere
+  use strict arg address
+  do
+    u = oo:UDPSocket~new(0, address)
+    u~close
+    return .true
+  catch syntax
+    return .false
+  end
+
 ::routine tlsAvailable public
   return available("TLS")
 

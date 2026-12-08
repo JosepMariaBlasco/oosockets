@@ -1033,6 +1033,26 @@ return testResult
   end
   self~assertSame(0, srv~localAddresses~items, "closed")
 
+-- A DTLSServerSocket made without an address answers each client from the
+-- address the client sent to (P26): the cookie, and everything else of its
+-- connection.
+::method test_every_address_serves_from_the_address_its_client_came_to
+  srv = .DTLSServerSocket~new(0, serverOptions("server.pem"))
+  c = .nil
+  do
+    srv~acceptTimeout = 15
+    do a over everyAddressHere()
+      msg = .Client~new~start("echoAt", a, srv~localPort, "to" a)
+      c = srv~accept
+      self~assertNotSame(.nil, c, "no client came to" a "(was the cookie answered from" a"?)")
+      self~serveAt(c, a, msg)
+      c~close; c = .nil
+    end
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
+
 -- The server's end of Client's echoAt, on an accepted connection that came
 -- to address a. The test certificate is for 127.0.0.1 and ::1: a client of
 -- another address (127.0.0.2, OOSOCKETS_TEST_NAME) gets the certificate,

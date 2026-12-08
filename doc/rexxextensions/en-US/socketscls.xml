@@ -4714,6 +4714,17 @@ checks who answers would drop it otherwise.  What is set on the socket (a
 buffer size, <methodname>broadcast</methodname>, an option) is set for
 every address.</para>
 
+<para>A socket made without an address does the same, by asking the system
+where each datagram was sent to: each <classname>Datagram</classname> says
+which of the machine&apos;s addresses that was, and a datagram sent to
+someone a datagram came from leaves from that address.  Without it, the
+system would choose the address an answer leaves from by its routes, and on
+a machine with several addresses (two networks, a VPN, or simply
+<literal>127.0.0.2</literal>) a client that sent to another of them, and
+is connected to it as most clients are, would drop the answer without a
+word.  An answer to a datagram that was sent to a group or to a broadcast
+address leaves from the address the system chooses.</para>
+
 <para><emphasis role="bold">Returns:</emphasis> a new
 <classname>UDPSocket</classname>.</para>
 </section>
@@ -5024,7 +5035,11 @@ message too long</literal>).  Solaris and illumos take 40 bytes less
 <para>From a socket made with a name that has several addresses, a
 datagram to someone a datagram came from (one of the last 1,024 senders)
 leaves from the address that one came to; to anyone else, from the
-socket&apos;s first address of the destination&apos;s family.</para>
+socket&apos;s first address of the destination&apos;s family.  From a
+socket made without an address, a datagram to one of the last 1,024
+senders leaves from the address its last datagram was sent to (unless that
+was a group&apos;s or a broadcast address); to anyone else, from the
+address the system chooses.</para>
 
 <para><emphasis role="bold">Arguments:</emphasis></para>
 <variablelist>
@@ -6310,7 +6325,10 @@ if it was made with port 0.</para>
  <literal>127.0.0.1</literal>).  Each client is answered from the address
  it came to, which is the <methodname>localAddress</methodname> of the
  <classname>DTLSSocket</classname> that <methodname>accept</methodname>
- returns for it.</para></listitem></varlistentry>
+ returns for it.  A server made without an address does the same: each
+ client is answered, the cookie first, from the address it sent to, which
+ the system tells for every datagram (see <xref linkend="mthUDPSocketNew"
+ xrefstyle="select:title"/>).</para></listitem></varlistentry>
 </variablelist>
 
 <para><emphasis role="bold">Returns:</emphasis> a new
@@ -6545,7 +6563,7 @@ port 4433</literal>.</para>
 <para>A datagram received by <xref linkend="mthUDPSocketReceive"
 xrefstyle="select:title"/> or <xref linkend="mthDTLSSocketReceive"
 xrefstyle="select:title"/>: its data, the address and the port of its
-sender, and the address of the socket it came to.  Its string value is its
+sender, and the address it came to.  Its string value is its
 data, so that <literal>say d</literal>
 shows what was received.</para>
 
@@ -6618,18 +6636,26 @@ attribute.</para>
 </imageobject>
 </mediaobject>
 
-<para>Returns the address of the socket the datagram came to: one of the
-<methodname>localAddresses</methodname> of the socket that received it.
-Of a socket made with a name that has several addresses, it says which of
-them the sender sent to; of a socket on every address,
-<literal>::</literal> or <literal>0.0.0.0</literal>, as the socket&apos;s
-own <methodname>localAddress</methodname>.  This is a read-only
-attribute.</para>
+<para>Returns the address the datagram came to.  Of a socket made with an
+address, that address; of a socket made with a name that has several
+addresses, the one of them the sender sent to; of a socket on every
+address, the machine&apos;s address the sender sent to, as the system
+tells it (of a datagram sent to a group, the group&apos;s address), or,
+where the system does not tell, <literal>::</literal> or
+<literal>0.0.0.0</literal>, as the socket&apos;s own
+<methodname>localAddress</methodname>.  An answer sent to the datagram&apos;s
+sender leaves from this address (see <xref linkend="mthUDPSocketSend"
+xrefstyle="select:title"/>).  This is a read-only attribute.</para>
 
 <programlisting language="rexx">
 u = .UDPSocket~new(5000, "localhost")
 d = u~receive
 say d~address "sent to" d~localAddress     -- e.g. 127.0.0.1 sent to 127.0.0.1
+
+u = .UDPSocket~new(5001)                   -- every address
+d = u~receive
+say d~address "sent to" d~localAddress     -- e.g. 127.0.0.1 sent to 127.0.0.2
+u~send("pong", d~address, d~port)          -- leaves from 127.0.0.2
 
 ::requires "oosockets.cls"
 </programlisting>

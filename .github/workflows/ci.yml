@@ -135,6 +135,12 @@ jobs:
       - name: ooRexxUnit
         run: scripts/get-oorexxunit.sh
 
+      # A second loopback address, which Linux and Windows have already: the
+      # tests of a socket on every address (P26) answer a client of it.
+      - name: 127.0.0.2 (macOS)
+        if: runner.os == 'macOS'
+        run: sudo ifconfig lo0 alias 127.0.0.2 up
+
       - name: Test
         timeout-minutes: 10
         env:
