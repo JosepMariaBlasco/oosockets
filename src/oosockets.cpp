@@ -60,6 +60,12 @@
  * The OS handle lives in a heap Sock, reached through CSELF.
  */
 
+// macOS declares RFC 3542's IPV6_RECVPKTINFO and IPV6_PKTINFO (P26) only
+// when asked, before its headers.
+#if defined(__APPLE__) && !defined(__APPLE_USE_RFC_3542)
+  #define __APPLE_USE_RFC_3542 1
+#endif
+
 #include <string>
 #include <algorithm>
 #include <vector>
