@@ -7599,6 +7599,58 @@ static int openDatagram(const char *port, bool shared, bool v6only, sock_t &out)
     return 0;
 }
 
+#ifdef MCAST_SPLIT
+// NetBSD (MCAST_SPLIT): a socket of IPv6 that takes IPv4 is not told where
+// an IPv4 datagram was sent to, so a DTLSServerSocket on every address is
+// two sockets, IPv6's and IPv4's, on one port (P26): fds. Without IPv6, one.
+static int openDatagramPair(const char *port, std::vector<sock_t> &fds)
+{
+    for (int attempt = 0;; attempt++)
+    {
+        sock_t six;
+        int err = openDatagram(port, false, true, six);
+        if (err != 0)
+        {
+            return err;
+        }
+        fds.assign(1, six);
+        struct sockaddr_storage me;
+        socklen_type meLen = sizeof(me);
+        if (getsockname(six, (struct sockaddr *)&me, &meLen) != 0 || me.ss_family != AF_INET6)
+        {
+            return 0;
+        }
+        sock_t four = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+        if (four == BAD_SOCKET)
+        {
+            int e = lastError();
+            closesock(six);
+            return e;
+        }
+        prepareSocket(four);
+        struct sockaddr_in a;
+        memset(&a, 0, sizeof(a));
+        a.sin_family = AF_INET;
+        a.sin_addr.s_addr = htonl(INADDR_ANY);
+        a.sin_port = ((struct sockaddr_in6 *)&me)->sin6_port;
+        int e = bindDatagram(four, (struct sockaddr *)&a, sizeof(a), false);
+        if (e == 0)
+        {
+            fds.push_back(four);
+            return 0;
+        }
+        closesock(four);
+        closesock(six);
+        // A port the system chose for IPv6 may be somebody's over IPv4.
+        if (e == EADDRINUSE && atoi(port) == 0 && attempt < 16)
+        {
+            continue;
+        }
+        return e;
+    }
+}
+#endif
+
 // Linux delivers to a socket bound to every address the datagrams of any
 // group another socket on the machine joined (IP_MULTICAST_ALL, on by
 // default); macOS and Windows only those of the groups it joined itself
@@ -7869,6 +7921,16 @@ static long sendFrom(sock_t fd, const char *data, size_t size, int flags, const 
             four = true;
         }
     }
+    // To IPv4 (as ::ffff:a.b.c.d on a socket of IPv6): the source is IPv4's.
+    // Windows takes it so, as IP_PKTINFO (WSASendMsg's documentation); the
+    // others as IPV6_PKTINFO, mapped.
+    bool toFour = to->sa_family == AF_INET ||
+                  (to->sa_family == AF_INET6 && IN6_IS_ADDR_V4MAPPED(&((const struct sockaddr_in6 *)to)->sin6_addr));
+    if (four != toFour)
+    {
+        return (long)sendto(fd, data, (int)size, flags, to, toLen);
+    }
+#ifndef _WIN32
     if (to->sa_family == AF_INET6 && four)
     {
         memmove(a + 12, a, 4);               // ::ffff:a.b.c.d
@@ -7877,10 +7939,7 @@ static long sendFrom(sock_t fd, const char *data, size_t size, int flags, const 
         a[11] = 0xff;
         four = false;
     }
-    if (four != (to->sa_family == AF_INET))
-    {
-        return (long)sendto(fd, data, (int)size, flags, to, toLen);
-    }
+#endif
     // an IPv6 address of a link (fe80::/10) is the interface's alone
     bool linkLocal = !four && a[0] == 0xfe && (a[1] & 0xc0) == 0x80;
     unsigned ifindex = linkLocal ? src->ifindex : 0;
@@ -8115,7 +8174,9 @@ RexxMethod4(RexxArrayObject, udp_open, CSTRING, port, CSTRING, address, logical_
         s->listeners.assign(fds.begin() + 1, fds.end());
     }
 #ifdef MCAST_SPLIT
-    bool split = shared != 0 && address[0] == '\0';
+    // A UDPSocket on every address too: a socket of IPv6 that takes IPv4 is
+    // not told where an IPv4 datagram was sent to (P26).
+    bool split = address[0] == '\0';
 #else
     bool split = false;
 #endif
@@ -9448,7 +9509,7 @@ static int ensureHelper(Sock *s)
         a.sin_family = AF_INET;
         a.sin_addr.s_addr = htonl(INADDR_ANY);
         a.sin_port = ((struct sockaddr_in6 *)&me)->sin6_port;
-        int e = bindDatagram(h, (struct sockaddr *)&a, sizeof(a), true);
+        int e = bindDatagram(h, (struct sockaddr *)&a, sizeof(a), s->shared);
         if (e != 0)
         {
             closesock(h);
@@ -9459,10 +9520,7 @@ static int ensureHelper(Sock *s)
         setsockopt(h, IPPROTO_IP, IP_MULTICAST_TTL, (const char *)&s->mcTtl, sizeof(s->mcTtl));
         setsockopt(h, IPPROTO_IP, IP_MULTICAST_LOOP, (const char *)&s->mcLoop, sizeof(s->mcLoop));
         setIf4(h, s->mcIf);
-        if (s->wantDest || s->filter)
-        {
-            wantDestination(h);
-        }
+        wantDestination(h);           // made before wantDest and filter are set
         s->helper = h;
     }
     return 0;
@@ -10982,8 +11040,11 @@ static void pump(DtlsEndpoint *ep)
             struct sockaddr_storage from;
             socklen_type fromLen = sizeof(from);
             memset(&from, 0, sizeof(from));
-            long n = (long)recvfrom(epSocket(ep, at), buf.data(), (int)buf.size(), 0, (struct sockaddr *)&from,
-                                    &fromLen);
+            Dest dest;                   // on every address in two (NetBSD): P26
+            long n = ep->wantDest
+                     ? receiveWithDest(epSocket(ep, at), buf.data(), buf.size(), 0, from, fromLen, dest)
+                     : (long)recvfrom(epSocket(ep, at), buf.data(), (int)buf.size(), 0, (struct sockaddr *)&from,
+                                      &fromLen);
             if (n < 0)
             {
                 if (interrupted(lastError()))
@@ -10992,7 +11053,7 @@ static void pump(DtlsEndpoint *ep)
                 }
                 break;
             }
-            dispatch(ep, buf.data(), (size_t)n, from, fromLen, at, Dest());
+            dispatch(ep, buf.data(), (size_t)n, from, fromLen, at, dest);
         }
     }
     for (int i = 0; i < 256 && ep->fd != BAD_SOCKET; i++)
@@ -11570,8 +11631,13 @@ RexxMethod4(RexxArrayObject, dtls_listen, CSTRING, port, CSTRING, address, RexxA
     // "UDPSocket on a name"); the cookie exchange is made on all of them,
     // and each connection uses the socket its client came to.
     std::vector<sock_t> fds(1, BAD_SOCKET);
+#ifdef MCAST_SPLIT
+    int err = address[0] != '\0' ? bindOnEvery(looked->found, atoi(port), -1, false, fds)
+                                 : openDatagramPair(port, fds);
+#else
     int err = address[0] != '\0' ? bindOnEvery(looked->found, atoi(port), -1, false, fds)
                                  : openDatagram(port, false, false, fds[0]);
+#endif
     if (err != 0)
     {
         SSL_CTX_free(ctx);
@@ -11952,6 +12018,10 @@ RexxMethod2(RexxArrayObject, dtls_address, CSELF, cself, CSTRING, which)
         if (h->conn != nullptr && !fds.empty())
         {
             fds.assign(1, epSocket(h->ep.get(), h->conn->at));
+        }
+        else if (h->ep->wantDest && fds.size() > 1)
+        {
+            fds.resize(1);                   // on every address in two (NetBSD): "::"
         }
         for (sock_t fd : fds)
         {

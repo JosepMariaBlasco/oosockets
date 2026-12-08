@@ -520,6 +520,7 @@ return testResult
 ::method test_every_address_replies_from_the_address_its_datagram_came_to
   srv = .UDPSocket~new
   c = .nil
+  say "  (a socket on every address answers a client of" everyAddressHere()~makeString("L", ", ")")"
   do
     srv~receiveTimeout = 5
     do round = 1 to 2

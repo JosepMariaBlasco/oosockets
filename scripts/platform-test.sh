@@ -21,9 +21,9 @@ echo "===== $(rexx -v | head -1); $(rexx -v | grep -i 'addressing')"
 as_root() { if [ "$(id -u)" = 0 ]; then "$@"; elif command -v sudo > /dev/null; then sudo "$@"; else "$@"; fi; }
 case "$(uname -s)" in
   FreeBSD|NetBSD|OpenBSD|DragonFly)
-    as_root ifconfig lo0 alias 127.0.0.2 netmask 255.255.255.255 || echo "===== no 127.0.0.2" ;;
+    as_root ifconfig lo0 alias 127.0.0.2 netmask 255.255.255.255 && echo "===== 127.0.0.2 added" || echo "===== no 127.0.0.2" ;;
   SunOS)
-    as_root ifconfig lo0 addif 127.0.0.2 netmask 255.0.0.0 up || echo "===== no 127.0.0.2" ;;
+    as_root ifconfig lo0 addif 127.0.0.2 netmask 255.0.0.0 up && echo "===== 127.0.0.2 added" || echo "===== no 127.0.0.2" ;;
 esac
 rm -rf build-platform
 cmake -S . -B build-platform -DCMAKE_BUILD_TYPE=Release -DOOREXX_HOME="$home" "$@"
