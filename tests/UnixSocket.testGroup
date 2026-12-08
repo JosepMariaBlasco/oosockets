@@ -60,6 +60,11 @@ return testResult
     self~assertSame(0, c~remotePort)
     self~assertSame(0, c~localPort)
     self~assertSame(0, s~remotePort)
+    self~assertSame(p, srv~localAddress)
+    self~assertSame(p, c~remoteAddress)
+    self~assertSame(p, s~localAddress)
+    self~assertSame("", c~localAddress)
+    self~assertSame("", s~remoteAddress)
   finally
     if c \== .nil then c~close
     if s \== .nil then s~close
@@ -215,13 +220,16 @@ return testResult
       self~assertSame(88.938, e~code, name)
     end
     do name over "TCP_NODELAY", "SO_KEEPALIVE"
-      e = .nil
-      do
-        c~option(name, 1)
-      catch e = syntax
+      do set over .true, .false
+        e = .nil
+        do
+          if set then c~option(name, 1)
+          else x = c~option(name)
+        catch e = syntax
+        end
+        self~assertNotSame(.nil, e, name)
+        self~assertSame(88.938, e~code, name)
       end
-      self~assertNotSame(.nil, e, name)
-      self~assertSame(88.938, e~code, name)
     end
     self~assertSame("STREAM", c~option("SO_TYPE"))
     all = c~options

@@ -12980,9 +12980,12 @@ RexxMethod3(RexxArrayObject, unix_listen, CSTRING, path, logical_t, replace, int
     {
         return bad;
     }
-    int err = bindAndListen(fd, (struct sockaddr *)&a, len, backlog);
-    if (err != 0)
+    // Not bindAndListen: Windows refuses SO_EXCLUSIVEADDRUSE on AF_UNIX
+    // (then bind fails, "operation not supported": measured), and a path is
+    // taken or not without it.
+    if (bind(fd, (struct sockaddr *)&a, len) != 0 || listen(fd, backlog) != 0)
     {
+        int err = lastError();
         closesock(fd);
         return errorResult(context, err);
     }

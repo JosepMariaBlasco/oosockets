@@ -1663,6 +1663,7 @@ halted:
   do n over .TCPSocket~options~allIndexes
     all[n] = .nil
     if n == "SO_ERROR" then iterate
+    if self~optionOutside(n) then iterate
     v = self~optionOfMine(n, .false, .nil)
     if v == .nil then do
       r = self~nOption(n, 0, 0)
@@ -1709,6 +1710,11 @@ halted:
   end
 badValue:
   raise syntax 88.903 array("value", value)
+
+-- Whether a name is not this object's at all (a UnixSocket: TCP's): .nil in
+-- options, and option raises.
+::method optionOutside private unguarded
+  return .false
 
 -- Whether this object has options of its own: an accepted DTLSSocket has
 -- not (it overrides this). how is "option" or "options".
@@ -2666,6 +2672,9 @@ halted:
 ::method options class
   use strict arg
   all = self~nOptions("UNIX", "IPv4")
+  do name over "TCP_NODELAY", "TCP_KEEPIDLE", "TCP_KEEPINTVL", "TCP_KEEPCNT", "SO_KEEPALIVE"
+    all[name] = .nil                         -- not a UnixSocket's (optionOutside)
+  end
   all["SO_ERROR"] = .nil
   all["SO_LINGER"] = "0 0"
   all["SO_RCVTIMEO"] = 0
@@ -2699,13 +2708,17 @@ halted:
 ::attribute keepAliveCount set unguarded
   raise syntax 88.938 array("keepAliveCount", "a UnixSocket", "a TCPSocket")
 
--- option's names: TCP's, and SO_KEEPALIVE, are not a UnixSocket's.
+-- option's names: TCP's, and SO_KEEPALIVE, are not a UnixSocket's, on any
+-- system (macOS reads TCP_NODELAY of one, Linux refuses it): .nil in
+-- options, 88.938 from option.
+::method optionOutside private unguarded
+  use arg name
+  return "TCP_NODELAY TCP_KEEPIDLE TCP_KEEPINTVL TCP_KEEPCNT SO_KEEPALIVE"~wordPos(name) > 0
+
 ::method optionOfMine private unguarded
   use arg name, set, value
-  if "TCP_NODELAY TCP_KEEPIDLE TCP_KEEPINTVL TCP_KEEPCNT SO_KEEPALIVE"~wordPos(name) > 0 then do
-    if set then raise syntax 88.938 array(name, "a UnixSocket", "a TCPSocket")
-    return .nil
-  end
+  if self~optionOutside(name) then
+    raise syntax 88.938 array(name, "a UnixSocket", "a TCPSocket")
   forward class (super)
 
 ::method optionAttribute private unguarded

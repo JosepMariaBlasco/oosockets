@@ -267,6 +267,25 @@ tlsServerSocket_string
          ::= 'string'
 
 /* ======================================================================== */
+/* UnixSocket and UnixServerSocket classes                                  */
+/* ======================================================================== */
+
+unixSocket_new
+         ::= 'new(' path ( ',' connectTimeout )? ')'
+
+unixSocket_path
+         ::= 'path'
+
+unixServerSocket_new
+         ::= 'new(' path ( ',' replace? ( ',' backlog )? )? ')'
+
+unixServerSocket_path
+         ::= 'path'
+
+unixServerSocket_string
+         ::= 'string'
+
+/* ======================================================================== */
 /* TLSOptions class                                                         */
 /* ======================================================================== */
 

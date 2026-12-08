@@ -146,6 +146,18 @@ strings it is given, and converts nothing.</para>
    are TLS.</para></listitem>
  </varlistentry>
  <varlistentry>
+  <term><xref linkend="clsUnixSocket" xrefstyle="select:title"/></term>
+  <listitem><para>A connected Unix domain socket: a
+   <classname>TCPSocket</classname> on a path of the file system instead of
+   an address and a port, between programs on one machine.</para></listitem>
+ </varlistentry>
+ <varlistentry>
+  <term><xref linkend="clsUnixServerSocket" xrefstyle="select:title"/></term>
+  <listitem><para>A <classname>TCPServerSocket</classname> that listens on a
+   path, returning a <classname>UnixSocket</classname> for each
+   connection.</para></listitem>
+ </varlistentry>
+ <varlistentry>
   <term><xref linkend="clsTLSOptions" xrefstyle="select:title"/></term>
   <listitem><para>The settings of TLS and DTLS: the certificates trusted
    explicitly, this end&apos;s own certificate, whether a server asks its
@@ -2161,7 +2173,9 @@ has this class method, and answers for a new socket of its own kind: see
 <link linkend="mthUDPSocketOptionsClass">UDPSocket</link> (and
 <classname>MulticastSocket</classname>),
 <link linkend="mthDTLSSocketOptionsClass">DTLSSocket</link> and
-<link linkend="mthDTLSServerSocketOptionsClass">DTLSServerSocket</link>;
+<link linkend="mthDTLSServerSocketOptionsClass">DTLSServerSocket</link>,
+<link linkend="mthUnixSocketOptionsClass">UnixSocket</link> and
+<link linkend="mthUnixServerSocketOptionsClass">UnixServerSocket</link>;
 <classname>TLSSocket</classname> and <classname>TLSServerSocket</classname>
 answer as <classname>TCPSocket</classname> and
 <classname>TCPServerSocket</classname>.</para>
@@ -3631,6 +3645,337 @@ port 9999</literal>.</para>
 
 </section>
 <!-- End of TLSServerSocket class -->
+
+<!-- ================================================================== -->
+<!--  UnixSocket Class                                                -->
+<!-- ================================================================== -->
+<section id="clsUnixSocket"><title>&added53; UnixSocket Class</title>
+<indexterm><primary>UnixSocket class</primary></indexterm>
+<indexterm><primary>Unix domain socket</primary></indexterm>
+<indexterm><primary>UnixSocket class</primary>
+<secondary>new method</secondary></indexterm>
+<indexterm><primary>UnixSocket class</primary>
+<secondary>options method</secondary></indexterm>
+<indexterm><primary>UnixSocket class</primary>
+<secondary>path attribute</secondary></indexterm>
+
+<para>A connected Unix domain socket: a stream between two programs on
+the same machine, which meet at a path of the file system instead of an
+address and a port.  The server is a
+<xref linkend="clsUnixServerSocket" xrefstyle="select:title"/>, which makes
+the file at the path; a client connects to the path.  Only the machine&apos;s
+own programs can connect, and the file&apos;s permissions say which of them
+may.  Linux, macOS, the BSDs, Solaris and illumos have Unix domain sockets,
+and so has Windows since Windows 10 version 1803 (April 2018); on an
+older Windows, <methodname>new</methodname> raises a
+<literal>SYNTAX</literal> condition (<literal>48.3</literal>,
+<literal>Socket error: Unix domain sockets are not supported on this
+system.</literal>).</para>
+
+<para>A <classname>UnixSocket</classname> is a
+<xref linkend="clsTCPSocket" xrefstyle="select:title"/>, and does all a
+<classname>TCPSocket</classname> does (it is a stream; timeouts,
+<literal>NOTREADY</literal>, <methodname>bufferOutput</methodname>,
+<methodname>select</methodname> and <literal>HALT</literal> work as
+there), except what belongs to TCP itself:
+<methodname>noDelay</methodname> and <methodname>keepAlive</methodname>
+read <literal>.false</literal>, and
+<methodname>keepAliveIdle</methodname>,
+<methodname>keepAliveInterval</methodname> and
+<methodname>keepAliveCount</methodname> <literal>.nil</literal>; setting
+any of them, or the options <literal>TCP_NODELAY</literal>,
+<literal>TCP_KEEPIDLE</literal>, <literal>TCP_KEEPINTVL</literal>,
+<literal>TCP_KEEPCNT</literal> and <literal>SO_KEEPALIVE</literal>, raises
+a <literal>SYNTAX</literal> condition (<literal>88.938</literal>,
+<literal>noDelay cannot be used with a UnixSocket; use a
+TCPSocket.</literal>).  The socket is known by its path:
+<methodname>remoteAddress</methodname> of a client and
+<methodname>localAddress</methodname> of a connection accepted are the
+path, the other end&apos;s address is the empty string (a client&apos;s
+end has no path), and the ports are 0.  Failures name the path:
+<literal>Socket error: connection refused (/tmp/myapp.sock).</literal></para>
+
+<para>Only what every one of these systems has is offered, as in
+Java: streams, on paths.  Not datagrams (Windows has none), not
+Linux&apos;s abstract names, not <literal>socketpair</literal>.</para>
+
+<programlisting language="rexx">
+srv = .UnixServerSocket~new("/tmp/myapp.sock")
+-- in another program:
+c = .UnixSocket~new("/tmp/myapp.sock")
+c~lineOut("hello")
+-- in the server:
+s = srv~accept                             -- a UnixSocket
+say s~lineIn                               -- hello
+srv~close                                  -- and the file is removed
+
+::requires "oosockets.cls"
+</programlisting>
+
+<table id="ooRexxUnixSocketClass" frame="all" pgwide="1">
+<title>UnixSocket Class</title>
+<tgroup cols="1">
+<tbody>
+ <row><entry align="center"><emphasis role="bold">Object</emphasis></entry>
+ </row>
+ <row><entry>Methods inherited from the Object class</entry>
+ </row>
+ <row><entry align="center"><emphasis role="bold">TCPSocket</emphasis></entry>
+ </row>
+ <row><entry>Methods inherited from the <link linkend="clsTCPSocket">TCPSocket class</link></entry>
+ </row>
+ <row><entry align="center"><emphasis role="bold">UnixSocket</emphasis></entry>
+ </row>
+ <row><entry>
+  <simplelist columns="3">
+   <member><xref linkend="mthUnixSocketNew" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthUnixSocketOptionsClass" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthUnixSocketPath" xrefstyle="select:title"/></member>
+  </simplelist>
+ </entry></row>
+</tbody>
+</tgroup>
+</table>
+
+
+<!-- new method -->
+<section id="mthUnixSocketNew"><title>&added53; new (Class Method)</title>
+<indexterm><primary>new method</primary>
+<secondary>of UnixSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/unixSocket_new.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Connects to the <classname>UnixServerSocket</classname> listening
+on <emphasis role="italic">path</emphasis>.  Not connecting is a
+<literal>SYNTAX</literal> condition, <literal>48.3</literal>: with nothing
+at the path, <literal>Socket error: no such file (/tmp/myapp.sock).</literal>
+(<literal>ENOENT</literal>, on every system); with a socket&apos;s file
+but no server, <literal>connection refused</literal>; with a path longer
+than the system takes, <literal>path too long: at most 107 bytes on this
+system</literal> (<literal>ENAMETOOLONG</literal>; 103 on macOS and the
+BSDs).  QUEUE-SENTENCE</para>
+
+<para><emphasis role="bold">Arguments:</emphasis></para>
+<variablelist>
+ <varlistentry><term><emphasis role="italic">path</emphasis></term>
+ <listitem><para>The server&apos;s path, as it made it: absolute, or
+ relative to the current directory.</para></listitem></varlistentry>
+ <varlistentry><term><emphasis role="italic">connectTimeout</emphasis></term>
+ <listitem><para>The seconds the connection may take (fractions allowed).
+ If omitted, as long as it takes.  When it expires, a
+ <literal>SYNTAX</literal> condition (<literal>48.3</literal>,
+ <literal>Socket error: timed out (/tmp/myapp.sock).</literal>).</para></listitem></varlistentry>
+</variablelist>
+
+<para><emphasis role="bold">Returns:</emphasis> a new
+<classname>UnixSocket</classname>.</para>
+</section>
+
+
+<!-- options class method -->
+<section id="mthUnixSocketOptionsClass"><title>&added53; options (Class Method)</title>
+<indexterm><primary>options method</primary>
+<secondary>of UnixSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/socket_options.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns a <classname>StringTable</classname> with the names that the
+<link linkend="mthTCPSocketOptions">options</link> class method of the
+<classname>TCPSocket</classname> class returns, and as items the values
+of a new <classname>UnixSocket</classname> on this system:
+<literal>SO_LINGER</literal> <literal>&quot;0 0&quot;</literal>,
+<literal>SO_RCVTIMEO</literal> and <literal>SO_SNDTIMEO</literal>
+<literal>0</literal>, <literal>SO_REUSEADDR</literal> and
+<literal>SO_REUSEPORT</literal> <literal>0</literal>,
+<literal>SO_TYPE</literal> <literal>STREAM</literal>, and
+<literal>.nil</literal> for TCP&apos;s and IP&apos;s own; for the other
+names, the system&apos;s values for a new Unix domain socket.</para>
+
+<para><emphasis role="bold">Returns:</emphasis> a
+<classname>StringTable</classname>; a new one at every call.</para>
+</section>
+
+
+<!-- path attribute -->
+<section id="mthUnixSocketPath"><title>&added53; path</title>
+<indexterm><primary>path attribute</primary>
+<secondary>of UnixSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/unixSocket_path.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns the server&apos;s path: the one a client connected to, or,
+of a connection accepted, the one its server listens on.  This is a
+read-only attribute.</para>
+</section>
+
+</section>
+<!-- End of UnixSocket class -->
+
+<!-- ================================================================== -->
+<!--  UnixServerSocket Class                                          -->
+<!-- ================================================================== -->
+<section id="clsUnixServerSocket"><title>&added53; UnixServerSocket Class</title>
+<indexterm><primary>UnixServerSocket class</primary></indexterm>
+<indexterm><primary>UnixServerSocket class</primary>
+<secondary>new method</secondary></indexterm>
+<indexterm><primary>UnixServerSocket class</primary>
+<secondary>options method</secondary></indexterm>
+<indexterm><primary>UnixServerSocket class</primary>
+<secondary>path attribute</secondary></indexterm>
+<indexterm><primary>UnixServerSocket class</primary>
+<secondary>string method</secondary></indexterm>
+
+<para>A Unix domain socket that listens on a path of the file system:
+a <xref linkend="clsTCPServerSocket" xrefstyle="select:title"/> whose
+<methodname>accept</methodname> returns a
+<xref linkend="clsUnixSocket" xrefstyle="select:title"/> for each
+connection (with <methodname>acceptTimeout</methodname>,
+<methodname>readable</methodname> and <methodname>select</methodname> as
+there).  <methodname>new</methodname> makes a file at the path, and
+<methodname>close</methodname> removes it, if it is still the one the
+server made: a server that has taken the path over meanwhile (see
+<emphasis role="italic">replace</emphasis>) keeps its own.  A server that
+ends without closing (the program killed) leaves the file behind.  Its
+<methodname>localAddress</methodname> is the path, and its
+<methodname>localPort</methodname> 0.</para>
+
+<table id="ooRexxUnixServerSocketClass" frame="all" pgwide="1">
+<title>UnixServerSocket Class</title>
+<tgroup cols="1">
+<tbody>
+ <row><entry align="center"><emphasis role="bold">Object</emphasis></entry>
+ </row>
+ <row><entry>Methods inherited from the Object class</entry>
+ </row>
+ <row><entry align="center"><emphasis role="bold">TCPServerSocket</emphasis></entry>
+ </row>
+ <row><entry>Methods inherited from the <link linkend="clsTCPServerSocket">TCPServerSocket class</link></entry>
+ </row>
+ <row><entry align="center"><emphasis role="bold">UnixServerSocket</emphasis></entry>
+ </row>
+ <row><entry>
+  <simplelist columns="3">
+   <member><xref linkend="mthUnixServerSocketNew" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthUnixServerSocketOptionsClass" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthUnixServerSocketPath" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthUnixServerSocketString" xrefstyle="select:title"/></member>
+  </simplelist>
+ </entry></row>
+</tbody>
+</tgroup>
+</table>
+
+
+<!-- new method -->
+<section id="mthUnixServerSocketNew"><title>&added53; new (Class Method)</title>
+<indexterm><primary>new method</primary>
+<secondary>of UnixServerSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/unixServerSocket_new.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Listens on <emphasis role="italic">path</emphasis>, which must not
+be taken.  If there is a file at the path, a <literal>SYNTAX</literal>
+condition is raised (<literal>48.3</literal>): a socket&apos;s file,
+<literal>Socket error: address already in use (/tmp/myapp.sock).</literal>
+(<literal>EADDRINUSE</literal>), unless <emphasis role="italic">replace</emphasis>
+is <literal>.true</literal>; any other file, <literal>Socket error: file
+exists and is not a socket (/tmp/myapp.sock).</literal>
+(<literal>EEXIST</literal>), and the file is left as it is.  A path longer
+than the system takes is <literal>ENAMETOOLONG</literal>, as for
+<xref linkend="mthUnixSocketNew" xrefstyle="select:title"/>.</para>
+
+<para><emphasis role="bold">Arguments:</emphasis></para>
+<variablelist>
+ <varlistentry><term><emphasis role="italic">path</emphasis></term>
+ <listitem><para>The path of the file to make: absolute, or relative to
+ the current directory.  The directory must exist, and the program must be
+ allowed to make files in it.</para></listitem></varlistentry>
+ <varlistentry><term><emphasis role="italic">replace</emphasis></term>
+ <listitem><para><literal>.true</literal>: a socket&apos;s file at the
+ path, left by a server that is gone, or of one that is still there, is
+ removed first, and this server takes the path (its clients from now on
+ come here).  <literal>.false</literal>, the default: it is an
+ error.</para></listitem></varlistentry>
+ <varlistentry><term><emphasis role="italic">backlog</emphasis></term>
+ <listitem><para>How many connections the system may hold while they wait
+ for <methodname>accept</methodname>.  If omitted or 0, the
+ system&apos;s default.</para></listitem></varlistentry>
+</variablelist>
+
+<para><emphasis role="bold">Returns:</emphasis> a new
+<classname>UnixServerSocket</classname>.</para>
+</section>
+
+
+<!-- options class method -->
+<section id="mthUnixServerSocketOptionsClass"><title>&added53; options (Class Method)</title>
+<indexterm><primary>options method</primary>
+<secondary>of UnixServerSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/serverSocket_options.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>As <link linkend="mthTCPServerSocketOptionsClass">TCPServerSocket&apos;s</link>,
+with the values of a new <classname>UnixServerSocket</classname> on this
+system: <literal>.nil</literal> for TCP&apos;s and IP&apos;s own.</para>
+
+<para><emphasis role="bold">Returns:</emphasis> a
+<classname>StringTable</classname>; a new one at every call.</para>
+</section>
+
+
+<!-- path attribute -->
+<section id="mthUnixServerSocketPath"><title>&added53; path</title>
+<indexterm><primary>path attribute</primary>
+<secondary>of UnixServerSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/unixServerSocket_path.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns the path the server listens on, as it was given to
+<methodname>new</methodname>.  This is a read-only attribute.</para>
+</section>
+
+
+<!-- string method -->
+<section id="mthUnixServerSocketString"><title>&added53; string</title>
+<indexterm><primary>string method</primary>
+<secondary>of UnixServerSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/unixServerSocket_string.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns a description of the socket, <literal>a UnixServerSocket on
+/tmp/myapp.sock</literal>.</para>
+</section>
+
+</section>
+<!-- End of UnixServerSocket class -->
 
 <!-- ================================================================== -->
 <!--  TLSOptions Class                                                -->
