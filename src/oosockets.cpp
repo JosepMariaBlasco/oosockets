@@ -9077,14 +9077,15 @@ static int ensureHelper(Sock *s)
 #endif
 
 // Joins (or leaves) group g on fd, a socket of family, on the interface of
-// index (0: the system's choice), the ways the systems take it, in turn. 0;
-// or an error's code, with last set when no other way is left to try (an
-// IPv6 group: IPV6_JOIN_GROUP's answer is the answer).
-static int groupFirstWays(sock_t fd, int family, const struct sockaddr_storage &g, unsigned index, bool join,
-                          bool &last)
+// index (0: the system's choice), the ways the systems take it, in turn.
+// true: done. false: first is what the first way tried answered (0 if none
+// was: NetBSD has no MCAST_JOIN_GROUP), and last says that no other way is
+// left to try (an IPv6 group: IPV6_JOIN_GROUP's answer is the answer).
+static bool groupFirstWays(sock_t fd, int family, const struct sockaddr_storage &g, unsigned index, bool join,
+                           int &first, bool &last)
 {
     last = false;
-    int first = 0;
+    first = 0;
     // 1. RFC 3678's MCAST_JOIN_GROUP, at the group's own level (NetBSD has
     // none).
 #ifdef MCAST_JOIN_GROUP
@@ -9096,7 +9097,7 @@ static int groupFirstWays(sock_t fd, int family, const struct sockaddr_storage &
         int level = g.ss_family == AF_INET ? IPPROTO_IP : IPPROTO_IPV6;
         if (setsockopt(fd, level, join ? MCAST_JOIN_GROUP : MCAST_LEAVE_GROUP, (const char *)&r, sizeof(r)) == 0)
         {
-            return 0;
+            return true;
         }
         first = lastError();
     }
@@ -9111,7 +9112,7 @@ static int groupFirstWays(sock_t fd, int family, const struct sockaddr_storage &
         m.ipv6mr_interface = index;
         if (setsockopt(fd, IPPROTO_IPV6, join ? IPV6_JOIN_GROUP : IPV6_LEAVE_GROUP, (const char *)&m, sizeof(m)) == 0)
         {
-            return 0;
+            return true;
         }
         int e = lastError();
 #ifndef _WIN32
@@ -9130,7 +9131,7 @@ static int groupFirstWays(sock_t fd, int family, const struct sockaddr_storage &
                 if (setsockopt(fd, IPPROTO_IPV6, IPV6_LEAVE_GROUP, (const char *)&m, sizeof(m)) == 0)
                 {
                     if_freenameindex(all);
-                    return 0;
+                    return true;
                 }
             }
             if (all != nullptr)
@@ -9139,7 +9140,8 @@ static int groupFirstWays(sock_t fd, int family, const struct sockaddr_storage &
             }
         }
 #endif
-        return e;
+        first = e;
+        return false;
     }
     if (family == AF_INET6)
     {
@@ -9154,10 +9156,10 @@ static int groupFirstWays(sock_t fd, int family, const struct sockaddr_storage &
         m.ipv6mr_interface = index;
         if (setsockopt(fd, IPPROTO_IPV6, join ? IPV6_JOIN_GROUP : IPV6_LEAVE_GROUP, (const char *)&m, sizeof(m)) == 0)
         {
-            return 0;
+            return true;
         }
     }
-    return first;
+    return false;
 }
 
 // 3. IP_ADD_MEMBERSHIP, for an IPv4 group: on the system's choice of
@@ -9190,6 +9192,18 @@ static int groupLastWay(sock_t fd, const struct sockaddr_storage &g, unsigned in
 #else
     return first != 0 ? first : EADDRNOTAVAIL;
 #endif
+}
+
+// All the ways, on one socket (a socket on a name's): 0, or the error.
+static int groupOn(sock_t fd, const struct sockaddr_storage &g, unsigned index, bool join)
+{
+    int first = 0;
+    bool last = false;
+    if (groupFirstWays(fd, g.ss_family, g, index, join, first, last))
+    {
+        return 0;
+    }
+    return last ? first : groupLastWay(fd, g, index, join, first);
 }
 
 // nGroup(group, interface, join): joins (join 1) or leaves (0) group, on
@@ -9306,12 +9320,7 @@ RexxMethod5(RexxArrayObject, mcast_group, CSELF, cself, CSTRING, group, CSTRING,
             {
                 continue;
             }
-            bool last = false;
-            int e = groupFirstWays(fd, g.ss_family, g, index, join != 0, last);
-            if (e != 0 && !last)
-            {
-                e = groupLastWay(fd, g, index, join != 0, e);
-            }
+            int e = groupOn(fd, g, index, join != 0);
             if (e == 0)
             {
                 done.push_back(fd);
@@ -9327,10 +9336,9 @@ RexxMethod5(RexxArrayObject, mcast_group, CSELF, cself, CSTRING, group, CSTRING,
         {
             for (sock_t fd : done)
             {
-                bool last = false;
-                if (join && groupFirstWays(fd, g.ss_family, g, index, false, last) != 0 && !last)
+                if (join)
                 {
-                    groupLastWay(fd, g, index, false, 0);
+                    groupOn(fd, g, index, false);
                 }
             }
             return errorResult(context, failed);
@@ -9359,8 +9367,8 @@ RexxMethod5(RexxArrayObject, mcast_group, CSELF, cself, CSTRING, group, CSTRING,
 #endif
 
     bool last = false;
-    int first = groupFirstWays(s->fd, family, g, index, join != 0, last);
-    if (first == 0)
+    int first = 0;
+    if (groupFirstWays(s->fd, family, g, index, join != 0, first, last))
     {
         return joined();
     }
@@ -9418,7 +9426,8 @@ RexxMethod3(RexxArrayObject, mcast_option, CSELF, cself, CSTRING, name, CSTRING,
     }
     // On one socket: what its own family's level answered. Windows takes a
     // DWORD for TTL and LOOP, Linux and macOS an int (or a byte): an int
-    // works on the three (measured).
+    // works on the three (measured). Solaris takes only a byte from a socket
+    // of IPv4 (EINVAL for an int: measured, platforms.yml, 8/12/2026).
     auto setOn = [&](sock_t fd) -> int
     {
         int family = socketFamily(fd);
@@ -9436,6 +9445,15 @@ RexxMethod3(RexxArrayObject, mcast_option, CSELF, cself, CSTRING, name, CSTRING,
         {
             e4 = setsockopt(fd, IPPROTO_IP, ttl ? IP_MULTICAST_TTL : IP_MULTICAST_LOOP, (const char *)&v, sizeof(v)) == 0
                  ? 0 : lastError();
+            if (e4 != 0)
+            {
+                unsigned char byte = (unsigned char)v;
+                if (setsockopt(fd, IPPROTO_IP, ttl ? IP_MULTICAST_TTL : IP_MULTICAST_LOOP, (const char *)&byte,
+                               sizeof(byte)) == 0)
+                {
+                    e4 = 0;
+                }
+            }
             if (family == AF_INET6)
             {
                 e6 = setsockopt(fd, IPPROTO_IPV6, ttl ? IPV6_MULTICAST_HOPS : IPV6_MULTICAST_LOOP,

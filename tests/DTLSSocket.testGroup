@@ -1082,7 +1082,7 @@ return testResult
   do
     addrs = srv~localAddresses
     lastOne = addrs[addrs~last]
-    srv~receiveBufferSize = 300000
+    srv~receiveBufferSize = 100000
     self~assertTrue(srv~receiveBufferSize > 0)
     self~assertFalse(srv~readable(0))
     msg = .Client~new~start("echoAt", lastOne, srv~localPort, "to" lastOne)

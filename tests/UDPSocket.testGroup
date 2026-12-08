@@ -723,7 +723,7 @@ return testResult
   name = severalName()
   srv = .UDPSocket~new(0, name)
   do
-    srv~receiveBufferSize = 300000
+    srv~receiveBufferSize = 100000
     self~assertTrue(srv~receiveBufferSize > 0)
     srv~broadcast = .true
     self~assertTrue(srv~broadcast)
