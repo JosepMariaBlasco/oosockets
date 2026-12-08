@@ -4723,7 +4723,10 @@ a machine with several addresses (two networks, a VPN, or simply
 <literal>127.0.0.2</literal>) a client that sent to another of them, and
 is connected to it as most clients are, would drop the answer without a
 word.  An answer to a datagram that was sent to a group or to a broadcast
-address leaves from the address the system chooses.</para>
+address leaves from the address the system chooses, and so does one the
+system will not send from: Windows receives what is sent to any
+<literal>127.<replaceable>x</replaceable>.<replaceable>y</replaceable>.<replaceable>z</replaceable></literal>
+address, but sends from <literal>127.0.0.1</literal> alone.</para>
 
 <para><emphasis role="bold">Returns:</emphasis> a new
 <classname>UDPSocket</classname>.</para>
