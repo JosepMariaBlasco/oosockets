@@ -357,7 +357,7 @@ return testResult
   r = self~failing(.routines~connecting, .array~of("127.0.0.1", "localhost"), port)
   self~assertFalse(r[1] == .nil, "it connected")
   if r[1] \== .nil then self~assertSame("ECONNREFUSED", r[1]~additional[2])
-  self~assertTrue(r[2] < 2, "it took" r[2] "s")
+  self~assertTrue(r[2] < 4, "it took" r[2] "s")   -- Windows takes two seconds to say "refused"; the lookup, five
   -- and a list of names only: timed out
   r = self~failing(.routines~connecting, .array~of("localhost", "LOCALHOST"), port)
   self~assertTimedOut(r[1], 48.3, "Socket error: timed out (localhost, LOCALHOST, port" port").", r[2])
