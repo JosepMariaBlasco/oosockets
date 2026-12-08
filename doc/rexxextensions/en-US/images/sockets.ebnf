@@ -60,6 +60,12 @@ socket_canonicalName
 socket_lookup
          ::= 'lookup(' name ',' type ( ',' timeout )? ')'
 
+socket_lookupTimeout
+         ::= 'lookupTimeout' ( '=' seconds )?
+
+socket_nameServers
+         ::= 'nameServers' ( '=' servers )?
+
 socket_localHostName
          ::= 'localHostName'
 
@@ -228,6 +234,9 @@ serverSocket_close
 
 serverSocket_localAddress
          ::= 'localAddress'
+
+serverSocket_localAddresses
+         ::= 'localAddresses'
 
 serverSocket_localPort
          ::= 'localPort'
@@ -585,6 +594,9 @@ dnsRecord_string
 
 dnsRecord_strings
          ::= 'strings'
+
+dnsRecord_rdata
+         ::= 'rdata'
 
 dnsRecord_text
          ::= 'text'

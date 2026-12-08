@@ -288,7 +288,12 @@ may take time, when the name servers do not answer: it is a wait like any
 other, which a <literal>HALT</literal> interrupts and which the timeout of
 the method that makes it, where it has one, limits (see
 <xref linkend="socketsActivities" xrefstyle="select:title"/>).  An address
-is never looked up.</para>
+is never looked up.  A name with characters that are not ASCII (an
+internationalized domain name) must be given in its ASCII form, the one
+that begins with <literal>xn--</literal>
+(<literal>"xn--mnchen-3ya.example"</literal> for
+<literal>m&#252;nchen.example</literal>): the package does not convert it,
+and the name as written is simply not found.</para>
 
 <para>A <emphasis role="italic">port</emphasis> is a whole number from 0 to
 65535.  Where a socket connects or sends, a service name such as
@@ -507,14 +512,26 @@ and <methodname>hostName</methodname> take a
 <emphasis role="italic">connectTimeout</emphasis> covers the lookup; the
 other methods that take a name (a server&apos;s or a UDP socket&apos;s
 own address, the host of a UDP <methodname>send</methodname> or
-<methodname>connect</methodname>, a multicast group) wait for its lookup
-as long as it takes, and a program that needs a limit there looks the
-name up first, with <methodname>resolve</methodname>, and gives the
-address.  A lookup whose timeout has run out, or that was interrupted,
-is given up, not stopped: the resolver ends it on its own, and the same
-name, asked for again meanwhile, gets the answer of the lookup that is
-under way.  An answer is also used again for a name that is asked for
-within a second of it.</para>
+<methodname>connect</methodname>, a multicast group) have no timeout of
+their own.  One attribute limits every lookup that has none,
+<link linkend="mthNetworkLookupTimeout">.Network~lookupTimeout</link>:
+<literal>.Network~lookupTimeout = 5</literal> says that no name is
+waited for longer than five seconds, wherever it is given; by default
+it is <literal>.nil</literal>, and such a lookup takes as long as the
+resolver does.  A lookup whose timeout has run out, or that was
+interrupted, is given up, not stopped: the resolver ends it on its own,
+and the same name, asked for again meanwhile, gets the answer of the
+lookup that is under way.  An answer, a failure too, is also used again
+for a name that is asked for within a second of it.  Each lookup that is
+under way, given up or not, has a thread; at most 64 are under way at a
+time, and a lookup beyond them is refused at once, with a
+<literal>SYNTAX</literal> condition of its own text (<literal>Socket
+error: too many lookups under way (64) (www.example.org).</literal>) whose
+error name is that of a failure that may be tried again later,
+<literal>EAI_AGAIN</literal>.  (The library reads one environment
+variable that is for ooSockets&apos; own tests,
+<envar>OOSOCKETS_TEST_LOOKUP_DELAY</envar>, which makes every lookup of a
+name wait first: do not set it.)</para>
 
 <para><emphasis role="bold">Activities.</emphasis>  A method that waits
 blocks only the activity that called it.  A server can serve each client
@@ -1828,8 +1845,11 @@ and IPv4 are not made to alternate), and the
 (<methodname>remoteAddress</methodname>).  A host name in the collection
 stands, in its place, for its addresses, in the order in which the system
 returns them; a collection may mix names and addresses, and have several
-names.  Every name is looked up before the first attempt, all of them
-at the same time.  A name that
+names.  The names are looked up all at the same time, and the attempts
+begin as soon as one entry has its addresses: a name whose lookup is
+slow does not hold up the entries that are there, and when its addresses
+come they join the ones still to be tried, in the order of the
+collection.  A name that
 cannot be looked up is skipped, so that the other entries are still
 tried; its error is raised only when no entry has an address, and then it
 is the first entry&apos;s.  When the attempts are made and all fail, the
@@ -2924,6 +2944,8 @@ its data may have been sent.</para>
 <indexterm><primary>TCPServerSocket class</primary>
 <secondary>localAddress method</secondary></indexterm>
 <indexterm><primary>TCPServerSocket class</primary>
+<secondary>localAddresses method</secondary></indexterm>
+<indexterm><primary>TCPServerSocket class</primary>
 <secondary>localPort method</secondary></indexterm>
 <indexterm><primary>TCPServerSocket class</primary>
 <secondary>new method</secondary></indexterm>
@@ -2957,6 +2979,7 @@ clients.</para>
    <member><xref linkend="mthTCPServerSocketAcceptTimeout" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPServerSocketClose" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPServerSocketLocalAddress" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthTCPServerSocketLocalAddresses" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPServerSocketLocalPort" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPServerSocketNew" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPServerSocketOption" xrefstyle="select:title"/></member>
@@ -3048,7 +3071,38 @@ are not affected.</para>
 
 <para>Returns the address the socket listens on (<literal>::</literal> or
 <literal>0.0.0.0</literal> for every address).  On a name with several
-addresses, the first one it listens on.</para>
+addresses, the first one it listens on; <link
+linkend="mthTCPServerSocketLocalAddresses">localAddresses</link> returns
+them all.</para>
+</section>
+
+
+<!-- localAddresses method -->
+<section id="mthTCPServerSocketLocalAddresses"><title>&added53; localAddresses</title>
+<indexterm><primary>localAddresses method</primary>
+<secondary>of TCPServerSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/serverSocket_localAddresses.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns an <classname>Array</classname> of the addresses the socket
+listens on, the one <methodname>localAddress</methodname> returns first.
+It has one item, unless the socket was made with a name that has several
+addresses: the name&apos;s addresses that could be used, in the order in
+which the system returned them.  Once the socket is closed, the array is
+empty.  (The <classname>Network</classname> class&apos;s
+<link linkend="mthNetworkLocalAddresses">localAddresses</link> is
+another thing: the addresses of the machine.)</para>
+
+<programlisting language="rexx">
+server = .TCPServerSocket~new(8080, "localhost")
+say "listening on" server~localAddresses~toString(, " ")  -- e.g. ::1 127.0.0.1
+
+::requires "oosockets.cls"
+</programlisting>
 </section>
 
 
@@ -4895,7 +4949,9 @@ not connected.</para>
 </mediaobject>
 
 <para>Sends <emphasis role="italic">data</emphasis> as one datagram.  The
-host is looked up on every call.  A name with IPv4 and IPv6 addresses,
+host is looked up on every call; the answer to a name, a failure too, is
+used again for the calls made within a second of it, so that a burst of
+datagrams to a name is one lookup.  A name with IPv4 and IPv6 addresses,
 such as <literal>localhost</literal>, is sent to over IPv4 when the socket
 can: UDP cannot try the next address when nobody answers, as TCP does.  A
 datagram can hold up to 65,507 bytes over IPv4 and 65,527 over IPv6; more
@@ -6536,6 +6592,8 @@ attribute.</para>
 <indexterm><primary>DNSRecord class</primary>
 <secondary>priority attribute</secondary></indexterm>
 <indexterm><primary>DNSRecord class</primary>
+<secondary>rdata attribute</secondary></indexterm>
+<indexterm><primary>DNSRecord class</primary>
 <secondary>string method</secondary></indexterm>
 <indexterm><primary>DNSRecord class</primary>
 <secondary>strings attribute</secondary></indexterm>
@@ -6554,7 +6612,19 @@ data, and the values of its type in attributes of their own
 (<methodname>preference</methodname> and <methodname>host</methodname>
 for an <literal>MX</literal> record, for example); an attribute that is
 not of the record&apos;s type is <literal>.nil</literal>.  Its string
-value is its data.</para>
+value is its data.  A record of a type asked for by its number has its
+data in a generic form, and its bytes in
+<methodname>rdata</methodname>.</para>
+
+<para>Names (<methodname>name</methodname>, <methodname>host</methodname>)
+are written as zone files write them: without the final dot, and with
+<literal>\.</literal> for a dot and <literal>\\</literal> for a backslash
+that are part of a label, and <literal>\DDD</literal>, its value in three
+decimal digits, for a byte that is not a visible ASCII character (a
+blank is <literal>\032</literal>).  Such labels are rare (the names of
+DNS service discovery have them), and written so a name says exactly the
+name the server sent; <methodname>lookup</methodname> takes a name
+written so.</para>
 
 <table id="ooRexxDNSRecordClass" frame="all" pgwide="1">
 <title>DNSRecord Class</title>
@@ -6576,6 +6646,7 @@ value is its data.</para>
    <member><xref linkend="mthDNSRecordPort" xrefstyle="select:title"/></member>
    <member><xref linkend="mthDNSRecordPreference" xrefstyle="select:title"/></member>
    <member><xref linkend="mthDNSRecordPriority" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthDNSRecordRdata" xrefstyle="select:title"/></member>
    <member><xref linkend="mthDNSRecordString" xrefstyle="select:title"/></member>
    <member><xref linkend="mthDNSRecordStrings" xrefstyle="select:title"/></member>
    <member><xref linkend="mthDNSRecordText" xrefstyle="select:title"/></member>
@@ -6634,7 +6705,11 @@ name of a <literal>CNAME</literal>, <literal>NS</literal> or
 for an <literal>MX</literal> record, <literal>"10 5 5060
 sip.example.com"</literal> for an <literal>SRV</literal> record, and the
 strings of a <literal>TXT</literal> record, each in double quotes, with
-<literal>\</literal> before a double quote or a backslash in it.  This is
+<literal>\</literal> before a double quote or a backslash in it.  For a
+record of any other type (one asked for by its number), the form RFC 3597
+gives to data of an unknown type: <literal>\#</literal>, the number of
+bytes, and the bytes in hexadecimal (<literal>"\# 4 C0000201"</literal>;
+<literal>"\# 0"</literal> when there are none).  This is
 a read-only attribute.</para>
 </section>
 
@@ -6745,6 +6820,38 @@ other types.  This is a read-only attribute.</para>
 </section>
 
 
+<!-- rdata attribute -->
+<section id="mthDNSRecordRdata"><title>&added53; rdata (Attribute)</title>
+<indexterm><primary>rdata attribute</primary>
+<secondary>of DNSRecord class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/dnsRecord_rdata.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns the record&apos;s data as it came, its bytes, as a string:
+what a program reads a record of a type by its number from (the three
+fields of a <literal>CAA</literal> record, the seven of an
+<literal>SOA</literal>).  Every record has it.  A domain name in the data
+of one of the eight types with a name may be compressed, that is, point
+into the answer the record came in, which the program does not have:
+for those, the attributes of the type have the name.  This is a read-only
+attribute.</para>
+
+<programlisting language="rexx">
+do r over .Network~lookup("example.com", 257)     -- CAA (RFC 8659)
+  parse value r~rdata with flags +1 n +1 rest
+  n = n~c2d
+  say rest~left(n)":" rest~substr(n + 1)   -- e.g. issue: letsencrypt.org
+end
+
+::requires "oosockets.cls"
+</programlisting>
+</section>
+
+
 <!-- string method -->
 <section id="mthDNSRecordString"><title>&added53; string</title>
 <indexterm><primary>string method</primary>
@@ -6829,7 +6936,9 @@ live).  This is a read-only attribute.</para>
 <literal>"A"</literal>, <literal>"AAAA"</literal>,
 <literal>"CNAME"</literal>, <literal>"MX"</literal>,
 <literal>"NS"</literal>, <literal>"PTR"</literal>,
-<literal>"SRV"</literal> or <literal>"TXT"</literal>.  This is a
+<literal>"SRV"</literal> or <literal>"TXT"</literal>; for any other type,
+<literal>TYPE</literal> and its number, as RFC 3597 writes a type without
+a name (<literal>"TYPE257"</literal>).  This is a
 read-only attribute.</para>
 </section>
 
@@ -6869,6 +6978,10 @@ read-only attribute.</para>
 <indexterm><primary>Network class</primary>
 <secondary>lookup method</secondary></indexterm>
 <indexterm><primary>Network class</primary>
+<secondary>lookupTimeout attribute</secondary></indexterm>
+<indexterm><primary>Network class</primary>
+<secondary>nameServers attribute</secondary></indexterm>
+<indexterm><primary>Network class</primary>
 <secondary>resolve method</secondary></indexterm>
 <indexterm><primary>Network class</primary>
 <secondary>select method</secondary></indexterm>
@@ -6876,7 +6989,9 @@ read-only attribute.</para>
 <para>What is not a socket&apos;s own: looking up names and addresses,
 and the other records of the DNS, this machine&apos;s name, addresses and interfaces, and waiting on
 several sockets, of any of the classes, at once.  It has only class
-methods; it makes no instances.  A lookup that fails raises a
+methods; it makes no instances.  None of them makes another activity
+wait: one activity can look a name up, or wait on its sockets, while
+another does.  A lookup that fails raises a
 <literal>SYNTAX</literal> condition with code <literal>48.3</literal>
 (<literal>Socket error: ...</literal>; see <xref linkend="socketsErrors"
 xrefstyle="select:title"/>).</para>
@@ -6899,6 +7014,8 @@ xrefstyle="select:title"/>).</para>
    <member><xref linkend="mthNetworkLocalAddresses" xrefstyle="select:title"/></member>
    <member><xref linkend="mthNetworkLocalHostName" xrefstyle="select:title"/></member>
    <member><xref linkend="mthNetworkLookup" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthNetworkLookupTimeout" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthNetworkNameServers" xrefstyle="select:title"/></member>
    <member><xref linkend="mthNetworkResolve" xrefstyle="select:title"/></member>
    <member><xref linkend="mthNetworkSelect" xrefstyle="select:title"/></member>
   </simplelist>
@@ -7097,7 +7214,9 @@ and so on.  Each record is a <xref linkend="clsDNSRecord"
 xrefstyle="select:title"/>, with its type&apos;s values in attributes of
 their own.</para>
 
-<para>The name servers asked are the system&apos;s: on Unix those of
+<para>The name servers asked are those of the
+<link linkend="mthNetworkNameServers">nameServers</link> attribute, by
+default the system&apos;s: on Unix those of
 <filename>/etc/resolv.conf</filename> (this machine, if it has none), on
 Windows those of the interfaces that are up.  They are asked one after
 the other, in rounds, until one answers: each is waited for, and the
@@ -7108,6 +7227,22 @@ they say nothing, and on Windows).  A server that answers with an error
 is left for the next one.  The question goes over UDP; an answer that does
 not fit in a datagram is asked for again over TCP.  The name is taken as
 it is: no domain is added to it, and the hosts file is not read.</para>
+
+<para>The package asks the name servers itself, so that a program gets
+the same records on every system.  What a system does besides asking
+its name servers, <methodname>lookup</methodname> does not do: it does
+not know the name servers macOS keeps for single domains (those of a
+VPN, in <filename>/etc/resolver</filename>), nor Windows&apos; rules for
+them (its Name Resolution Policy Table), and it asks in clear, over UDP
+and TCP, also where the system is set to use DNS over TLS or over HTTPS.
+(On Linux with <command>systemd-resolved</command>,
+<filename>/etc/resolv.conf</filename> names its local server, which
+does all of that.)  A program that needs the records of such a name
+sets <methodname>nameServers</methodname> to the server that has them.
+<link linkend="mthNetworkResolve">resolve</link>,
+<methodname>hostName</methodname> and
+<methodname>canonicalName</methodname> are another thing: they ask the
+system&apos;s resolver, with all it does.</para>
 
 <para>A name that does not exist raises a <literal>SYNTAX</literal>
 condition (<literal>48.3</literal>, <literal>Socket error: name not found
@@ -7129,19 +7264,36 @@ wait at the caller&apos;s line.</para>
  <listitem><para>A domain name, with or without its final dot.  For
  <literal>PTR</literal>, an IPv4 or IPv6 address can be given: its
  reverse name is asked for (<literal>192.0.2.1</literal> is
- <literal>1.2.0.192.in-addr.arpa</literal>).</para></listitem></varlistentry>
+ <literal>1.2.0.192.in-addr.arpa</literal>).  A name with characters that
+ are not ASCII must be given in its ASCII form (<literal>xn--...</literal>;
+ see <xref linkend="socketsAddresses" xrefstyle="select:title"/>).  In a
+ label, <literal>\.</literal> is a dot, <literal>\\</literal> a backslash
+ and <literal>\DDD</literal> the byte of that decimal value, as a
+ <classname>DNSRecord</classname> writes
+ them.</para></listitem></varlistentry>
  <varlistentry><term><emphasis role="italic">type</emphasis></term>
  <listitem><para>One of <literal>"A"</literal>, <literal>"AAAA"</literal>,
  <literal>"CNAME"</literal>, <literal>"MX"</literal>,
  <literal>"NS"</literal>, <literal>"PTR"</literal>,
  <literal>"SRV"</literal> or <literal>"TXT"</literal>, in upper or lower
- case.</para></listitem></varlistentry>
+ case; or the number of a type, from 1 to 65535, for the records of any
+ type the DNS has or will have (6 is <literal>SOA</literal>, 257
+ <literal>CAA</literal>, 52 <literal>TLSA</literal>).  The number of one
+ of the eight is the same as its name.  A record of any other type has
+ <literal>TYPE</literal> and the number as its type, its bytes in
+ <link linkend="mthDNSRecordRdata">rdata</link>, and RFC 3597&apos;s
+ generic form of them as its data.  Four numbers are not types of
+ records to ask for and are refused (<literal>88.917</literal>): 41
+ (<literal>OPT</literal>), 251 and 252 (the transfer of a zone) and 255
+ (<literal>ANY</literal>).</para></listitem></varlistentry>
  <varlistentry><term><emphasis role="italic">timeout</emphasis></term>
  <listitem><para>The seconds the whole lookup may take, every server and
  round included; when they run out, a <literal>SYNTAX</literal>
  condition is raised (<literal>48.3</literal>, <literal>Socket error:
  timed out (example.org).</literal>).  If omitted or
- <literal>.nil</literal>, as long as the servers and rounds
+ <literal>.nil</literal>, those of <link
+ linkend="mthNetworkLookupTimeout">lookupTimeout</link>; if that is
+ <literal>.nil</literal> too, as long as the servers and rounds
  take.</para></listitem></varlistentry>
 </variablelist>
 
@@ -7154,6 +7306,8 @@ first.</para>
 
 <programlisting language="rexx">
 mx = .Network~lookup("example.com", "MX")
+-- the mail servers, the one to try first (the lowest preference) first
+mx = mx~sortWith(.MXOrder~new)
 do r over mx
   say r~preference r~host              -- e.g. 10 mail.example.com
 end
@@ -7161,6 +7315,126 @@ do r over .Network~lookup("example.com", "TXT", 5)
   if r~text~startsWith("v=spf1") then say "SPF:" r~text
 end
 say .Network~lookup("192.0.2.1", "PTR")[1]~host
+do r over .Network~lookup("example.com", 6)   -- SOA, by its number
+  say r~type r~data                    -- TYPE6 \# 58 026E73...
+end
+
+::requires "oosockets.cls"
+
+::class MXOrder mixinclass Comparator
+::method compare
+  use arg a, b
+  return (a~preference - b~preference)~sign
+</programlisting>
+</section>
+
+
+<!-- lookupTimeout attribute -->
+<section id="mthNetworkLookupTimeout"><title>&added53; lookupTimeout (Class Attribute)</title>
+<indexterm><primary>lookupTimeout attribute</primary>
+<secondary>of Network class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/socket_lookupTimeout.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>The limit of every lookup of a name that has no timeout of its
+own, in the whole program: one place to say that no name is waited for
+longer than so many seconds.  It is the limit of
+<link linkend="mthNetworkResolve">resolve</link>,
+<methodname>hostName</methodname>, <methodname>canonicalName</methodname>
+and <methodname>lookup</methodname> called without a
+<emphasis role="italic">timeout</emphasis>; of the lookup of the host of a
+<classname>TCPSocket</classname>, a <classname>TLSSocket</classname> or a
+<classname>DTLSSocket</classname> made without a
+<emphasis role="italic">connectTimeout</emphasis> (the lookup only: the
+connection itself then still takes as long as it takes; with a
+<emphasis role="italic">connectTimeout</emphasis>, that one covers
+both); and of the names all the other methods take: the address of a
+<classname>TCPServerSocket</classname>, a
+<classname>UDPSocket</classname>, a <classname>MulticastSocket</classname>
+or a <classname>DTLSServerSocket</classname>, the host of a
+<classname>UDPSocket</classname>&apos;s <methodname>send</methodname> and
+<methodname>connect</methodname>, and a multicast group.  When it runs
+out, the method raises a <literal>SYNTAX</literal> condition,
+<literal>48.3</literal> (<literal>48.4</literal> from a TLS or DTLS
+class), <literal>timed out</literal>, the second item of its additional
+information being <literal>ETIMEDOUT</literal>.  With a list of hosts, a
+<classname>TCPSocket</classname> gives up the names that have not been
+looked up in time and goes on with the others.</para>
+
+<variablelist>
+  <varlistentry><term><emphasis role="bold">lookupTimeout get:</emphasis></term>
+  <listitem><para>Returns the seconds, or <literal>.nil</literal> (the
+  default): a lookup without a timeout of its own takes as long as the
+  system&apos;s resolver does.</para></listitem></varlistentry>
+  <varlistentry><term><emphasis role="bold">lookupTimeout set:</emphasis></term>
+  <listitem><para>Sets it, to a non-negative number of seconds (fractions
+  are allowed) or to <literal>.nil</literal>.  It counts for the lookups
+  begun from then on, in every activity.</para></listitem></varlistentry>
+</variablelist>
+
+<programlisting language="rexx">
+.Network~lookupTimeout = 5           -- no name is waited for longer
+u = .UDPSocket~new
+do
+  u~send("hello", "www.example.org", 9)
+catch c = syntax
+  say c~message                      -- Socket error: timed out (www.example.org, port 9).
+end
+
+::requires "oosockets.cls"
+</programlisting>
+</section>
+
+
+<!-- nameServers attribute -->
+<section id="mthNetworkNameServers"><title>&added53; nameServers (Class Attribute)</title>
+<indexterm><primary>nameServers attribute</primary>
+<secondary>of Network class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/socket_nameServers.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>The name servers <link linkend="mthNetworkLookup">lookup</link>
+asks, in the order in which it asks them.  A program reads it to see
+where its questions go, and sets it to ask other servers, as the command
+<command>dig</command> does with <literal>@server</literal>: a public
+resolver, or the server that has the names of a private network (see
+<methodname>lookup</methodname> for the cases in which the system&apos;s
+own are not enough).  Only <methodname>lookup</methodname> uses it:
+<methodname>resolve</methodname>, <methodname>hostName</methodname> and
+<methodname>canonicalName</methodname> ask the system&apos;s
+resolver.</para>
+
+<variablelist>
+  <varlistentry><term><emphasis role="bold">nameServers get:</emphasis></term>
+  <listitem><para>Returns an <classname>Array</classname> of the name
+  servers, each a string: an IPv4 or IPv6 address, followed, when its
+  port is not 53, by a blank and the port (<literal>"192.0.2.53"</literal>,
+  <literal>"127.0.0.1 5353"</literal>).  They are those that were set or,
+  when none were, the system&apos;s, read at that moment.  The array is a
+  new one each time.</para></listitem></varlistentry>
+  <varlistentry><term><emphasis role="bold">nameServers set:</emphasis></term>
+  <listitem><para>Sets them, to an <classname>Array</classname>, or any
+  other collection, of such strings (addresses, not names; at least one),
+  for every lookup begun from then on, in every activity; or to
+  <literal>.nil</literal>, for the system&apos;s again.  Anything else
+  raises a <literal>SYNTAX</literal> condition
+  (<literal>88.917</literal>), and the servers stay as they
+  were.</para></listitem></varlistentry>
+</variablelist>
+
+<programlisting language="rexx">
+say .Network~nameServers~toString(, ", ")      -- e.g. 192.168.1.1
+.Network~nameServers = .array~of("1.1.1.1", "2606:4700:4700::1111")
+say .Network~lookup("example.com", "TXT")[1]~text
+.Network~nameServers = .nil                    -- the system's again
 
 ::requires "oosockets.cls"
 </programlisting>
@@ -7195,7 +7469,9 @@ additional information being <literal>ETIMEDOUT</literal>).  A
  <listitem><para>A host name or an address.</para></listitem></varlistentry>
  <varlistentry><term><emphasis role="italic">timeout</emphasis></term>
  <listitem><para>The seconds the lookup may take; fractions are allowed.
- If omitted or <literal>.nil</literal>, as long as the system&apos;s
+ If omitted or <literal>.nil</literal>, those of <link
+ linkend="mthNetworkLookupTimeout">lookupTimeout</link>; if that is
+ <literal>.nil</literal> too, as long as the system&apos;s
  resolver takes.  An address is not looked up and needs no
  time.</para></listitem></varlistentry>
 </variablelist>

@@ -52,6 +52,8 @@ client~close; srv~close
   `.TCPServerSocket~new(8888, "localhost")` takes the clients of `::1` and
   of `127.0.0.1`. An address of the name that this machine does not have
   is left out; one that cannot be used (its port taken) fails the server.
+  `srv~localAddresses` is an Array of the addresses it listens on
+  (`localAddress` is the first).
 - Strings are bytes, and so is the network: nothing is converted.
 - Failing to connect or to listen is a SYNTAX condition, **48.3**:
   `Socket error: connection refused (localhost, port 8888).` The TLS
@@ -133,14 +135,24 @@ client~close; srv~close
   host name is such a wait too: it can be halted, `connectTimeout` covers
   it, and `.Network~resolve(host, timeout)`, `canonicalName` and
   `hostName` limit it (the lookup is made in a thread of its own, which
-  the system's resolver ends when it will).
+  the system's resolver ends when it will). `.Network~lookupTimeout = 5`
+  limits every lookup that has no timeout of its own (a server's or a UDP
+  socket's address, `send` to a name, a group, a connection made without
+  a `connectTimeout`): 48.3 `timed out`. At most 64 lookups are under way
+  at a time; one more is 48.3 `too many lookups under way (64)`
+  (`EAI_AGAIN`).
 - The DNS's other records: `.Network~lookup(name, type [, timeout])`, for
   `A`, `AAAA`, `CNAME`, `MX`, `NS`, `PTR` (also of an address), `SRV` and
   `TXT`, returns `DNSRecord` objects (`r~preference r~host` for an MX
-  record; `r~text` for a TXT record's strings joined). The name servers
-  are the system's (`/etc/resolv.conf`; Windows' interfaces'), asked by
-  ooSockets itself over UDP, and TCP when the answer does not fit. A name
-  that does not exist: 48.3 `name not found`.
+  record; `r~text` for a TXT record's strings joined). Any other type
+  by its number (`lookup(name, 257)` for CAA): the record's type is
+  `TYPE257`, its data RFC 3597's `\# 4 C0000201`, its bytes `r~rdata`.
+  The name servers are the system's (`/etc/resolv.conf`; Windows'
+  interfaces'), asked by ooSockets itself over UDP, and TCP when the
+  answer does not fit; `.Network~nameServers` returns them, and set to an
+  Array of addresses (`"1.1.1.1"`, `"127.0.0.1 5353"`) makes `lookup` ask
+  those instead (`.nil`: the system's again). A name that does not exist:
+  48.3 `name not found`.
 - `rxsock`, `socket.cls` and `streamsocket.cls` are untouched, and have no
   class name in common with `oosockets.cls` (theirs are `Socket`,
   `InetAddress`, `HostInfo` and `StreamSocket`): a program can require both.
@@ -459,7 +471,8 @@ if d == .nil then say "No answer in 2 seconds"
   address, IPv6 and IPv4 (IPv4 senders read as `127.0.0.1`, not
   `::ffff:127.0.0.1`).
 - `send(data, host, port)`: one datagram. The host, a name or an
-  address, is resolved on every send; a name with IPv4 and IPv6 addresses
+  address, is resolved on every send (a name's answer is used again for
+  a second); a name with IPv4 and IPv6 addresses
   (`localhost`) is sent to over IPv4 when the socket can (as Java does by
   default: UDP cannot try the next address, as TCP does, when nobody
   answers). Up to 65,507 bytes over IPv4 (65,527 over IPv6); more is an
