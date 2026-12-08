@@ -6831,14 +6831,14 @@ other types.  This is a read-only attribute.</para>
 </imageobject>
 </mediaobject>
 
-<para>Returns the record&apos;s data as it came, its bytes, as a string:
-what a program reads a record of a type by its number from (the three
-fields of a <literal>CAA</literal> record, the seven of an
-<literal>SOA</literal>).  Every record has it.  A domain name in the data
-of one of the eight types with a name may be compressed, that is, point
-into the answer the record came in, which the program does not have:
-for those, the attributes of the type have the name.  This is a read-only
-attribute.</para>
+<para>Returns the record&apos;s data, its bytes, as a string: what a
+program reads a record of a type by its number from (the three fields of a
+<literal>CAA</literal> record, the seven of an <literal>SOA</literal>).
+Every record has it.  A domain name in the data of one of the eight types
+with a name is written out in full, label by label, however the server
+that answered had compressed it, so that the bytes are the record&apos;s
+own, the same whichever server sent them (RFC 3597, section 4).  This is a
+read-only attribute.</para>
 
 <programlisting language="rexx">
 do r over .Network~lookup("example.com", 257)     -- CAA (RFC 8659)

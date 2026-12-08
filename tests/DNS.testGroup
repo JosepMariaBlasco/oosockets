@@ -226,10 +226,31 @@ return testResult
   self~assertSame("MX", r[1]~type)
   self~assertSame(10, r[1]~preference)
   self~assertSame("mail.example.test", r[1]~host)
-  self~assertSame("000A"x || "04"x"mail" || "C00C"x, r[1]~rdata)   -- as it came: the name compressed
+  -- the record's own bytes: the name in full, though it came compressed
+  self~assertSame("000A"x || "04"x"mail" || "07"x"example" || "04"x"test" || "00"x, r[1]~rdata)
   s~answer("example.test A", rr("@", 1, 300, "C0000201"x))
   r = oo:Network~lookup("example.test", "A")
   self~assertSame("C0000201"x, r[1]~rdata)
+
+-- rdata never has a pointer: a name in it is written in full (Rony,
+-- 8/12/2026), for each type with a name, the root's too.
+::method test_rdata_has_its_names_in_full
+  s = self~server
+  full = "04"x"host" || "07"x"example" || "04"x"test" || "00"x
+  s~answer("example.test CNAME", rr("@", 5, 60, "04"x"host" || "C00C"x))
+  s~answer("example.test NS", rr("@", 2, 60, "04"x"host" || "C00C"x))
+  s~answer("example.test PTR", rr("@", 12, 60, "04"x"host" || "C00C"x))
+  s~answer("example.test SRV", rr("@", 33, 60, "000100020035"x || "04"x"host" || "C00C"x))
+  s~answer("example.test MX", rr("@", 15, 60, "0000"x || "00"x))
+  self~assertSame(full, oo:Network~lookup("example.test", "CNAME")[1]~rdata)
+  self~assertSame(full, oo:Network~lookup("example.test", "NS")[1]~rdata)
+  self~assertSame(full, oo:Network~lookup("example.test", "PTR")[1]~rdata)
+  r = oo:Network~lookup("example.test", "SRV")[1]
+  self~assertSame("host.example.test", r~host)
+  self~assertSame("000100020035"x || full, r~rdata)
+  r = oo:Network~lookup("example.test", "MX")[1]       -- a null MX (RFC 7505)
+  self~assertSame(".", r~host)
+  self~assertSame("000000"x, r~rdata)
 
 -- Only the type asked for, as with a name.
 ::method test_a_number_gets_only_its_type
