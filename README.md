@@ -146,7 +146,9 @@ client~close; srv~close
   `TXT`, returns `DNSRecord` objects (`r~preference r~host` for an MX
   record; `r~text` for a TXT record's strings joined). Any other type
   by its number (`lookup(name, 257)` for CAA): the record's type is
-  `TYPE257`, its data RFC 3597's `\# 4 C0000201`, its bytes `r~rdata`.
+  `TYPE257`, its data RFC 3597's `\# 4 C0000201`, its bytes `r~rdata`
+  (every record has them; a name in them is written in full, however the
+  server compressed it).
   The name servers are the system's (`/etc/resolv.conf`; Windows'
   interfaces'), asked by ooSockets itself over UDP, and TCP when the
   answer does not fit; `.Network~nameServers` returns them, and set to an
@@ -470,6 +472,17 @@ if d == .nil then say "No answer in 2 seconds"
   one the system chooses (`localPort`); without an address, every
   address, IPv6 and IPv4 (IPv4 senders read as `127.0.0.1`, not
   `::ffff:127.0.0.1`).
+- With a name, the socket is on every address of the name, on one port,
+  as a `TCPServerSocket` (`.UDPSocket~new(5000, "localhost")`: `::1` and
+  `127.0.0.1`; a socket on `::1` alone would lose what is sent over IPv4
+  without a word). It behaves as one socket: `receive`, `peek`,
+  `available`, `readable` and `select` look at all its addresses
+  (`localAddresses`), a `Datagram` says which one it came to
+  (`d~localAddress`), and an answer to it leaves from that address, so
+  that the sender gets it from where it sent to. `connect` uses the
+  address of the peer's family, and the others receive nothing until
+  `disconnect`. A `MulticastSocket` and a `DTLSServerSocket` made with a
+  name are on every address of it too.
 - `send(data, host, port)`: one datagram. The host, a name or an
   address, is resolved on every send (a name's answer is used again for
   a second); a name with IPv4 and IPv6 addresses
@@ -479,7 +492,8 @@ if d == .nil then say "No answer in 2 seconds"
   error, `message too long` (Solaris and illumos take 40 bytes less,
   65,487, from every socket but one created for an IPv4 address). Nothing
   says whether a datagram arrived.
-- `receive` returns a `Datagram` (`data`, `address`, `port`); a datagram
+- `receive` returns a `Datagram` (`data`, `address`, `port`,
+  `localAddress`); a datagram
   is never truncated. With a `receiveTimeout` (seconds, `.nil` by
   default) that expires, `receive` returns `.nil`.
 - `connect(host, port)`: from then on `send(data)` goes there and only

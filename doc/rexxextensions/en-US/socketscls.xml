@@ -4361,6 +4361,8 @@ order.  This is a read-only attribute.</para>
 <indexterm><primary>UDPSocket class</primary>
 <secondary>localAddress method</secondary></indexterm>
 <indexterm><primary>UDPSocket class</primary>
+<secondary>localAddresses method</secondary></indexterm>
+<indexterm><primary>UDPSocket class</primary>
 <secondary>localPort method</secondary></indexterm>
 <indexterm><primary>UDPSocket class</primary>
 <secondary>new method</secondary></indexterm>
@@ -4417,6 +4419,7 @@ sent.</para>
    <member><xref linkend="mthUDPSocketConnected" xrefstyle="select:title"/></member>
    <member><xref linkend="mthUDPSocketDisconnect" xrefstyle="select:title"/></member>
    <member><xref linkend="mthUDPSocketLocalAddress" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthUDPSocketLocalAddresses" xrefstyle="select:title"/></member>
    <member><xref linkend="mthUDPSocketLocalPort" xrefstyle="select:title"/></member>
    <member><xref linkend="mthUDPSocketNew" xrefstyle="select:title"/></member>
    <member><xref linkend="mthUDPSocketOption" xrefstyle="select:title"/></member>
@@ -4528,6 +4531,11 @@ condition (<literal>Socket error: connection refused</literal>); a socket
 that is not connected is never told.  <link
 linkend="mthUDPSocketDisconnect">disconnect</link> undoes it.</para>
 
+<para>A socket made with a name that has several addresses reaches the
+peer from its first address of the peer&apos;s family (IPv4 if the host
+has both); nothing is received on its other addresses until
+<methodname>disconnect</methodname>.</para>
+
 <para><emphasis role="bold">Arguments:</emphasis></para>
 <variablelist>
  <varlistentry><term><emphasis role="italic">host</emphasis></term>
@@ -4571,8 +4579,9 @@ then on, <methodname>send</methodname> takes a host and a port again, and
 <methodname>receive</methodname> returns the datagrams of any sender.  The
 socket keeps its own port.  It keeps its address too, except on macOS and
 the BSDs, where a socket made with an address is on every address again
-after <methodname>disconnect</methodname>.  If the socket is not
-connected, or is closed, nothing is done.</para>
+after <methodname>disconnect</methodname>.  A socket made with a name
+that has several addresses receives on all of them again.  If the socket
+is not connected, or is closed, nothing is done.</para>
 
 <para>FreeBSD has no <methodname>disconnect</methodname>: a UDP socket
 disconnected there could still send, but would never receive anything
@@ -4605,7 +4614,37 @@ u~send("anywhere", "192.0.2.11", 5000)
 </mediaobject>
 
 <para>Returns the address of the socket (<literal>::</literal> or
-<literal>0.0.0.0</literal> for every address).</para>
+<literal>0.0.0.0</literal> for every address).  Of a socket made with a
+name that has several addresses, the first one it is on (<link
+linkend="mthUDPSocketLocalAddresses">localAddresses</link> returns them
+all); while it is connected, the one its peer is reached from.</para>
+</section>
+
+
+<!-- localAddresses method -->
+<section id="mthUDPSocketLocalAddresses"><title>&added53; localAddresses</title>
+<indexterm><primary>localAddresses method</primary>
+<secondary>of UDPSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/udpSocket_localAddresses.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns an <classname>Array</classname> of the addresses the socket
+is on.  It has one item, unless the socket was made with a name that has
+several addresses: the name&apos;s addresses that could be used, in the
+order in which the system returned them, the first of them being what
+<methodname>localAddress</methodname> returns of a socket that is not
+connected.  Once the socket is closed, the array is empty.</para>
+
+<programlisting language="rexx">
+u = .UDPSocket~new(5000, "localhost")
+say "receiving on" u~localAddresses~toString(, " ")  -- e.g. ::1 127.0.0.1
+
+::requires "oosockets.cls"
+</programlisting>
 </section>
 
 
@@ -4649,8 +4688,31 @@ the port cannot be used, a <literal>SYNTAX</literal> condition is raised
  needs.</para></listitem></varlistentry>
  <varlistentry><term><emphasis role="italic">address</emphasis></term>
  <listitem><para>The address to receive on, one of the machine&apos;s.  If
- omitted or empty, every address, IPv6 and IPv4.</para></listitem></varlistentry>
+ omitted or empty, every address, IPv6 and IPv4.  A name is looked up, and
+ the socket is on every address it has, on the same port, as a
+ <link linkend="mthTCPServerSocketNew">TCPServerSocket</link> made with a
+ name: <literal>"localhost"</literal> is usually <literal>::1</literal>
+ and <literal>127.0.0.1</literal>, and a socket on only one of the two
+ would lose, without a word, what is sent to the other.  An address of the
+ name that is not on this machine, or of a family the machine does not
+ have, is left out; if any other address cannot be used (another socket
+ has its port), the condition is raised, and there is no
+ socket.</para></listitem></varlistentry>
 </variablelist>
+
+<para>A socket made with a name that has several addresses behaves as
+one socket.  <methodname>receive</methodname>,
+<methodname>peek</methodname>, <methodname>available</methodname>,
+<methodname>readable</methodname> and <xref linkend="mthNetworkSelect"
+xrefstyle="select:title"/> look at all its addresses, and no address is
+kept waiting while another is busy; each
+<classname>Datagram</classname> says which one it came to (<link
+linkend="mthDatagramLocalAddress">localAddress</link>).  A datagram sent
+to someone a datagram came from leaves from the address that one came to,
+so that an answer comes from where the question was sent: a client that
+checks who answers would drop it otherwise.  What is set on the socket (a
+buffer size, <methodname>broadcast</methodname>, an option) is set for
+every address.</para>
 
 <para><emphasis role="bold">Returns:</emphasis> a new
 <classname>UDPSocket</classname>.</para>
@@ -4959,6 +5021,11 @@ raises a <literal>SYNTAX</literal> condition (<literal>Socket error:
 message too long</literal>).  Solaris and illumos take 40 bytes less
 (65,487) from every socket but one created for an IPv4 address.</para>
 
+<para>From a socket made with a name that has several addresses, a
+datagram to someone a datagram came from (one of the last 1,024 senders)
+leaves from the address that one came to; to anyone else, from the
+socket&apos;s first address of the destination&apos;s family.</para>
+
 <para><emphasis role="bold">Arguments:</emphasis></para>
 <variablelist>
  <varlistentry><term><emphasis role="italic">data</emphasis></term>
@@ -5124,7 +5191,10 @@ from then on, <methodname>receive</methodname> returns the datagrams sent to
 the group too.  An address that is not a multicast group raises a
 <literal>SYNTAX</literal> condition (<literal>48.3</literal>,
 <literal>Socket error: not a multicast address (10.0.0.1, port
-5000).</literal>).</para>
+5000).</literal>).  On a socket made with a name that has several
+addresses, the group is joined on each address of the group&apos;s
+family, or on none (and <methodname>leaveGroup</methodname> leaves it on
+each).</para>
 
 <para><emphasis role="bold">Arguments:</emphasis></para>
 <variablelist>
@@ -5228,7 +5298,11 @@ what is sent to its groups from the same machine.</para>
 <emphasis role="italic">port</emphasis>, which other sockets may share.
 The arguments are those of <xref linkend="mthUDPSocketNew"
 xrefstyle="select:title"/>; a socket that receives the datagrams of a group
-must be made on the port they are sent to, and without an address.</para>
+must be made on the port they are sent to, and without an address.  A
+socket made with an address, or with a name (it is then on every address
+of the name), is for sending to groups from that address: most systems
+give a socket on an address only what is sent to that address, and not
+what is sent to a group, though it has joined it.</para>
 
 <para><emphasis role="bold">Arguments:</emphasis></para>
 <variablelist>
@@ -5993,6 +6067,8 @@ also on an accepted <classname>DTLSSocket</classname>.</para>
 <indexterm><primary>DTLSServerSocket class</primary>
 <secondary>localAddress method</secondary></indexterm>
 <indexterm><primary>DTLSServerSocket class</primary>
+<secondary>localAddresses method</secondary></indexterm>
+<indexterm><primary>DTLSServerSocket class</primary>
 <secondary>localPort method</secondary></indexterm>
 <indexterm><primary>DTLSServerSocket class</primary>
 <secondary>new method</secondary></indexterm>
@@ -6066,6 +6142,7 @@ end
    <member><xref linkend="mthDTLSServerSocketAcceptTimeout" xrefstyle="select:title"/></member>
    <member><xref linkend="mthDTLSServerSocketClose" xrefstyle="select:title"/></member>
    <member><xref linkend="mthDTLSServerSocketLocalAddress" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthDTLSServerSocketLocalAddresses" xrefstyle="select:title"/></member>
    <member><xref linkend="mthDTLSServerSocketLocalPort" xrefstyle="select:title"/></member>
    <member><xref linkend="mthDTLSServerSocketNew" xrefstyle="select:title"/></member>
    <member><xref linkend="mthDTLSServerSocketOption" xrefstyle="select:title"/></member>
@@ -6156,7 +6233,31 @@ expired.</para>
 </imageobject>
 </mediaobject>
 
-<para>Returns the address the server receives on.</para>
+<para>Returns the address the server receives on (<literal>::</literal>
+or <literal>0.0.0.0</literal> for every address).  On a name with several
+addresses, the first one it receives on; <link
+linkend="mthDTLSServerSocketLocalAddresses">localAddresses</link> returns
+them all.</para>
+</section>
+
+
+<!-- localAddresses method -->
+<section id="mthDTLSServerSocketLocalAddresses"><title>&added53; localAddresses</title>
+<indexterm><primary>localAddresses method</primary>
+<secondary>of DTLSServerSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/dtlsServerSocket_localAddresses.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns an <classname>Array</classname> of the addresses the server
+receives on, the one <methodname>localAddress</methodname> returns first.
+It has one item, unless the server was made with a name that has several
+addresses: the name&apos;s addresses that could be used, in the order in
+which the system returned them.  Once the server is closed, the array is
+empty.</para>
 </section>
 
 
@@ -6202,7 +6303,14 @@ if it was made with port 0.</para>
  if the client is to present one.</para></listitem></varlistentry>
  <varlistentry><term><emphasis role="italic">address</emphasis></term>
  <listitem><para>The address to receive on.  If omitted or empty, every
- address, IPv6 and IPv4.</para></listitem></varlistentry>
+ address, IPv6 and IPv4.  A name is looked up, and the server receives on
+ every address it has, on the same port, by the rules of a
+ <link linkend="mthTCPServerSocketNew">TCPServerSocket</link> made with a
+ name (<literal>"localhost"</literal>: <literal>::1</literal> and
+ <literal>127.0.0.1</literal>).  Each client is answered from the address
+ it came to, which is the <methodname>localAddress</methodname> of the
+ <classname>DTLSSocket</classname> that <methodname>accept</methodname>
+ returns for it.</para></listitem></varlistentry>
 </variablelist>
 
 <para><emphasis role="bold">Returns:</emphasis> a new
@@ -6424,6 +6532,8 @@ port 4433</literal>.</para>
 <indexterm><primary>Datagram class</primary>
 <secondary>data attribute</secondary></indexterm>
 <indexterm><primary>Datagram class</primary>
+<secondary>localAddress attribute</secondary></indexterm>
+<indexterm><primary>Datagram class</primary>
 <secondary>makeString method</secondary></indexterm>
 <indexterm><primary>Datagram class</primary>
 <secondary>new method</secondary></indexterm>
@@ -6434,8 +6544,9 @@ port 4433</literal>.</para>
 
 <para>A datagram received by <xref linkend="mthUDPSocketReceive"
 xrefstyle="select:title"/> or <xref linkend="mthDTLSSocketReceive"
-xrefstyle="select:title"/>: its data, and the address and the port of its
-sender.  Its string value is its data, so that <literal>say d</literal>
+xrefstyle="select:title"/>: its data, the address and the port of its
+sender, and the address of the socket it came to.  Its string value is its
+data, so that <literal>say d</literal>
 shows what was received.</para>
 
 <table id="ooRexxDatagramClass" frame="all" pgwide="1">
@@ -6452,6 +6563,7 @@ shows what was received.</para>
   <simplelist columns="3">
    <member><xref linkend="mthDatagramAddress" xrefstyle="select:title"/></member>
    <member><xref linkend="mthDatagramData" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthDatagramLocalAddress" xrefstyle="select:title"/></member>
    <member><xref linkend="mthDatagramMakeString" xrefstyle="select:title"/></member>
    <member><xref linkend="mthDatagramNew" xrefstyle="select:title"/></member>
    <member><xref linkend="mthDatagramPort" xrefstyle="select:title"/></member>
@@ -6495,6 +6607,35 @@ attribute.</para>
 </section>
 
 
+<!-- localAddress attribute -->
+<section id="mthDatagramLocalAddress"><title>&added53; localAddress (Attribute)</title>
+<indexterm><primary>localAddress attribute</primary>
+<secondary>of Datagram class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/datagram_localAddress.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns the address of the socket the datagram came to: one of the
+<methodname>localAddresses</methodname> of the socket that received it.
+Of a socket made with a name that has several addresses, it says which of
+them the sender sent to; of a socket on every address,
+<literal>::</literal> or <literal>0.0.0.0</literal>, as the socket&apos;s
+own <methodname>localAddress</methodname>.  This is a read-only
+attribute.</para>
+
+<programlisting language="rexx">
+u = .UDPSocket~new(5000, "localhost")
+d = u~receive
+say d~address "sent to" d~localAddress     -- e.g. 127.0.0.1 sent to 127.0.0.1
+
+::requires "oosockets.cls"
+</programlisting>
+</section>
+
+
 <!-- makeString method -->
 <section id="mthDatagramMakeString"><title>&added53; makeString</title>
 <indexterm><primary>makeString method</primary>
@@ -6533,6 +6674,9 @@ normally make them: <methodname>receive</methodname> does.</para>
  <listitem><para>The address of the sender.</para></listitem></varlistentry>
  <varlistentry><term><emphasis role="italic">port</emphasis></term>
  <listitem><para>The port of the sender.</para></listitem></varlistentry>
+ <varlistentry><term><emphasis role="italic">localAddress</emphasis></term>
+ <listitem><para>The address the datagram came to.  If omitted, the empty
+ string.</para></listitem></varlistentry>
 </variablelist>
 </section>
 

@@ -371,6 +371,9 @@ udpSocket_disconnect
 udpSocket_localAddress
          ::= 'localAddress'
 
+udpSocket_localAddresses
+         ::= 'localAddresses'
+
 udpSocket_localPort
          ::= 'localPort'
 
@@ -518,6 +521,9 @@ dtlsServerSocket_close
 dtlsServerSocket_localAddress
          ::= 'localAddress'
 
+dtlsServerSocket_localAddresses
+         ::= 'localAddresses'
+
 dtlsServerSocket_localPort
          ::= 'localPort'
 
@@ -544,13 +550,16 @@ dtlsServerSocket_string
 /* ======================================================================== */
 
 datagram_new
-         ::= 'new(' data ',' address ',' port ')'
+         ::= 'new(' data ',' address ',' port ( ',' localAddress )? ')'
 
 datagram_address
          ::= 'address'
 
 datagram_data
          ::= 'data'
+
+datagram_localAddress
+         ::= 'localAddress'
 
 datagram_makeString
          ::= 'makeString'
