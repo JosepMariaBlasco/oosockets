@@ -12870,15 +12870,25 @@ static RexxArrayObject unixStep(RexxMethodContext *context, Sock *s, double time
             {
                 e = 0;                       // another try
             }
-            if (e == EAGAIN)
-            {
-                // Linux: the server's queue is full. Refused at once, as
-                // every other system does (measured: P16's test_a_full_queue),
-                // so that a program meets the same on all of them.
-                freeSock(s);
-                return errorArray(context, "connection refused (the server's queue is full)", "ECONNREFUSED",
-                                  ECONNREFUSED, systemText(EAGAIN), "SOCKET");
-            }
+#endif
+        }
+        // The server's queue is full: Linux's EAGAIN (it would keep the client
+        // waiting), Windows' WSAENOBUFS. Refused at once, as the other
+        // systems do (measured: P16's test_a_full_queue), so that a program
+        // meets the same on all of them.
+#ifdef _WIN32
+        if (e == WSAENOBUFS)
+#else
+        if (e == EAGAIN)
+#endif
+        {
+            freeSock(s);
+#ifdef _WIN32
+            return errorArray(context, "connection refused (the server's queue is full)", "ECONNREFUSED",
+                              WSAECONNREFUSED, systemText(e), "SOCKET");
+#else
+            return errorArray(context, "connection refused (the server's queue is full)", "ECONNREFUSED",
+                              ECONNREFUSED, systemText(e), "SOCKET");
 #endif
         }
         if (e != 0)
