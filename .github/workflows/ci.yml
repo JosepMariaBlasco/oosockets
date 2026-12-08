@@ -47,17 +47,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-24.04
-            build: ubuntu2404.x86_64
-          - os: macos-15
-            build: macos.arm64.x86_64
-          - os: macos-15-intel
-            build: macos.arm64.x86_64
           - os: windows-2022
             build: windows.x86_64
-          - os: windows-2022          # 32 bit: ooRexx's windows.x86_32 build
-            build: windows.x86_32
-            arch: x86
     defaults:
       run:
         shell: bash
@@ -151,7 +142,7 @@ jobs:
             # swept, a live one's kept, none left by the tests
             powershell -NoProfile -File scripts/windows-keys.ps1 plant
             rc=0
-            scripts/test.sh "$PWD/build/Release" || rc=1
+            scripts/test.sh "$PWD/build/Release" UDPSocket || rc=1
             powershell -NoProfile -File scripts/windows-keys.ps1 check || rc=1
             exit $rc
           else

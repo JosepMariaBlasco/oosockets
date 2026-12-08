@@ -7990,6 +7990,39 @@ static long sendFrom(sock_t fd, const char *data, size_t size, int flags, const 
     }
     DWORD sent = 0;
     n = WSASendMsg(fd, &m, (DWORD)flags, &sent, nullptr, nullptr) == 0 ? (long)sent : -1;
+    {
+        // PROBE (branch p26-windows-probe only)
+        int pe = n < 0 ? WSAGetLastError() : 0;
+        fprintf(stderr, "P26 probe: WSASendMsg %s src %u.%u.%u.%u.. to family %d: n %ld error %d\n",
+                four ? "IP_PKTINFO" : "IPV6_PKTINFO", a[0], a[1], a[2], a[3], (int)to->sa_family, n, pe);
+        if (four && to->sa_family == AF_INET6)
+        {
+            // the other way: IPV6_PKTINFO with ::ffff:a.b.c.d
+            unsigned char b[16];
+            memset(b, 0, sizeof(b));
+            b[10] = 0xff;
+            b[11] = 0xff;
+            memcpy(b + 12, a, 4);
+            union { char bytes[128]; double align; } c2;
+            memset(&c2, 0, sizeof(c2));
+            WSACMSGHDR *h2 = (WSACMSGHDR *)c2.bytes;
+            IN6_PKTINFO i6;
+            memset(&i6, 0, sizeof(i6));
+            memcpy(&i6.ipi6_addr, b, 16);
+            h2->cmsg_level = IPPROTO_IPV6;
+            h2->cmsg_type = IPV6_PKTINFO;
+            h2->cmsg_len = WSA_CMSG_LEN(sizeof(i6));
+            memcpy(WSA_CMSG_DATA(h2), &i6, sizeof(i6));
+            WSAMSG m2 = m;
+            m2.Control.buf = c2.bytes;
+            m2.Control.len = (ULONG)WSA_CMSG_SPACE(sizeof(i6));
+            DWORD s2 = 0;
+            long n2 = WSASendMsg(fd, &m2, 0, &s2, nullptr, nullptr) == 0 ? (long)s2 : -1;
+            fprintf(stderr, "P26 probe: WSASendMsg IPV6_PKTINFO mapped: n %ld error %d\n", n2,
+                    n2 < 0 ? WSAGetLastError() : 0);
+        }
+        fflush(stderr);
+    }
 #else
     struct iovec iov;
     iov.iov_base = (void *)data;
