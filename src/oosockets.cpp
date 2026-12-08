@@ -110,6 +110,16 @@
   #ifndef SIO_UDP_CONNRESET
     #define SIO_UDP_CONNRESET _WSAIOW(IOC_VENDOR, 12)
   #endif
+  // Unix domain sockets (P16): afunix.h's sockaddr_un, declared here, so that
+  // no SDK of Windows 10 1803 or later is needed to build.
+  struct UnixAddr
+  {
+      ADDRESS_FAMILY sun_family;
+      char sun_path[108];
+  };
+  #ifndef IO_REPARSE_TAG_AF_UNIX
+    #define IO_REPARSE_TAG_AF_UNIX 0x80000023L
+  #endif
   typedef SOCKET sock_t;
   typedef int socklen_type;
   #define BAD_SOCKET INVALID_SOCKET
@@ -127,6 +137,9 @@
   #include <poll.h>
   #include <fcntl.h>
   #include <unistd.h>
+  #include <sys/un.h>
+  #include <sys/stat.h>
+  typedef struct sockaddr_un UnixAddr;     // Unix domain sockets (P16)
   typedef int sock_t;
   typedef socklen_t socklen_type;
   #define BAD_SOCKET (-1)
@@ -371,6 +384,12 @@ struct Sock : PeerCheck
     socklen_type boundLen = 0;
     struct sockaddr_storage helperBound;   // the same, of the helper (NetBSD)
     socklen_type helperBoundLen = 0;
+    // Unix domain sockets (P16): a UnixServerSocket's file, as a full path,
+    // removed when it is closed if it is still the one it made (on Unix,
+    // its device and inode); a UnixSocket's connect in progress (unixStep).
+    std::string unixPath;
+    unsigned long long unixDev = 0;
+    unsigned long long unixIno = 0;
     Sock(sock_t f) : fd(f) { }
 };
 
@@ -1164,6 +1183,19 @@ static void addressText(const struct sockaddr *sa, std::string &host, int &port)
             host = buf;
         }
     }
+    else if (sa->sa_family == AF_UNIX)
+    {
+        // A Unix domain socket's path; "" for a socket without one (a
+        // client's own end; on Linux, a server's peer). The caller has
+        // cleared the structure: a system may fill in only the family.
+        const UnixAddr *u = (const UnixAddr *)sa;
+        size_t n = 0;
+        while (n < sizeof(u->sun_path) && u->sun_path[n] != '\0')
+        {
+            n++;
+        }
+        host.assign(u->sun_path, n);
+    }
 }
 
 static void setCself(RexxMethodContext *context, Sock *s)
@@ -1183,6 +1215,8 @@ static void schSayGoodbye(Sock *s, Sch *c);
 // is reset at once, nothing more is sent, not even TLS's goodbye.
 enum CloseMode { CLOSE_NORMAL, CLOSE_ABORT };
 
+static void removeUnixFile(Sock *s);
+
 static void closeSock(Sock *s, CloseMode mode = CLOSE_NORMAL)
 {
     if (s == nullptr)
@@ -1191,6 +1225,11 @@ static void closeSock(Sock *s, CloseMode mode = CLOSE_NORMAL)
     }
     s->closing = true;
     std::lock_guard<std::mutex> guard(s->mu);
+    struct UnixFile                  // a UnixServerSocket's file goes when its socket has
+    {
+        Sock *s;
+        ~UnixFile() { removeUnixFile(s); }
+    } unixFile{s};
     for (sock_t t : s->trying)
     {
         closesock(t);
@@ -6504,11 +6543,12 @@ static void datagramBuffers(sock_t fd);
 RexxMethod2(RexxObjectPtr, socket_options, CSTRING, kind, CSTRING, first)
 {
     bool multicast = strcmp(kind, "MULTICAST") == 0;
-    int type = strcmp(kind, "TCP") == 0 ? SOCK_STREAM : SOCK_DGRAM;
+    bool unixDomain = strcmp(kind, "UNIX") == 0;           // P16: one socket, of AF_UNIX
+    int type = strcmp(kind, "TCP") == 0 || unixDomain ? SOCK_STREAM : SOCK_DGRAM;
     bool six = strcmp(first, "IPv6") == 0;
     sock_t scratch[2];
-    scratch[0] = socket(six ? AF_INET6 : AF_INET, type, 0);
-    scratch[1] = socket(six ? AF_INET : AF_INET6, type, 0);
+    scratch[0] = socket(unixDomain ? AF_UNIX : six ? AF_INET6 : AF_INET, type, 0);
+    scratch[1] = unixDomain ? BAD_SOCKET : socket(six ? AF_INET : AF_INET6, type, 0);
     for (sock_t fd : scratch)
     {
         if (fd != BAD_SOCKET && type == SOCK_DGRAM)
@@ -6520,7 +6560,7 @@ RexxMethod2(RexxObjectPtr, socket_options, CSTRING, kind, CSTRING, first)
     // openDatagram), except where a datagram socket on every address is split
     // in two (MCAST_SPLIT: a MulticastSocket, and since P26 a UDPSocket and a
     // DTLSServerSocket).
-    if (six && scratch[0] != BAD_SOCKET)
+    if (six && !unixDomain && scratch[0] != BAD_SOCKET)
     {
         int only6 = 0;
 #ifdef MCAST_SPLIT
@@ -6783,25 +6823,31 @@ RexxMethod1(RexxObjectPtr, sock_close, CSELF, cself)
     return NULLOBJECT;
 }
 
+// Closes a Sock and frees it.
+static void freeSock(Sock *s)
+{
+    closeSock(s);
+    if (s->ssl != nullptr)
+    {
+        SSL_free(s->ssl);
+    }
+    if (s->ctx != nullptr)
+    {
+        SSL_CTX_free(s->ctx);
+    }
+#ifdef _WIN32
+    schFree(s->sch);
+#endif
+    delete s;
+}
+
 // uninit: close, and free the Sock.
 RexxMethod1(RexxObjectPtr, sock_free, CSELF, cself)
 {
     Sock *s = (Sock *)cself;
     if (s != nullptr)
     {
-        closeSock(s);
-        if (s->ssl != nullptr)
-        {
-            SSL_free(s->ssl);
-        }
-        if (s->ctx != nullptr)
-        {
-            SSL_CTX_free(s->ctx);
-        }
-#ifdef _WIN32
-        schFree(s->sch);
-#endif
-        delete s;
+        freeSock(s);
         context->SetObjectVariable("CSELF", context->NewPointer(nullptr));
     }
     return NULLOBJECT;
@@ -6826,6 +6872,7 @@ RexxMethod2(RexxArrayObject, sock_address, CSELF, cself, CSTRING, which)
         for (sock_t fd : fds)
         {
             struct sockaddr_storage a;
+            memset(&a, 0, sizeof(a));
             socklen_type aLen = sizeof(a);
             if (fd == BAD_SOCKET || getsockname(fd, (struct sockaddr *)&a, &aLen) != 0)
             {
@@ -6839,6 +6886,7 @@ RexxMethod2(RexxArrayObject, sock_address, CSELF, cself, CSTRING, which)
         return statusResult(context, "OK", all);
     }
     struct sockaddr_storage ss;
+    memset(&ss, 0, sizeof(ss));          // a Unix domain socket's path may be left out
     socklen_type len = sizeof(ss);
     int rc = (which[0] == 'R' || which[0] == 'r')
              ? getpeername(peerSocket(s), (struct sockaddr *)&ss, &len)
