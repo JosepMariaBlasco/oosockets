@@ -93,6 +93,53 @@ return testResult
     srv~close
   end
 
+-- localAddresses: the addresses the server listens on, localAddress's
+-- first (Rony, 7/12/2026, P15's point 4).
+::method test_localAddresses_of_a_name
+  addrs = oo:Network~resolve("localhost")
+  srv = .TCPServerSocket~new(0, "localhost")
+  c = .nil
+  do
+    all = srv~localAddresses
+    self~assertTrue(all~isA(.Array))
+    self~assertTrue(all~items >= 1)
+    self~assertSame(srv~localAddress, all[1])
+    seen = .set~new
+    do a over all
+      self~assertTrue(addrs~hasItem(a), a "is not an address of localhost")
+      self~assertFalse(seen~hasIndex(a), a "twice")
+      seen~put(a)
+      msg = .Client~new~start("connect", a, srv~localPort, "to" a)   -- and it does listen there
+      c = srv~accept
+      self~assertSame(a, c~localAddress)
+      self~assertSame("to" a, c~lineIn)
+      c~close; c = .nil
+      msg~result
+    end
+    all~append("changed")                    -- a new Array each time
+    self~assertFalse(srv~localAddresses~hasItem("changed"))
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
+  self~assertSame(0, srv~localAddresses~items, "closed")
+
+::method test_localAddresses_of_one_address_and_of_every_address
+  srv = .TCPServerSocket~new(0, "127.0.0.1")
+  do
+    self~assertSame("127.0.0.1", srv~localAddresses~makeString("L", " "))
+  finally
+    srv~close
+  end
+  srv = .TCPServerSocket~new(0)
+  do
+    self~assertSame(srv~localAddress, srv~localAddresses~makeString("L", " "))   -- "::", or "0.0.0.0" without IPv6
+    self~expectSyntax(93.902)
+    x = srv~localAddresses("x")
+  finally
+    srv~close
+  end
+
 -- readable (Network~select) sees a client on any of the addresses.
 ::method test_a_name_is_readable_on_its_last_address
   addrs = oo:Network~resolve("localhost")

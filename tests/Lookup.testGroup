@@ -33,6 +33,18 @@ return testResult
 
 ::method tearDown
   self~delay(0)
+  net = oo:Network
+  net~lookupTimeout = .nil
+
+-- What block (a routine) raises, and the seconds it took.
+::method failing private
+  use arg block, ...
+  c = .nil; started = time("E")
+  do
+    x = block~callWith(arg(2, "A"))
+  catch c = syntax
+  end
+  return .array~of(c, time("E") - started)
 
 -- The condition must be a timeout that came within two seconds: the
 -- lookup it limited takes five or more.
@@ -206,7 +218,7 @@ return testResult
     echo = peer~start("echo")
     self~delay(411)
     started = time("E")
-    s = oo:TCPSocket~new(.array~of("LOCALHOST", "localhost", "127.0.0.1"), peer~port, 30)
+    s = oo:TCPSocket~new(.array~of("LOCALHOST", "localhost"), peer~port, 30)
     took = time("E") - started
     self~assertTrue(took >= 0.35, "the lookups were not slow")
     self~assertTrue(took < 0.8 + 2, "one lookup after the other:" took "s")
@@ -216,6 +228,255 @@ return testResult
     if s \== .nil then s~close
     peer~close
   end
+
+-- The attempts begin with the first host that has its addresses: a name
+-- that is slow to look up does not hold up a host that answers (Rony,
+-- 7/12/2026, P21's point 5).
+::method test_a_list_starts_with_the_first_host_that_has_addresses
+  peer = .Peer~new
+  s = .nil
+  do
+    echo = peer~start("echo")
+    self~delay(3041)
+    started = time("E")
+    s = oo:TCPSocket~new(.array~of("localhost", "127.0.0.1"), peer~port, 30)
+    took = time("E") - started
+    self~assertTrue(took < 2, "it waited for the name:" took "s")
+    self~assertSame("127.0.0.1", s~remoteAddress)
+    s~lineOut("bye")
+    self~assertSame(1, echo~result~items)
+  finally
+    if s \== .nil then s~close
+    peer~close
+  end
+
+-- The addresses of a name that answers later join the attempts: when the
+-- hosts tried so far have failed, the connect waits for it.
+::method test_a_host_looked_up_later_joins_the_attempts
+  peer = .Peer~new
+  s = .nil
+  do
+    echo = peer~start("echo")
+    self~delay(442)
+    started = time("E")
+    -- nobody on 192.0.2.1 (TEST-NET-1): no answer, or no way there
+    s = oo:TCPSocket~new(.array~of("192.0.2.1", "localhost"), peer~port, 30)
+    took = time("E") - started
+    self~assertTrue(took >= 0.35, "the lookup was not slow")
+    self~assertTrue(took < 5, "it took" took "s")
+    self~assertSame("127.0.0.1", s~remoteAddress)
+    s~lineOut("bye")
+    self~assertSame(1, echo~result~items)
+  finally
+    if s \== .nil then s~close
+    peer~close
+  end
+
+-- When the hosts that had addresses have all failed, and the last lookup
+-- ends without one, it is the connection's error, not the lookup's.
+::method test_a_list_whose_last_lookup_fails_after_the_attempts
+  self~delay(443)
+  port = freePort()
+  r = self~failing(.routines~connecting, .array~of("127.0.0.1", "no-such-host.invalid"), port, 30)
+  self~assertFalse(r[1] == .nil, "it connected")
+  if r[1] == .nil then return
+  self~assertSame("ECONNREFUSED", r[1]~additional[2])
+  self~assertTrue(r[2] >= 0.35, "it did not wait for the lookup:" r[2] "s")
+
+/* ---- Network~lookupTimeout: the limit of the lookups without their own ------ */
+
+::method test_lookupTimeout_is_nil_and_can_be_set
+  net = oo:Network
+  self~assertSame(.nil, net~lookupTimeout)
+  net~lookupTimeout = 2.5
+  self~assertSame(2.5, net~lookupTimeout)
+  net~lookupTimeout = 0
+  self~assertSame(0, net~lookupTimeout)
+  net~lookupTimeout = .nil
+  self~assertSame(.nil, net~lookupTimeout)
+  do bad over .array~of("x", "")
+    c = .nil
+    do
+      net~lookupTimeout = bad
+    catch c = syntax
+    end
+    self~assertFalse(c == .nil, "took" bad)
+    if c \== .nil then self~assertSame(88.917, c~code)
+  end
+  c = .nil
+  do
+    net~lookupTimeout = -1
+  catch c = syntax
+  end
+  self~assertFalse(c == .nil, "took -1")
+  if c \== .nil then self~assertSame(88.925, c~code)
+  self~assertSame(.nil, net~lookupTimeout)
+
+-- With a lookupTimeout, a lookup that is not needed is not limited.
+::method test_lookupTimeout_that_is_not_needed
+  net = oo:Network
+  net~lookupTimeout = 30
+  self~assertTrue(net~resolve("localhost")~items > 0)
+  srv = oo:TCPServerSocket~new(0, "localhost")
+  srv~close
+  u = oo:UDPSocket~new(0, "localhost")
+  u~close
+
+::method test_lookupTimeout_limits_resolve_canonicalName_and_hostName
+  net = oo:Network
+  net~lookupTimeout = 0.3
+  self~delay(5051)
+  r = self~failing(.routines~resolving, "localhost")
+  self~assertTimedOut(r[1], 48.3, "Socket error: timed out (localhost).", r[2])
+  self~assertTrue(r[2] >= 0.25, "too soon:" r[2])
+  r = self~failing(.routines~canonical, "localhost")
+  self~assertTimedOut(r[1], 48.3, "Socket error: timed out (localhost).", r[2])
+  r = self~failing(.routines~hostNaming, "192.0.2.77")
+  self~assertTimedOut(r[1], 48.3, "Socket error: timed out (192.0.2.77).", r[2])
+  -- a timeout of its own counts, shorter or longer
+  r = self~failing(.routines~resolving, "localhost", 0.05)
+  self~assertTimedOut(r[1], 48.3, "Socket error: timed out (localhost).", r[2])
+  self~assertTrue(r[2] < 0.25, "the lookupTimeout, not its own:" r[2])
+  r = self~failing(.routines~resolving, "localhost", 0.8)
+  self~assertTimedOut(r[1], 48.3, "Socket error: timed out (localhost).", r[2])
+  self~assertTrue(r[2] >= 0.7, "the lookupTimeout, not its own:" r[2])
+
+::method test_lookupTimeout_limits_a_connection_without_a_connectTimeout
+  net = oo:Network
+  net~lookupTimeout = 0.3
+  self~delay(5052)
+  r = self~failing(.routines~connecting, "localhost", 9)
+  self~assertTimedOut(r[1], 48.3, "Socket error: timed out (localhost, port 9).", r[2])
+  self~assertTrue(r[2] >= 0.25, "too soon:" r[2])
+  -- with a connectTimeout, that is the limit
+  r = self~failing(.routines~connecting, "localhost", 9, 0.8)
+  self~assertTimedOut(r[1], 48.3, "Socket error: timed out (localhost, port 9).", r[2])
+  self~assertTrue(r[2] >= 0.7, "the lookupTimeout, not the connectTimeout:" r[2])
+  -- a list: the name is given up, and the others' error is the connection's
+  port = freePort()
+  r = self~failing(.routines~connecting, .array~of("127.0.0.1", "localhost"), port)
+  self~assertFalse(r[1] == .nil, "it connected")
+  if r[1] \== .nil then self~assertSame("ECONNREFUSED", r[1]~additional[2])
+  self~assertTrue(r[2] < 2, "it took" r[2] "s")
+  -- and a list of names only: timed out
+  r = self~failing(.routines~connecting, .array~of("localhost", "LOCALHOST"), port)
+  self~assertTimedOut(r[1], 48.3, "Socket error: timed out (localhost, LOCALHOST, port" port").", r[2])
+
+-- lookupTimeout only limits the lookup: the connection has all the time.
+::method test_lookupTimeout_does_not_limit_the_connection
+  net = oo:Network
+  net~lookupTimeout = 1
+  peer = .Peer~new
+  s = .nil
+  do
+    echo = peer~start("echo")
+    self~delay(253)
+    s = oo:TCPSocket~new("localhost", peer~port)
+    s~lineOut("bye")
+    self~assertSame(1, echo~result~items)
+  finally
+    if s \== .nil then s~close
+    peer~close
+  end
+
+::method test_lookupTimeout_limits_a_tls_and_a_dtls_connection
+  net = oo:Network
+  net~lookupTimeout = 0.3
+  self~delay(5054)
+  if tlsAvailable() then do
+    r = self~failing(.routines~tlsConnecting, "localhost", 9)
+    self~assertTimedOut(r[1], 48.4, "TLS error: timed out (localhost, port 9).", r[2])
+  end
+  if dtlsAvailable() then do
+    r = self~failing(.routines~dtlsConnecting, "localhost", 9)
+    self~assertTimedOut(r[1], 48.4, "TLS error: timed out (localhost, port 9).", r[2])
+    r = self~failing(.routines~dtlsListening, "localhost")
+    self~assertTimedOut(r[1], 48.4, "TLS error: timed out (localhost, port 0).", r[2])
+  end
+
+::method test_lookupTimeout_limits_a_servers_and_a_udp_sockets_address
+  net = oo:Network
+  net~lookupTimeout = 0.3
+  self~delay(5055)
+  r = self~failing(.routines~listening, "localhost")
+  self~assertTimedOut(r[1], 48.3, "Socket error: timed out (localhost, port 0).", r[2])
+  r = self~failing(.routines~udpOpening, "localhost")
+  self~assertTimedOut(r[1], 48.3, "Socket error: timed out (localhost, port 0).", r[2])
+  r = self~failing(.routines~multicastOpening, "localhost")
+  self~assertTimedOut(r[1], 48.3, "Socket error: timed out (localhost, port 0).", r[2])
+
+::method test_lookupTimeout_limits_send_connect_and_a_group
+  net = oo:Network
+  net~lookupTimeout = 0.3
+  self~delay(5056)
+  u = oo:UDPSocket~new(0, "127.0.0.1")
+  m = oo:MulticastSocket~new(0)
+  do
+    r = self~failing(.routines~sending, u, "localhost", 9)
+    self~assertTimedOut(r[1], 48.3, "Socket error: timed out (localhost, port 9).", r[2])
+    self~assertTrue(r[2] >= 0.25, "too soon:" r[2])
+    r = self~failing(.routines~udpConnecting, u, "localhost", 9)
+    self~assertTimedOut(r[1], 48.3, "Socket error: timed out (localhost, port 9).", r[2])
+    self~assertFalse(u~connected)
+    r = self~failing(.routines~joining, m, "localhost")
+    self~assertTimedOut(r[1], 48.3, "Socket error: timed out (localhost, port" m~localPort").", r[2])
+    -- to an address, nothing to wait for
+    u~send("x", "127.0.0.1", u~localPort)
+    self~assertSame("x", u~receive~data)
+  finally
+    u~close; m~close
+  end
+
+/* ---- Too many lookups; activities ------------------------------------------- */
+
+-- More than 64 lookups under way: refused with a text of its own, and the
+-- error's name still EAI_AGAIN (Rony, 7/12/2026, P21's point 3).
+::method test_too_many_lookups_under_way
+  self~delay(1561)
+  net = oo:Network
+  refused = .nil
+  do i = 1 to 70 while refused == .nil
+    -- "localhost" in another mix of upper and lower case: another question
+    name = ""
+    bits = i~d2x(3)~x2b~right(9, "0")
+    do k = 1 to 9
+      ch = "localhost"~subchar(k)
+      if bits~subchar(k) == 1 then ch = ch~upper
+      name ||= ch
+    end
+    c = .nil
+    do
+      x = net~resolve(name, 0.001)
+    catch c = syntax
+    end
+    if c \== .nil, c~additional[2] \== "ETIMEDOUT" then refused = .array~of(i, name, c)
+  end
+  call sysSleep 1.8                            -- until the lookups given up have ended
+  self~assertFalse(refused == .nil, "70 lookups under way")
+  if refused == .nil then return
+  -- the 65th, or sooner: lookups that earlier tests gave up may still wait
+  self~assertTrue(refused[1] <= 65, "the" refused[1]"th")
+  c = refused[3]
+  self~assertSame(48.3, c~code)
+  self~assertSame("Socket error: too many lookups under way (64) (" || refused[2] || ").", c~message)
+  self~assertSame("EAI_AGAIN", c~additional[2])
+  self~assertTrue(net~resolve("localhost", 30)~items > 0, "lookups again")
+
+-- A lookup that waits in one activity does not make another activity's
+-- calls of Network wait (its class methods are unguarded).
+::method test_a_lookup_does_not_make_other_activities_wait
+  net = oo:Network
+  self~delay(1062)
+  msg = net~start("resolve", "localhost")
+  call sysSleep 0.2
+  started = time("E")
+  self~assertTrue(net~localHostName~length > 0)
+  self~assertSame(.nil, net~lookupTimeout)
+  self~assertSame("127.0.0.1", net~resolve("127.0.0.1")[1])
+  self~assertSame(0, net~select(.array~new, 0)~items)
+  took = time("E") - started
+  self~assertTrue(took < 0.6, "it waited for the other activity's lookup:" took "s")
+  self~assertTrue(msg~result~items > 0)
 
 -- The local address, a name, is looked up within the timeout as well.
 ::method test_connectTimeout_covers_the_local_address
@@ -508,3 +769,79 @@ return testResult
   end
   s~close
   return "listening"
+
+/* What the lookupTimeout tests call. */
+::routine resolving
+  use arg host, timeout = .nil
+  return oo:Network~resolve(host, timeout)
+
+::routine canonical
+  use arg host
+  return oo:Network~canonicalName(host)
+
+::routine hostNaming
+  use arg address
+  return oo:Network~hostName(address)
+
+::routine connecting
+  use arg host, port, timeout = .nil
+  s = oo:TCPSocket~new(host, port, timeout)
+  s~close
+  return 0
+
+::routine tlsConnecting
+  use arg host, port
+  s = oo:TLSSocket~new(host, port)
+  s~close
+  return 0
+
+::routine dtlsConnecting
+  use arg host, port
+  s = oo:DTLSSocket~new(host, port)
+  s~close
+  return 0
+
+::routine dtlsListening
+  use arg address
+  s = oo:DTLSServerSocket~new(0, serverOptions("server.p12"), address)
+  s~close
+  return 0
+
+::routine listening
+  use arg address
+  s = oo:TCPServerSocket~new(0, address)
+  s~close
+  return 0
+
+::routine udpOpening
+  use arg address
+  s = oo:UDPSocket~new(0, address)
+  s~close
+  return 0
+
+::routine multicastOpening
+  use arg address
+  s = oo:MulticastSocket~new(0, address)
+  s~close
+  return 0
+
+::routine sending
+  use arg u, host, port
+  u~send("x", host, port)
+  return 0
+
+::routine udpConnecting
+  use arg u, host, port
+  u~connect(host, port)
+  return 0
+
+::routine joining
+  use arg m, group
+  m~joinGroup(group)
+  return 0
+
+::routine freePort
+  srv = oo:TCPServerSocket~new(0, "127.0.0.1")
+  port = srv~localPort
+  srv~close
+  return port

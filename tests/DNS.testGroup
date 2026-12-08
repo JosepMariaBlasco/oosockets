@@ -28,6 +28,9 @@ return testResult
 ::method tearDown
   expose servers
   call value "OOSOCKETS_TEST_DNS", .nil, "ENVIRONMENT"
+  net = oo:Network
+  net~nameServers = .nil
+  net~lookupTimeout = .nil
   do s over servers
     s~stop
   end
@@ -190,6 +193,158 @@ return testResult
   self~assertSame("0 .", r[1]~data)
   self~assertSame("example.test MX", s~asked[1]~subWord(2))
 
+/* ---- Any type, by its number; the bytes ----------------------------------- */
+
+-- A type that is not one of the eight, by its number (RFC 3597): the type
+-- is "TYPE" and the number, data the generic form, the bytes in rdata
+-- (Rony, 7/12/2026). Here CAA, 257.
+::method test_a_type_by_its_number
+  s = self~server
+  caa = "00"x || "05"x || "issue" || "ca.example.net"
+  s~answer("example.test 257", rr("@", 257, 300, caa), rr("@", 257, 300, ""))
+  r = oo:Network~lookup("example.test", 257)
+  self~assertSame(2, r~items)
+  self~assertTrue(r[1]~isA(oo:DNSRecord))
+  self~assertSame("example.test", r[1]~name)
+  self~assertSame("TYPE257", r[1]~type)
+  self~assertSame(300, r[1]~ttl)
+  self~assertSame(caa, r[1]~rdata)
+  self~assertSame("\# 21 0005697373756563612E6578616D706C652E6E6574", r[1]~data)
+  self~assertSame(r[1]~data, r[1]~string)
+  self~assertSame(.nil, r[1]~address)
+  self~assertSame(.nil, r[1]~host)
+  self~assertSame(.nil, r[1]~strings)
+  self~assertSame("\# 0", r[2]~data)
+  self~assertSame("", r[2]~rdata)
+  self~assertSame("example.test 257", s~asked[1]~subWord(2))
+
+-- The number of one of the eight is that type.
+::method test_the_number_of_a_type_with_a_name
+  s = self~server
+  s~answer("example.test MX", rr("@", 15, 3600, "000A"x || "04"x"mail" || "C00C"x))
+  r = oo:Network~lookup("example.test", 15)
+  self~assertSame("MX", r[1]~type)
+  self~assertSame(10, r[1]~preference)
+  self~assertSame("mail.example.test", r[1]~host)
+  self~assertSame("000A"x || "04"x"mail" || "C00C"x, r[1]~rdata)   -- as it came: the name compressed
+  s~answer("example.test A", rr("@", 1, 300, "C0000201"x))
+  r = oo:Network~lookup("example.test", "A")
+  self~assertSame("C0000201"x, r[1]~rdata)
+
+-- Only the type asked for, as with a name.
+::method test_a_number_gets_only_its_type
+  s = self~server
+  s~answer("example.test 6", rr("@", 5, 60, dnsName("other.example.test")), rr("@", 6, 60, "0102"x))
+  r = oo:Network~lookup("example.test", "6")
+  self~assertSame(1, r~items)
+  self~assertSame("TYPE6", r[1]~type)
+  self~assertSame("\# 2 0102", r[1]~data)
+
+/* ---- Labels with a dot, a backslash, or bytes that are not visible ASCII ---- */
+
+-- Written as zone files do, "\.", "\\" and "\DDD" (Rony, 7/12/2026), so
+-- that a name read says exactly the name the server sent; and taken so.
+::method test_labels_are_written_as_zone_files_write_them
+  s = self~server
+  target = "03"x"x y" || "03"x"c\d" || "02"x || "C3A9"x || "01"x || "00"x || dnsName("example.test")
+  s~answer("a.b.example.test CNAME", rr("@", 5, 60, target))
+  r = oo:Network~lookup("a\.b.example.test", "CNAME")
+  self~assertSame(1, r~items)
+  self~assertSame("udp+edns a.b.example.test CNAME", s~asked[1])   -- three labels, the first "a.b"
+  self~assertSame("a\.b.example.test", r[1]~name)
+  self~assertSame("x\032y.c\\d.\195\169.\000.example.test", r[1]~host)
+  self~assertSame(r[1]~host, r[1]~data)
+  -- and the name read can be asked for
+  s~answer("x.y.c\d.example.test A", rr("@", 1, 60, "C0000201"x))
+  r = oo:Network~lookup("x\046y.c\\d.example.test", "A")     -- "\046" is a dot too
+  self~assertSame("192.0.2.1", r[1]~address)
+  self~assertSame("x\.y.c\\d.example.test", r[1]~name)
+  -- a final dot after an escaped backslash is the root's
+  s~answer("c\.example.test A", rr("@", 1, 60, "C0000203"x))
+  r = oo:Network~lookup("c\\.example.test.", "A")
+  self~assertSame("192.0.2.3", r[1]~address)
+  do bad over .array~of("a\", "a\999.example.test", "a.\")
+    c = self~lookupFails(bad, "A")
+    self~assertNotSame(.nil, c, bad)
+    if c \== .nil then self~assertSame(88.917, c~code, bad)
+  end
+
+/* ---- nameServers --------------------------------------------------------- */
+
+-- The servers lookup asks: the system's, or those set (Rony, 7/12/2026).
+::method test_nameServers_are_the_systems
+  net = oo:Network
+  call value "OOSOCKETS_TEST_DNS", .nil, "ENVIRONMENT"
+  all = net~nameServers
+  self~assertTrue(all~isA(.Array))
+  self~assertTrue(all~items >= 1, "no name server")
+  do a over all
+    self~assertTrue(a~isA(.String))
+    self~assertTrue(a~words >= 1 & a~words <= 2, a)
+    self~assertTrue(a~word(1)~pos(".") > 0 | a~word(1)~pos(":") > 0, a "is not an address")
+  end
+  all~append("changed")                      -- a new Array each time
+  self~assertFalse(net~nameServers~hasItem("changed"))
+
+::method test_nameServers_set_are_asked
+  net = oo:Network
+  s = self~server
+  s~answer("example.test A", rr("@", 1, 300, "C0000201"x))
+  call value "OOSOCKETS_TEST_DNS", .nil, "ENVIRONMENT"     -- not the tests' way: nameServers
+  given = .array~of("127.0.0.1" s~port)
+  net~nameServers = given
+  self~assertSame("127.0.0.1" s~port, net~nameServers~makeString("L", ","))
+  given[1] = "192.0.2.1"                     -- a copy was taken
+  self~assertSame("127.0.0.1" s~port, net~nameServers~makeString("L", ","))
+  r = net~lookup("example.test", "A")
+  self~assertSame("192.0.2.1", r[1]~address)
+  self~assertSame(1, s~asked~items)
+  -- two servers, the first one silent: the second is asked after it
+  s2 = self~server
+  call value "OOSOCKETS_TEST_DNS", .nil, "ENVIRONMENT"
+  s~answer("two.example.test A", "rcode 2")
+  s2~answer("two.example.test A", rr("@", 1, 300, "C0000202"x))
+  net~nameServers = .list~of("127.0.0.1" s~port, "127.0.0.1" s2~port)    -- any collection
+  r = net~lookup("two.example.test", "A")
+  self~assertSame("192.0.2.2", r[1]~address)
+  -- .nil: the system's again
+  net~nameServers = .nil
+  self~assertFalse(net~nameServers~hasItem("127.0.0.1" s~port))
+
+-- Set, they are asked instead of any others (the tests' too).
+::method test_nameServers_come_first
+  net = oo:Network
+  other = self~server
+  s = self~server
+  s~answer("example.test A", rr("@", 1, 300, "C0000201"x))
+  call value "OOSOCKETS_TEST_DNS", "2 1 127.0.0.1" other~port, "ENVIRONMENT"
+  net~nameServers = .array~of("127.0.0.1" s~port)
+  r = net~lookup("example.test", "A")
+  self~assertSame(1, s~asked~items)
+  self~assertSame(0, other~asked~items)
+
+::method test_nameServers_as_they_are_kept
+  net = oo:Network
+  net~nameServers = .array~of("192.0.2.1 53", "192.0.2.2  5353", "2001:db8::1", "::1 05353")
+  self~assertSame("192.0.2.1,192.0.2.2 5353,2001:db8::1,::1 5353", net~nameServers~makeString("L", ","))
+
+::method test_nameServers_that_are_not
+  net = oo:Network
+  net~nameServers = .array~of("192.0.2.1")
+  bads = .array~of("192.0.2.1", .array~new, .array~of("ns.example.test"), .array~of("192.0.2.1 0"), -
+                   .array~of("192.0.2.1 65536"), .array~of("192.0.2.1 53 x"), .array~of("192.0.2.1", .nil), -
+                   .array~of(""), .array~of("192.0.2.1 domain"), .array~of("192.0.2"))
+  do bad over bads
+    c = .nil
+    do
+      net~nameServers = bad
+    catch c = syntax
+    end
+    self~assertNotSame(.nil, c, bad~string)
+    if c \== .nil then self~assertSame(88.917, c~code)
+  end
+  self~assertSame("192.0.2.1", net~nameServers~makeString("L", ","))    -- as they were
+
 /* ---- How it is asked ------------------------------------------------------ */
 
 -- The question is sent with EDNS (answers up to 1232 bytes); an answer
@@ -320,6 +475,19 @@ return testResult
   self~assertSame(2, s~asked~items)
   self~assertTrue(took >= 0.5 & took < 3, "took" took)
 
+-- Without a timeout, Network~lookupTimeout is the limit, if set.
+::method test_lookupTimeout_limits_a_lookup_without_a_timeout
+  net = oo:Network
+  s = self~server(5, 2)
+  s~answer("slow.example.test A", "silent")
+  net~lookupTimeout = 0.5
+  call time "R"
+  c = self~lookupFails("slow.example.test", "A")
+  took = time("E")
+  self~assertNotSame(.nil, c)
+  self~assertSame("timed out (slow.example.test)", c~additional[1])
+  self~assertTrue(took >= 0.4 & took < 2, "took" took)
+
 -- An answer that cannot be read (here an A record of 3 bytes).
 ::method test_an_answer_that_cannot_be_read
   s = self~server
@@ -349,8 +517,22 @@ return testResult
 /* ---- Arguments ------------------------------------------------------------ */
 
 ::method test_a_type_that_is_not_one
-  self~expectSyntax(88.916)
-  x = oo:Network~lookup("example.test", "SOA")
+  do bad over .array~of("SOA", "", "1.5", "-1", "A A", "0x10")
+    c = self~lookupFails("example.test", bad)
+    self~assertNotSame(.nil, c, bad)
+    if c \== .nil then self~assertSame(88.916, c~code, bad)
+  end
+  do bad over .array~of(0, 65536, 123456789012)
+    c = self~lookupFails("example.test", bad)
+    self~assertNotSame(.nil, c, bad)
+    if c \== .nil then self~assertSame(88.907, c~code, bad)
+  end
+  -- not records to ask for: OPT, IXFR, AXFR, ANY
+  do bad over .array~of(41, 251, 252, 255)
+    c = self~lookupFails("example.test", bad)
+    self~assertNotSame(.nil, c, bad)
+    if c \== .nil then self~assertSame(88.917, c~code, bad)
+  end
 
 ::method test_an_empty_name
   self~expectSyntax(88.908)

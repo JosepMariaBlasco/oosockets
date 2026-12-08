@@ -37,6 +37,22 @@ return testResult
     srv~close
   end
 
+-- localAddresses, as a TCPServerSocket's.
+::method test_localAddresses
+  srv = .TLSServerSocket~new(0, serverOptions("server.pem"), "localhost")
+  do
+    all = srv~localAddresses
+    self~assertTrue(all~items >= 1)
+    self~assertSame(srv~localAddress, all[1])
+    addrs = oo:Network~resolve("localhost")
+    do a over all
+      self~assertTrue(addrs~hasItem(a), a "is not an address of localhost")
+    end
+  finally
+    srv~close
+  end
+  self~assertSame(0, srv~localAddresses~items, "closed")
+
 -- Rony's classroom case: one keytool keystore on both ends.
 ::method test_a_keytool_keystore_on_both_ends
   srv = .TLSServerSocket~new(0, serverOptions("keytool.p12", "123456"), "127.0.0.1")
