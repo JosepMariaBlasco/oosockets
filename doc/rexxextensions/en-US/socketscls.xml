@@ -3683,12 +3683,22 @@ read <literal>.false</literal>, and
 <methodname>keepAliveIdle</methodname>,
 <methodname>keepAliveInterval</methodname> and
 <methodname>keepAliveCount</methodname> <literal>.nil</literal>; setting
-any of them, or the options <literal>TCP_NODELAY</literal>,
+any of them raises a <literal>SYNTAX</literal> condition
+(<literal>88.938</literal>, <literal>noDelay cannot be used with a
+UnixSocket; use a TCPSocket.</literal>).  So does
+<link linkend="mthTCPSocketOption">option</link>, reading or setting, with
+the names of TCP and IP (<literal>TCP_NODELAY</literal>,
 <literal>TCP_KEEPIDLE</literal>, <literal>TCP_KEEPINTVL</literal>,
-<literal>TCP_KEEPCNT</literal> and <literal>SO_KEEPALIVE</literal>, raises
-a <literal>SYNTAX</literal> condition (<literal>88.938</literal>,
-<literal>noDelay cannot be used with a UnixSocket; use a
-TCPSocket.</literal>).  The socket is known by its path:
+<literal>TCP_KEEPCNT</literal>, <literal>SO_KEEPALIVE</literal>,
+<literal>SO_OOBINLINE</literal>, <literal>IP_TOS</literal>,
+<literal>IP_TTL</literal>, <literal>IPV6_TCLASS</literal>,
+<literal>IPV6_UNICAST_HOPS</literal>, <literal>IPV6_V6ONLY</literal>,
+<literal>SO_BROADCAST</literal>, <literal>SO_DONTROUTE</literal> and
+<literal>SO_USELOOPBACK</literal>), which are <literal>.nil</literal> in
+<link linkend="mthTCPSocketOptionsOfOne">options</link>; the same for a
+<classname>UnixServerSocket</classname>.  The systems answer those
+differently for a Unix domain socket (one reads them, another refuses
+them), and none of them means anything there.  The socket is known by its path:
 <methodname>remoteAddress</methodname> of a client and
 <methodname>localAddress</methodname> of a connection accepted are the
 path, the other end&apos;s address is the empty string (a client&apos;s
@@ -3757,7 +3767,14 @@ at the path, <literal>Socket error: no such file (/tmp/myapp.sock).</literal>
 but no server, <literal>connection refused</literal>; with a path longer
 than the system takes, <literal>path too long: at most 107 bytes on this
 system</literal> (<literal>ENAMETOOLONG</literal>; 103 on macOS and the
-BSDs).  QUEUE-SENTENCE</para>
+BSDs).  A server whose queue is full (that does not
+<methodname>accept</methodname> as fast as clients come: see
+<emphasis role="italic">backlog</emphasis> in
+<xref linkend="mthUnixServerSocketNew" xrefstyle="select:title"/>)
+refuses the client at once, <literal>connection refused (the server&apos;s
+queue is full)</literal> on Linux, <literal>connection refused</literal>
+elsewhere: Linux would keep the client waiting, the other systems refuse
+it, and a program meets the same on all of them.</para>
 
 <para><emphasis role="bold">Arguments:</emphasis></para>
 <variablelist>
@@ -3796,7 +3813,8 @@ of a new <classname>UnixSocket</classname> on this system:
 <literal>0</literal>, <literal>SO_REUSEADDR</literal> and
 <literal>SO_REUSEPORT</literal> <literal>0</literal>,
 <literal>SO_TYPE</literal> <literal>STREAM</literal>, and
-<literal>.nil</literal> for TCP&apos;s and IP&apos;s own; for the other
+<literal>.nil</literal> for the names of TCP and IP (see
+<xref linkend="clsUnixSocket" xrefstyle="select:title"/>); for the other
 names, the system&apos;s values for a new Unix domain socket.</para>
 
 <para><emphasis role="bold">Returns:</emphasis> a

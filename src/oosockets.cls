@@ -2672,7 +2672,7 @@ halted:
 ::method options class
   use strict arg
   all = self~nOptions("UNIX", "IPv4")
-  do name over "TCP_NODELAY", "TCP_KEEPIDLE", "TCP_KEEPINTVL", "TCP_KEEPCNT", "SO_KEEPALIVE"
+  do name over unixOutside()~makeArray(" ")
     all[name] = .nil                         -- not a UnixSocket's (optionOutside)
   end
   all["SO_ERROR"] = .nil
@@ -2708,12 +2708,12 @@ halted:
 ::attribute keepAliveCount set unguarded
   raise syntax 88.938 array("keepAliveCount", "a UnixSocket", "a TCPSocket")
 
--- option's names: TCP's, and SO_KEEPALIVE, are not a UnixSocket's, on any
--- system (macOS reads TCP_NODELAY of one, Linux refuses it): .nil in
--- options, 88.938 from option.
+-- option's names of TCP and IP are not a UnixSocket's, on any system
+-- (macOS reads TCP_NODELAY of one, Linux refuses it, NetBSD's IP_TOS is
+-- anything): .nil in options, 88.938 from option.
 ::method optionOutside private unguarded
   use arg name
-  return "TCP_NODELAY TCP_KEEPIDLE TCP_KEEPINTVL TCP_KEEPCNT SO_KEEPALIVE"~wordPos(name) > 0
+  return unixOutside()~wordPos(name) > 0
 
 ::method optionOfMine private unguarded
   use arg name, set, value
@@ -2723,7 +2723,7 @@ halted:
 
 ::method optionAttribute private unguarded
   use arg name
-  if "TCP_NODELAY TCP_KEEPIDLE TCP_KEEPINTVL TCP_KEEPCNT SO_KEEPALIVE"~wordPos(name) > 0 then return ""
+  if unixOutside()~wordPos(name) > 0 then return ""
   forward class (super)
 
 
@@ -2732,6 +2732,17 @@ halted:
 ::method nUnixListen private external "LIBRARY oosockets unix_listen"
 ::method optionWho  private unguarded
   return "UnixServerSocket"
+
+-- As a UnixSocket's: TCP's and IP's names are not its own.
+::method optionOutside private unguarded
+  use arg name
+  return unixOutside()~wordPos(name) > 0
+
+::method optionOfMine private unguarded
+  use arg name, set, value
+  if self~optionOutside(name) then
+    raise syntax 88.938 array(name, "a UnixServerSocket", "a TCPServerSocket")
+  forward class (super)
 
 /** new(path [, replace [, backlog]]): listens on path, a new file of the
     file system, removed again by close. A socket's file left there (by a
@@ -2767,6 +2778,9 @@ halted:
 ::method options class
   use strict arg
   all = self~nOptions("UNIX", "IPv4")
+  do name over unixOutside()~makeArray(" ")
+    all[name] = .nil                         -- not a UnixServerSocket's (optionOutside)
+  end
   all["SO_ERROR"] = .nil
   all["SO_LINGER"] = "0 0"
   all["SO_RCVTIMEO"] = 0
@@ -5025,6 +5039,12 @@ halted:
   value = checkTimeout(value, who, "timeout")
   if value == .nil then return .Network~lookupLeft
   return value
+
+-- The names of option that are TCP's and IP's, not a Unix domain socket's
+-- (P16).
+::routine unixOutside
+  return "TCP_NODELAY TCP_KEEPIDLE TCP_KEEPINTVL TCP_KEEPCNT SO_KEEPALIVE SO_OOBINLINE" -
+         "IP_TOS IP_TTL IPV6_TCLASS IPV6_UNICAST_HOPS IPV6_V6ONLY SO_BROADCAST SO_DONTROUTE SO_USELOOPBACK"
 
 -- A Unix domain socket's path (P16): a string, not empty.
 ::routine checkPath

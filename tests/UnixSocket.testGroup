@@ -305,10 +305,9 @@ return testResult
   end
 
 
--- A server that does not accept, with a queue of one: what the next
--- clients get is the system's (Linux keeps them waiting, and connectTimeout
--- ends the wait; others refuse at once). Said, and checked to be one of
--- those.
+-- A server that does not accept, with a queue of one: the systems hold one
+-- or two clients, and refuse the next, at once (Linux would keep it
+-- waiting: ooSockets refuses it too).
 ::method test_a_full_queue
   if \unixHere("test_a_full_queue") then return
   p = socketPath("full")
@@ -319,13 +318,13 @@ return testResult
     do i = 1 to 8
       e = .nil
       do
-        made~append(oo:UnixSocket~new(p, 0.3))
+        made~append(oo:UnixSocket~new(p, 5))
       catch e = syntax
       end
       if e == .nil then iterate
       outcome = e~additional[2]
       self~assertSame(48.3, e~code)
-      self~assertTrue("ETIMEDOUT ECONNREFUSED EAGAIN EWOULDBLOCK"~wordPos(outcome) > 0, e~additional[1])
+      self~assertSame("ECONNREFUSED", outcome, e~additional[1])
       leave
     end
   finally
