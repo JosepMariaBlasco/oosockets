@@ -70,6 +70,7 @@
 #include <algorithm>
 #include <vector>
 #include <cstring>
+#include <cstddef>
 #include <cctype>
 #include <cstdio>
 #include <cerrno>
@@ -390,6 +391,8 @@ struct Sock : PeerCheck
     std::string unixPath;
     unsigned long long unixDev = 0;
     unsigned long long unixIno = 0;
+    std::string unixTarget;            // the client's: the path it connects to
+    bool unixWaiting = false;          // its connect is under way (EINPROGRESS)
     Sock(sock_t f) : fd(f) { }
 };
 
@@ -12615,6 +12618,391 @@ RexxMethod4(RexxArrayObject, sockets_poll, RexxArrayObject, objects, CSTRING, ki
 }
 
 /*----------------------------------------------------------------------------*/
+/* Unix domain sockets (P16)                                                  */
+/*                                                                            */
+/* UnixSocket and UnixServerSocket: a stream socket of AF_UNIX on a path,     */
+/* on Linux, macOS, the BSDs, Solaris and Windows (10 1803 and later). Only   */
+/* what all of them have (as Java's JEP 380): SOCK_STREAM and path names; no  */
+/* datagrams (Windows has none), no abstract names (Linux alone), no          */
+/* socketpair (Winsock has none). The Sock is made here and adopted by        */
+/* TCPSocket's and TCPServerSocket's init (a Pointer), so that everything     */
+/* else is theirs: streams, timeouts, HALT, select. A connect is made a       */
+/* slice at a time (unixStep): Linux answers EAGAIN while the server's queue  */
+/* is full, the others EINPROGRESS or ECONNREFUSED. A UnixServerSocket's file */
+/* is removed when it is closed, if it is still the one it made (its device  */
+/* and inode; on Windows, its volume and file index): a later server on the  */
+/* same path keeps its own.                                                   */
+/*----------------------------------------------------------------------------*/
+
+static const char *const UNIX_NOT_HERE = "Unix domain sockets are not supported on this system";
+
+// A sockaddr_un with the path: false if it does not fit (sun_path: 108
+// bytes on Linux and Windows, 104 on macOS and the BSDs, with the final
+// zero).
+static bool unixAddress(const char *path, UnixAddr &a, socklen_type &len)
+{
+    size_t n = strlen(path);
+    memset(&a, 0, sizeof(a));
+    if (n == 0 || n >= sizeof(a.sun_path))
+    {
+        return false;
+    }
+    a.sun_family = AF_UNIX;
+    memcpy(a.sun_path, path, n);
+    len = (socklen_type)(offsetof(UnixAddr, sun_path) + n + 1);
+    return true;
+}
+
+static RexxArrayObject unixTooLong(RexxMethodContext *context)
+{
+    UnixAddr a;
+    std::string text = "path too long: at most " + std::to_string(sizeof(a.sun_path) - 1) + " bytes on this system";
+    return errorArray(context, text, "ENAMETOOLONG", ENAMETOOLONG, "", "SOCKET");
+}
+
+// What is at path: 0 nothing, 1 a socket's file, 2 anything else.
+static int unixWhatIsThere(const char *path)
+{
+#ifdef _WIN32
+    WIN32_FIND_DATAA data;
+    HANDLE h = FindFirstFileA(path, &data);
+    if (h == INVALID_HANDLE_VALUE)
+    {
+        return 0;
+    }
+    FindClose(h);
+    bool socketFile = (data.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0 &&
+                      data.dwReserved0 == IO_REPARSE_TAG_AF_UNIX;
+    return socketFile ? 1 : 2;
+#else
+    struct stat st;
+    if (lstat(path, &st) != 0)
+    {
+        return 0;
+    }
+    return S_ISSOCK(st.st_mode) ? 1 : 2;
+#endif
+}
+
+// The identity of the file at path: its device and inode (Windows: volume
+// and file index). false if there is none.
+static bool unixFileId(const std::string &path, unsigned long long &dev, unsigned long long &ino)
+{
+#ifdef _WIN32
+    HANDLE h = CreateFileA(path.c_str(), FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                           nullptr, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+    if (h == INVALID_HANDLE_VALUE)
+    {
+        return false;
+    }
+    BY_HANDLE_FILE_INFORMATION info;
+    bool ok = GetFileInformationByHandle(h, &info) != 0;
+    CloseHandle(h);
+    if (!ok)
+    {
+        return false;
+    }
+    dev = info.dwVolumeSerialNumber;
+    ino = ((unsigned long long)info.nFileIndexHigh << 32) | info.nFileIndexLow;
+    return true;
+#else
+    struct stat st;
+    if (lstat(path.c_str(), &st) != 0 || !S_ISSOCK(st.st_mode))
+    {
+        return false;
+    }
+    dev = (unsigned long long)st.st_dev;
+    ino = (unsigned long long)st.st_ino;
+    return true;
+#endif
+}
+
+static bool unixRemove(const std::string &path)
+{
+#ifdef _WIN32
+    return DeleteFileA(path.c_str()) != 0;
+#else
+    return unlink(path.c_str()) == 0;
+#endif
+}
+
+// A path as a full one, so that the file is found again when the server is
+// closed although the program changed its directory meanwhile.
+static std::string unixFullPath(const char *path)
+{
+#ifdef _WIN32
+    char buf[MAX_PATH];
+    DWORD n = GetFullPathNameA(path, sizeof(buf), buf, nullptr);
+    if (n == 0 || n >= sizeof(buf))
+    {
+        return path;
+    }
+    return std::string(buf, n);
+#else
+    if (path[0] == '/')
+    {
+        return path;
+    }
+    char buf[4096];
+    if (getcwd(buf, sizeof(buf)) == nullptr)
+    {
+        return path;
+    }
+    return std::string(buf) + "/" + path;
+#endif
+}
+
+// closeSock's: a UnixServerSocket's file goes, if it is still its own.
+static void removeUnixFile(Sock *s)
+{
+    if (s == nullptr || s->unixPath.empty())
+    {
+        return;
+    }
+    unsigned long long dev = 0, ino = 0;
+    if (unixFileId(s->unixPath, dev, ino) && dev == s->unixDev && ino == s->unixIno)
+    {
+        unixRemove(s->unixPath);
+    }
+    s->unixPath.clear();
+}
+
+// The socket of AF_UNIX, or an error result (not supported here: our text).
+static RexxArrayObject unixSocket(RexxMethodContext *context, sock_t &fd)
+{
+    fd = socket(AF_UNIX, SOCK_STREAM, 0);
+    if (fd == BAD_SOCKET)
+    {
+        int e = lastError();
+#ifdef _WIN32
+        if (e == WSAEAFNOSUPPORT || e == WSAEPROTONOSUPPORT || e == WSAESOCKTNOSUPPORT)
+#else
+        if (e == EAFNOSUPPORT || e == EPROTONOSUPPORT)
+#endif
+        {
+            return errorArray(context, UNIX_NOT_HERE, "EAFNOSUPPORT", e, systemText(e), "SOCKET");
+        }
+        return errorResult(context, e);
+    }
+    prepareSocket(fd);
+    setBlocking(fd, false);
+    return NULLOBJECT;
+}
+
+// "OK" and a Pointer to the Sock, for TCPSocket's init to adopt.
+static RexxArrayObject unixDone(RexxMethodContext *context, Sock *s)
+{
+    s->unixWaiting = false;
+    s->unixTarget.clear();
+    return statusResult(context, "OK", context->NewPointer(s));
+}
+
+// One step of a UnixSocket's connect, SLICE_MS at most: "OK" and the
+// Pointer; "AGAIN", the Pointer and the seconds left; "TIMEOUT"; or an
+// error (the Sock is freed then).
+static RexxArrayObject unixStep(RexxMethodContext *context, Sock *s, double timeout)
+{
+    bool hasDeadline = timeout >= 0;
+    Clock::time_point deadline = deadlineFrom(hasDeadline ? timeout : 0);
+    Clock::time_point sliceEnd = Clock::now() + std::chrono::milliseconds(SLICE_MS);
+    UnixAddr a;
+    socklen_type len = 0;
+    unixAddress(s->unixTarget.c_str(), a, len);
+    for (;;)
+    {
+        int e = 0;
+        if (s->unixWaiting)
+        {
+            // EINPROGRESS: done when the socket can be written to
+            int err = 0;
+            int w = waitSlice(s->fd, POLLOUT, hasDeadline, deadline, &err);
+            if (w == 1)
+            {
+                int soErr = 0;
+                socklen_type soLen = sizeof(soErr);
+                getsockopt(s->fd, SOL_SOCKET, SO_ERROR, (char *)&soErr, &soLen);
+                if (soErr == 0)
+                {
+                    return unixDone(context, s);
+                }
+                e = soErr;
+            }
+            else if (w == 0)
+            {
+                freeSock(s);
+                return statusResult(context, "TIMEOUT");
+            }
+            else if (w == 2)
+            {
+                RexxArrayObject r = context->NewArray(3);
+                context->ArrayAppendString(r, "AGAIN", 5);
+                context->ArrayAppend(r, context->NewPointer(s));
+                context->ArrayAppend(r, context->DoubleToObject(secondsLeft(hasDeadline, deadline)));
+                return r;
+            }
+            else
+            {
+                e = err;
+            }
+        }
+        else if (connect(s->fd, (struct sockaddr *)&a, len) == 0)
+        {
+            return unixDone(context, s);
+        }
+        else
+        {
+            e = lastError();
+#ifdef _WIN32
+            if (e == WSAEWOULDBLOCK || e == WSAEINPROGRESS || e == WSAEALREADY)
+#else
+            if (e == EINPROGRESS || e == EALREADY)
+#endif
+            {
+                s->unixWaiting = true;
+                continue;
+            }
+#ifndef _WIN32
+            if (e == EISCONN)
+            {
+                return unixDone(context, s);
+            }
+            if (e == EAGAIN || e == EINTR)
+            {
+                // Linux: the server's queue is full; another try soon
+                e = 0;
+            }
+#endif
+        }
+        if (e != 0)
+        {
+            // A path that is not there: so said on every system (Windows
+            // names it otherwise).
+            if (unixWhatIsThere(s->unixTarget.c_str()) == 0)
+            {
+                freeSock(s);
+                return errorArray(context, "no such file", "ENOENT", ENOENT, "", "SOCKET");
+            }
+            RexxArrayObject r = errorResult(context, e);
+            freeSock(s);
+            return r;
+        }
+        if (hasDeadline && msLeft(hasDeadline, deadline) <= 0)
+        {
+            freeSock(s);
+            return statusResult(context, "TIMEOUT");
+        }
+        if (Clock::now() >= sliceEnd)
+        {
+            RexxArrayObject r = context->NewArray(3);
+            context->ArrayAppendString(r, "AGAIN", 5);
+            context->ArrayAppend(r, context->NewPointer(s));
+            context->ArrayAppend(r, context->DoubleToObject(secondsLeft(hasDeadline, deadline)));
+            return r;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+}
+
+// nUnixConnect(path, timeout): see unixStep; timeout < 0: as long as it
+// takes.
+RexxMethod2(RexxArrayObject, unix_connect, CSTRING, path, double, timeout)
+{
+    UnixAddr a;
+    socklen_type len = 0;
+    if (!unixAddress(path, a, len))
+    {
+        return unixTooLong(context);
+    }
+    if (unixWhatIsThere(path) == 0)
+    {
+        return errorArray(context, "no such file", "ENOENT", ENOENT, "", "SOCKET");
+    }
+    sock_t fd;
+    RexxArrayObject bad = unixSocket(context, fd);
+    if (bad != NULLOBJECT)
+    {
+        return bad;
+    }
+    Sock *s = new Sock(fd);
+    s->unixTarget = path;
+    return unixStep(context, s, timeout);
+}
+
+// nUnixConnectMore(pointer, timeout): goes on with a connect that returned
+// "AGAIN".
+RexxMethod2(RexxArrayObject, unix_connect_more, POINTER, p, double, timeout)
+{
+    return unixStep(context, (Sock *)p, timeout);
+}
+
+// nUnixDrop(pointer): a connect given up (HALT).
+RexxMethod1(RexxObjectPtr, unix_drop, POINTER, p)
+{
+    freeSock((Sock *)p);
+    return NULLOBJECT;
+}
+
+// nUnixListen(path, replace, backlog): "OK" and a Pointer, for
+// TCPServerSocket's init to adopt; or an error. A file at path that is a
+// socket's: replaced if replace, else EADDRINUSE; anything else, EEXIST.
+RexxMethod3(RexxArrayObject, unix_listen, CSTRING, path, logical_t, replace, int, backlog)
+{
+    UnixAddr a;
+    socklen_type len = 0;
+    if (!unixAddress(path, a, len))
+    {
+        return unixTooLong(context);
+    }
+    if (backlog <= 0)
+    {
+        backlog = SOMAXCONN;
+    }
+    int there = unixWhatIsThere(path);
+    if (there == 2)
+    {
+        return errorArray(context, "file exists and is not a socket", "EEXIST", EEXIST, "", "SOCKET");
+    }
+    if (there == 1)
+    {
+        if (!replace)
+        {
+#ifdef _WIN32
+            return errorResult(context, WSAEADDRINUSE);
+#else
+            return errorResult(context, EADDRINUSE);
+#endif
+        }
+        unixRemove(path);
+    }
+    sock_t fd;
+    RexxArrayObject bad = unixSocket(context, fd);
+    if (bad != NULLOBJECT)
+    {
+        return bad;
+    }
+    int err = bindAndListen(fd, (struct sockaddr *)&a, len, backlog);
+    if (err != 0)
+    {
+        closesock(fd);
+        return errorResult(context, err);
+    }
+    Sock *s = new Sock(fd);
+    std::string full = unixFullPath(path);
+    if (unixFileId(full, s->unixDev, s->unixIno))
+    {
+        s->unixPath = full;
+    }
+    return statusResult(context, "OK", context->NewPointer(s));
+}
+
+// nAdopt(pointer): a TCPServerSocket's CSELF that nUnixListen made.
+RexxMethod1(RexxObjectPtr, server_adopt, POINTER, p)
+{
+    setCself(context, (Sock *)p);
+    return NULLOBJECT;
+}
+
+/*----------------------------------------------------------------------------*/
 /* The package                                                                */
 /*----------------------------------------------------------------------------*/
 
@@ -12638,6 +13026,11 @@ static RexxMethodEntry oosockets_methods[] =
     REXX_METHOD(socket_connect_more, socket_connect_more),
     REXX_METHOD(socket_tls_more, socket_tls_more),
     REXX_METHOD(socket_adopt,    socket_adopt),
+    REXX_METHOD(unix_connect,    unix_connect),
+    REXX_METHOD(unix_connect_more, unix_connect_more),
+    REXX_METHOD(unix_drop,       unix_drop),
+    REXX_METHOD(unix_listen,     unix_listen),
+    REXX_METHOD(server_adopt,    server_adopt),
     REXX_METHOD(socket_recv,     socket_recv),
     REXX_METHOD(socket_peek,     socket_peek),
     REXX_METHOD(socket_send,     socket_send),

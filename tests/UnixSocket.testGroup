@@ -1,0 +1,360 @@
+#!/usr/bin/env rexx
+/* UnixSocket and UnixServerSocket (P16): Unix domain sockets, a stream on a
+   path of the file system. Where the system has none (Windows before 10
+   1803), every test says so and checks nothing.                          */
+
+  parse source . . fileSpec
+  group = .TestGroup~new(fileSpec)
+  group~add(.UnixSocket.testGroup)
+  if group~isAutomatedTest then return group
+  testResult = group~suite~execute~~print
+return testResult
+
+::requires 'ooTest.frm'
+::requires 'oosockets.cls' namespace oo
+
+::class "UnixSocket.testGroup" subclass ooTestCase public
+
+-- A stream, both ways: lines, bytes, and the end of it.
+::method test_a_stream_both_ways
+  if \unixHere("test_a_stream_both_ways") then return
+  p = socketPath("stream")
+  srv = oo:UnixServerSocket~new(p)
+  c = .nil; s = .nil
+  do
+    c = oo:UnixSocket~new(p, 5)
+    s = srv~accept
+    self~assertTrue(s~isA(oo:UnixSocket))
+    self~assertTrue(s~isA(oo:TCPSocket))
+    c~lineOut("hello")
+    self~assertSame("hello", s~lineIn)
+    s~charOut("abc")
+    self~assertSame("abc", c~charIn(, 3))
+    s~lineOut("last")
+    s~close; s = .nil
+    self~assertSame("last", c~lineIn)
+    c~readTimeout = 5
+    self~assertSame("", c~lineIn)            -- NOTREADY: the end
+    self~assertSame("NOTREADY", c~state)
+  finally
+    if c \== .nil then c~close
+    if s \== .nil then s~close
+    srv~close
+  end
+
+-- Known by the path: path, the addresses, the string; ports are 0.
+::method test_the_path_names_both_ends
+  if \unixHere("test_the_path_names_both_ends") then return
+  p = socketPath("names")
+  srv = oo:UnixServerSocket~new(p)
+  c = .nil; s = .nil
+  do
+    self~assertSame(p, srv~path)
+    self~assertSame(0, srv~localPort)
+    self~assertSame("a UnixServerSocket on" p, srv~string)
+    c = oo:UnixSocket~new(p)
+    s = srv~accept
+    self~assertSame(p, c~path)
+    self~assertSame(p, s~path)
+    self~assertSame(p, c~string)
+    self~assertSame(0, c~remotePort)
+    self~assertSame(0, c~localPort)
+    self~assertSame(0, s~remotePort)
+  finally
+    if c \== .nil then c~close
+    if s \== .nil then s~close
+    srv~close
+  end
+
+-- close removes the server's file; a server that replaced it keeps its own.
+::method test_close_removes_the_file_it_made
+  if \unixHere("test_close_removes_the_file_it_made") then return
+  p = socketPath("file")
+  srv = oo:UnixServerSocket~new(p)
+  self~assertTrue(sysFileExists(p), "no file at" p)
+  srv~close
+  self~assertFalse(sysFileExists(p), "the file is still at" p)
+  first = oo:UnixServerSocket~new(p)
+  second = .nil
+  do
+    second = oo:UnixServerSocket~new(p, .true)  -- takes the path over
+    first~close
+    self~assertTrue(sysFileExists(p), "the first server removed the second's file")
+    c = oo:UnixSocket~new(p)                    -- the second one answers
+    s = second~accept
+    c~lineOut("to the second")
+    self~assertSame("to the second", s~lineIn)
+    c~close; s~close
+  finally
+    first~close
+    if second \== .nil then second~close
+  end
+  self~assertFalse(sysFileExists(p))
+
+-- A socket's file left there: EADDRINUSE unless replace.
+::method test_a_file_left_there_is_in_use_unless_replaced
+  if \unixHere("test_a_file_left_there_is_in_use_unless_replaced") then return
+  p = socketPath("inuse")
+  srv = oo:UnixServerSocket~new(p)
+  do
+    c = .nil
+    do
+      x = oo:UnixServerSocket~new(p)
+      x~close
+    catch c = syntax
+    end
+    self~assertNotSame(.nil, c, "a second server on" p)
+    self~assertSame(48.3, c~code)
+    self~assertSame("EADDRINUSE", c~additional[2])
+    self~assertTrue(c~additional[1]~pos(p) > 0, c~additional[1])
+  finally
+    srv~close
+  end
+
+-- Anything on the path that is not a socket's file: EEXIST, and it stays.
+::method test_a_file_that_is_not_a_socket_is_not_replaced
+  if \unixHere("test_a_file_that_is_not_a_socket_is_not_replaced") then return
+  p = socketPath("plain")
+  call lineOut p, "data"; call lineOut p
+  do
+    do replace over .false, .true
+      c = .nil
+      do
+        x = oo:UnixServerSocket~new(p, replace)
+        x~close
+      catch c = syntax
+      end
+      self~assertNotSame(.nil, c, "a server on a plain file")
+      self~assertSame(48.3, c~code)
+      self~assertSame("EEXIST", c~additional[2])
+      self~assertTrue(sysFileExists(p))
+    end
+  finally
+    call sysFileDelete p
+  end
+
+-- No server's file: ENOENT; a file without a server: refused.
+::method test_connect_failures
+  if \unixHere("test_connect_failures") then return
+  p = socketPath("none")
+  c = .nil
+  do
+    x = oo:UnixSocket~new(p)
+  catch c = syntax
+  end
+  self~assertNotSame(.nil, c)
+  self~assertSame(48.3, c~code)
+  self~assertSame("ENOENT", c~additional[2])
+  self~assertSame("no such file (" || p || ")", c~additional[1])
+  call lineOut p, "data"; call lineOut p
+  c = .nil
+  do
+    x = oo:UnixSocket~new(p)
+  catch c = syntax
+  end
+  call sysFileDelete p
+  self~assertNotSame(.nil, c, "connected to a plain file")
+  self~assertSame(48.3, c~code)
+
+-- A path longer than this system takes: ENAMETOOLONG, for either class.
+::method test_a_path_too_long
+  if \unixHere("test_a_path_too_long") then return
+  p = socketPath(copies("x", 200))
+  do make over "UnixSocket", "UnixServerSocket"
+    c = .nil
+    do
+      if make == "UnixSocket" then x = oo:UnixSocket~new(p)
+      else x = oo:UnixServerSocket~new(p)
+    catch c = syntax
+    end
+    self~assertNotSame(.nil, c, make)
+    self~assertSame(48.3, c~code)
+    self~assertSame("ENAMETOOLONG", c~additional[2])
+    self~assertTrue(c~additional[1]~left(14) == "path too long:", c~additional[1])
+  end
+
+-- The program's mistakes: 88.9xx.
+::method test_bad_arguments
+  if \unixHere("test_bad_arguments") then return
+  self~assertSyntax(88.908, "oo:UnixSocket~new('')")
+  self~assertSyntax(88.908, "oo:UnixServerSocket~new('')")
+  self~assertSyntax(88.927, "oo:UnixServerSocket~new('" || socketPath("bad") || "', 'yes')")
+  self~assertSyntax(88.904, "oo:UnixServerSocket~new('" || socketPath("bad") || "', .false, -1)")
+  self~assertSyntax(93.901, "oo:UnixSocket~new")
+
+::method assertSyntax private
+  use arg code, expression
+  c = .nil
+  do
+    interpret "x =" expression
+  catch c = syntax
+  end
+  self~assertNotSame(.nil, c, expression)
+  self~assertSame(code, c~code, expression)
+
+-- No TCP here: TCP's attributes and options are refused when set (88.938),
+-- and read as off.
+::method test_tcp_attributes_are_not_a_unix_sockets
+  if \unixHere("test_tcp_attributes_are_not_a_unix_sockets") then return
+  p = socketPath("tcp")
+  srv = oo:UnixServerSocket~new(p)
+  c = .nil; s = .nil
+  do
+    c = oo:UnixSocket~new(p)
+    s = srv~accept
+    self~assertFalse(c~noDelay)
+    self~assertFalse(c~keepAlive)
+    self~assertSame(.nil, c~keepAliveIdle)
+    do name over "noDelay", "keepAlive", "keepAliveIdle", "keepAliveInterval", "keepAliveCount"
+      e = .nil
+      do
+        c~sendWith(name"=", .array~of(1))
+      catch e = syntax
+      end
+      self~assertNotSame(.nil, e, name)
+      self~assertSame(88.938, e~code, name)
+    end
+    do name over "TCP_NODELAY", "SO_KEEPALIVE"
+      e = .nil
+      do
+        c~option(name, 1)
+      catch e = syntax
+      end
+      self~assertNotSame(.nil, e, name)
+      self~assertSame(88.938, e~code, name)
+    end
+    self~assertSame("STREAM", c~option("SO_TYPE"))
+    all = c~options
+    self~assertSame(.nil, all["TCP_NODELAY"])
+    self~assertSame(oo:TCPSocket~options~items, all~items)
+  finally
+    if c \== .nil then c~close
+    if s \== .nil then s~close
+    srv~close
+  end
+
+-- Each class's options: a new socket's values, as a socket made has them.
+::method test_options_of_the_classes
+  if \unixHere("test_options_of_the_classes") then return
+  p = socketPath("options")
+  srv = oo:UnixServerSocket~new(p)
+  c = .nil
+  do
+    c = oo:UnixSocket~new(p)
+    s = srv~accept
+    do o over srv, c, s
+      cls = o~class~options
+      all = o~options
+      self~assertSame(oo:TCPSocket~options~allIndexes~sort~makeString("L", " "), cls~allIndexes~sort~makeString("L", " "))
+      do name over cls~allIndexes
+        if "SO_RCVBUF SO_SNDBUF"~wordPos(name) > 0 then iterate
+        self~assertSame(cls[name], all[name], o~class~id name)
+      end
+    end
+    s~close
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
+
+-- accept's timeout, and select and readable: a client waiting is ready.
+::method test_accept_timeout_and_select
+  if \unixHere("test_accept_timeout_and_select") then return
+  p = socketPath("select")
+  srv = oo:UnixServerSocket~new(p)
+  c = .nil; s = .nil
+  do
+    srv~acceptTimeout = 0.2
+    self~assertSame(.nil, srv~accept)
+    self~assertFalse(srv~readable(0))
+    c = oo:UnixSocket~new(p)
+    self~assertTrue(srv~readable(5))
+    s = srv~accept
+    self~assertNotSame(.nil, s)
+    self~assertSame(0, oo:Network~select(.array~of(s), 0)~items)
+    c~lineOut("x")
+    self~assertSame(1, oo:Network~select(.array~of(s, srv), 5)~items)
+    self~assertSame("x", s~lineIn)
+  finally
+    if c \== .nil then c~close
+    if s \== .nil then s~close
+    srv~close
+  end
+
+-- connectTimeout: a whole connect in time, as with any server.
+::method test_connect_timeout_is_taken
+  if \unixHere("test_connect_timeout_is_taken") then return
+  p = socketPath("timeout")
+  srv = oo:UnixServerSocket~new(p)
+  c = .nil
+  do
+    c = oo:UnixSocket~new(p, 0.5)
+    self~assertTrue(c~isA(oo:UnixSocket))
+    self~assertSyntax(88.925, "oo:UnixSocket~new('" || p || "', -1)")
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
+
+
+-- A server that does not accept, with a queue of one: what the next
+-- clients get is the system's (Linux keeps them waiting, and connectTimeout
+-- ends the wait; others refuse at once). Said, and checked to be one of
+-- those.
+::method test_a_full_queue
+  if \unixHere("test_a_full_queue") then return
+  p = socketPath("full")
+  srv = oo:UnixServerSocket~new(p, .false, 1)
+  made = .array~new
+  outcome = ""
+  do
+    do i = 1 to 8
+      e = .nil
+      do
+        made~append(oo:UnixSocket~new(p, 0.3))
+      catch e = syntax
+      end
+      if e == .nil then iterate
+      outcome = e~additional[2]
+      self~assertSame(48.3, e~code)
+      self~assertTrue("ETIMEDOUT ECONNREFUSED EAGAIN EWOULDBLOCK"~wordPos(outcome) > 0, e~additional[1])
+      leave
+    end
+  finally
+    do c over made
+      c~close
+    end
+    srv~close
+  end
+  if outcome == "" then outcome = "all connected"
+  say "  (a queue of one, 8 clients:" made~items "connected, then" outcome")"
+
+-- A path in the temporary directory, for this test: removed first, if a
+-- run before left it.
+::routine socketPath
+  use arg what
+  dir = value("TMPDIR", , "ENVIRONMENT")
+  if dir == "" then dir = value("TEMP", , "ENVIRONMENT")
+  if dir == "" then dir = "/tmp"
+  sep = "/"
+  if dir~pos("\") > 0 then sep = "\"
+  if dir~right(1) == sep then dir = dir~left(dir~length - 1)
+  p = dir || sep || "oos-" || what || "-" || .context~package~name~length || ".sock"
+  call sysFileDelete p
+  return p
+
+-- Whether this system has Unix domain sockets; if not, the test says so.
+::routine unixHere
+  use arg test
+  if .local~hasEntry("OOSOCKETS.UNIX") then return .local["OOSOCKETS.UNIX"]
+  here = .true
+  p = socketPath("here")
+  do
+    srv = oo:UnixServerSocket~new(p)
+    srv~close
+  catch c = syntax
+    if c~additional[1]~pos("not supported on this system") > 0 then here = .false
+  end
+  .local["OOSOCKETS.UNIX"] = here
+  if \here then say "  (no Unix domain sockets on this system:" test "checked nothing)"
+  return here
