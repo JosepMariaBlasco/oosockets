@@ -243,6 +243,16 @@
 -- not fail on a machine without OpenSSL (that oosockets.cls says what is
 -- missing is scripts/no-openssl.rex's to check). ooSockets' own run.rex
 -- sets .local~oosockets.tests.strict: nothing is left out then.
+-- A name with several addresses, for the tests of sockets made with a
+-- name: "localhost" (::1 and 127.0.0.1 where there is IPv6), or what
+-- OOSOCKETS_TEST_NAME says: on a machine without IPv6, a name that
+-- /etc/hosts gives 127.0.0.1 and 127.0.0.2 ("127.0.0.1 multi", "127.0.0.2
+-- multi"). With one address the tests still pass, and check less.
+::routine severalName public
+  name = value("OOSOCKETS_TEST_NAME", , "ENVIRONMENT")
+  if name == "" then name = "localhost"
+  return name
+
 ::routine tlsAvailable public
   return available("TLS")
 

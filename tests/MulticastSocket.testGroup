@@ -15,6 +15,7 @@ return testResult
 
 ::requires 'ooTest.frm'
 ::requires 'oosockets.cls' namespace oo
+::requires 'peer.cls'
 
 ::class "MulticastSocket.testGroup" subclass ooTestCase public
 
@@ -426,6 +427,79 @@ return testResult
     m~close
   end
 
+
+/* ---- a MulticastSocket on a name (P15's point 6) ------------------------- */
+
+-- A MulticastSocket on a name is on every address of it, as a UDPSocket;
+-- a group is joined (and left) on every socket of the group's family, and
+-- the options are set on all of them.
+::method test_a_group_joined_on_a_name
+  name = severalName()
+  m = .MulticastSocket~new(0, name)
+  c = .nil
+  do
+    addrs = m~localAddresses
+    self~assertSame(oo:Network~resolve(name)~items, addrs~items)
+    self~assertSame("a MulticastSocket on port" m~localPort, m~string)
+    g = group4()
+    m~joinGroup(g, lo())
+    m~timeToLive = 0
+    self~assertSame(0, m~timeToLive)
+    m~loopback = .true
+    m~networkInterface = lo()
+    m~receiveTimeout = 5
+    do a over addrs                          -- and what is sent to each address still comes
+      c = .UDPSocket~new(0, a)
+      c~send("to" a, a, m~localPort)
+      d = m~receive
+      self~assertNotSame(.nil, d, "nothing came to" a)
+      self~assertSame("to" a, d~data)
+      self~assertSame(a, d~localAddress)
+      c~close; c = .nil
+    end
+    m~leaveGroup(g, lo())
+    e = .nil
+    do
+      m~leaveGroup(g, lo())                  -- no longer a member, on any socket
+    catch e = syntax
+    end
+    self~assertNotSame(.nil, e)
+    self~assertSame(48.3, e~code)
+    self~expectSyntax(48.3)
+    m~joinGroup("10.0.0.1")
+  finally
+    if c \== .nil then c~close
+    m~close
+  end
+
+-- What a MulticastSocket on a name sends to a group leaves from one of its
+-- addresses, and other sockets may take its port.
+::method test_a_socket_on_a_name_sends_to_a_group
+  if lo() == "" then do
+    say "  (no multicast on this system's loopback interface: test_a_socket_on_a_name_sends_to_a_group checked nothing)"
+    return
+  end
+  name = severalName()
+  r = member()
+  m = .nil; twin = .nil
+  do
+    g = group4()
+    r~joinGroup(g, lo())
+    m = .MulticastSocket~new(0, name)
+    twin = .MulticastSocket~new(m~localPort, name)       -- shares the port, on every address
+    self~assertSame(m~localAddresses~items, twin~localAddresses~items)
+    m~networkInterface = lo()
+    m~send("from a name", g, r~localPort)
+    d = r~receive
+    self~assertNotSame(.nil, d, "the group's datagram did not arrive")
+    self~assertSame("from a name", d~data)
+    self~assertSame(m~localPort, d~port)
+    self~assertTrue(m~localAddresses~hasItem(d~address), d~address)
+  finally
+    r~close
+    if m \== .nil then m~close
+    if twin \== .nil then twin~close
+  end
 
 -- The loopback interface, by one of its addresses.
 -- The interface the tests use: the loopback one, named by its address.

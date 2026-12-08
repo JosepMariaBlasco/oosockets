@@ -1002,7 +1002,142 @@ return testResult
                   "the message:" c~additional[1])
   self~assertSame("TLS", c~additional[5])
 
+/* ---- a server on a name (P15's point 6) ---------------------------------- */
+
+-- A DTLSServerSocket on a name receives on every address of it, on one
+-- port: the cookie goes back from the address the client came to, and so
+-- does everything else of its connection.
+::method test_a_name_serves_on_every_address
+  name = severalName()
+  srv = .DTLSServerSocket~new(0, serverOptions("server.pem"), name)
+  c = .nil
+  do
+    addrs = srv~localAddresses
+    self~assertTrue(addrs~isA(.Array))
+    self~assertSame(oo:Network~resolve(name)~items, addrs~items)
+    self~assertSame(srv~localAddress, addrs[1])
+    do round = 1 to 2
+      do a over addrs
+        msg = .Client~new~start("echoAt", a, srv~localPort, "to" a)
+        c = srv~accept
+        self~serveAt(c, a, msg)
+        c~close; c = .nil
+      end
+    end
+    all = srv~localAddresses
+    all~append("changed")                    -- a new Array each time
+    self~assertFalse(srv~localAddresses~hasItem("changed"))
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
+  self~assertSame(0, srv~localAddresses~items, "closed")
+
+-- The server's end of Client's echoAt, on an accepted connection that came
+-- to address a. The test certificate is for 127.0.0.1 and ::1: a client of
+-- another address (127.0.0.2, OOSOCKETS_TEST_NAME) gets the certificate,
+-- from that address, and refuses it.
+::method serveAt private
+  use arg c, a, msg
+  self~assertSame(a, c~localAddress)
+  c~receiveTimeout = 10
+  if a == "127.0.0.1" | a == "::1" then do
+    d = c~receive
+    self~assertSame("to" a, d~data)
+    self~assertSame(a, d~localAddress)
+    c~send(d~data~upper)
+    self~assertSame("TO" a~upper, msg~result)
+  end
+  else do
+    do
+      c~receive                              -- makes the handshake, which the client ends
+    catch syntax
+    end
+    answer = msg~result
+    self~assertTrue(answer~pos("certificate") > 0, answer)
+  end
+
+::method test_localAddresses_of_one_address_and_of_every_address
+  srv = newServer()
+  do
+    self~assertSame("127.0.0.1", srv~localAddresses~makeString("L", " "))
+  finally
+    srv~close
+  end
+  srv = .DTLSServerSocket~new(0, serverOptions("server.pem"))
+  do
+    self~assertSame(srv~localAddress, srv~localAddresses~makeString("L", " "))   -- "::", or "0.0.0.0" without IPv6
+    self~expectSyntax(93.902)
+    x = srv~localAddresses("x")
+  finally
+    srv~close
+  end
+
+-- readable (Network~select) sees a client on any of the addresses, and
+-- what is set is set on every address's socket.
+::method test_a_name_is_readable_on_its_last_address
+  name = severalName()
+  srv = .DTLSServerSocket~new(0, serverOptions("server.pem"), name)
+  c = .nil
+  do
+    addrs = srv~localAddresses
+    lastOne = addrs[addrs~last]
+    srv~receiveBufferSize = 300000
+    self~assertTrue(srv~receiveBufferSize > 0)
+    self~assertFalse(srv~readable(0))
+    msg = .Client~new~start("echoAt", lastOne, srv~localPort, "to" lastOne)
+    self~assertTrue(srv~readable(10))
+    self~assertSame(1, oo:Network~select(.array~of(srv), 5)~items)
+    c = srv~accept
+    self~serveAt(c, lastOne, msg)
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
+
+-- If one of the name's addresses cannot be used, there is no server: here
+-- 127.0.0.1's port is taken.
+::method test_a_name_with_an_address_in_use
+  name = severalName()
+  if \oo:Network~resolve(name)~hasItem("127.0.0.1") then do
+    say "  ("name "is not 127.0.0.1 here: test_a_name_with_an_address_in_use checked nothing)"
+    return
+  end
+  other = .UDPSocket~new(0, "127.0.0.1")
+  srv = .nil
+  do
+    port = other~localPort
+    e = .nil
+    do
+      srv = .DTLSServerSocket~new(port, serverOptions("server.pem"), name)
+    catch e = syntax
+    end
+    self~assertNotSame(.nil, e)
+    self~assertSame(48.4, e~code)
+    self~assertSame("address already in use ("name", port" port")", e~additional[1])
+  finally
+    if srv \== .nil then srv~close
+    other~close
+  end
+
 ::class Client
+-- Sends text to the server at host (an address) and returns its answer;
+-- or, if the connection cannot be made, why.
+::method echoAt
+  use arg host, port, text
+  e = .nil
+  do
+    s = .DTLSSocket~new(host, port, trustCA(), 10)
+  catch e = syntax
+  end
+  if e \== .nil then return e~additional[1]
+  do
+    s~receiveTimeout = 10
+    s~send(text)
+    return s~receive~data
+  finally
+    s~close
+  end
 ::method echoOnce
   use arg port, text, options = (trustCA()), wait = 0
   call sysSleep wait

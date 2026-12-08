@@ -10,6 +10,7 @@ return testResult
 
 ::requires 'ooTest.frm'
 ::requires 'oosockets.cls' namespace oo
+::requires 'peer.cls'
 
 ::class "UDPSocket.testGroup" subclass ooTestCase public
 
@@ -452,6 +453,304 @@ return testResult
     srv~close
   end
 
+/* ---- a socket on a name (P15's point 6) ---------------------------------- */
+
+-- A UDPSocket on a name is on every address of it, on one port: a datagram
+-- sent to any of them is received, and says where it came to.
+::method test_a_name_receives_on_every_address
+  name = severalName()
+  addrs = oo:Network~resolve(name)
+  srv = .UDPSocket~new(0, name)
+  c = .nil
+  do
+    srv~receiveTimeout = 5
+    self~assertTrue(addrs~hasItem(srv~localAddress))
+    do a over addrs
+      c = .UDPSocket~new(0, a)
+      c~send("to" a, a, srv~localPort)
+      d = srv~receive
+      self~assertNotSame(.nil, d, "nothing came to" a)
+      self~assertSame("to" a, d~data)
+      self~assertSame(a, d~localAddress)
+      self~assertSame(c~localPort, d~port)
+      c~close; c = .nil
+    end
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
+
+-- An answer leaves from the address its question was sent to: a client
+-- that is connected to that address gets nothing from any other.
+::method test_a_reply_leaves_from_the_address_its_datagram_came_to
+  name = severalName()
+  addrs = oo:Network~resolve(name)
+  srv = .UDPSocket~new(0, name)
+  c = .nil
+  do
+    srv~receiveTimeout = 5
+    do round = 1 to 2                        -- twice: each peer anew, in the other order
+      do a over addrs
+        c = .UDPSocket~new(0, a)
+        c~receiveTimeout = 5
+        c~connect(a, srv~localPort)
+        c~send("question" round)
+        d = srv~receive
+        self~assertSame(a, d~localAddress)
+        srv~send("answer" round, d~address, d~port)
+        r = c~receive
+        self~assertNotSame(.nil, r, "no answer from" a)
+        self~assertSame("answer" round, r~data)
+        self~assertSame(a, r~address)
+        c~close; c = .nil
+      end
+      addrs = addrs~section(2)~~append(addrs[1])
+    end
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
+
+-- To someone no datagram came from: from the first socket of its family.
+::method test_send_on_a_name_to_a_new_peer
+  name = severalName()
+  srv = .UDPSocket~new(0, name)
+  c = .nil
+  do
+    do a over srv~localAddresses
+      c = .UDPSocket~new(0, a)
+      c~receiveTimeout = 5
+      srv~send("unasked", a, c~localPort)
+      r = c~receive
+      self~assertNotSame(.nil, r, "nothing reached" a)
+      self~assertSame("unasked", r~data)
+      self~assertTrue(srv~localAddresses~hasItem(r~address), r~address)
+      self~assertSame(a~pos(":") > 0, r~address~pos(":") > 0)
+      c~close; c = .nil
+    end
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
+
+::method test_localAddresses_of_a_name
+  name = severalName()
+  addrs = oo:Network~resolve(name)
+  srv = .UDPSocket~new(0, name)
+  do
+    all = srv~localAddresses
+    self~assertTrue(all~isA(.Array))
+    self~assertSame(addrs~items, all~items)
+    self~assertSame(srv~localAddress, all[1])
+    do a over all
+      self~assertTrue(addrs~hasItem(a), a "is not an address of" name)
+    end
+    all~append("changed")                    -- a new Array each time
+    self~assertFalse(srv~localAddresses~hasItem("changed"))
+  finally
+    srv~close
+  end
+  self~assertSame(0, srv~localAddresses~items, "closed")
+
+::method test_localAddresses_of_one_address_and_of_every_address
+  srv = .UDPSocket~new(0, "127.0.0.1")
+  c = .nil
+  do
+    self~assertSame("127.0.0.1", srv~localAddresses~makeString("L", " "))
+    c = .UDPSocket~new(0, "127.0.0.1")
+    c~send("x", "127.0.0.1", srv~localPort)
+    srv~receiveTimeout = 5
+    self~assertSame("127.0.0.1", srv~receive~localAddress)
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
+  srv = .UDPSocket~new
+  c = .nil
+  do
+    self~assertSame(srv~localAddress, srv~localAddresses~makeString("L", " "))   -- "::", or "0.0.0.0" without IPv6
+    c = .UDPSocket~new(0, "127.0.0.1")
+    c~send("x", "127.0.0.1", srv~localPort)
+    srv~receiveTimeout = 5
+    self~assertSame(srv~localAddress, srv~receive~localAddress)
+    self~assertSame("", .Datagram~new("data", "127.0.0.1", 9)~localAddress)
+    self~expectSyntax(93.902)
+    x = srv~localAddresses("x")
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
+
+-- readable, select, available and peek see a datagram on any address; the
+-- datagram peeked is the one received, though another address has one too.
+::method test_a_name_is_readable_on_its_last_address
+  name = severalName()
+  srv = .UDPSocket~new(0, name)
+  c = .nil; c1 = .nil
+  do
+    addrs = srv~localAddresses
+    lastOne = addrs[addrs~last]
+    srv~receiveTimeout = 5
+    self~assertFalse(srv~readable(0))
+    self~assertSame(0, srv~available)
+    c = .UDPSocket~new(0, lastOne)
+    c~send("last", lastOne, srv~localPort)
+    self~assertTrue(srv~readable(5))
+    self~assertSame(1, oo:Network~select(.array~of(srv), 5)~items)
+    self~assertSame(4, srv~available)
+    p = srv~peek
+    self~assertSame("last", p~data)
+    self~assertSame(lastOne, p~localAddress)
+    c1 = .UDPSocket~new(0, addrs[1])
+    c1~send("first", addrs[1], srv~localPort)
+    call sysSleep 0.2
+    self~assertSame(4, srv~available)        -- still the one peeked
+    self~assertSame("last", srv~receive~data)
+    self~assertSame("first", srv~receive~data)
+    self~assertFalse(srv~readable(0))
+  finally
+    if c \== .nil then c~close
+    if c1 \== .nil then c1~close
+    srv~close
+  end
+
+-- No address is starved: receive looks first at the address after the one
+-- that gave the last datagram.
+::method test_a_busy_address_does_not_starve_another
+  name = severalName()
+  srv = .UDPSocket~new(0, name)
+  c1 = .nil; c2 = .nil
+  do
+    addrs = srv~localAddresses
+    if addrs~items < 2 then do
+      say "  ("name "has one address here: test_a_busy_address_does_not_starve_another checked nothing)"
+      return
+    end
+    srv~receiveTimeout = 5
+    c1 = .UDPSocket~new(0, addrs[1])
+    c2 = .UDPSocket~new(0, addrs[2])
+    do i = 1 to 3
+      c1~send("busy" i, addrs[1], srv~localPort)
+    end
+    c2~send("other", addrs[2], srv~localPort)
+    call sysSleep 0.2
+    self~assertSame("busy 1", srv~receive~data)
+    self~assertSame("other", srv~receive~data)
+    self~assertSame("busy 2", srv~receive~data)
+    self~assertSame("busy 3", srv~receive~data)
+  finally
+    if c1 \== .nil then c1~close
+    if c2 \== .nil then c2~close
+    srv~close
+  end
+
+-- If one of the name's addresses cannot be used, there is no socket: here
+-- 127.0.0.1's port is taken.
+::method test_a_name_with_an_address_in_use
+  name = severalName()
+  if \oo:Network~resolve(name)~hasItem("127.0.0.1") then do
+    say "  ("name "is not 127.0.0.1 here: test_a_name_with_an_address_in_use checked nothing)"
+    return
+  end
+  other = .UDPSocket~new(0, "127.0.0.1")
+  srv = .nil
+  do
+    port = other~localPort
+    c = .nil
+    do
+      srv = .UDPSocket~new(port, name)
+    catch c = syntax
+    end
+    self~assertNotSame(.nil, c)
+    self~assertSame(48.3, c~code)
+    self~assertSame("address already in use ("name", port" port")", c~additional[1])
+    do a over oo:Network~resolve(name)       -- the other addresses' port was given back
+      if a \== "127.0.0.1" then .UDPSocket~new(port, a)~close
+    end
+  finally
+    if srv \== .nil then srv~close
+    other~close
+  end
+
+-- connect connects the socket of the peer's family, and the others are
+-- left out until disconnect brings them back.
+::method test_connect_on_a_name
+  name = severalName()
+  srv = .UDPSocket~new(0, name)
+  peer = .nil; other = .nil
+  do
+    addrs = srv~localAddresses
+    peer = .UDPSocket~new(0, addrs[1])
+    peer~receiveTimeout = 5
+    srv~connect(addrs[1], peer~localPort)
+    self~assertTrue(srv~connected)
+    self~assertSame(addrs[1], srv~localAddress)
+    self~assertSame(addrs~items, srv~localAddresses~items)
+    srv~send("connected")
+    r = peer~receive
+    self~assertSame("connected", r~data)
+    self~assertSame(addrs[1], r~address)
+    if addrs~items > 1 then do
+      other = .UDPSocket~new(0, addrs[2])
+      other~send("late", addrs[2], srv~localPort)
+      srv~receiveTimeout = 0.3
+      self~assertSame(.nil, srv~receive)
+      self~assertFalse(srv~readable(0))
+      self~assertSame(0, srv~available)
+    end
+    peer~send("answer", addrs[1], srv~localPort)
+    srv~receiveTimeout = 5
+    self~assertSame("answer", srv~receive~data)
+    if disconnectsHere() then do
+      srv~disconnect
+      self~assertFalse(srv~connected)
+      if addrs~items > 1 then do
+        d = srv~receive
+        self~assertNotSame(.nil, d, "the other address did not come back")
+        self~assertSame("late", d~data)
+        self~assertSame(addrs[2], d~localAddress)
+      end
+    end
+  finally
+    if peer \== .nil then peer~close
+    if other \== .nil then other~close
+    srv~close
+  end
+
+-- What is set is set on every address's socket: no error, and the socket
+-- still works.
+::method test_options_on_a_name
+  name = severalName()
+  srv = .UDPSocket~new(0, name)
+  do
+    srv~receiveBufferSize = 300000
+    self~assertTrue(srv~receiveBufferSize > 0)
+    srv~broadcast = .true
+    self~assertTrue(srv~broadcast)
+    self~assertSame(1, srv~option("SO_BROADCAST"))
+    self~assertSame(0, srv~option("SO_BROADCAST", 0))
+    self~assertFalse(srv~broadcast)
+  finally
+    srv~close
+  end
+
+-- close ends a receive that waits on every address of a name.
+::method test_close_ends_a_receive_on_a_name
+  srv = .UDPSocket~new(0, severalName())
+  do
+    closer = .NameCloser~new~start("close", srv)
+    c = .nil
+    do
+      srv~receive
+    catch c = syntax
+    end
+    self~assertNotSame(.nil, c)
+    self~assertSame(48.3, c~code)
+    closer~result
+  finally
+    srv~close
+  end
+
 /* ---- disconnect (P8) ---------------------------------------------------- */
 
 /* FreeBSD 14 has no disconnect (oosockets.cpp, udp_disconnect): 48.3, and
@@ -706,3 +1005,10 @@ return testResult
 ::routine bsdLike
   n = sysName()
   return n~pos("BSD") > 0 | n~pos("DARWIN") > 0 | n~pos("MAC") > 0
+
+::class NameCloser
+::method close
+  use strict arg srv
+  call SysSleep 0.3
+  srv~close
+  return 0
