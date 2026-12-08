@@ -6517,12 +6517,15 @@ RexxMethod2(RexxObjectPtr, socket_options, CSTRING, kind, CSTRING, first)
         }
     }
     // A socket made without an address takes IPv6 and IPv4 (server_listen,
-    // openDatagram), except a MulticastSocket's split in two (MCAST_SPLIT).
+    // openDatagram), except where a datagram socket on every address is split
+    // in two (MCAST_SPLIT: a MulticastSocket, and since P26 a UDPSocket and a
+    // DTLSServerSocket).
     if (six && scratch[0] != BAD_SOCKET)
     {
         int only6 = 0;
 #ifdef MCAST_SPLIT
-        only6 = multicast ? 1 : 0;
+        only6 = type == SOCK_DGRAM ? 1 : 0;
+        (void)multicast;
 #else
         (void)multicast;
 #endif
