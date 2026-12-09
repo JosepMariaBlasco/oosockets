@@ -643,6 +643,50 @@ return testResult
 -- Windows' own TLS the server names what Windows does (nothing, or the
 -- machine's roots), and the client is given only a TLS 1.2 server's names
 -- (measured: probes/issuers/).
+-- A client with several certificates (P20 (e)) presents the one whose
+-- chain has an authority the server names; where the client cannot see
+-- them (Windows' own TLS, with TLS 1.3), the first given.
+::method test_a_client_with_several_certificates
+  -- the server trusts (and names) the clients' authority: client.pem's
+  self~severalCertificates(askingOptions("require"), -
+    .array~of("otherclient.pem", "client.pem"), "CN=ooSockets test client,OU=Tests,O=ooSockets,C=AT")
+  -- the server trusts (and names) otherclient.pem itself
+  opts = serverOptions("server.pem")~trust(certFile("otherclient.pem"))
+  opts~clientCertificate = "require"
+  self~severalCertificates(opts, .array~of("client.pem", "otherclient.pem"), "CN=someone else")
+
+::method severalCertificates private
+  use arg serverOpts, files, expected
+  srv = .TLSServerSocket~new(0, serverOpts, "127.0.0.1")
+  c = .nil
+  do
+    opts = trustCA()
+    do f over files
+      opts~certificate(certFile(f), "test")
+    end
+    msg = .Client~new~start("issuers", srv~localPort, opts)
+    c = srv~accept
+    c~readTimeout = 10
+    who = .nil
+    do
+      who = c~peerCertificate~subject
+      c~lineOut(c~lineIn)
+    catch syntax
+    end
+    named = msg~result
+    if named \== "", \named~startsWith("failed:") then
+      self~assertSame(expected, who, files~makeString("L", ",") "named:" named)
+    else do
+      -- not seen (Schannel, TLS 1.3): the first given, which the server
+      -- does not trust
+      self~assertTrue(schannelTLS(), "the client saw no names:" named)
+      say "  (Windows' own TLS, TLS 1.3: the client saw no names; it presented" files[1]")"
+    end
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
+
 ::method test_acceptedIssuers
   expected = "CN=ooSockets test client CA|CN=someone else"
   do mode over .array~of("require", "request")

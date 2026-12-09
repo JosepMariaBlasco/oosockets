@@ -533,18 +533,6 @@ return testResult
     self~assertSame(88.917, c~code)
   end
 
--- A client presents one certificate: several are refused.
-::method test_a_client_with_two_certificates
-  opts = .TLSOptions~new~certificate(certFile("client.pem"))~certificate(certFile("server.pem"))
-  c = .nil
-  do
-    .TLSSocket~new("localhost", 1, opts)
-  catch c = syntax
-  end
-  if c == .nil then self~fail("should have failed")
-  self~assertSame(88.938, c~code)
-  self~assertSame("Several certificates (TLSOptions~certificate) cannot be used with TLSSocket~new; use one.", c~message)
-
 ::method test_options_must_be_TLSOptions
   c = .nil
   do

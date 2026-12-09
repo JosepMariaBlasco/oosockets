@@ -435,7 +435,10 @@ say s~applicationProtocol                    -- h2
   names (`*.example.org` is any one label before `example.org`); the first
   one when none is for that name, or the client asked for none (it
   connected to an address). `serverName` says which name; a client reads
-  the name it sent. A client has one certificate (SYNTAX 88.938).
+  the name it sent. A client may have several too: it presents the first
+  whose chain has an authority the server names (acceptedIssuers), the
+  first given otherwise (and with Windows' own TLS and TLS 1.3, which
+  shows a client no names).
 - `protocols` (ALPN, RFC 7301): the server chooses the first of its own the
   client offers; `applicationProtocol` reads it on both ends, `""` when
   either end offered none. None in common fails the handshake on both ends:

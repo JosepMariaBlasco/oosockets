@@ -758,6 +758,30 @@ return testResult
     srv~close
   end
 
+-- A client with several certificates (P20 (e)) presents the one whose
+-- chain has an authority the server names.
+::method test_a_client_with_several_certificates
+  srv = .DTLSServerSocket~new(0, askingOptions("require"), "127.0.0.1")
+  c = .nil
+  do
+    opts = trustCA()~certificate(certFile("otherclient.pem"))~certificate(certFile("client.pem"))
+    if schannel() then do
+      -- as with one: Schannel's DTLS client cannot present one
+      co = connectFails("localhost", srv~localPort, opts)
+      self~assertSame(48.4, co~code)
+      return
+    end
+    msg = .Client~new~start("echoOnce", srv~localPort, "hello", opts)
+    c = srv~accept
+    c~receiveTimeout = 10
+    self~assertSame("CN=ooSockets test client,OU=Tests,O=ooSockets,C=AT", c~peerCertificate~subject)
+    c~send(c~receive~data)
+    self~assertSame("hello DTLSv1.2", msg~result)
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
+
 -- Mutual DTLS: the server must have its client's certificate, and reads it.
 ::method test_a_client_certificate
   srv = .DTLSServerSocket~new(0, askingOptions("require"), "127.0.0.1")
