@@ -489,6 +489,62 @@ return testResult
   if c == .nil then self~fail("minVersion 1.1 should have been refused")
   self~assertSame(88.916, c~code)
 
+-- ALPN's protocols (P20): an array of names of 1 to 255 bytes, a copy.
+::method test_protocols_values
+  opts = .TLSOptions~new
+  self~assertSame(0, opts~protocols~items)
+  list = .array~of("h2", "http/1.1")
+  opts~protocols = list
+  list[1] = "changed"
+  self~assertSame("h2,http/1.1", opts~protocols~makeString("L", ","))
+  opts~protocols~append("more")
+  self~assertSame(2, opts~protocols~items)
+  do bad over .array~of(.array~of(""), .array~of("x"~copies(256)))
+    c = .nil
+    do
+      opts~protocols = bad
+    catch c = syntax
+    end
+    if c == .nil then self~fail("protocols should have been refused")
+    self~assertSame(88.917, c~code)
+  end
+  c = .nil
+  do
+    opts~protocols = "h2"
+  catch c = syntax
+  end
+  if c == .nil then self~fail("a string should have been refused")
+  self~assertSame(88.914, c~code)
+  opts~protocols = .array~of("x"~copies(255))
+  self~assertSame(255, opts~protocols[1]~length)
+
+-- The names a certificate is for (SNI): DNS names, "*." for one label.
+::method test_certificate_names_values
+  opts = .TLSOptions~new
+  opts~certificate(certFile("server.pem"), "", "Example.ORG.")
+  opts~certificate(certFile("server.pem"), "", .array~of("*.example.org", "a-b.example"))
+  do bad over .array~of("", "*.", "a..b", "*.*.example", "a b", .array~new, "ex_ample.org")
+    c = .nil
+    do
+      opts~certificate(certFile("server.pem"), "", bad)
+    catch c = syntax
+    end
+    if c == .nil then self~fail("names should have been refused:" bad~string)
+    self~assertSame(88.917, c~code)
+  end
+
+-- A client presents one certificate: several are refused.
+::method test_a_client_with_two_certificates
+  opts = .TLSOptions~new~certificate(certFile("client.pem"))~certificate(certFile("server.pem"))
+  c = .nil
+  do
+    .TLSSocket~new("localhost", 1, opts)
+  catch c = syntax
+  end
+  if c == .nil then self~fail("should have failed")
+  self~assertSame(88.938, c~code)
+  self~assertSame("Several certificates (TLSOptions~certificate) cannot be used with TLSSocket~new; use one.", c~message)
+
 ::method test_options_must_be_TLSOptions
   c = .nil
   do

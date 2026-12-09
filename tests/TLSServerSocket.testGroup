@@ -395,6 +395,178 @@ return testResult
     srv~close
   end
 
+/* ---- ALPN and SNI (P20) -------------------------------------------------- */
+
+-- The server chooses: the first of its protocols the client offers.
+::method test_alpn_the_servers_choice
+  opts = serverOptions("server.pem")
+  opts~protocols = .array~of("h2", "http/1.1")
+  srv = .TLSServerSocket~new(0, opts, "127.0.0.1")
+  c = .nil
+  do
+    msg = .Client~new~start("negotiate", srv~localPort, "localhost", .array~of("http/1.1", "h2"))
+    c = srv~accept
+    c~readTimeout = 10
+    self~assertSame("h2", c~applicationProtocol)
+    c~lineOut("hi")
+    self~assertSame("h2 localhost CN=localhost", msg~result)
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
+
+-- One end with no protocols: none is chosen, and the handshake is made.
+::method test_alpn_one_end_offers_none
+  do serverHas over .array~of(.true, .false)
+    opts = serverOptions("server.pem")
+    if serverHas then opts~protocols = .array~of("h2")
+    srv = .TLSServerSocket~new(0, opts, "127.0.0.1")
+    c = .nil
+    do
+      clientOffers = .array~new
+      if \serverHas then clientOffers = .array~of("h2")
+      msg = .Client~new~start("negotiate", srv~localPort, "localhost", clientOffers)
+      c = srv~accept
+      c~readTimeout = 10
+      self~assertSame("", c~applicationProtocol)
+      c~lineOut("hi")
+      self~assertSame(" localhost CN=localhost", msg~result)
+    finally
+      if c \== .nil then c~close
+      srv~close
+    end
+  end
+
+-- None in common: the handshake fails on both ends (RFC 7301 3.2).
+::method test_alpn_none_in_common
+  opts = serverOptions("server.pem")
+  opts~protocols = .array~of("h2")
+  srv = .TLSServerSocket~new(0, opts, "127.0.0.1")
+  c = .nil
+  do
+    msg = .Client~new~start("negotiate", srv~localPort, "localhost", .array~of("spdy/3", "http/1.1"))
+    c = srv~accept
+    c~readTimeout = 10
+    self~notready(c)
+    self~assertSame("ERROR:TLS handshake failed: no application protocol in common", c~description)
+    self~assertSame("", c~applicationProtocol)
+    self~assertSame("failed: handshake failed: no application protocol in common (localhost, port" srv~localPort") ", msg~result)
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
+
+-- Several certificates: each client gets the one for the name it asked for
+-- (by default, the DNS names among each one's alternative names).
+::method test_sni_chooses_the_certificate
+  opts = serverOptions("server.pem")~certificate(certFile("wronghost.pem"))~certificate(certFile("sni.pem"))
+  srv = .TLSServerSocket~new(0, opts, "127.0.0.1")
+  do
+    -- name asked for -> the certificate presented
+    cases = .array~of("localhost", "CN=localhost", "other.example", "CN=other.example", -
+                      "OTHER.Example", "CN=other.example", "www.example.test", "CN=example.test", -
+                      "exact.test", "CN=example.test")
+    do i = 1 to cases~items by 2
+      c = .nil
+      do
+        msg = .Client~new~start("negotiate", srv~localPort, cases[i])
+        c = srv~accept
+        c~readTimeout = 10
+        self~assertSame(cases[i], c~serverName)
+        c~lineOut("hi")
+        self~assertSame(" "cases[i] cases[i + 1], msg~result)
+      finally
+        if c \== .nil then c~close
+      end
+    end
+  finally
+    srv~close
+  end
+
+-- A name none of them has, or none (an address): the first certificate.
+-- (A wildcard is one label: not a.b.example.test, nor example.test.)
+::method test_sni_the_first_certificate_otherwise
+  opts = serverOptions("server.pem")~certificate(certFile("sni.pem"))
+  srv = .TLSServerSocket~new(0, opts, "127.0.0.1")
+  do
+    do name over .array~of("nobody.example", "a.b.example.test", "example.test")
+      c = .nil
+      do
+        msg = .Client~new~start("negotiate", srv~localPort, name)
+        c = srv~accept
+        c~readTimeout = 10
+        self~notready(c)                       -- the client refuses localhost's
+        self~assertSame(name, c~serverName)    -- (what it asked for, still)
+        self~assertTrue(msg~result~startsWith("failed: certificate does not match the host name"), msg~result)
+      finally
+        if c \== .nil then c~close
+      end
+    end
+    c = .nil
+    do
+      msg = .Client~new~start("negotiate", srv~localPort, "127.0.0.1")
+      c = srv~accept
+      c~readTimeout = 10
+      self~assertSame("", c~serverName)
+      c~lineOut("hi")
+      self~assertSame("  CN=localhost", msg~result)
+    finally
+      if c \== .nil then c~close
+    end
+  finally
+    srv~close
+  end
+
+-- The names a certificate is for, given: only those count.
+::method test_sni_names_given
+  opts = serverOptions("server.pem")~certificate(certFile("sni.pem"), "", "WWW.example.test.")
+  srv = .TLSServerSocket~new(0, opts, "127.0.0.1")
+  do
+    c = .nil
+    do
+      msg = .Client~new~start("negotiate", srv~localPort, "www.example.test")
+      c = srv~accept
+      c~readTimeout = 10
+      c~lineOut("hi")
+      self~assertSame(" www.example.test CN=example.test", msg~result)
+    finally
+      if c \== .nil then c~close
+    end
+    c = .nil
+    do
+      msg = .Client~new~start("negotiate", srv~localPort, "exact.test")   -- the certificate has it; not given
+      c = srv~accept
+      c~readTimeout = 10
+      self~notready(c)
+      self~assertTrue(msg~result~startsWith("failed: certificate does not match the host name"), msg~result)
+    finally
+      if c \== .nil then c~close
+    end
+  finally
+    srv~close
+  end
+
+-- startTLSServer chooses as a TLSServerSocket does.
+::method test_startTLSServer_with_alpn_and_sni
+  opts = serverOptions("server.pem")~certificate(certFile("wronghost.pem"), "test")
+  opts~protocols = .array~of("imap")
+  srv = oo:TCPServerSocket~new(0, "127.0.0.1")
+  c = .nil
+  do
+    msg = .Client~new~start("negotiate", srv~localPort, "other.example", .array~of("imap"), .true)
+    c = srv~accept
+    c~readTimeout = 10
+    c~lineOut("ready")
+    c~startTLSServer(opts)
+    self~assertSame("imap", c~applicationProtocol)
+    self~assertSame("other.example", c~serverName)
+    c~lineOut("hi")
+    self~assertSame("imap other.example CN=other.example", msg~result)
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
+
 /* ---- helpers ------------------------------------------------------------ */
 
 -- Reads, expecting NOTREADY:EOF.
@@ -473,6 +645,29 @@ return testResult
       s~lineOut("line" i)
     end
     return s~lineIn
+  finally
+    s~close
+  end
+-- startTLS to the server on 127.0.0.1, asking for host (SNI) and offering
+-- protocols (ALPN); after a line "ready" first, if starttls. Returns the
+-- protocol chosen, the name sent and the certificate's subject, after the
+-- server's line; or "failed:", why, and the certificate presented.
+::method negotiate
+  use arg port, host, protocols = (.array~new), starttls = .false
+  opts = trustCA()~trust(certFile("sni.pem"))
+  opts~protocols = protocols
+  s = oo:TCPSocket~new("127.0.0.1", port)
+  do
+    s~readTimeout = 10
+    if starttls then s~lineIn
+    s~startTLS(host, opts)
+    s~lineIn
+    return s~applicationProtocol s~serverName s~peerCertificate~subject
+  catch e = syntax
+    subject = ""
+    peer = s~peerCertificate
+    if peer \== .nil then subject = peer~subject
+    return "failed:" e~additional[1] subject
   finally
     s~close
   end

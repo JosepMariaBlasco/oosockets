@@ -30,10 +30,14 @@
 #                     and the same as client.p12 (password "test")
 #   otherclient.pem   a client's certificate signed by itself (not by
 #                     clientca.pem), with its key
+# For a server with several certificates (SNI, TLSOptions~certificate):
+#   sni.pem           *.example.test and exact.test, self-signed (the tests
+#                     trust it as it is), with its key
 #
 #   scripts/make-test-certs.sh            all of them, anew
-#   scripts/make-test-certs.sh clients    only the last four (the others
-#                                         are left as they are)
+#   scripts/make-test-certs.sh clients    only the four for clients (the
+#                                         others are left as they are)
+#   scripts/make-test-certs.sh sni        only sni.pem
 set -euo pipefail
 only="${1:-all}"
 cd "$(dirname "$0")/../tests"
@@ -112,6 +116,7 @@ self rsa -newkey rsa:2048
 
 fi   # all
 
+if [ "$only" = all ] || [ "$only" = clients ]; then
 # The clients' authority and certificates.
 openssl req -x509 -newkey rsa:2048 -nodes -keyout "$w/clientca.key" -out clientca.pem -days $days \
   -subj "/CN=ooSockets test client CA" -addext basicConstraints=critical,CA:TRUE \
@@ -133,6 +138,14 @@ openssl req -x509 -newkey rsa:2048 -nodes -keyout "$w/other.key" -out "$w/other.
   -subj "/CN=someone else" -addext extendedKeyUsage=clientAuth \
   -addext keyUsage=critical,digitalSignature,keyEncipherment 2>/dev/null
 cat "$w/other.crt" "$w/other.key" > otherclient.pem
+fi   # clients
+
+if [ "$only" = all ] || [ "$only" = sni ]; then
+openssl req -x509 -newkey rsa:2048 -nodes -keyout "$w/sni.key" -out "$w/sni.crt" -days $days \
+  -subj "/CN=example.test" -addext "subjectAltName=DNS:*.example.test,DNS:exact.test" \
+  -addext extendedKeyUsage=serverAuth -addext keyUsage=critical,digitalSignature,keyEncipherment 2>/dev/null
+cat "$w/sni.crt" "$w/sni.key" > sni.pem
+fi   # sni
 
 rm -f ca.srl clientca.srl
 ls -l

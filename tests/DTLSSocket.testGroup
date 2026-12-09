@@ -969,6 +969,19 @@ return testResult
   self~expectSyntax(88.917)
   .DTLSServerSocket~new(0, .TLSOptions~new)
 
+-- ALPN (TLSOptions~protocols, P20) is TLS's: said, not ignored.
+::method test_no_protocols_for_dtls
+  opts = trustCA()
+  opts~protocols = .array~of("webrtc")
+  self~expectSyntax(88.938)
+  .DTLSSocket~new("localhost", 4433, opts)
+
+::method test_no_protocols_for_a_dtls_server
+  opts = .TLSOptions~new~certificate(certFile("server.pem"), "test")
+  opts~protocols = .array~of("webrtc")
+  self~expectSyntax(88.938)
+  .DTLSServerSocket~new(0, opts, "127.0.0.1")
+
 ::method test_options_must_be_tls_options
   self~expectSyntax(88.914)
   .DTLSSocket~new("localhost", 4433, "options")
