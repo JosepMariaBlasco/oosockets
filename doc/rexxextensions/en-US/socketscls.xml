@@ -3757,12 +3757,12 @@ system.</literal>).</para>
 <literal>NOTREADY</literal>, <methodname>bufferOutput</methodname>,
 <methodname>select</methodname> and <literal>HALT</literal> work as
 there), except what belongs to TCP itself:
-<methodname>noDelay</methodname> and <methodname>keepAlive</methodname>
-read <literal>.false</literal>, and
+<methodname>noDelay</methodname>, <methodname>keepAlive</methodname>,
 <methodname>keepAliveIdle</methodname>,
 <methodname>keepAliveInterval</methodname> and
-<methodname>keepAliveCount</methodname> <literal>.nil</literal>; setting
-any of them raises a <literal>SYNTAX</literal> condition
+<methodname>keepAliveCount</methodname> read <literal>.nil</literal>, as
+their options do in <link linkend="mthTCPSocketOptions">options</link>:
+not this kind of socket&apos;s; setting any of them raises a <literal>SYNTAX</literal> condition
 (<literal>88.938</literal>, <literal>noDelay cannot be used with a
 UnixSocket; use a TCPSocket.</literal>).  So does
 <link linkend="mthTCPSocketOption">option</link>, reading or setting, with

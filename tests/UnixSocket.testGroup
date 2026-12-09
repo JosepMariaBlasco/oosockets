@@ -12,6 +12,7 @@ return testResult
 
 ::requires 'ooTest.frm'
 ::requires 'oosockets.cls' namespace oo
+::requires 'peer.cls'
 
 ::class "UnixSocket.testGroup" subclass ooTestCase public
 
@@ -36,6 +37,35 @@ return testResult
     c~readTimeout = 5
     self~assertSame("", c~lineIn)            -- NOTREADY: the end
     self~assertSame("NOTREADY", c~state)
+  finally
+    if c \== .nil then c~close
+    if s \== .nil then s~close
+    srv~close
+  end
+
+-- TLS over a Unix domain socket: startTLS and startTLSServer work on one as
+-- on a TCPSocket (the chapter says so; Rony, 9/12/2026).
+::method test_starttls_over_a_unix_socket
+  if \unixHere("test_starttls_over_a_unix_socket") then return
+  if \tlsAvailable() then do
+    say "  (no TLS here: test_starttls_over_a_unix_socket checked nothing)"
+    return
+  end
+  p = socketPath("tls")
+  srv = oo:UnixServerSocket~new(p)
+  c = .nil; s = .nil
+  do
+    c = oo:UnixSocket~new(p, 5)
+    s = srv~accept
+    msg = .TLSServerSide~new~start("serve", s)
+    c~readTimeout = 10
+    c~startTLS("localhost", .TLSOptions~new~trust(certFile("ca.pem")))
+    self~assertTrue(c~protocol~startsWith("TLSv1."), c~protocol)
+    self~assertSame("CN=localhost", c~peerCertificate~subject)
+    self~assertSame(p, c~path)                 -- still the path's
+    c~lineOut("over TLS")
+    self~assertSame("got over TLS", c~lineIn)
+    self~assertSame("served", msg~result)
   finally
     if c \== .nil then c~close
     if s \== .nil then s~close
@@ -198,7 +228,8 @@ return testResult
   self~assertSame(code, c~code, expression)
 
 -- No TCP here: TCP's attributes and options are refused when set (88.938),
--- and read as off.
+-- and read as .nil, all five alike: not this kind of socket's (Rony,
+-- 9/12/2026; .false for noDelay would say that small writes wait).
 ::method test_tcp_attributes_are_not_a_unix_sockets
   if \unixHere("test_tcp_attributes_are_not_a_unix_sockets") then return
   p = socketPath("tcp")
@@ -207,9 +238,11 @@ return testResult
   do
     c = oo:UnixSocket~new(p)
     s = srv~accept
-    self~assertFalse(c~noDelay)
-    self~assertFalse(c~keepAlive)
-    self~assertSame(.nil, c~keepAliveIdle)
+    do sock over c, s
+      do name over "noDelay", "keepAlive", "keepAliveIdle", "keepAliveInterval", "keepAliveCount"
+        self~assertSame(.nil, sock~send(name), name)
+      end
+    end
     do name over "noDelay", "keepAlive", "keepAliveIdle", "keepAliveInterval", "keepAliveCount"
       e = .nil
       do
@@ -365,3 +398,14 @@ return testResult
   .local["OOSOCKETS.UNIX"] = here
   if \here then say "  (no Unix domain sockets on this system:" test "checked nothing)"
   return here
+
+-- The server's side of test_starttls_over_a_unix_socket, in its own
+-- activity (the client's startTLS waits for it).
+::class TLSServerSide
+::method serve
+  use arg s
+  s~readTimeout = 10
+  s~startTLSServer(serverOptions("server.pem"))
+  line = s~lineIn
+  s~lineOut("got" line)
+  return "served"
