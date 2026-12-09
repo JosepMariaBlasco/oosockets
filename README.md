@@ -410,6 +410,41 @@ say s~peerCertificate~notAfter              -- 2027-03-01T12:00:00.000000
   certificates themselves.
 - The same for DTLS (`DTLSSocket`, `DTLSServerSocket`).
 
+### Several names on one port (SNI), and the application protocol (ALPN)
+
+```rexx
+-- a server with a certificate for each of its names, speaking HTTP/2 and 1.1
+opts = .TLSOptions~new~certificate("www.example.org.p12", "secret")
+opts~certificate("mail.example.org.p12", "secret")
+opts~protocols = .array~of("h2", "http/1.1")
+srv = .TLSServerSocket~new(443, opts)
+c = srv~accept
+say c~serverName c~applicationProtocol      -- mail.example.org h2
+
+-- a client says which protocols it speaks
+opts = .TLSOptions~new
+opts~protocols = .array~of("h2", "http/1.1")
+s = .TLSSocket~new("www.example.org", 443, opts)
+say s~applicationProtocol                    -- h2
+::requires "oosockets.cls"
+```
+
+- `certificate(file [, password [, names]])` may be called several times
+  for a server: each client gets the certificate for the name it asked for
+  (SNI), by default the DNS names among the certificate's own alternative
+  names (`*.example.org` is any one label before `example.org`); the first
+  one when none is for that name, or the client asked for none (it
+  connected to an address). `serverName` says which name; a client reads
+  the name it sent. A client has one certificate (SYNTAX 88.938).
+- `protocols` (ALPN, RFC 7301): the server chooses the first of its own the
+  client offers; `applicationProtocol` reads it on both ends, `""` when
+  either end offered none. None in common fails the handshake on both ends:
+  `TLS error: handshake failed: no application protocol in common`. TLS
+  only: DTLS refuses them (SYNTAX 88.938).
+- Windows' own TLS chooses as OpenSSL does: ooSockets reads the client's
+  hello itself, picks the certificate and the protocol, and gives Schannel
+  only those.
+
 ### A certificate for a test server, with Java's keytool
 
 Rules for certificates keep tightening, so this says what worked and

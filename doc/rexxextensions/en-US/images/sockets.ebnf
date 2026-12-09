@@ -84,6 +84,9 @@ socket_abort
 socket_acceptedIssuers
          ::= 'acceptedIssuers'
 
+socket_applicationProtocol
+         ::= 'applicationProtocol'
+
 socket_available
          ::= 'available'
 
@@ -189,6 +192,9 @@ socket_secure
 socket_sendBufferSize
          ::= 'sendBufferSize' ( '=' bytes )?
 
+socket_serverName
+         ::= 'serverName'
+
 socket_shutdownInput
          ::= 'shutdownInput'
 
@@ -293,7 +299,7 @@ tlsOptions_new
          ::= 'new'
 
 tlsOptions_certificate
-         ::= 'certificate(' file ( ',' password )? ')'
+         ::= 'certificate(' file ( ',' password? ( ',' names )? )? ')'
 
 tlsOptions_clientCertificate
          ::= 'clientCertificate' ( '=' ( '"none"' | '"request"' | '"require"' ) )?
@@ -309,6 +315,9 @@ tlsOptions_pin
 
 tlsOptions_pins
          ::= 'pins'
+
+tlsOptions_protocols
+         ::= 'protocols' ( '=' array )?
 
 tlsOptions_trust
          ::= 'trust(' file ( ',' password )? ')'

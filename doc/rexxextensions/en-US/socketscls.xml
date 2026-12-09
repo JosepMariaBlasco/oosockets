@@ -931,6 +931,8 @@ new = .TCPSocket~new("localhost", 8888)    -- oosockets.cls's TCPSocket
 <indexterm><primary>TCPSocket class</primary>
 <secondary>acceptedIssuers method</secondary></indexterm>
 <indexterm><primary>TCPSocket class</primary>
+<secondary>applicationProtocol method</secondary></indexterm>
+<indexterm><primary>TCPSocket class</primary>
 <secondary>bufferOutput attribute</secondary></indexterm>
 <indexterm><primary>TCPSocket class</primary>
 <secondary>charIn method</secondary></indexterm>
@@ -1002,6 +1004,8 @@ new = .TCPSocket~new("localhost", 8888)    -- oosockets.cls's TCPSocket
 <secondary>secure method</secondary></indexterm>
 <indexterm><primary>TCPSocket class</primary>
 <secondary>sendBufferSize attribute</secondary></indexterm>
+<indexterm><primary>TCPSocket class</primary>
+<secondary>serverName method</secondary></indexterm>
 <indexterm><primary>TCPSocket class</primary>
 <secondary>shutdownInput method</secondary></indexterm>
 <indexterm><primary>TCPSocket class</primary>
@@ -1091,6 +1095,7 @@ methods it inherits read and write lines with
   <simplelist columns="3">
    <member><xref linkend="mthTCPSocketAbort" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPSocketAcceptedIssuers" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthTCPSocketApplicationProtocol" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPSocketAvailable" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPSocketBufferOutput" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPSocketCharIn" xrefstyle="select:title"/></member>
@@ -1129,6 +1134,7 @@ methods it inherits read and write lines with
    <member><xref linkend="mthTCPSocketSay" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPSocketSecure" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPSocketSendBufferSize" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthTCPSocketServerName" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPSocketShutdownInput" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPSocketShutdownOutput" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPSocketStartTLS" xrefstyle="select:title"/></member>
@@ -1211,6 +1217,49 @@ do name over s~acceptedIssuers
   say "the server takes certificates of" name
 end
 </programlisting>
+</section>
+
+
+<!-- applicationProtocol method -->
+<section id="mthTCPSocketApplicationProtocol"><title>&added53; applicationProtocol</title>
+<indexterm><primary>applicationProtocol method</primary>
+<secondary>of TCPSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/socket_applicationProtocol.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns the application protocol the two ends agreed on in the TLS
+handshake (ALPN, RFC 7301), for example <literal>h2</literal> or
+<literal>http/1.1</literal>; an empty string when none was agreed on
+(one end offered none: see
+<link linkend="mthTLSOptionsProtocols">protocols</link>), and without
+TLS.  Each end lists the protocols it speaks in its
+<classname>TLSOptions</classname>; the server chooses the first of its own
+that the client offers.  When the client offers some and the server
+speaks none of them, the handshake fails on both ends: the client&apos;s
+<classname>TLSSocket</classname> or <methodname>startTLS</methodname>
+raises a <literal>SYNTAX</literal> condition (<literal>48.4</literal>,
+<literal>TLS error: handshake failed: no application protocol in common
+(www.example.org, port 443).</literal>), and the server&apos;s socket
+reads <literal>NOTREADY</literal>, its description <literal>ERROR:TLS
+handshake failed: no application protocol in common</literal>.</para>
+
+<programlisting language="rexx">
+opts = .TLSOptions~new
+opts~protocols = .array~of("h2", "http/1.1")
+s = .TLSSocket~new("www.example.org", 443, opts)
+say s~applicationProtocol          -- h2
+
+::requires "oosockets.cls"
+</programlisting>
+
+<para>On a socket that a <classname>TLSServerSocket</classname> accepted,
+whose handshake has not been made yet, <methodname>applicationProtocol</methodname>
+makes it, as <link linkend="mthTCPSocketProtocol">protocol</link>
+does.</para>
 </section>
 
 
@@ -2730,6 +2779,36 @@ buffer, and has nothing to do with the buffer of
 </section>
 
 
+<!-- serverName method -->
+<section id="mthTCPSocketServerName"><title>&added53; serverName</title>
+<indexterm><primary>serverName method</primary>
+<secondary>of TCPSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/socket_serverName.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns the host name the client asked for in the TLS handshake
+(SNI, Server Name Indication, RFC 6066): on a socket that a
+<classname>TLSServerSocket</classname> accepted, or after
+<methodname>startTLSServer</methodname>, the name its client asked for,
+for which the server chose the certificate it presented (see
+<link linkend="mthTLSOptionsCertificate">certificate</link>); on a
+client&apos;s, the name it sent, which is the host it connected to, or the
+one given to <methodname>startTLS</methodname>.  A client that connects to
+an address sends none.  An empty string when no name was sent, and
+without TLS.</para>
+
+<para>On a socket that a <classname>TLSServerSocket</classname> accepted,
+whose handshake has not been made yet, <methodname>serverName</methodname>
+makes it, as <link linkend="mthTCPSocketProtocol">protocol</link> does;
+if it fails, <literal>NOTREADY</literal> is raised and the name the client
+asked for returned, if it sent one: whom the client wanted.</para>
+</section>
+
+
 <!-- shutdownInput method -->
 <section id="mthTCPSocketShutdownInput"><title>&added53; shutdownInput</title>
 <indexterm><primary>shutdownInput method</primary>
@@ -4015,14 +4094,17 @@ system: <literal>.nil</literal> for TCP&apos;s and IP&apos;s own.</para>
 <indexterm><primary>TLSOptions class</primary>
 <secondary>pins method</secondary></indexterm>
 <indexterm><primary>TLSOptions class</primary>
+<secondary>protocols attribute</secondary></indexterm>
+<indexterm><primary>TLSOptions class</primary>
 <secondary>trust method</secondary></indexterm>
 <indexterm><primary>TLSOptions class</primary>
 <secondary>trusted method</secondary></indexterm>
 
 <para>The settings of a TLS or DTLS connection: the certificates trusted
-explicitly, the certificate this end presents, whether a server asks its
-clients for a certificate, the fingerprints a client pins, and the oldest
-version of the protocol accepted.  One <classname>TLSOptions</classname>
+explicitly, the certificate this end presents (a server, one for each of
+its names), whether a server asks its clients for a certificate, the
+fingerprints a client pins, the application protocols this end speaks
+(TLS only), and the oldest version of the protocol accepted.  One <classname>TLSOptions</classname>
 object says the same for whichever end uses it:
 <methodname>trust</methodname>, whose certificates this end takes (the
 server&apos;s, for a client; its clients&apos;, for a server that asks for
@@ -4061,6 +4143,7 @@ verification of certificates off.</para>
    <member><xref linkend="mthTLSOptionsOpenSSLVersion" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTLSOptionsPin" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTLSOptionsPins" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthTLSOptionsProtocols" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTLSOptionsTrust" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTLSOptionsTrusted" xrefstyle="select:title"/></member>
   </simplelist>
@@ -4094,6 +4177,27 @@ not the certificate&apos;s) raises a <literal>SYNTAX</literal> condition
 (<literal>48.4</literal>, <literal>TLS error: cannot use
 server.p12: ...</literal>).</para>
 
+<para>A server may be given several certificates, one for each of the
+names it serves, on one port: <methodname>certificate</methodname> is
+called once for each.  To each client the server presents the certificate
+for the host name the client asked for in its handshake (SNI, Server Name
+Indication: see <link linkend="mthTCPSocketServerName">serverName</link>);
+the first one given when no certificate is for that name, and when the
+client asked for none (a client that connects to an address).  Exact names
+count before names with a wildcard.  A client presents one certificate: a
+client whose options have several raises a <literal>SYNTAX</literal>
+condition (<literal>88.938</literal>).</para>
+
+<programlisting language="rexx">
+opts = .TLSOptions~new
+opts~certificate("www.example.org.p12", "secret")    -- also the default
+opts~certificate("mail.example.org.p12", "secret")
+opts~certificate("old.pem", , "legacy.example.org")  -- for this name only
+srv = .TLSServerSocket~new(443, opts)
+
+::requires "oosockets.cls"
+</programlisting>
+
 <para><emphasis role="bold">Arguments:</emphasis></para>
 <variablelist>
  <varlistentry><term><emphasis role="italic">file</emphasis></term>
@@ -4106,6 +4210,19 @@ server.p12: ...</literal>).</para>
  <varlistentry><term><emphasis role="italic">password</emphasis></term>
  <listitem><para>The password of the keystore or of the key.  The default
  is an empty string.</para></listitem></varlistentry>
+ <varlistentry><term><emphasis role="italic">names</emphasis></term>
+ <listitem><para>The host names a server presents this certificate for: a
+ string, or an array of strings.  A name that begins with
+ <literal>*.</literal> is for any one label before the rest:
+ <literal>*.example.org</literal> is for
+ <literal>www.example.org</literal>, not for
+ <literal>a.b.example.org</literal> nor for
+ <literal>example.org</literal>.  Names are compared without regard to
+ case, and a dot at the end is ignored.  The default is the DNS names among
+ the certificate&apos;s own subject alternative names (see
+ <link linkend="mthCertificateNames">names</link>).  Anything that is not
+ a DNS name raises a <literal>SYNTAX</literal> condition
+ (<literal>88.917</literal>).</para></listitem></varlistentry>
 </variablelist>
 
 <para><emphasis role="bold">Returns:</emphasis> the
@@ -4304,6 +4421,47 @@ s = .TLSSocket~new("www.example.org", 443, .TLSOptions~new~pin(pin))
 <para>Returns the fingerprints pinned, as an <classname>Array</classname>
 of strings of 64 hexadecimal digits, in upper case.  The array is empty
 when nothing is pinned.</para>
+</section>
+
+
+<!-- protocols attribute -->
+<section id="mthTLSOptionsProtocols"><title>&added53; protocols (Attribute)</title>
+<indexterm><primary>protocols attribute</primary>
+<secondary>of TLSOptions class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/tlsOptions_protocols.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<variablelist>
+  <varlistentry><term><emphasis role="bold">protocols get:</emphasis></term>
+  <listitem><para>Returns the application protocols this end speaks over
+  TLS (ALPN, Application-Layer Protocol Negotiation, RFC 7301), an array of
+  their names, the preferred first (a copy).  The default is an empty array:
+  none.</para></listitem></varlistentry>
+  <varlistentry><term><emphasis role="bold">protocols set:</emphasis></term>
+  <listitem><para>Sets them: an array of names, each of 1 to 255 bytes, as
+  registered with IANA (<literal>h2</literal>, <literal>http/1.1</literal>,
+  <literal>imap</literal>, ...).  Anything else raises a
+  <literal>SYNTAX</literal> condition (<literal>88.914</literal> for what is
+  not an array, <literal>88.917</literal> for a name).</para></listitem></varlistentry>
+</variablelist>
+
+<para>A client (a <classname>TLSSocket</classname>,
+<methodname>startTLS</methodname>) offers them; a server (a
+<classname>TLSServerSocket</classname>,
+<methodname>startTLSServer</methodname>) chooses the first of its own that
+the client offers, which both ends then read with
+<link linkend="mthTCPSocketApplicationProtocol">applicationProtocol</link>.
+A client that offers some, none of which the server speaks, fails the
+handshake on both ends, as RFC 7301 requires; a client that offers none
+gets none from any server, and a server that speaks none chooses none.
+DTLS does not take them here: a <classname>DTLSSocket</classname> or a
+<classname>DTLSServerSocket</classname> made with options that have some
+raises a <literal>SYNTAX</literal> condition
+(<literal>88.938</literal>).</para>
 </section>
 
 
