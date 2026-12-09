@@ -141,6 +141,16 @@ jobs:
         if: runner.os == 'macOS'
         run: sudo ifconfig lo0 alias 127.0.0.2 up
 
+      # A second name for this machine, wronghost.pem's: SNI over DTLS
+      # (test_sni_over_dtls; Rony, 9/12/2026).
+      - name: other.example in the hosts file
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then
+            echo "127.0.0.1 other.example" >> /c/Windows/System32/drivers/etc/hosts
+          else
+            echo "127.0.0.1 other.example" | sudo tee -a /etc/hosts > /dev/null
+          fi
+
       - name: Test
         timeout-minutes: 10
         env:

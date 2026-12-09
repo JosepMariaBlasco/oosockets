@@ -969,18 +969,80 @@ return testResult
   self~expectSyntax(88.917)
   .DTLSServerSocket~new(0, .TLSOptions~new)
 
--- ALPN (TLSOptions~protocols, P20) is TLS's: said, not ignored.
-::method test_no_protocols_for_dtls
-  opts = trustCA()
-  opts~protocols = .array~of("webrtc")
-  self~expectSyntax(88.938)
-  .DTLSSocket~new("localhost", 4433, opts)
+-- ALPN over DTLS (P20 (g)), as over TLS: the server chooses the first of
+-- its own the client offers; both read it.
+::method test_alpn_over_dtls
+  opts = serverOptions("server.pem")
+  opts~protocols = .array~of("webrtc", "c-webrtc")
+  srv = .DTLSServerSocket~new(0, opts, "127.0.0.1")
+  c = .nil
+  do
+    msg = .Client~new~start("negotiate", "localhost", srv~localPort, .array~of("c-webrtc", "webrtc"))
+    c = srv~accept
+    c~receiveTimeout = 10
+    self~assertSame("hi", c~receive~data)
+    self~assertSame("webrtc", c~applicationProtocol)
+    self~assertSame("localhost", c~serverName)
+    c~send("back")
+    self~assertSame("webrtc localhost CN=localhost", msg~result)
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
 
-::method test_no_protocols_for_a_dtls_server
-  opts = .TLSOptions~new~certificate(certFile("server.pem"), "test")
+-- None in common: the handshake fails on both ends, with TLS's text.
+::method test_alpn_over_dtls_none_in_common
+  opts = serverOptions("server.pem")
   opts~protocols = .array~of("webrtc")
-  self~expectSyntax(88.938)
-  .DTLSServerSocket~new(0, opts, "127.0.0.1")
+  srv = .DTLSServerSocket~new(0, opts, "127.0.0.1")
+  c = .nil
+  do
+    msg = .Client~new~start("negotiate", "localhost", srv~localPort, .array~of("spdy/3"))
+    c = srv~accept
+    c~receiveTimeout = 10
+    co = .nil
+    do
+      c~receive
+    catch co = syntax
+    end
+    if co == .nil then self~fail("the server's handshake should have failed")
+    self~assertSame(48.4, co~code)
+    self~assertTrue(co~additional[1]~startsWith("handshake failed: no application protocol in common"), co~additional[1])
+    self~assertSame("failed: handshake failed: no application protocol in common (localhost, port" srv~localPort")", msg~result)
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
+
+-- SNI over DTLS: the certificate for the name the client asked for. Needs
+-- a second name for this machine (other.example, wronghost.pem's: the
+-- workflows add it to the hosts file); without it, says so.
+::method test_sni_over_dtls
+  name = "other.example"
+  if \loopbackName(name) then do
+    say "  (" || name "is not 127.0.0.1 here: test_sni_over_dtls checked nothing)"
+    return
+  end
+  opts = serverOptions("server.pem")~certificate(certFile("wronghost.pem"))
+  srv = .DTLSServerSocket~new(0, opts, "127.0.0.1")
+  do
+    do host over .array~of("localhost", name)
+      c = .nil
+      do
+        msg = .Client~new~start("negotiate", host, srv~localPort)
+        c = srv~accept
+        c~receiveTimeout = 10
+        self~assertSame("hi", c~receive~data)
+        self~assertSame(host, c~serverName)
+        c~send("back")
+        self~assertSame(" "host "CN="host, msg~result)
+      finally
+        if c \== .nil then c~close
+      end
+    end
+  finally
+    srv~close
+  end
 
 ::method test_options_must_be_tls_options
   self~expectSyntax(88.914)
@@ -1218,6 +1280,26 @@ return testResult
   finally
     s~close
   end
+-- A DTLS client of host's port offering protocols (ALPN): sends "hi",
+-- reads the answer, and returns the protocol chosen, the name sent and the
+-- server's certificate's subject; or "failed:" and why.
+::method negotiate
+  use arg host, port, protocols = (.array~new)
+  opts = trustCA()
+  opts~protocols = protocols
+  do
+    s = .DTLSSocket~new(host, port, opts, 10)
+  catch e = syntax
+    return "failed:" e~additional[1]
+  end
+  do
+    s~receiveTimeout = 10
+    s~send("hi")
+    s~receive
+    return s~applicationProtocol s~serverName s~peerCertificate~subject
+  finally
+    s~close
+  end
 ::method connectOnly
   use arg port, options = (trustCA()), timeout = 10
   do
@@ -1374,6 +1456,15 @@ return testResult
   if os~upper~pos("LINUX") == 0 then return .false
   address system "openssl version > /dev/null 2>&1"
   return rc == 0
+
+-- Whether name is this machine's 127.0.0.1 (a name the workflows add).
+::routine loopbackName
+  use arg name
+  do
+    return oo:Network~resolve(name, 5)~hasItem("127.0.0.1")
+  catch syntax
+    return .false
+  end
 
 ::routine newServer
   return .DTLSServerSocket~new(0, serverOptions("server.pem"), "127.0.0.1")

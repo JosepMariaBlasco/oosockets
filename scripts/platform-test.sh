@@ -25,6 +25,11 @@ case "$(uname -s)" in
   SunOS)
     as_root ifconfig lo0 addif 127.0.0.2 netmask 255.0.0.0 up && echo "===== 127.0.0.2 added" || echo "===== no 127.0.0.2" ;;
 esac
+# A second name for this machine, wronghost.pem's: SNI over DTLS
+# (test_sni_over_dtls).
+grep -q "other.example" /etc/hosts 2>/dev/null ||
+  { echo "127.0.0.1 other.example" | as_root tee -a /etc/hosts > /dev/null && echo "===== other.example added" ||
+    echo "===== no other.example"; }
 rm -rf build-platform
 cmake -S . -B build-platform -DCMAKE_BUILD_TYPE=Release -DOOREXX_HOME="$home" "$@"
 cmake --build build-platform

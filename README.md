@@ -439,8 +439,8 @@ say s~applicationProtocol                    -- h2
 - `protocols` (ALPN, RFC 7301): the server chooses the first of its own the
   client offers; `applicationProtocol` reads it on both ends, `""` when
   either end offered none. None in common fails the handshake on both ends:
-  `TLS error: handshake failed: no application protocol in common`. TLS
-  only: DTLS refuses them (SYNTAX 88.938).
+  `TLS error: handshake failed: no application protocol in common`. DTLS
+  takes them as TLS does (DTLSSocket, DTLSServerSocket: `webrtc`, ...).
 - Windows' own TLS chooses as OpenSSL does: ooSockets reads the client's
   hello itself, picks the certificate and the protocol, and gives Schannel
   only those.

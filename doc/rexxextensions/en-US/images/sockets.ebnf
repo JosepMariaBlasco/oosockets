@@ -470,6 +470,9 @@ dtlsSocket_new
 dtlsSocket_acceptedIssuers
          ::= 'acceptedIssuers'
 
+dtlsSocket_applicationProtocol
+         ::= 'applicationProtocol'
+
 dtlsSocket_cipher
          ::= 'cipher'
 
@@ -526,6 +529,9 @@ dtlsSocket_send
 
 dtlsSocket_sendBufferSize
          ::= 'sendBufferSize' ( '=' bytes )?
+
+dtlsSocket_serverName
+         ::= 'serverName'
 
 dtlsSocket_string
          ::= 'string'

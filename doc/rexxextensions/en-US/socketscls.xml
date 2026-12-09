@@ -4103,8 +4103,8 @@ system: <literal>.nil</literal> for TCP&apos;s and IP&apos;s own.</para>
 <para>The settings of a TLS or DTLS connection: the certificates trusted
 explicitly, the certificate this end presents (a server, one for each of
 its names), whether a server asks its clients for a certificate, the
-fingerprints a client pins, the application protocols this end speaks
-(TLS only), and the oldest version of the protocol accepted.  One <classname>TLSOptions</classname>
+fingerprints a client pins, the application protocols this end speaks,
+and the oldest version of the protocol accepted.  One <classname>TLSOptions</classname>
 object says the same for whichever end uses it:
 <methodname>trust</methodname>, whose certificates this end takes (the
 server&apos;s, for a client; its clients&apos;, for a server that asks for
@@ -4458,10 +4458,9 @@ the client offers, which both ends then read with
 A client that offers some, none of which the server speaks, fails the
 handshake on both ends, as RFC 7301 requires; a client that offers none
 gets none from any server, and a server that speaks none chooses none.
-DTLS does not take them here: a <classname>DTLSSocket</classname> or a
-<classname>DTLSServerSocket</classname> made with options that have some
-raises a <literal>SYNTAX</literal> condition
-(<literal>88.938</literal>).</para>
+DTLS takes them as TLS does: a <classname>DTLSSocket</classname> offers
+them, a <classname>DTLSServerSocket</classname> chooses, and both read the
+choice with <link linkend="mthDTLSSocketApplicationProtocol">applicationProtocol</link>.</para>
 </section>
 
 
@@ -5907,6 +5906,8 @@ port 5000</literal>.</para>
 <indexterm><primary>DTLSSocket class</primary>
 <secondary>acceptedIssuers method</secondary></indexterm>
 <indexterm><primary>DTLSSocket class</primary>
+<secondary>applicationProtocol method</secondary></indexterm>
+<indexterm><primary>DTLSSocket class</primary>
 <secondary>cipher method</secondary></indexterm>
 <indexterm><primary>DTLSSocket class</primary>
 <secondary>close method</secondary></indexterm>
@@ -5944,6 +5945,8 @@ port 5000</literal>.</para>
 <secondary>send method</secondary></indexterm>
 <indexterm><primary>DTLSSocket class</primary>
 <secondary>sendBufferSize attribute</secondary></indexterm>
+<indexterm><primary>DTLSSocket class</primary>
+<secondary>serverName method</secondary></indexterm>
 <indexterm><primary>DTLSSocket class</primary>
 <secondary>string method</secondary></indexterm>
 
@@ -5990,6 +5993,7 @@ s~close
  <row><entry>
   <simplelist columns="3">
    <member><xref linkend="mthDTLSSocketAcceptedIssuers" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthDTLSSocketApplicationProtocol" xrefstyle="select:title"/></member>
    <member><xref linkend="mthDTLSSocketCipher" xrefstyle="select:title"/></member>
    <member><xref linkend="mthDTLSSocketClose" xrefstyle="select:title"/></member>
    <member><xref linkend="mthDTLSSocketLocalAddress" xrefstyle="select:title"/></member>
@@ -6011,6 +6015,7 @@ s~close
    <member><xref linkend="mthDTLSSocketSecure" xrefstyle="select:title"/></member>
    <member><xref linkend="mthDTLSSocketSend" xrefstyle="select:title"/></member>
    <member><xref linkend="mthDTLSSocketSendBufferSize" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthDTLSSocketServerName" xrefstyle="select:title"/></member>
    <member><xref linkend="mthDTLSSocketString" xrefstyle="select:title"/></member>
   </simplelist>
  </entry></row>
@@ -6036,6 +6041,35 @@ names, as <link linkend="mthTCPSocketAcceptedIssuers">TCPSocket&apos;s
 acceptedIssuers</link>.  The array is empty when the server did not ask
 or named none, and on a socket that a
 <classname>DTLSServerSocket</classname> accepted.</para>
+</section>
+
+
+<!-- applicationProtocol method -->
+<section id="mthDTLSSocketApplicationProtocol"><title>&added53; applicationProtocol</title>
+<indexterm><primary>applicationProtocol method</primary>
+<secondary>of DTLSSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/dtlsSocket_applicationProtocol.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns the application protocol the two ends agreed on in the
+handshake (ALPN), as a <classname>TCPSocket</classname>&apos;s
+<link linkend="mthTCPSocketApplicationProtocol">applicationProtocol</link>
+does, by the same rules (see
+<link linkend="mthTLSOptionsProtocols">protocols</link>), for example
+<literal>webrtc</literal>; an empty string when none was agreed on.  With
+no protocol in common, the handshake fails on both ends with
+<literal>handshake failed: no application protocol in common</literal>:
+<classname>DTLSSocket</classname>&apos;s <methodname>new</methodname>
+raises a <literal>SYNTAX</literal> condition (<literal>48.4</literal>), and
+so does the first use of the socket the server accepted.</para>
+
+<para>On a socket that a <classname>DTLSServerSocket</classname> accepted,
+it waits for the handshake to end, as
+<link linkend="mthDTLSSocketProtocol">protocol</link> does.</para>
 </section>
 
 
@@ -6570,6 +6604,32 @@ condition (<literal>48.4</literal>, <literal>TLS error: handshake failed:
 
 <para>As <link linkend="mthDTLSSocketReceiveBufferSize">receiveBufferSize</link>,
 also on an accepted <classname>DTLSSocket</classname>.</para>
+</section>
+
+
+<!-- serverName method -->
+<section id="mthDTLSSocketServerName"><title>&added53; serverName</title>
+<indexterm><primary>serverName method</primary>
+<secondary>of DTLSSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/dtlsSocket_serverName.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns the host name the client asked for in the handshake (SNI),
+as a <classname>TCPSocket</classname>&apos;s
+<link linkend="mthTCPSocketServerName">serverName</link> does: on a socket
+that a <classname>DTLSServerSocket</classname> accepted, the name for which
+the server chose the certificate it presented (see
+<link linkend="mthTLSOptionsCertificate">certificate</link>); on a
+client&apos;s, the name it sent, the host it connected to (none for an
+address).  An empty string when no name was sent.</para>
+
+<para>On a socket that a <classname>DTLSServerSocket</classname> accepted,
+it waits for the handshake to end, as
+<link linkend="mthDTLSSocketProtocol">protocol</link> does.</para>
 </section>
 
 
