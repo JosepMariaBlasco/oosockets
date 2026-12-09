@@ -24,13 +24,27 @@
   return srv
 
 ::method close unguarded
-  expose srv
+  expose srv closing
+  closing = .true
   srv~close
+
+-- The connection a client made; .nil, quietly, when the test closed the
+-- server before one came (what the test meant: no traceback from this
+-- activity in the log).
+::method accepted unguarded private
+  expose srv closing
+  do
+    return srv~accept
+  catch syntax
+    if var("closing") then return .nil
+    raise propagate
+  end
 
 -- Echoes lines until "bye" or the end; returns the lines it got.
 ::method echo unguarded
   expose srv
-  c = srv~accept
+  c = self~accepted
+  if c == .nil then return .nil
   got = .array~new
   loop
     line = c~lineIn
@@ -47,7 +61,8 @@
 ::method send unguarded
   expose srv
   use strict arg bytes
-  c = srv~accept
+  c = self~accepted
+  if c == .nil then return .nil
   do
     c~charOut(bytes)
   finally
@@ -60,7 +75,8 @@
 ::method collect unguarded
   expose srv
   use strict arg reply = .nil
-  c = srv~accept
+  c = self~accepted
+  if c == .nil then return .nil
   data = .mutableBuffer~new
   do
     loop
@@ -78,7 +94,8 @@
 ::method silentThenLine unguarded
   expose srv
   use strict arg seconds, line
-  c = srv~accept
+  c = self~accepted
+  if c == .nil then return .nil
   do
     call sysSleep seconds
     c~lineOut(line)
@@ -96,7 +113,8 @@
 ::method linesWithin unguarded
   expose srv
   use strict arg seconds
-  c = srv~accept
+  c = self~accepted
+  if c == .nil then return .nil
   got = .array~new
   do
     c~readTimeout = seconds
@@ -115,7 +133,8 @@
 ::method dialogue unguarded
   expose srv
   lines = arg(1, "A")
-  c = srv~accept
+  c = self~accepted
+  if c == .nil then return .nil
   do
     c~readTimeout = 10
     c~lineOut(lines[1])
@@ -133,7 +152,8 @@
 -- Accepts and closes at once.
 ::method acceptAndClose unguarded
   expose srv
-  c = srv~accept
+  c = self~accepted
+  if c == .nil then return .nil
   c~close
   return 0
 
@@ -145,7 +165,8 @@
 ::method tlsEcho unguarded
   expose srv
   use strict arg file = "server.pem", password = "test"
-  c = srv~accept
+  c = self~accepted
+  if c == .nil then return .nil
   do
     c~readTimeout = 10
     do
@@ -170,7 +191,8 @@
 ::method tlsSend unguarded
   expose srv
   use strict arg bytes, file = "server.pem", password = "test"
-  c = srv~accept
+  c = self~accepted
+  if c == .nil then return .nil
   do
     c~readTimeout = 10
     c~startTLSServer(serverOptions(file, password))
@@ -185,7 +207,8 @@
 -- closes. Returns what it read.
 ::method tlsCollect unguarded
   expose srv
-  c = srv~accept
+  c = self~accepted
+  if c == .nil then return .nil
   data = .mutableBuffer~new
   do
     c~readTimeout = 20
@@ -205,7 +228,8 @@
 -- echoes one line, and closes.
 ::method startTLSEcho unguarded
   expose srv
-  c = srv~accept
+  c = self~accepted
+  if c == .nil then return .nil
   do
     c~readTimeout = 10
     c~lineOut("220 ready")
@@ -222,7 +246,8 @@
 -- the server's reply would), then waits for the client to go away.
 ::method twoLinesAtOnce unguarded
   expose srv
-  c = srv~accept
+  c = self~accepted
+  if c == .nil then return .nil
   do
     c~readTimeout = 10
     c~charOut("220 ready" || "0d0a"x || "INJECTED" || "0d0a"x)
@@ -257,8 +282,13 @@
 -- ::1 and 127.0.0.2 where this machine has them (127.0.0.2: Linux, and
 -- where the workflows add it); and the machine's own addresses, but not
 -- those of a link alone. Windows receives on 127.0.0.2 but will not send
--- from it (WSAEINVAL: measured, P26), so not there.
+-- from it (WSAEINVAL: measured, P26), so not there. Only those a datagram
+-- sent to itself arrives at: a Mac has addresses it lists and binds to
+-- that receive nothing (deprecated temporary IPv6 ones; Jenkins, macOS 15,
+-- r13888). Found once, then kept.
 ::routine everyAddressHere public
+  if .local~hasEntry("OOSOCKETS.TESTS.EVERYADDRESS") then
+    return .local["OOSOCKETS.TESTS.EVERYADDRESS"]~copy
   list = .array~of("127.0.0.1")
   parse source system .
   do a over "::1", "127.0.0.2"
@@ -270,16 +300,24 @@
     if a~pos("%") > 0 | a~left(4)~lower == "fe80" | a~left(8) == "169.254." then iterate
     if usableHere(a) then list~append(a)
   end
-  return list
+  .local["OOSOCKETS.TESTS.EVERYADDRESS"] = list
+  return list~copy
 
+-- Whether a socket can be bound to address, and a datagram it sends to
+-- itself there arrives.
 ::routine usableHere
   use strict arg address
+  u = .nil
   do
     u = oo:UDPSocket~new(0, address)
-    u~close
-    return .true
+    u~receiveTimeout = 1
+    u~send("here?", address, u~localPort)
+    d = u~receive
+    return d \== .nil
   catch syntax
     return .false
+  finally
+    if u \== .nil then u~close
   end
 
 ::routine tlsAvailable public

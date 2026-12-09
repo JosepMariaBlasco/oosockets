@@ -1257,9 +1257,14 @@ noLine:
 -- A port nobody listens on, in the address family the server is not in:
 -- the connection is refused, and never made with the connecting socket
 -- itself, whichever port the system gives it (NetBSD gives it the very port
--- an IPv4 server has just got: measured).
+-- an IPv4 server has just got: measured). 20 times, but twice on Windows:
+-- it takes two seconds there to refuse, and this took 40 of Jenkins'
+-- fifteen minutes (Windows 11, 9/12/2026).
 ::method test_a_socket_does_not_connect_to_itself
-  do 20
+  parse source system .
+  times = 20
+  if system~upper~left(7) == "WINDOWS" then times = 2
+  do times
     srv = oo:TCPServerSocket~new(0, "127.0.0.1")
     do
       r = connectTo("::1", srv~localPort, 10)
