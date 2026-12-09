@@ -11244,6 +11244,16 @@ static void schDtlsStep(DtlsEndpoint *ep, DtlsConn *c, std::string *d)
     if (d != nullptr)
     {
         schDtlsGather(x, *d);                   // before Schannel works on it in place
+        // A server's fatal no_application_protocol (ALPN, P20 (g)), in clear
+        // (epoch 0): Schannel's DTLS drops it, and the client would wait
+        // for its timeout (measured: windows-2022, 9/12/2026). Read here.
+        const unsigned char *r = (const unsigned char *)d->data();
+        if (d->size() >= 15 && r[0] == 21 && r[3] == 0 && r[4] == 0 && getN(r + 11, 2) == 2
+            && r[13] == 2 && r[14] == 120)
+        {
+            schDtlsFail(ep, c, SEC_E_APPLICATION_PROTOCOL_MISMATCH);
+            return;
+        }
     }
     for (int fragments = 0; ; fragments++)
     {
