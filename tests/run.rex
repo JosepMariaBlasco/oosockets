@@ -20,6 +20,20 @@
   end
   groups~sort
 
+  -- OOSOCKETS_TEST_TIMES=n: each test that takes n seconds or more is said,
+  -- with how long it took (to find what makes the suite slow somewhere).
+  slow = value("OOSOCKETS_TEST_TIMES", , "ENVIRONMENT")
+  if slow \== "" then do
+    .local~oosockets.tests.slow = slow
+    -- (on ooTest's result class: its superclass's methods, forwarded to)
+    .ooTestCollectingParameter~define("startTest", "use arg t; if \t~isA(.TestSuite) then .local~oosockets.tests.t0 = .DateTime~new;" -
+      "forward class (super)")
+    .ooTestCollectingParameter~define("endTest", "use arg t; if \t~isA(.TestSuite), .local~hasEntry('OOSOCKETS.TESTS.T0') then do;" -
+      "d = (.DateTime~new - .local['OOSOCKETS.TESTS.T0'])~totalSeconds;" -
+      "if d >= .local['OOSOCKETS.TESTS.SLOW'] then say '  (time)' d~format(3, 1)'s' t~getName; end;" -
+      "forward class (super)")
+  end
+
   failed = 0; errors = 0; tests = 0
   do g over groups
     say
@@ -33,3 +47,5 @@
   say "===== Total:" groups~items "groups," tests "tests," failed "failures," errors "errors"
   if failed + errors > 0 then exit 1
   exit 0
+
+::requires "ooTest.frm"

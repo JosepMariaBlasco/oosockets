@@ -145,6 +145,7 @@ jobs:
         timeout-minutes: 10
         env:
           OOSOCKETS_ONLINE: 1          # the TLS tests against real servers
+          OOSOCKETS_TEST_TIMES: 0.5    # each test that takes half a second or more, said
         run: |
           if [ "$RUNNER_OS" = Windows ]; then
             # the keys persisted for Schannel's servers: a dead process's
