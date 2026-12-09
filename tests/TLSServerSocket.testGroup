@@ -483,6 +483,24 @@ return testResult
     srv~close
   end
 
+-- A fully qualified name ends with a dot: SNI and the certificate's check
+-- leave it out (RFC 6066 3), as browsers do.
+::method test_sni_a_name_with_a_dot_at_the_end
+  opts = serverOptions("server.pem")~certificate(certFile("wronghost.pem"))
+  srv = .TLSServerSocket~new(0, opts, "127.0.0.1")
+  c = .nil
+  do
+    msg = .Client~new~start("negotiate", srv~localPort, "OTHER.example.")
+    c = srv~accept
+    c~readTimeout = 10
+    self~assertSame("OTHER.example", c~serverName)
+    c~lineOut("hi")
+    self~assertSame(" OTHER.example CN=other.example", msg~result)
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
+
 -- A name none of them has, or none (an address): the first certificate.
 -- (A wildcard is one label: not a.b.example.test, nor example.test.)
 ::method test_sni_the_first_certificate_otherwise

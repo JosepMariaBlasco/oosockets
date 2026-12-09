@@ -1602,6 +1602,19 @@ static std::string alpnChoose(const std::vector<std::string> &ours, const std::v
     return "";
 }
 
+// A host name as SNI sends it and a certificate has it: without the dot
+// a fully qualified name may end with ("www.example.org."), which RFC 6066
+// (3) leaves out of SNI and certificates never have.
+static std::string sniName(const std::string &h)
+{
+    std::string n = h;
+    while (n.size() > 1 && n.back() == '.')
+    {
+        n.pop_back();
+    }
+    return n;
+}
+
 // Whether a certificate's name (lowercase; "*.example.org" for any one
 // label) is for host, the name a client asked for (SNI).
 static bool sniMatches(const std::string &pattern, const std::string &host)
@@ -2373,8 +2386,9 @@ static bool windowsTrust(PCCERT_CONTEXT leaf, HCERTSTORE extra, HCERTCHAINENGINE
     }
     else
     {
-        std::wstring whost(host.size() + 1, L'\0');
-        int n = MultiByteToWideChar(CP_UTF8, 0, host.c_str(), -1, &whost[0], (int)whost.size());
+        std::string name = address ? host : sniName(host);    // as OpenSSL checks it
+        std::wstring whost(name.size() + 1, L'\0');
+        int n = MultiByteToWideChar(CP_UTF8, 0, name.c_str(), -1, &whost[0], (int)whost.size());
         whost.resize(n > 0 ? (size_t)n - 1 : 0);
         SSL_EXTRA_CERT_CHAIN_POLICY_PARA sslPara;
         memset(&sslPara, 0, sizeof(sslPara));
@@ -3822,7 +3836,7 @@ static RexxArrayObject schStartClient(RexxMethodContext *context, Sock *s, const
     }
     if (!isAddress(host))
     {
-        c->target = wide(host);                 // SNI, for a name
+        c->target = wide(sniName(host));        // SNI, for a name
     }
     c->alpnWire = alpnWire(t.protocols);        // ALPN (P20)
     c->trusted = trustedDers(context, t.trusted);
@@ -5007,8 +5021,9 @@ static void setPeerName(SSL *ssl, const std::string &h)
     }
     else
     {
-        SSL_set_tlsext_host_name(ssl, h.c_str());   // SNI
-        SSL_set1_host(ssl, h.c_str());
+        std::string n = sniName(h);
+        SSL_set_tlsext_host_name(ssl, n.c_str());   // SNI
+        SSL_set1_host(ssl, n.c_str());
     }
 }
 
@@ -11500,7 +11515,7 @@ static SECURITY_STATUS schDtlsClient(DtlsConn *c, RexxMethodContext *context, co
     c->sch = x;
     if (!isAddress(c->host))
     {
-        x->target = wide(c->host);
+        x->target = wide(sniName(c->host));
     }
     x->trusted = trustedDers(context, t.trusted);
     return schClientCredentials(x, SP_PROT_DTLS1_2_CLIENT, true, t, why);
