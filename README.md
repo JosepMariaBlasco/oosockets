@@ -84,7 +84,10 @@ client~close; srv~close
   milliseconds). What the system refuses, or does not have, is SYNTAX
   48.3 (48.4 for a TLS class) with the option's name and the system's error.
 - A host with several addresses, IPv6 and IPv4, is tried as RFC 8305
-  ("Happy Eyeballs") says: the families alternate, an address that fails
+  ("Happy Eyeballs") says: a name's IPv6 and IPv4 addresses are looked up
+  at the same time, and IPv4's, if they come first, wait 50 ms for IPv6's
+  (the resolution delay; IPv6's that come later join the attempts); the
+  families alternate, IPv6 first, an address that fails
   makes the next one start at once, and one that does not answer within
   250 ms does not stop the next from being tried as well; the first
   connection made wins. So a network whose IPv6 does not work costs a

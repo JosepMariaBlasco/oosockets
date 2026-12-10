@@ -1889,8 +1889,12 @@ differs from one system to another.</para>
 <para>The addresses are tried as RFC 8305 (<quote>Happy Eyeballs</quote>)
 recommends, so that an address that does not answer, typically an IPv6
 address on a network whose IPv6 does not work, costs a quarter of a second
-and not the connection.  IPv6 and IPv4 addresses alternate, in the order
-in which the system returned them.  When an attempt fails, the next
+and not the connection.  A name&apos;s IPv6 and IPv4 addresses are looked
+up at the same time, and tried as soon as they come; when the IPv4
+addresses come first, they wait 50 milliseconds for the IPv6 ones, and
+are tried then, with or without them: IPv6 addresses that come later
+join the attempts.  IPv6 and IPv4 addresses alternate, IPv6 first, each
+family in the order in which the system returned it.  When an attempt fails, the next
 address is tried at once; when it has neither succeeded nor failed after
 250 milliseconds, the next address is tried as well, and the attempts go
 on together.  The first connection made is the one the

@@ -10,7 +10,10 @@
    address is never looked up, and is not delayed. Each test has a delay
    of its own: a lookup that is under way, or was answered less than a
    second ago, answers the same question again, and the delay is part of
-   the question.                                                         */
+   the question. A name is looked up for IPv6 and IPv4 at the same time
+   (RFC 8305): OOSOCKETS_TEST_LOOKUP_DELAY_IPV6 makes the lookup of IPv6's
+   addresses slower still, and OOSOCKETS_TEST_RESOLUTION_DELAY makes IPv4's
+   wait longer for them than RFC 8305's 50 milliseconds.               */
 
   parse source . . fileSpec
   group = .TestGroup~new(fileSpec)
@@ -31,8 +34,22 @@ return testResult
   if ms == 0 then call value "OOSOCKETS_TEST_LOOKUP_DELAY", .nil, "ENVIRONMENT"
   else call value "OOSOCKETS_TEST_LOOKUP_DELAY", ms, "ENVIRONMENT"
 
+-- The same, of IPv6's lookups alone: milliseconds more.
+::method delayIPv6 private
+  use arg ms
+  if ms == 0 then call value "OOSOCKETS_TEST_LOOKUP_DELAY_IPV6", .nil, "ENVIRONMENT"
+  else call value "OOSOCKETS_TEST_LOOKUP_DELAY_IPV6", ms, "ENVIRONMENT"
+
+-- How long IPv4's addresses wait for IPv6's at most; 0: RFC 8305's 50 ms.
+::method resolutionDelay private
+  use arg ms
+  if ms == 0 then call value "OOSOCKETS_TEST_RESOLUTION_DELAY", .nil, "ENVIRONMENT"
+  else call value "OOSOCKETS_TEST_RESOLUTION_DELAY", ms, "ENVIRONMENT"
+
 ::method tearDown
   self~delay(0)
+  self~delayIPv6(0)
+  self~resolutionDelay(0)
   net = oo:Network
   net~lookupTimeout = .nil
 
@@ -282,6 +299,85 @@ return testResult
   if r[1] == .nil then return
   self~assertSame("ECONNREFUSED", r[1]~additional[2])
   self~assertTrue(r[2] >= 0.35, "it did not wait for the lookup:" r[2] "s")
+
+/* ---- RFC 8305: a name's IPv6 and IPv4 addresses looked up at once ---------- */
+
+-- IPv4's addresses wait for IPv6's 50 milliseconds, not more: a name whose
+-- IPv6 addresses are slow to come is tried on its IPv4 ones.
+::method test_ipv4_does_not_wait_long_for_ipv6
+  peer = .Peer~new
+  s = .nil
+  do
+    echo = peer~start("echo")
+    self~delayIPv6(3071)
+    started = time("E")
+    s = oo:TCPSocket~new("localhost", peer~port, 30)
+    took = time("E") - started
+    self~assertTrue(took < 2, "it waited for IPv6:" took "s")
+    self~assertSame("127.0.0.1", s~remoteAddress)
+    s~lineOut("bye")
+    self~assertSame(1, echo~result~items)
+  finally
+    if s \== .nil then s~close
+    peer~close
+  end
+
+-- IPv6's addresses that come within the resolution delay are tried first;
+-- those that come after it join the attempts. "localhost" with a server on
+-- ::1 and another on 127.0.0.1, on the same port: which one a connection
+-- reaches says which family was tried first. On a machine where
+-- "localhost" has no IPv6 address to connect to, IPv4's is all there is.
+::method test_ipv4_waits_a_little_for_ipv6
+  peer6 = ipv6Peer()
+  if peer6 == .nil then return
+  peer4 = .nil
+  do
+    port = peer6~port
+    do
+      peer4 = .TCPServerSocket~new(port, "127.0.0.1")
+    catch syntax                               -- the port is taken for IPv4
+      return
+    end
+    s = oo:TCPSocket~new("localhost", port, 30)
+    first = s~remoteAddress
+    s~close
+    -- IPv6's come 0.5 s after IPv4's: the connection waits for them if
+    -- the resolution delay is 3 s
+    self~delayIPv6(581)
+    self~resolutionDelay(3000)
+    started = time("E")
+    s = oo:TCPSocket~new("localhost", port, 30)
+    took = time("E") - started
+    second = s~remoteAddress
+    s~close
+    self~assertTrue(took >= 0.45, "it did not wait for IPv6:" took "s")
+    self~assertTrue(took < 2.5, "it waited too long:" took "s")
+    -- and not if it is RFC 8305's 50 ms
+    self~delayIPv6(582)
+    self~resolutionDelay(0)
+    started = time("E")
+    s = oo:TCPSocket~new("localhost", port, 30)
+    took = time("E") - started
+    third = s~remoteAddress
+    s~close
+    self~assertTrue(took < 0.45, "it waited for IPv6:" took "s")
+    self~assertSame("127.0.0.1", third)
+    if first == "::1" then self~assertSame("::1", second)
+    else self~assertSame("127.0.0.1", second)
+  finally
+    peer6~close
+    if peer4 \== .nil then peer4~close
+  end
+
+-- A name that has no address of either family: the error is the name's.
+::method test_a_name_with_no_address_of_either_family
+  self~delayIPv6(91)
+  port = freePort()
+  r = self~failing(.routines~connecting, "no-such-host.invalid", port, 30)
+  self~assertFalse(r[1] == .nil, "it connected")
+  if r[1] == .nil then return
+  self~assertSame(48.3, r[1]~code)
+  self~assertSame("unknown host (no-such-host.invalid, port" port")", r[1]~additional[1])
 
 /* ---- Network~lookupTimeout: the limit of the lookups without their own ------ */
 
@@ -845,3 +941,11 @@ return testResult
   port = srv~localPort
   srv~close
   return port
+
+-- A Peer on ::1, or .nil if the machine has no IPv6.
+::routine ipv6Peer
+  do
+    return .Peer~new("::1")
+  catch syntax
+    return .nil
+  end
