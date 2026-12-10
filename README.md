@@ -136,6 +136,11 @@ client~close; srv~close
   checks the socket's kind (88.917 with what it is; 48.3 if it is no
   socket). `detach` gives the socket up without closing it (not with TLS
   on, nor with bytes read and not taken yet).
+- TCP's urgent data (RFC 9293 says new applications should not use it;
+  Telnet and FTP do): `sendUrgent(byte)`, `readUrgent` (the byte, or "";
+  no wait), `atUrgentMark` (SIOCATMARK; on Windows, whether urgent data
+  waits), `urgentInline` (SO_OOBINLINE), and `Network~select`'s mode
+  `"U"`. Not over TLS (48.4, EOPNOTSUPP).
 - **Ctrl-C (HALT) stops a wait**: a `lineIn`, `accept`, `receive`, a
   write to a peer that does not read, a connection or a TLS handshake
   that hangs. The HALT is raised at the program's own line, where `signal

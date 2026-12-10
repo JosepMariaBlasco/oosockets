@@ -139,6 +139,10 @@
   #include <fcntl.h>
   #include <unistd.h>
   #include <sys/un.h>
+  #include <sys/ioctl.h>                 // SIOCATMARK (P5)
+  #if defined(__sun)
+    #include <sys/sockio.h>               // SIOCATMARK there
+  #endif
   #include <sys/stat.h>
   typedef struct sockaddr_un UnixAddr;     // Unix domain sockets (P16)
   typedef int sock_t;
@@ -7275,6 +7279,184 @@ RexxMethod2(RexxArrayObject, socket_linger_wait, CSELF, cself, double, timeout)
     }
 }
 
+/*----------------------------------------------------------------------------*/
+/* TCP's urgent data (P5)                                                     */
+/*                                                                            */
+/* One byte sent with MSG_OOB, which the peer reads apart from the stream     */
+/* (readUrgent), or in it at its place (urgentInline: SO_OOBINLINE).          */
+/* RFC 9293, 3.8.5: new applications should not use it; it is here for the   */
+/* protocols that do (Telnet, FTP's ABOR). Not with TLS: the byte would go    */
+/* past it.                                                                   */
+/*----------------------------------------------------------------------------*/
+
+static RexxArrayObject notWithTls(RexxMethodContext *context)
+{
+    return errorArray(context, "urgent data would go past TLS", "EOPNOTSUPP",
+#ifdef _WIN32
+                      WSAEOPNOTSUPP,
+#else
+                      EOPNOTSUPP,
+#endif
+                      "", "TLS");
+}
+
+static bool hasTls(Sock *s)
+{
+    return s->ssl != nullptr || TLS_BY_SCHANNEL(s);
+}
+
+// nSendUrgent(byte, timeout): "OK"; "AGAIN" and the seconds left; "TIMEOUT";
+// or an error.
+RexxMethod3(RexxArrayObject, socket_send_urgent, CSELF, cself, RexxStringObject, data, double, timeout)
+{
+    Sock *s = (Sock *)cself;
+    if (s == nullptr || s->fd == BAD_SOCKET)
+    {
+        return closedResult(context);
+    }
+    if (hasTls(s))
+    {
+        return notWithTls(context);
+    }
+    const char *b = context->StringData(data);
+    bool hasDeadline = timeout >= 0;
+    Clock::time_point deadline = deadlineFrom(hasDeadline ? timeout : 0);
+    for (;;)
+    {
+        long n = (long)send(s->fd, b, 1, MSG_OOB | SEND_FLAGS);
+        if (n == 1)
+        {
+            return statusResult(context, "OK");
+        }
+        int e = lastError();
+        if (!wouldBlock(e) && !interrupted(e))
+        {
+            return errorResult(context, e);
+        }
+        if (interrupted(e))
+        {
+            continue;
+        }
+        // the send buffer is full: wait until it takes more, a slice at most
+        int ms = msLeft(hasDeadline, deadline);
+        if (ms == 0)
+        {
+            return statusResult(context, "TIMEOUT");
+        }
+        if (ms < 0 || ms > SLICE_MS)
+        {
+            ms = SLICE_MS;
+        }
+        struct pollfd p;
+        p.fd = s->fd;
+        p.events = POLLOUT;
+        p.revents = 0;
+        int rc = pollsock(&p, 1, ms);
+        if (rc == 0)
+        {
+            if (hasDeadline && Clock::now() >= deadline)
+            {
+                return statusResult(context, "TIMEOUT");
+            }
+            return statusResult(context, "AGAIN", context->DoubleToObject(secondsLeft(hasDeadline, deadline)));
+        }
+    }
+}
+
+// nReadUrgent: "OK" and the urgent byte; "NONE" when none waits (or it is
+// read in the stream, with urgentInline); or an error. Never waits.
+RexxMethod1(RexxArrayObject, socket_read_urgent, CSELF, cself)
+{
+    Sock *s = (Sock *)cself;
+    if (s == nullptr || s->fd == BAD_SOCKET)
+    {
+        return closedResult(context);
+    }
+    if (hasTls(s))
+    {
+        return notWithTls(context);
+    }
+    char b = 0;
+    long n = (long)recv(s->fd, &b, 1, MSG_OOB);
+    if (n == 1)
+    {
+        return statusResult(context, "OK", context->String(&b, 1));
+    }
+    if (n == 0)
+    {
+        return statusResult(context, "NONE");
+    }
+    int e = lastError();
+#ifdef _WIN32
+    if (e == WSAEINVAL || e == WSAEWOULDBLOCK)
+#else
+    if (e == EINVAL || e == EAGAIN || e == EWOULDBLOCK)
+#endif
+    {
+        // none waits; or it is announced and not here yet; or it comes in the stream
+        return statusResult(context, "NONE");
+    }
+    return errorResult(context, e);
+}
+
+// nAtMark: "OK" and 1 when the system's next byte to read is at the urgent
+// mark (SIOCATMARK), else 0; or an error. On Windows, SIOCATMARK says
+// whether urgent data waits to be read: 1 when it does.
+RexxMethod1(RexxArrayObject, socket_at_mark, CSELF, cself)
+{
+    Sock *s = (Sock *)cself;
+    if (s == nullptr || s->fd == BAD_SOCKET)
+    {
+        return closedResult(context);
+    }
+    if (hasTls(s))
+    {
+        return notWithTls(context);
+    }
+#ifdef _WIN32
+    u_long v = 0;
+    if (ioctlsocket(s->fd, SIOCATMARK, &v) != 0)
+    {
+        return errorResult(context, lastError());
+    }
+    bool at = v == 0;                    // Winsock: TRUE, no urgent data waits
+#else
+    int v = 0;
+    if (ioctl(s->fd, SIOCATMARK, &v) != 0)
+    {
+        return errorResult(context, lastError());
+    }
+    bool at = v != 0;
+#endif
+    return statusResult(context, "OK", context->WholeNumber(at ? 1 : 0));
+}
+
+// nUrgentInline(value): value 0 or 1 sets SO_OOBINLINE, -1 only reads it.
+// "OK" and 0 or 1, or an error.
+RexxMethod2(RexxArrayObject, socket_urgent_inline, CSELF, cself, int, value)
+{
+    Sock *s = (Sock *)cself;
+    if (s == nullptr || s->fd == BAD_SOCKET)
+    {
+        return closedResult(context);
+    }
+    if (value >= 0)
+    {
+        int flag = value ? 1 : 0;
+        if (setsockopt(s->fd, SOL_SOCKET, SO_OOBINLINE, (const char *)&flag, sizeof(flag)) != 0)
+        {
+            return errorResult(context, lastError());
+        }
+    }
+    int flag = 0;
+    socklen_type len = sizeof(flag);
+    if (getsockopt(s->fd, SOL_SOCKET, SO_OOBINLINE, (char *)&flag, &len) != 0)
+    {
+        return errorResult(context, lastError());
+    }
+    return statusResult(context, "OK", context->WholeNumber(flag ? 1 : 0));
+}
+
 // nAbort (TCPSocket~abort): the connection is reset; see closeSock.
 RexxMethod1(RexxObjectPtr, socket_abort, CSELF, cself)
 {
@@ -13859,7 +14041,14 @@ RexxMethod4(RexxArrayObject, sockets_poll, RexxArrayObject, objects, CSTRING, ki
     bool hasDeadline = timeout >= 0;
     Clock::time_point deadline = deadlineFrom(hasDeadline ? timeout : 0);
     bool writing = mode[0] == 'W';
-    short events = writing ? POLLOUT : POLLIN;
+    // "U" (P5): a TCPSocket has urgent data to read. Windows' WSAPoll takes
+    // POLLRDBAND for it, and refuses POLLPRI.
+    bool urgent = mode[0] == 'U';
+#ifdef _WIN32
+    short events = writing ? POLLOUT : urgent ? POLLRDBAND : POLLIN;
+#else
+    short events = writing ? POLLOUT : urgent ? (short)(POLLPRI | POLLRDBAND) : POLLIN;
+#endif
 
     struct Item
     {
@@ -13904,6 +14093,10 @@ RexxMethod4(RexxArrayObject, sockets_poll, RexxArrayObject, objects, CSTRING, ki
         if (ep->closing || ep->fd == BAD_SOCKET)
         {
             return true;
+        }
+        if (urgent)
+        {
+            return false;                        // DTLS has no urgent data
         }
         if (it.h->conn != nullptr)
         {
@@ -14562,6 +14755,10 @@ static RexxMethodEntry oosockets_methods[] =
     REXX_METHOD(sock_adopt_handle, sock_adopt_handle),
     REXX_METHOD(sock_handles,    sock_handles),
     REXX_METHOD(sock_detach,     sock_detach),
+    REXX_METHOD(socket_send_urgent, socket_send_urgent),
+    REXX_METHOD(socket_read_urgent, socket_read_urgent),
+    REXX_METHOD(socket_at_mark,  socket_at_mark),
+    REXX_METHOD(socket_urgent_inline, socket_urgent_inline),
     REXX_METHOD(dtls_handles,    dtls_handles),
     REXX_METHOD(socket_recv,     socket_recv),
     REXX_METHOD(socket_peek,     socket_peek),

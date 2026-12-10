@@ -168,6 +168,18 @@ socket_localPort
 socket_noDelay
          ::= 'noDelay' ( '=' ( '.true' | '.false' ) )?
 
+socket_sendUrgent
+         ::= 'sendUrgent(' byte ')'
+
+socket_readUrgent
+         ::= 'readUrgent'
+
+socket_atUrgentMark
+         ::= 'atUrgentMark'
+
+socket_urgentInline
+         ::= 'urgentInline' ( '=' ( '.true' | '.false' ) )?
+
 socket_option
          ::= 'option(' name ( ',' value )? ')'
 

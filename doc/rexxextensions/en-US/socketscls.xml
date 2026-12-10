@@ -935,6 +935,8 @@ new = .TCPSocket~new("localhost", 8888)    -- oosockets.cls's TCPSocket
 <indexterm><primary>TCPSocket class</primary>
 <secondary>applicationProtocol method</secondary></indexterm>
 <indexterm><primary>TCPSocket class</primary>
+<secondary>atUrgentMark method</secondary></indexterm>
+<indexterm><primary>TCPSocket class</primary>
 <secondary>bufferOutput attribute</secondary></indexterm>
 <indexterm><primary>TCPSocket class</primary>
 <secondary>charIn method</secondary></indexterm>
@@ -1001,6 +1003,8 @@ new = .TCPSocket~new("localhost", 8888)    -- oosockets.cls's TCPSocket
 <indexterm><primary>TCPSocket class</primary>
 <secondary>readTimeout attribute</secondary></indexterm>
 <indexterm><primary>TCPSocket class</primary>
+<secondary>readUrgent method</secondary></indexterm>
+<indexterm><primary>TCPSocket class</primary>
 <secondary>receiveBufferSize attribute</secondary></indexterm>
 <indexterm><primary>TCPSocket class</primary>
 <secondary>remoteAddress method</secondary></indexterm>
@@ -1012,6 +1016,8 @@ new = .TCPSocket~new("localhost", 8888)    -- oosockets.cls's TCPSocket
 <secondary>secure method</secondary></indexterm>
 <indexterm><primary>TCPSocket class</primary>
 <secondary>sendBufferSize attribute</secondary></indexterm>
+<indexterm><primary>TCPSocket class</primary>
+<secondary>sendUrgent method</secondary></indexterm>
 <indexterm><primary>TCPSocket class</primary>
 <secondary>serverName method</secondary></indexterm>
 <indexterm><primary>TCPSocket class</primary>
@@ -1026,6 +1032,8 @@ new = .TCPSocket~new("localhost", 8888)    -- oosockets.cls's TCPSocket
 <secondary>state method</secondary></indexterm>
 <indexterm><primary>TCPSocket class</primary>
 <secondary>string method</secondary></indexterm>
+<indexterm><primary>TCPSocket class</primary>
+<secondary>urgentInline attribute</secondary></indexterm>
 <indexterm><primary>TCPSocket class</primary>
 <secondary>writeTimeout attribute</secondary></indexterm>
 
@@ -1105,6 +1113,7 @@ methods it inherits read and write lines with
    <member><xref linkend="mthTCPSocketAcceptedIssuers" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPSocketAdopt" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPSocketApplicationProtocol" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthTCPSocketAtUrgentMark" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPSocketAvailable" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPSocketBufferOutput" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPSocketCharIn" xrefstyle="select:title"/></member>
@@ -1140,12 +1149,14 @@ methods it inherits read and write lines with
    <member><xref linkend="mthTCPSocketRead" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPSocketReadable" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPSocketReadTimeout" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthTCPSocketReadUrgent" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPSocketReceiveBufferSize" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPSocketRemoteAddress" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPSocketRemotePort" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPSocketSay" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPSocketSecure" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPSocketSendBufferSize" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthTCPSocketSendUrgent" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPSocketServerName" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPSocketShutdownInput" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPSocketShutdownOutput" xrefstyle="select:title"/></member>
@@ -1153,6 +1164,7 @@ methods it inherits read and write lines with
    <member><xref linkend="mthTCPSocketStartTLSServer" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPSocketState" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPSocketString" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthTCPSocketUrgentInline" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPSocketWriteTimeout" xrefstyle="select:title"/></member>
   </simplelist>
  </entry></row>
@@ -1319,6 +1331,32 @@ say s~applicationProtocol          -- h2
 whose handshake has not been made yet, <methodname>applicationProtocol</methodname>
 makes it, as <link linkend="mthTCPSocketProtocol">protocol</link>
 does.</para>
+</section>
+
+
+<!-- atUrgentMark method -->
+<section id="mthTCPSocketAtUrgentMark"><title>&added53; atUrgentMark</title>
+<indexterm><primary>atUrgentMark method</primary>
+<secondary>of TCPSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/socket_atUrgentMark.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns <literal>.true</literal> when the next byte the program
+reads is the one that was sent after the urgent byte (the urgent mark):
+all that was sent before it has been read.  The system says where it is
+(<literal>SIOCATMARK</literal>), and the <classname>TCPSocket</classname>&apos;s
+own buffer, what it has read and not given yet, must be empty.  On
+Windows, Winsock&apos;s <literal>SIOCATMARK</literal> says something
+else, and so does <methodname>atUrgentMark</methodname> there:
+<literal>.true</literal> when urgent data waits to be read.</para>
+
+<para><emphasis role="bold">Returns:</emphasis> <literal>.true</literal> or <literal>.false</literal>; if it
+fails, <literal>NOTREADY</literal> is raised and <literal>.false</literal>
+returned.</para>
 </section>
 
 
@@ -2727,7 +2765,8 @@ returns (or raises <literal>NOTREADY</literal>) at once.</para>
  <literal>"L"</literal>: only a whole line does, so that
  <methodname>lineIn</methodname> will not wait.  <literal>"W"</literal>:
  the socket is ready when it takes more data without
- waiting.</para></listitem></varlistentry>
+ waiting.  <literal>"U"</literal>: urgent data has arrived (see
+ <link linkend="mthTCPSocketReadUrgent">readUrgent</link>).</para></listitem></varlistentry>
 </variablelist>
 
 <para><emphasis role="bold">Returns:</emphasis> <literal>.true</literal>
@@ -2770,6 +2809,34 @@ arrived, or raises <literal>NOTREADY</literal> in the same way.  The socket can 
 timeout also limits the handshakes of <methodname>startTLS</methodname>
 and <methodname>startTLSServer</methodname>, and that of a socket accepted
 by a <classname>TLSServerSocket</classname>.</para>
+</section>
+
+
+<!-- readUrgent method -->
+<section id="mthTCPSocketReadUrgent"><title>&added53; readUrgent</title>
+<indexterm><primary>readUrgent method</primary>
+<secondary>of TCPSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/socket_readUrgent.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns the urgent byte that has arrived and has not been read yet,
+or the null string if none has; with
+<link linkend="mthTCPSocketUrgentInline">urgentInline</link> on, always
+the null string, since the byte comes in the stream.  It never waits:
+<link linkend="mthNetworkSelect">Network~select</link>, or
+<link linkend="mthTCPSocketReadable">readable</link>, with mode
+<literal>"U"</literal> waits for one.  A peer that sends a second urgent
+byte before the first is read replaces it.  See
+<link linkend="mthTCPSocketSendUrgent">sendUrgent</link> for what urgent
+data is, and what raises a condition.</para>
+
+<para><emphasis role="bold">Returns:</emphasis> one byte, or the null string; if it fails,
+<literal>NOTREADY</literal> is raised and the null string
+returned.</para>
 </section>
 
 
@@ -2922,6 +2989,52 @@ before.</para>
 what is read back is the system&apos;s answer.  This is the system&apos;s
 buffer, and has nothing to do with the buffer of
 <methodname>bufferOutput</methodname>, which is the program&apos;s.</para>
+</section>
+
+
+<!-- sendUrgent method -->
+<section id="mthTCPSocketSendUrgent"><title>&added53; sendUrgent</title>
+<indexterm><primary>sendUrgent method</primary>
+<secondary>of TCPSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/socket_sendUrgent.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Urgent data is TCP&apos;s way to send one byte that the peer
+can read apart from the stream, before what was sent ahead of it, as
+Telnet&apos;s interrupt or FTP&apos;s <literal>ABOR</literal> use it.
+RFC 9293 (section 3.8.5) says new applications should not use it: the
+systems differ (Windows, by default, points the urgent pointer past the
+byte, as RFC 793 did, where the others follow RFC 1122), and boxes on the
+way may clear it.  None of it works over TLS, which the byte would go
+past: on a connection with TLS on, the urgent-data methods raise a
+<literal>SYNTAX</literal> condition, <literal>48.4</literal>
+(<literal>EOPNOTSUPP</literal>), and on a
+<classname>UnixSocket</classname> <literal>88.938</literal>.</para>
+
+<para>Sends <emphasis role="italic">byte</emphasis>, a string of one
+byte, as urgent data (<literal>MSG_OOB</literal>), after what
+<methodname>bufferOutput</methodname> has kept.  It waits, at most
+<methodname>writeTimeout</methodname>, only if the system takes nothing
+more now.  Anything but one byte raises a <literal>SYNTAX</literal>
+condition, <literal>88.917</literal>.  The peer reads it with
+<link linkend="mthTCPSocketReadUrgent">readUrgent</link>, or in the
+stream if it has <link linkend="mthTCPSocketUrgentInline">urgentInline</link>
+on; <link linkend="mthNetworkSelect">Network~select</link> with mode
+<literal>"U"</literal> waits for it.</para>
+
+<para><emphasis role="bold">Returns:</emphasis> <literal>0</literal>; if it fails, <literal>NOTREADY</literal> is
+raised (the socket&apos;s <methodname>description</methodname> says why)
+and <literal>1</literal> is returned.</para>
+
+<para><emphasis role="bold">Example:</emphasis></para>
+<programlisting language="rexx">
+s~charOut("ff f4"x)       -- Telnet: IAC IP, interrupt the process
+s~sendUrgent("f2"x)       -- and DM, the data mark, as urgent data
+</programlisting>
 </section>
 
 
@@ -3136,6 +3249,38 @@ bytes that arrived in clear and were not read are refused.</para>
 <para>Returns the host and the port, as given to
 <methodname>new</methodname> or, for an accepted socket, the peer&apos;s:
 <literal>localhost:8888</literal>, <literal>[::1]:8888</literal>.</para>
+</section>
+
+
+<!-- urgentInline attribute -->
+<section id="mthTCPSocketUrgentInline"><title>&added53; urgentInline (Attribute)</title>
+<indexterm><primary>urgentInline method</primary>
+<secondary>of TCPSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/socket_urgentInline.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<variablelist>
+  <varlistentry><term><emphasis role="bold">urgentInline get:</emphasis></term>
+  <listitem><para>Returns <literal>.false</literal> (the default) when an
+  urgent byte that arrives is read apart, by
+  <link linkend="mthTCPSocketReadUrgent">readUrgent</link>;
+  <literal>.true</literal> when it stays in the stream, at its
+  place.</para></listitem></varlistentry>
+  <varlistentry><term><emphasis role="bold">urgentInline set:</emphasis></term>
+  <listitem><para>Sets the socket option <literal>SO_OOBINLINE</literal>
+  to <literal>.true</literal> or <literal>.false</literal>.</para></listitem></varlistentry>
+</variablelist>
+
+<para>Any other value raises a <literal>SYNTAX</literal> condition with
+code <literal>88.927</literal>.  If the socket is closed, or the system
+refuses the option, setting it raises <literal>NOTREADY</literal>;
+reading it then returns <literal>.false</literal>.  On a
+<classname>UnixSocket</classname> it reads <literal>.nil</literal>, and
+setting it raises <literal>88.938</literal>.</para>
 </section>
 
 
@@ -4084,8 +4229,9 @@ system.</literal>).</para>
 there), except what belongs to TCP itself:
 <methodname>noDelay</methodname>, <methodname>keepAlive</methodname>,
 <methodname>keepAliveIdle</methodname>,
-<methodname>keepAliveInterval</methodname> and
-<methodname>keepAliveCount</methodname> read <literal>.nil</literal>, as
+<methodname>keepAliveInterval</methodname>,
+<methodname>keepAliveCount</methodname> and
+<methodname>urgentInline</methodname> read <literal>.nil</literal>, as
 their options do in <link linkend="mthTCPSocketOptions">options</link>:
 not this kind of socket&apos;s; setting any of them raises a <literal>SYNTAX</literal> condition
 (<literal>88.938</literal>, <literal>noDelay cannot be used with a
@@ -9056,6 +9202,12 @@ return.  Nor does it wait for a write that is under way.</para>
   <varlistentry><term><literal>"W"</literal></term>
   <listitem><para>A connected socket is ready when it takes more data
   without waiting.</para></listitem></varlistentry>
+  <varlistentry><term><literal>"U"</literal></term>
+  <listitem><para>A <classname>TCPSocket</classname> is ready when urgent
+  data has arrived that <link linkend="mthTCPSocketReadUrgent">readUrgent</link>
+  will return (or its connection has ended, has failed or has been
+  closed); the sockets of the other classes, never, but when they are
+  closed.</para></listitem></varlistentry>
  </variablelist>
  </listitem></varlistentry>
 </variablelist>

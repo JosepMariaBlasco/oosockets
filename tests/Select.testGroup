@@ -660,7 +660,7 @@ return testResult
 ::method test_a_bad_mode
   u = .UDPSocket~new(0, "127.0.0.1")
   do
-    self~expectSyntax(.array~of(88.916, "mode", '"R", "L", "W"', "X"))
+    self~expectSyntax(.array~of(88.916, "mode", '"R", "L", "W", "U"', "X"))
     u~readable(0, "x")
   finally
     u~close

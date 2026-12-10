@@ -1,0 +1,271 @@
+#!/usr/bin/env rexx
+/* TCP's urgent data (P5): sendUrgent, readUrgent, atUrgentMark,
+   urgentInline, and Network~select's mode "U". RFC 9293 (3.8.5) says new
+   applications should not use it; it is here for the protocols that do.
+   Windows answers SIOCATMARK the other way round (whether urgent data
+   waits), and atUrgentMark says what the system says.                   */
+
+  parse source . . fileSpec
+  group = .TestGroup~new(fileSpec)
+  group~add(.Urgent.testGroup)
+  if group~isAutomatedTest then return group
+  testResult = group~suite~execute~~print
+return testResult
+
+::requires 'ooTest.frm'
+::requires 'oosockets.cls' namespace oo
+::requires 'peer.cls'
+
+::class "Urgent.testGroup" subclass ooTestCase public
+
+-- A connected pair on 127.0.0.1: client and server's side.
+::method pair private
+  srv = oo:TCPServerSocket~new(0, "127.0.0.1")
+  do
+    c = oo:TCPSocket~new("127.0.0.1", srv~localPort, 5)
+    s = srv~accept
+  finally
+    srv~close
+  end
+  c~readTimeout = 5; s~readTimeout = 5
+  return .array~of(c, s)
+
+-- count bytes of the stream, as they come
+::method bytes private
+  use arg s, count
+  got = ""
+  do while got~length < count
+    part = s~charIn(, count - got~length)
+    if part == "" then leave
+    got ||= part
+  end
+  return got
+
+::method windows private
+  parse source system .
+  return system~upper~left(7) == "WINDOWS"
+
+/* ---- read apart ------------------------------------------------------------- */
+
+::method test_an_urgent_byte_is_read_apart
+  p = self~pair
+  c = p[1]; s = p[2]
+  do
+    self~assertSame("", s~readUrgent, "none yet")
+    c~charOut("abc")
+    self~assertSame(0, c~sendUrgent("!"))
+    c~charOut("def")
+    ready = oo:Network~select(.array~of(s), 5, "U")
+    self~assertSame(1, ready~items, "select 'U' did not see it")
+    self~assertTrue(s~readable(0, "U"))
+    self~assertSame("!", s~readUrgent)
+    self~assertSame("", s~readUrgent, "it was read")
+    self~assertSame("abcdef", self~bytes(s, 6), "the stream without it")
+  finally
+    c~close; s~close
+  end
+
+-- What bufferOutput kept goes out before the urgent byte.
+::method test_bufferOutput_goes_first
+  p = self~pair
+  c = p[1]; s = p[2]
+  do
+    c~bufferOutput = .true
+    c~charOut("kept")
+    c~sendUrgent("!")
+    c~charOut("after")
+    c~flush
+    self~assertTrue(s~readable(5, "U"))
+    self~assertSame("!", s~readUrgent)
+    self~assertSame("keptafter", self~bytes(s, 9))
+  finally
+    c~close; s~close
+  end
+
+-- Nothing urgent: "U" is not ready; the stream's data does not count.
+::method test_select_U_waits_only_for_urgent_data
+  p = self~pair
+  c = p[1]; s = p[2]
+  do
+    c~lineOut("plain")
+    self~assertTrue(s~readable(5), "the line")
+    self~assertSame(0, oo:Network~select(.array~of(s), 0.3, "U")~items)
+    self~assertFalse(s~readable(0, "U"))
+    -- other classes have none
+    u = oo:UDPSocket~new(0, "127.0.0.1")
+    self~assertSame(0, oo:Network~select(.array~of(u), 0, "U")~items)
+    u~close
+  finally
+    c~close; s~close
+  end
+
+/* ---- the mark ---------------------------------------------------------------- */
+
+-- Where the system has SIOCATMARK as Unix does: at the mark once what came
+-- before the urgent byte has been read. On Windows: .true while urgent data
+-- waits.
+::method test_the_urgent_mark
+  p = self~pair
+  c = p[1]; s = p[2]
+  do
+    self~assertFalse(s~atUrgentMark, "nothing urgent")
+    c~charOut("abc")
+    c~sendUrgent("!")
+    self~assertTrue(s~readable(5, "U"))
+    if self~windows then do
+      self~assertTrue(s~atUrgentMark, "Windows: urgent data waits")
+      self~assertSame("!", s~readUrgent)
+      self~assertFalse(s~atUrgentMark, "Windows: none waits any more")
+      return
+    end
+    self~assertFalse(s~atUrgentMark, "abc comes first")
+    self~assertSame("abc", self~bytes(s, 3))
+    self~assertTrue(s~atUrgentMark, "abc read: at the mark")
+    self~assertSame("!", s~readUrgent)
+  finally
+    c~close; s~close
+  end
+
+/* ---- in the stream ------------------------------------------------------------ */
+
+::method test_urgentInline
+  p = self~pair
+  c = p[1]; s = p[2]
+  do
+    self~assertSame(.false, s~urgentInline)
+    self~assertSame(0, s~option("SO_OOBINLINE"))
+    s~urgentInline = .true
+    self~assertSame(.true, s~urgentInline)
+    self~assertSame(1, s~option("SO_OOBINLINE"))
+    c~charOut("ab")
+    c~sendUrgent("*")
+    c~charOut("cd")
+    self~assertSame("ab*cd", self~bytes(s, 5), "in the stream, at its place")
+    self~assertSame("", s~readUrgent)
+    s~urgentInline = .false
+    self~assertSame(.false, s~urgentInline)
+  finally
+    c~close; s~close
+  end
+
+/* ---- what is refused ------------------------------------------------------------ */
+
+::method test_sendUrgent_takes_one_byte
+  p = self~pair
+  c = p[1]; s = p[2]
+  do
+    do bad over "", "ab"
+      cond = .nil
+      do
+        c~sendUrgent(bad)
+      catch cond = syntax
+      end
+      self~assertFalse(cond == .nil, "sent" bad~length "bytes")
+      if cond \== .nil then self~assertSame(88.917, cond~code)
+    end
+    cond = .nil
+    do
+      s~urgentInline = "yes"
+    catch cond = syntax
+    end
+    self~assertFalse(cond == .nil)
+    if cond \== .nil then self~assertSame(88.927, cond~code)
+  finally
+    c~close; s~close
+  end
+
+-- After close: NOTREADY, as the stream's own methods.
+::method test_a_closed_socket
+  p = self~pair
+  c = p[1]; s = p[2]
+  s~close
+  c~close
+  n = .nil
+  do
+    x = c~sendUrgent("!")
+  catch n = notready
+  end
+  self~assertFalse(n == .nil, "sendUrgent on a closed socket")
+  self~assertSame("NOTREADY:closed", c~description)
+
+-- Not with TLS: the byte would go past it.
+::method test_not_with_tls
+  if \tlsAvailable() then do
+    say "  (no TLS here: test_not_with_tls checked nothing)"
+    return
+  end
+  srv = oo:TLSServerSocket~new(0, serverOptions("server.pem"), "127.0.0.1")
+  c = .nil; s = .nil
+  do
+    c = oo:TCPSocket~new("127.0.0.1", srv~localPort, 5)
+    s = srv~accept                             -- its handshake waits for its first use
+    do what over "sendUrgent", "readUrgent", "atUrgentMark"
+      cond = .nil
+      do
+        if what == "sendUrgent" then x = s~sendUrgent("!")
+        else x = s~send(what)
+      catch cond = syntax
+      end
+      self~assertFalse(cond == .nil, what "on a TLS connection")
+      if cond == .nil then iterate
+      self~assertSame(48.4, cond~code, what)
+      self~assertSame("EOPNOTSUPP", cond~additional[2], what)
+    end
+  finally
+    if c \== .nil then c~abort
+    if s \== .nil then s~abort
+    srv~close
+  end
+
+::method test_not_on_a_unix_socket
+  if \unixHere("test_not_on_a_unix_socket") then return
+  p = socketPath("urgent")
+  srv = oo:UnixServerSocket~new(p)
+  c = .nil; s = .nil
+  do
+    c = oo:UnixSocket~new(p, 5)
+    s = srv~accept
+    self~assertSame(.nil, c~urgentInline)
+    do what over "sendUrgent", "readUrgent", "atUrgentMark"
+      cond = .nil
+      do
+        if what == "sendUrgent" then x = c~sendUrgent("!")
+        else x = c~send(what)
+      catch cond = syntax
+      end
+      self~assertFalse(cond == .nil, what "on a UnixSocket")
+      if cond \== .nil then self~assertSame(88.938, cond~code, what)
+    end
+  finally
+    if c \== .nil then c~close
+    if s \== .nil then s~close
+    srv~close
+  end
+
+::routine socketPath
+  use arg what
+  dir = value("TMPDIR", , "ENVIRONMENT")
+  if dir == "" then dir = value("TEMP", , "ENVIRONMENT")
+  if dir == "" then dir = "/tmp"
+  sep = "/"
+  if dir~pos("\") > 0 then sep = "\"
+  if dir~right(1) == sep then dir = dir~left(dir~length - 1)
+  p = dir || sep || "oos-" || what || "-" || .context~package~name~length || ".sock"
+  call sysFileDelete p
+  return p
+
+-- Whether this system has Unix domain sockets; if not, the test says so.
+::routine unixHere
+  use arg test
+  if .local~hasEntry("OOSOCKETS.UNIX") then return .local["OOSOCKETS.UNIX"]
+  here = .true
+  p = socketPath("here")
+  do
+    srv = oo:UnixServerSocket~new(p)
+    srv~close
+  catch c = syntax
+    if c~additional[1]~pos("not supported on this system") > 0 then here = .false
+  end
+  .local["OOSOCKETS.UNIX"] = here
+  if \here then say "  (no Unix domain sockets on this system:" test "checked nothing)"
+  return here
