@@ -126,6 +126,16 @@ client~close; srv~close
   [, timeout [, mode]])` returns those that are ready (data to read, or
   with mode `"L"` a whole line; a client to accept; a datagram), of any
   of the classes, and `socket~readable([timeout [, mode]])` asks one.
+- The system's socket of any object is `handle` (a whole number: a file
+  descriptor, a Windows `SOCKET`; `handles`, an Array, for one on several
+  sockets), for another library or program. `adopt(handle)`, a class
+  method of every class, makes an object of a socket the program got from
+  elsewhere: inetd's connection (`.TCPSocket~adopt(0)`), systemd's socket
+  activation (`.TCPServerSocket~adopt(3)`), another library's;
+  `TLSSocket~adopt` and `DTLSSocket~adopt` make the handshake too. It
+  checks the socket's kind (88.917 with what it is; 48.3 if it is no
+  socket). `detach` gives the socket up without closing it (not with TLS
+  on, nor with bytes read and not taken yet).
 - **Ctrl-C (HALT) stops a wait**: a `lineIn`, `accept`, `receive`, a
   write to a peer that does not read, a connection or a TLS handshake
   that hangs. The HALT is raised at the program's own line, where `signal

@@ -87,6 +87,18 @@ socket_select
 socket_abort
          ::= 'abort'
 
+socket_adopt
+         ::= 'adopt(' handle ')'
+
+socket_detach
+         ::= 'detach'
+
+socket_handle
+         ::= 'handle'
+
+socket_handles
+         ::= 'handles'
+
 socket_acceptedIssuers
          ::= 'acceptedIssuers'
 
@@ -272,8 +284,14 @@ serverSocket_string
 tlsSocket_new
          ::= 'new(' host ',' port ( ',' options? ( ',' connectTimeout? ( ',' localAddress? ( ',' localPort )? )? )? )? ')'
 
+tlsSocket_adopt
+         ::= 'adopt(' handle ( ',' host? ( ',' options? ( ',' connectTimeout )? )? )? ')'
+
 tlsServerSocket_new
          ::= 'new(' port ',' options ( ',' address? ( ',' backlog )? )? ')'
+
+tlsServerSocket_adopt
+         ::= 'adopt(' handle ',' options ')'
 
 tlsServerSocket_string
          ::= 'string'
@@ -473,6 +491,9 @@ multicastSocket_timeToLive
 dtlsSocket_new
          ::= 'new(' host ',' port ( ',' options? ( ',' connectTimeout )? )? ')'
 
+dtlsSocket_adopt
+         ::= 'adopt(' handle ( ',' host? ( ',' options? ( ',' connectTimeout )? )? )? ')'
+
 dtlsSocket_acceptedIssuers
          ::= 'acceptedIssuers'
 
@@ -548,6 +569,9 @@ dtlsSocket_string
 
 dtlsServerSocket_new
          ::= 'new(' port ',' options ( ',' address )? ')'
+
+dtlsServerSocket_adopt
+         ::= 'adopt(' handle ',' options ')'
 
 dtlsServerSocket_accept
          ::= 'accept'

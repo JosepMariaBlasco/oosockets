@@ -1,0 +1,423 @@
+#!/usr/bin/env rexx
+/* Native handles (P13): handle and handles, the system's sockets of an
+   object; adopt, an object made of a socket the program got from
+   elsewhere; detach, the socket given up without being closed. A socket
+   that one object detaches is what another adopts in these tests: that is
+   how a program gets one from inetd, systemd or another library.        */
+
+  parse source . . fileSpec
+  group = .TestGroup~new(fileSpec)
+  group~add(.Handles.testGroup)
+  if group~isAutomatedTest then return group
+  testResult = group~suite~execute~~print
+return testResult
+
+::requires 'ooTest.frm'
+::requires 'oosockets.cls' namespace oo
+::requires 'peer.cls'
+
+::class "Handles.testGroup" subclass ooTestCase public
+
+-- The condition of block (a routine), or .nil.
+::method failing private
+  use arg block, ...
+  c = .nil
+  do
+    x = block~callWith(arg(2, "A"))
+  catch c = syntax
+  end
+  return c
+
+::method assertHandle private
+  use arg h, what
+  self~assertTrue(h~dataType("W"), what "is not a whole number:" h)
+
+/* ---- handle and handles ----------------------------------------------------- */
+
+::method test_handle_and_handles_of_a_tcp_socket_and_its_server
+  srv = oo:TCPServerSocket~new(0, "127.0.0.1")
+  c = .nil; s = .nil
+  do
+    c = oo:TCPSocket~new("127.0.0.1", srv~localPort, 5)
+    s = srv~accept
+    do o over srv, c, s
+      self~assertHandle(o~handle, o~class~id)
+      self~assertTrue(o~handles~isA(.Array))
+      self~assertSame(1, o~handles~items)
+      self~assertSame(o~handle, o~handles[1])
+    end
+    self~assertFalse(c~handle == s~handle)
+    self~assertFalse(c~handle == srv~handle)
+    c~close
+    self~assertSame(.nil, c~handle)
+    self~assertSame(0, c~handles~items)
+    srv~close
+    self~assertSame(.nil, srv~handle)
+  finally
+    if c \== .nil then c~close
+    if s \== .nil then s~close
+    srv~close
+  end
+
+::method test_handle_of_a_udp_socket
+  u = oo:UDPSocket~new(0, "127.0.0.1")
+  self~assertHandle(u~handle, "UDPSocket")
+  self~assertSame(1, u~handles~items)
+  u~close
+  self~assertSame(.nil, u~handle)
+
+-- A server on a name with several addresses listens on a socket for each.
+::method test_handles_of_a_server_on_several_addresses
+  srv = oo:TCPServerSocket~new(0, severalName())
+  do
+    n = srv~localAddresses~items
+    self~assertSame(n, srv~handles~items)
+    self~assertSame(srv~handles[1], srv~handle)
+    if n > 1 then do
+      c = self~failing(.routines~detaching, srv)
+      self~assertFalse(c == .nil, "detached one of" n)
+      if c \== .nil then
+        self~assertTrue(c~message~pos("it is" n "sockets of the system") > 0, c~message)
+      self~assertFalse(srv~handle == .nil, "the server is still open")
+    end
+  finally
+    srv~close
+  end
+
+/* ---- detach, then adopt ----------------------------------------------------- */
+
+::method test_a_detached_tcp_socket_is_adopted
+  peer = .Peer~new
+  c = .nil; c2 = .nil
+  do
+    echo = peer~start("echo")
+    c = oo:TCPSocket~new("127.0.0.1", peer~port, 5)
+    c~lineOut("before")
+    self~assertSame("before", c~lineIn)
+    h = c~detach
+    self~assertHandle(h, "detach")
+    self~assertSame(.nil, c~handle, "the TCPSocket is closed")
+    c2 = oo:TCPSocket~adopt(h)
+    self~assertTrue(c2~isA(oo:TCPSocket))
+    self~assertSame(h, c2~handle)
+    self~assertSame("127.0.0.1", c2~remoteAddress)
+    self~assertSame(peer~port, c2~remotePort)
+    c2~lineOut("after")
+    self~assertSame("after", c2~lineIn)
+    c2~lineOut("bye")
+    self~assertSame(3, echo~result~items)
+    -- the first one is closed: detach again, or use it, is an error
+    cond = self~failing(.routines~detaching, c)
+    self~assertFalse(cond == .nil)
+    if cond \== .nil then self~assertSame("EBADF", cond~additional[2])
+  finally
+    if c2 \== .nil then c2~close
+    if c \== .nil then c~close
+    peer~close
+  end
+
+-- What bufferOutput kept is sent before the socket goes.
+::method test_detach_sends_what_bufferOutput_kept
+  peer = .Peer~new
+  c = .nil; c2 = .nil
+  do
+    echo = peer~start("echo")
+    c = oo:TCPSocket~new("127.0.0.1", peer~port, 5)
+    c~bufferOutput = .true
+    c~lineOut("kept")
+    c2 = oo:TCPSocket~adopt(c~detach)
+    c2~readTimeout = 5
+    self~assertSame("kept", c2~lineIn)
+    c2~lineOut("bye")
+    self~assertSame(2, echo~result~items)
+  finally
+    if c2 \== .nil then c2~close
+    if c \== .nil then c~close
+    peer~close
+  end
+
+-- Bytes read and not given yet would be lost: detach refuses, and the
+-- socket stays as it was.
+::method test_detach_refuses_with_bytes_not_taken
+  srv = oo:TCPServerSocket~new(0, "127.0.0.1")
+  c = .nil; s = .nil
+  do
+    c = oo:TCPSocket~new("127.0.0.1", srv~localPort, 5)
+    s = srv~accept
+    s~charOut("one" || "0d0a"x || "two" || "0d0a"x)
+    call sysSleep 0.3                        -- both lines arrive together
+    c~readTimeout = 5
+    self~assertSame("one", c~lineIn)
+    cond = self~failing(.routines~detaching, c)
+    self~assertFalse(cond == .nil, "detached with a line not taken")
+    if cond \== .nil then do
+      self~assertSame(48.3, cond~code)
+      self~assertTrue(cond~message~pos("has read 5 bytes not taken yet") > 0, cond~message)
+    end
+    self~assertSame("two", c~lineIn)
+  finally
+    if c \== .nil then c~close
+    if s \== .nil then s~close
+    srv~close
+  end
+
+::method test_a_detached_server_is_adopted
+  srv = oo:TCPServerSocket~new(0, "127.0.0.1")
+  srv2 = .nil; c = .nil; s = .nil
+  do
+    port = srv~localPort
+    h = srv~detach
+    self~assertSame(.nil, srv~handle)
+    srv2 = oo:TCPServerSocket~adopt(h)
+    self~assertSame(port, srv2~localPort)
+    self~assertSame(h, srv2~handle)
+    c = oo:TCPSocket~new("127.0.0.1", port, 5)
+    s = srv2~accept
+    c~lineOut("through the adopted server")
+    self~assertSame("through the adopted server", s~lineIn)
+  finally
+    if c \== .nil then c~close
+    if s \== .nil then s~close
+    if srv2 \== .nil then srv2~close
+    srv~close
+  end
+
+::method test_a_detached_udp_socket_is_adopted
+  a = oo:UDPSocket~new(0, "127.0.0.1")
+  b = oo:UDPSocket~new(0, "127.0.0.1")
+  a2 = .nil; b2 = .nil
+  do
+    b~connect("127.0.0.1", a~localPort)
+    port = a~localPort
+    a2 = oo:UDPSocket~adopt(a~detach)
+    b2 = oo:UDPSocket~adopt(b~detach)
+    self~assertSame(port, a2~localPort)
+    self~assertFalse(a2~connected)
+    self~assertTrue(b2~connected, "connected, as it was")
+    a2~receiveTimeout = 5; b2~receiveTimeout = 5
+    b2~send("to a")
+    d = a2~receive
+    self~assertSame("to a", d~data)
+    a2~send("to b", d~address, d~port)
+    self~assertSame("to b", b2~receive~data)
+  finally
+    if a2 \== .nil then a2~close
+    if b2 \== .nil then b2~close
+    a~close; b~close
+  end
+
+-- A MulticastSocket adopted starts as a new one: TTL 1, loopback on.
+::method test_a_detached_udp_socket_is_adopted_as_a_multicast_socket
+  u = oo:UDPSocket~new(0, "127.0.0.1")
+  m = .nil
+  do
+    port = u~localPort
+    m = oo:MulticastSocket~adopt(u~detach)
+    self~assertTrue(m~isA(oo:MulticastSocket))
+    self~assertSame(port, m~localPort)
+    self~assertSame(1, m~timeToLive)
+    self~assertSame(.true, m~loopback)
+    m~timeToLive = 4
+    self~assertSame(4, m~timeToLive)
+  finally
+    if m \== .nil then m~close
+    u~close
+  end
+
+::method test_detached_unix_sockets_are_adopted
+  if \unixHere("test_detached_unix_sockets_are_adopted") then return
+  p = socketPath("handles")
+  srv = oo:UnixServerSocket~new(p)
+  srv2 = .nil; c = .nil; c2 = .nil; s = .nil
+  do
+    srv2 = oo:UnixServerSocket~adopt(srv~detach)
+    self~assertTrue(srv2~isA(oo:UnixServerSocket))
+    self~assertSame(p, srv2~path)
+    c = oo:UnixSocket~new(p, 5)
+    s = srv2~accept
+    self~assertTrue(s~isA(oo:UnixSocket))
+    c2 = oo:UnixSocket~adopt(c~detach)
+    self~assertTrue(c2~isA(oo:UnixSocket))
+    c2~lineOut("unix")
+    self~assertSame("unix", s~lineIn)
+    -- the adopted server did not make the file: its close leaves it
+    srv2~close
+    self~assertTrue(SysFileExists(p), "the file is gone")
+  finally
+    if c2 \== .nil then c2~close
+    if c \== .nil then c~close
+    if s \== .nil then s~close
+    if srv2 \== .nil then srv2~close
+    srv~close
+    call SysFileDelete p
+  end
+
+/* ---- TLS and DTLS ------------------------------------------------------------ */
+
+-- TLSSocket~adopt makes the handshake; TLSServerSocket~adopt takes the
+-- server's certificate. detach refuses a connection that has TLS on.
+::method test_tls_over_adopted_sockets
+  if \tlsAvailable() then do
+    say "  (no TLS here: test_tls_over_adopted_sockets checked nothing)"
+    return
+  end
+  plain = oo:TCPServerSocket~new(0, "127.0.0.1")
+  srv = .nil; c = .nil
+  do
+    srv = oo:TLSServerSocket~adopt(plain~detach, serverOptions("server.pem"))
+    self~assertTrue(srv~isA(oo:TLSServerSocket))
+    msg = .Side~new~start("tlsServe", srv)
+    tcp = oo:TCPSocket~new("127.0.0.1", srv~localPort, 5)
+    c = oo:TLSSocket~adopt(tcp~detach, "localhost", .TLSOptions~new~trust(certFile("ca.pem")), 10)
+    self~assertTrue(c~isA(oo:TLSSocket))
+    self~assertSame(.nil, c~readTimeout, "connectTimeout was the handshake's only")
+    self~assertTrue(c~secure)
+    c~readTimeout = 10
+    c~lineOut("secret")
+    self~assertSame("got secret", c~lineIn)
+    self~assertSame("served", msg~result)
+    cond = self~failing(.routines~detaching, c)
+    self~assertFalse(cond == .nil, "detached a TLS connection")
+    if cond \== .nil then self~assertSame(48.3, cond~code)
+  finally
+    if c \== .nil then c~close
+    if srv \== .nil then srv~close
+    plain~close
+  end
+
+::method test_dtls_over_adopted_sockets
+  if \dtlsAvailable() then do
+    say "  (no DTLS here: test_dtls_over_adopted_sockets checked nothing)"
+    return
+  end
+  u = oo:UDPSocket~new(0, "127.0.0.1")
+  srv = .nil; d = .nil
+  do
+    port = u~localPort
+    srv = oo:DTLSServerSocket~adopt(u~detach, serverOptions("server.pem"))
+    self~assertSame(port, srv~localPort)
+    self~assertHandle(srv~handle, "DTLSServerSocket")
+    msg = .Side~new~start("dtlsServe", srv)
+    cu = oo:UDPSocket~new(0, "127.0.0.1")
+    cu~connect("127.0.0.1", port)
+    h = cu~detach
+    d = oo:DTLSSocket~adopt(h, "localhost", .TLSOptions~new~trust(certFile("ca.pem")), 10)
+    self~assertSame(h, d~handle)
+    self~assertSame(port, d~remotePort)
+    d~receiveTimeout = 10
+    d~send("ping")
+    self~assertSame("ping pong", d~receive~data)
+    self~assertSame("served", msg~result)
+    d~close
+    self~assertSame(.nil, d~handle)
+  finally
+    if d \== .nil then d~close
+    if srv \== .nil then srv~close
+    u~close
+  end
+
+/* ---- what adopt refuses -------------------------------------------------------- */
+
+::method test_a_handle_must_be_a_whole_number
+  do bad over "", "x", -1, 1.5, .nil
+    c = self~failing(.routines~adopting, "TCPSocket", bad)
+    self~assertFalse(c == .nil, "adopted" bad)
+    if c == .nil then iterate
+    self~assertSame(88.917, c~code, bad)
+  end
+
+-- Not a socket's handle (99999: odd, so no SOCKET on Windows either).
+::method test_a_handle_that_is_no_socket
+  do kind over "TCPSocket", "TCPServerSocket", "UDPSocket"
+    c = self~failing(.routines~adopting, kind, 99999)
+    self~assertFalse(c == .nil, kind "adopted 99999")
+    if c == .nil then iterate
+    self~assertSame(48.3, c~code, kind)
+    self~assertSame("Socket error: not a socket (handle 99999).", c~message, kind)
+  end
+
+-- A socket of another kind: 88.917, with what it is.
+::method test_a_socket_of_another_kind
+  srv = oo:TCPServerSocket~new(0, "127.0.0.1")
+  u = oo:UDPSocket~new(0, "127.0.0.1")
+  c = .nil; s = .nil
+  do
+    c = oo:TCPSocket~new("127.0.0.1", srv~localPort, 5)
+    s = srv~accept
+    cond = self~failing(.routines~adopting, "TCPSocket", srv~handle)
+    self~assertSame(88.917, cond~code)
+    self~assertTrue(cond~message~pos("must be a connected TCP socket; found an IPv4 stream socket that listens") > 0, cond~message)
+    cond = self~failing(.routines~adopting, "TCPServerSocket", c~handle)
+    self~assertSame(88.917, cond~code)
+    self~assertTrue(cond~message~pos("must be a TCP socket that listens; found an IPv4 stream socket that is connected") > 0, cond~message)
+    cond = self~failing(.routines~adopting, "UDPSocket", c~handle)
+    self~assertSame(88.917, cond~code)
+    cond = self~failing(.routines~adopting, "TCPSocket", u~handle)
+    self~assertSame(88.917, cond~code)
+    self~assertTrue(cond~message~pos("found an IPv4 datagram socket") > 0, cond~message)
+    -- a refused handle stays as it was, its object's
+    self~assertSame(u~handle, u~handles[1])
+    u~send("still mine", "127.0.0.1", u~localPort)
+    u~receiveTimeout = 5
+    self~assertSame("still mine", u~receive~data)
+  finally
+    if c \== .nil then c~close
+    if s \== .nil then s~close
+    srv~close
+    u~close
+  end
+
+::routine detaching
+  use arg o
+  return o~detach
+
+::routine adopting
+  use arg className, handle
+  return oo:Network~package~findClass(className)~adopt(handle)
+
+-- The servers' sides of the TLS and DTLS tests, in their own activities.
+::class Side
+::method tlsServe
+  use arg srv
+  s = srv~accept
+  s~readTimeout = 10
+  line = s~lineIn
+  s~lineOut("got" line)
+  s~close
+  return "served"
+::method dtlsServe
+  use arg srv
+  c = srv~accept
+  c~receiveTimeout = 10
+  c~send(c~receive~data "pong")
+  call sysSleep 0.3
+  c~close
+  return "served"
+
+::routine socketPath
+  use arg what
+  dir = value("TMPDIR", , "ENVIRONMENT")
+  if dir == "" then dir = value("TEMP", , "ENVIRONMENT")
+  if dir == "" then dir = "/tmp"
+  sep = "/"
+  if dir~pos("\") > 0 then sep = "\"
+  if dir~right(1) == sep then dir = dir~left(dir~length - 1)
+  p = dir || sep || "oos-" || what || "-" || .context~package~name~length || ".sock"
+  call sysFileDelete p
+  return p
+
+-- Whether this system has Unix domain sockets; if not, the test says so.
+::routine unixHere
+  use arg test
+  if .local~hasEntry("OOSOCKETS.UNIX") then return .local["OOSOCKETS.UNIX"]
+  here = .true
+  p = socketPath("here")
+  do
+    srv = oo:UnixServerSocket~new(p)
+    srv~close
+  catch c = syntax
+    if c~additional[1]~pos("not supported on this system") > 0 then here = .false
+  end
+  .local["OOSOCKETS.UNIX"] = here
+  if \here then say "  (no Unix domain sockets on this system:" test "checked nothing)"
+  return here

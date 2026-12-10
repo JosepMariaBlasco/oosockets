@@ -931,6 +931,8 @@ new = .TCPSocket~new("localhost", 8888)    -- oosockets.cls's TCPSocket
 <indexterm><primary>TCPSocket class</primary>
 <secondary>acceptedIssuers method</secondary></indexterm>
 <indexterm><primary>TCPSocket class</primary>
+<secondary>adopt method</secondary></indexterm>
+<indexterm><primary>TCPSocket class</primary>
 <secondary>applicationProtocol method</secondary></indexterm>
 <indexterm><primary>TCPSocket class</primary>
 <secondary>bufferOutput attribute</secondary></indexterm>
@@ -947,7 +949,13 @@ new = .TCPSocket~new("localhost", 8888)    -- oosockets.cls's TCPSocket
 <indexterm><primary>TCPSocket class</primary>
 <secondary>description method</secondary></indexterm>
 <indexterm><primary>TCPSocket class</primary>
+<secondary>detach method</secondary></indexterm>
+<indexterm><primary>TCPSocket class</primary>
 <secondary>flush method</secondary></indexterm>
+<indexterm><primary>TCPSocket class</primary>
+<secondary>handle method</secondary></indexterm>
+<indexterm><primary>TCPSocket class</primary>
+<secondary>handles method</secondary></indexterm>
 <indexterm><primary>TCPSocket class</primary>
 <secondary>keepAlive attribute</secondary></indexterm>
 <indexterm><primary>TCPSocket class</primary>
@@ -1095,6 +1103,7 @@ methods it inherits read and write lines with
   <simplelist columns="3">
    <member><xref linkend="mthTCPSocketAbort" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPSocketAcceptedIssuers" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthTCPSocketAdopt" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPSocketApplicationProtocol" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPSocketAvailable" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPSocketBufferOutput" xrefstyle="select:title"/></member>
@@ -1104,7 +1113,10 @@ methods it inherits read and write lines with
    <member><xref linkend="mthTCPSocketCipher" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPSocketClose" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPSocketDescription" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthTCPSocketDetach" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPSocketFlush" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthTCPSocketHandle" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthTCPSocketHandles" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPSocketKeepAlive" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPSocketKeepAliveCount" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPSocketKeepAliveIdle" xrefstyle="select:title"/></member>
@@ -1216,6 +1228,53 @@ s = .TLSSocket~new("server.example.org", 9999, opts)
 do name over s~acceptedIssuers
   say "the server takes certificates of" name
 end
+</programlisting>
+</section>
+
+
+<!-- adopt class method -->
+<section id="mthTCPSocketAdopt"><title>&added53; adopt (Class Method)</title>
+<indexterm><primary>adopt method</primary>
+<secondary>of TCPSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/socket_adopt.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns a new <classname>TCPSocket</classname> for a connected TCP
+socket that the program got from elsewhere: the standard input of a
+program that <command>inetd</command> starts for each connection, or a
+socket another library made.  <emphasis role="italic">handle</emphasis> is
+the socket&apos;s handle, a whole number (see
+<link linkend="mthTCPSocketHandle">handle</link>): a file descriptor, or
+on Windows a <literal>SOCKET</literal> of this process.  The socket is
+made non-blocking and not inherited by programs started from then on;
+the <classname>TCPSocket</classname> has it from then on, and closes it.
+Its peer is the socket&apos;s (<methodname>remoteAddress</methodname>,
+<methodname>remotePort</methodname>).</para>
+
+<para>A <emphasis role="italic">handle</emphasis> that is not a whole
+number raises a <literal>SYNTAX</literal> condition,
+<literal>88.917</literal>.  One that is not a socket&apos;s raises
+<literal>48.3</literal> (<literal>Socket error: not a socket (handle
+99999).</literal>), and a socket of another kind <literal>88.917</literal>,
+with what the socket is (<literal>must be a connected TCP socket; found an
+IPv4 stream socket that listens</literal>); either way the socket, if it
+is one, is left as it was.  A Unix domain socket is adopted by
+<link linkend="mthUnixSocketAdopt">UnixSocket~adopt</link>, a TLS
+connection by <link linkend="mthTLSSocketAdopt">TLSSocket~adopt</link> (or
+<methodname>adopt</methodname>, then
+<link linkend="mthTCPSocketStartTLS">startTLS</link>).</para>
+
+<para><emphasis role="bold">Returns:</emphasis> a <classname>TCPSocket</classname>.</para>
+
+<para><emphasis role="bold">Example:</emphasis></para>
+<programlisting language="rexx">
+-- started by inetd for each connection: the connection is handle 0
+s = .TCPSocket~adopt(0)
+s~lineOut("hello," s~remoteAddress)
 </programlisting>
 </section>
 
@@ -1498,6 +1557,37 @@ stream: <literal>READY:</literal>, <literal>NOTREADY:EOF</literal>,
 </section>
 
 
+<!-- detach method -->
+<section id="mthTCPSocketDetach"><title>&added53; detach</title>
+<indexterm><primary>detach method</primary>
+<secondary>of TCPSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/socket_detach.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Gives up the socket without closing it, and returns its handle (see
+<link linkend="mthTCPSocketHandle">handle</link>), for another library,
+another program, or <link linkend="mthTCPSocketAdopt">adopt</link>.  What
+<methodname>bufferOutput</methodname> has kept is sent first.  The
+<classname>TCPSocket</classname> is closed from then on; the socket is
+not, and the connection goes on.  <methodname>detach</methodname> waits
+until a read or a write that is under way in another activity has
+ended.</para>
+
+<para>A <literal>SYNTAX</literal> condition, <literal>48.3</literal>, is
+raised, and nothing is given up, if the <classname>TCPSocket</classname>
+is closed; if it has read bytes that it has not given to the program yet
+(a line after the one <methodname>lineIn</methodname> returned: they would
+be lost); if what <methodname>bufferOutput</methodname> kept cannot be
+sent; or if TLS is on (its state cannot go with the handle).</para>
+
+<para><emphasis role="bold">Returns:</emphasis> the handle, a whole number.</para>
+</section>
+
+
 <!-- flush method -->
 <section id="mthTCPSocketFlush"><title>&added53; flush</title>
 <indexterm><primary>flush method</primary>
@@ -1514,6 +1604,58 @@ cannot be sent, <literal>NOTREADY</literal> is raised.</para>
 
 <para><emphasis role="bold">Returns:</emphasis> <literal>READY:</literal>,
 or the description of the failure.</para>
+</section>
+
+
+<!-- handle method -->
+<section id="mthTCPSocketHandle"><title>&added53; handle</title>
+<indexterm><primary>handle method</primary>
+<secondary>of TCPSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/socket_handle.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns the system&apos;s socket of the connection, a whole number:
+a file descriptor, or on Windows a <literal>SOCKET</literal>; or
+<literal>.nil</literal> if the socket is closed.  It is for a program
+that hands the socket to another library or program, or asks the system
+for something that ooSockets has no method for.  The
+<classname>TCPSocket</classname> still has the socket, and closes it (to
+give it up, see <link linkend="mthTCPSocketDetach">detach</link>).</para>
+
+<para>What is read from the socket or written to it directly goes past
+the <classname>TCPSocket</classname>: past what it has read and not given
+to the program yet, past what <methodname>bufferOutput</methodname> keeps,
+and, on a connection with TLS on, past TLS: written in the clear, it
+breaks the connection.</para>
+
+<para><emphasis role="bold">Returns:</emphasis> a whole number, or <literal>.nil</literal>.</para>
+</section>
+
+
+<!-- handles method -->
+<section id="mthTCPSocketHandles"><title>&added53; handles</title>
+<indexterm><primary>handles method</primary>
+<secondary>of TCPSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/socket_handles.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns an <classname>Array</classname> of the system&apos;s sockets
+of the object (see <link linkend="mthTCPSocketHandle">handle</link>): for
+a <classname>TCPSocket</classname>, one; none if it is closed.  On a
+<classname>TCPServerSocket</classname>, a <classname>UDPSocket</classname>
+or a <classname>DTLSServerSocket</classname> on a name with several
+addresses there is one for each, the first one being
+<methodname>handle</methodname>&apos;s.</para>
+
+<para><emphasis role="bold">Returns:</emphasis> an <classname>Array</classname>; a new one at every call.</para>
 </section>
 
 
@@ -3037,7 +3179,15 @@ its data may have been sent.</para>
 <indexterm><primary>TCPServerSocket class</primary>
 <secondary>acceptTimeout attribute</secondary></indexterm>
 <indexterm><primary>TCPServerSocket class</primary>
+<secondary>adopt method</secondary></indexterm>
+<indexterm><primary>TCPServerSocket class</primary>
 <secondary>close method</secondary></indexterm>
+<indexterm><primary>TCPServerSocket class</primary>
+<secondary>detach method</secondary></indexterm>
+<indexterm><primary>TCPServerSocket class</primary>
+<secondary>handle method</secondary></indexterm>
+<indexterm><primary>TCPServerSocket class</primary>
+<secondary>handles method</secondary></indexterm>
 <indexterm><primary>TCPServerSocket class</primary>
 <secondary>localAddress method</secondary></indexterm>
 <indexterm><primary>TCPServerSocket class</primary>
@@ -3074,7 +3224,11 @@ clients.</para>
   <simplelist columns="3">
    <member><xref linkend="mthTCPServerSocketAccept" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPServerSocketAcceptTimeout" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthTCPServerSocketAdopt" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPServerSocketClose" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthTCPServerSocketDetach" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthTCPServerSocketHandle" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthTCPServerSocketHandles" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPServerSocketLocalAddress" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPServerSocketLocalAddresses" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPServerSocketLocalPort" xrefstyle="select:title"/></member>
@@ -3137,6 +3291,43 @@ expired.</para>
 </section>
 
 
+<!-- adopt class method -->
+<section id="mthTCPServerSocketAdopt"><title>&added53; adopt (Class Method)</title>
+<indexterm><primary>adopt method</primary>
+<secondary>of TCPServerSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/socket_adopt.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns a new <classname>TCPServerSocket</classname> for a TCP
+socket that listens, that the program got from elsewhere: from
+<command>inetd</command> (<literal>wait</literal> services), from
+systemd&apos;s socket activation (<literal>LISTEN_FDS</literal> sockets,
+handles <literal>3</literal> on), or from another library.
+<emphasis role="italic">handle</emphasis> is the socket&apos;s handle, a
+whole number (see <link linkend="mthTCPServerSocketHandle">handle</link>).
+The <classname>TCPServerSocket</classname> has the socket from then on,
+and closes it; <methodname>localPort</methodname> is the socket&apos;s.
+The conditions are those of
+<link linkend="mthTCPSocketAdopt">TCPSocket~adopt</link>.  A Unix domain
+socket is adopted by
+<link linkend="mthUnixServerSocketAdopt">UnixServerSocket~adopt</link>, a
+TLS server by <link linkend="mthTLSServerSocketAdopt">TLSServerSocket~adopt</link>.</para>
+
+<para><emphasis role="bold">Returns:</emphasis> a <classname>TCPServerSocket</classname>.</para>
+
+<para><emphasis role="bold">Example:</emphasis></para>
+<programlisting language="rexx">
+-- started by systemd's socket activation, with one socket
+if value("LISTEN_FDS", , "ENVIRONMENT") == 1 then srv = .TCPServerSocket~adopt(3)
+else srv = .TCPServerSocket~new(8080)
+</programlisting>
+</section>
+
+
 <!-- close method -->
 <section id="mthTCPServerSocketClose"><title>&added53; close</title>
 <indexterm><primary>close method</primary>
@@ -3152,6 +3343,77 @@ expired.</para>
 are not affected.</para>
 
 <para><emphasis role="bold">Returns:</emphasis> <literal>READY:</literal>.</para>
+</section>
+
+
+<!-- detach method -->
+<section id="mthTCPServerSocketDetach"><title>&added53; detach</title>
+<indexterm><primary>detach method</primary>
+<secondary>of TCPServerSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/socket_detach.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Gives up the socket the server listens on without closing it, and
+returns its handle (see <link linkend="mthTCPServerSocketHandle">handle</link>).
+The <classname>TCPServerSocket</classname> is closed from then on; the
+socket is not, and goes on listening; the connections it accepted are not
+affected.  <methodname>detach</methodname> waits until an
+<methodname>accept</methodname> under way in another activity has ended.
+A server on several sockets (see
+<link linkend="mthTCPServerSocketHandles">handles</link>), or one that is
+closed, raises a <literal>SYNTAX</literal> condition,
+<literal>48.3</literal>, and nothing is given up.  A
+<classname>UnixServerSocket</classname> that detaches its socket leaves
+its file where it is.</para>
+
+<para><emphasis role="bold">Returns:</emphasis> the handle, a whole number.</para>
+</section>
+
+
+<!-- handle method -->
+<section id="mthTCPServerSocketHandle"><title>&added53; handle</title>
+<indexterm><primary>handle method</primary>
+<secondary>of TCPServerSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/socket_handle.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns the system&apos;s socket the server listens on, a whole
+number (a file descriptor, or on Windows a <literal>SOCKET</literal>), or
+<literal>.nil</literal> if it is closed; on a name with several addresses,
+the first address&apos;s (see
+<link linkend="mthTCPServerSocketHandles">handles</link>).  The server
+still has it, and closes it.</para>
+
+<para><emphasis role="bold">Returns:</emphasis> a whole number, or <literal>.nil</literal>.</para>
+</section>
+
+
+<!-- handles method -->
+<section id="mthTCPServerSocketHandles"><title>&added53; handles</title>
+<indexterm><primary>handles method</primary>
+<secondary>of TCPServerSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/socket_handles.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns an <classname>Array</classname> of the system&apos;s
+sockets the server listens on: one, or on a name with several addresses
+one for each, in the order of
+<link linkend="mthTCPServerSocketLocalAddresses">localAddresses</link>;
+none if it is closed.</para>
+
+<para><emphasis role="bold">Returns:</emphasis> an <classname>Array</classname>; a new one at every call.</para>
 </section>
 
 
@@ -3495,6 +3757,8 @@ server~receiveBufferSize = 1048576     -- for every client from now on
 <section id="clsTLSSocket"><title>&added53; TLSSocket Class</title>
 <indexterm><primary>TLSSocket class</primary></indexterm>
 <indexterm><primary>TLSSocket class</primary>
+<secondary>adopt method</secondary></indexterm>
+<indexterm><primary>TLSSocket class</primary>
 <secondary>new method</secondary></indexterm>
 
 <para>A <classname>TCPSocket</classname> over TLS.  It is made by connecting
@@ -3543,12 +3807,42 @@ own, for a server that asks for one, gives it in its
  </row>
  <row><entry>
   <simplelist columns="3">
+   <member><xref linkend="mthTLSSocketAdopt" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTLSSocketNew" xrefstyle="select:title"/></member>
   </simplelist>
  </entry></row>
 </tbody>
 </tgroup>
 </table>
+
+
+<!-- adopt class method -->
+<section id="mthTLSSocketAdopt"><title>&added53; adopt (Class Method)</title>
+<indexterm><primary>adopt method</primary>
+<secondary>of TLSSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/tlsSocket_adopt.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns a new <classname>TLSSocket</classname> for a connected TCP
+socket that the program got from elsewhere (see
+<link linkend="mthTCPSocketAdopt">TCPSocket~adopt</link>), with the TLS
+handshake made at once, as <link linkend="mthTCPSocketStartTLS">startTLS</link>
+makes it: <emphasis role="italic">host</emphasis> is the name the
+server&apos;s certificate must have (without it, the peer&apos;s address),
+<emphasis role="italic">options</emphasis> a
+<classname>TLSOptions</classname>, and
+<emphasis role="italic">connectTimeout</emphasis>, in seconds (fractions
+allowed), the handshake&apos;s limit; without it, as long as it takes.  A
+handshake that fails raises a <literal>SYNTAX</literal> condition,
+<literal>48.4</literal>, and the socket is closed; the other conditions
+are those of <methodname>TCPSocket~adopt</methodname>.</para>
+
+<para><emphasis role="bold">Returns:</emphasis> a <classname>TLSSocket</classname>.</para>
+</section>
 
 
 <!-- new method -->
@@ -3610,6 +3904,8 @@ the handshake fails, a <literal>SYNTAX</literal> condition is raised
 <section id="clsTLSServerSocket"><title>&added53; TLSServerSocket Class</title>
 <indexterm><primary>TLSServerSocket class</primary></indexterm>
 <indexterm><primary>TLSServerSocket class</primary>
+<secondary>adopt method</secondary></indexterm>
+<indexterm><primary>TLSServerSocket class</primary>
 <secondary>new method</secondary></indexterm>
 <indexterm><primary>TLSServerSocket class</primary>
 <secondary>string method</secondary></indexterm>
@@ -3661,6 +3957,7 @@ Such options must trust the clients&apos; certificates or their authority
  </row>
  <row><entry>
   <simplelist columns="3">
+   <member><xref linkend="mthTLSServerSocketAdopt" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTLSServerSocketNew" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTLSServerSocketString" xrefstyle="select:title"/></member>
   </simplelist>
@@ -3668,6 +3965,28 @@ Such options must trust the clients&apos; certificates or their authority
 </tbody>
 </tgroup>
 </table>
+
+
+<!-- adopt class method -->
+<section id="mthTLSServerSocketAdopt"><title>&added53; adopt (Class Method)</title>
+<indexterm><primary>adopt method</primary>
+<secondary>of TLSServerSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/tlsServerSocket_adopt.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns a new <classname>TLSServerSocket</classname> for a TCP
+socket that listens, that the program got from elsewhere (see
+<link linkend="mthTCPServerSocketAdopt">TCPServerSocket~adopt</link>):
+<emphasis role="italic">options</emphasis> is a
+<classname>TLSOptions</classname> with the server&apos;s certificate, as
+for <link linkend="mthTLSServerSocketNew">new</link>.</para>
+
+<para><emphasis role="bold">Returns:</emphasis> a <classname>TLSServerSocket</classname>.</para>
+</section>
 
 
 <!-- new method -->
@@ -3735,6 +4054,8 @@ port 9999</literal>.</para>
 <section id="clsUnixSocket"><title>&added53; UnixSocket Class</title>
 <indexterm><primary>UnixSocket class</primary></indexterm>
 <indexterm><primary>Unix domain socket</primary></indexterm>
+<indexterm><primary>UnixSocket class</primary>
+<secondary>adopt method</secondary></indexterm>
 <indexterm><primary>UnixSocket class</primary>
 <secondary>new method</secondary></indexterm>
 <indexterm><primary>UnixSocket class</primary>
@@ -3821,6 +4142,7 @@ srv~close                                  -- and the file is removed
  </row>
  <row><entry>
   <simplelist columns="3">
+   <member><xref linkend="mthUnixSocketAdopt" xrefstyle="select:title"/></member>
    <member><xref linkend="mthUnixSocketNew" xrefstyle="select:title"/></member>
    <member><xref linkend="mthUnixSocketOptionsClass" xrefstyle="select:title"/></member>
    <member><xref linkend="mthUnixSocketPath" xrefstyle="select:title"/></member>
@@ -3829,6 +4151,28 @@ srv~close                                  -- and the file is removed
 </tbody>
 </tgroup>
 </table>
+
+
+<!-- adopt class method -->
+<section id="mthUnixSocketAdopt"><title>&added53; adopt (Class Method)</title>
+<indexterm><primary>adopt method</primary>
+<secondary>of UnixSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/socket_adopt.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns a new <classname>UnixSocket</classname> for a connected Unix
+domain stream socket that the program got from elsewhere (see
+<link linkend="mthTCPSocketAdopt">TCPSocket~adopt</link>).  Its
+<methodname>path</methodname> is the peer&apos;s path, or the null string
+for a peer without one (a client&apos;s end, or on Linux a server&apos;s
+peer).</para>
+
+<para><emphasis role="bold">Returns:</emphasis> a <classname>UnixSocket</classname>.</para>
+</section>
 
 
 <!-- new method -->
@@ -3930,6 +4274,8 @@ read-only attribute.</para>
 <section id="clsUnixServerSocket"><title>&added53; UnixServerSocket Class</title>
 <indexterm><primary>UnixServerSocket class</primary></indexterm>
 <indexterm><primary>UnixServerSocket class</primary>
+<secondary>adopt method</secondary></indexterm>
+<indexterm><primary>UnixServerSocket class</primary>
 <secondary>new method</secondary></indexterm>
 <indexterm><primary>UnixServerSocket class</primary>
 <secondary>options method</secondary></indexterm>
@@ -3968,6 +4314,7 @@ ends without closing (the program killed) leaves the file behind.  Its
  </row>
  <row><entry>
   <simplelist columns="3">
+   <member><xref linkend="mthUnixServerSocketAdopt" xrefstyle="select:title"/></member>
    <member><xref linkend="mthUnixServerSocketNew" xrefstyle="select:title"/></member>
    <member><xref linkend="mthUnixServerSocketOptionsClass" xrefstyle="select:title"/></member>
    <member><xref linkend="mthUnixServerSocketPath" xrefstyle="select:title"/></member>
@@ -3977,6 +4324,28 @@ ends without closing (the program killed) leaves the file behind.  Its
 </tbody>
 </tgroup>
 </table>
+
+
+<!-- adopt class method -->
+<section id="mthUnixServerSocketAdopt"><title>&added53; adopt (Class Method)</title>
+<indexterm><primary>adopt method</primary>
+<secondary>of UnixServerSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/socket_adopt.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns a new <classname>UnixServerSocket</classname> for a Unix
+domain stream socket that listens, that the program got from elsewhere
+(see <link linkend="mthTCPServerSocketAdopt">TCPServerSocket~adopt</link>).
+Its <methodname>path</methodname> is the socket&apos;s.  Its
+<methodname>close</methodname> leaves the path&apos;s file where it is:
+the <classname>UnixServerSocket</classname> did not make it.</para>
+
+<para><emphasis role="bold">Returns:</emphasis> a <classname>UnixServerSocket</classname>.</para>
+</section>
 
 
 <!-- new method -->
@@ -4882,6 +5251,8 @@ order.  This is a read-only attribute.</para>
 <section id="clsUDPSocket"><title>&added53; UDPSocket Class</title>
 <indexterm><primary>UDPSocket class</primary></indexterm>
 <indexterm><primary>UDPSocket class</primary>
+<secondary>adopt method</secondary></indexterm>
+<indexterm><primary>UDPSocket class</primary>
 <secondary>broadcast attribute</secondary></indexterm>
 <indexterm><primary>UDPSocket class</primary>
 <secondary>close method</secondary></indexterm>
@@ -4889,6 +5260,12 @@ order.  This is a read-only attribute.</para>
 <secondary>connect method</secondary></indexterm>
 <indexterm><primary>UDPSocket class</primary>
 <secondary>connected method</secondary></indexterm>
+<indexterm><primary>UDPSocket class</primary>
+<secondary>detach method</secondary></indexterm>
+<indexterm><primary>UDPSocket class</primary>
+<secondary>handle method</secondary></indexterm>
+<indexterm><primary>UDPSocket class</primary>
+<secondary>handles method</secondary></indexterm>
 <indexterm><primary>UDPSocket class</primary>
 <secondary>localAddress method</secondary></indexterm>
 <indexterm><primary>UDPSocket class</primary>
@@ -4943,12 +5320,16 @@ sent.</para>
  </row>
  <row><entry>
   <simplelist columns="3">
+   <member><xref linkend="mthUDPSocketAdopt" xrefstyle="select:title"/></member>
    <member><xref linkend="mthUDPSocketAvailable" xrefstyle="select:title"/></member>
    <member><xref linkend="mthUDPSocketBroadcast" xrefstyle="select:title"/></member>
    <member><xref linkend="mthUDPSocketClose" xrefstyle="select:title"/></member>
    <member><xref linkend="mthUDPSocketConnect" xrefstyle="select:title"/></member>
    <member><xref linkend="mthUDPSocketConnected" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthUDPSocketDetach" xrefstyle="select:title"/></member>
    <member><xref linkend="mthUDPSocketDisconnect" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthUDPSocketHandle" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthUDPSocketHandles" xrefstyle="select:title"/></member>
    <member><xref linkend="mthUDPSocketLocalAddress" xrefstyle="select:title"/></member>
    <member><xref linkend="mthUDPSocketLocalAddresses" xrefstyle="select:title"/></member>
    <member><xref linkend="mthUDPSocketLocalPort" xrefstyle="select:title"/></member>
@@ -4971,6 +5352,41 @@ sent.</para>
 </tbody>
 </tgroup>
 </table>
+
+
+<!-- adopt class method -->
+<section id="mthUDPSocketAdopt"><title>&added53; adopt (Class Method)</title>
+<indexterm><primary>adopt method</primary>
+<secondary>of UDPSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/socket_adopt.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns a new <classname>UDPSocket</classname> for a UDP socket that
+the program got from elsewhere (<command>inetd</command>, systemd&apos;s
+socket activation, another library); connected
+(<methodname>connected</methodname>), with its peer, if the socket is.
+<emphasis role="italic">handle</emphasis> is the socket&apos;s handle, a
+whole number (see <link linkend="mthUDPSocketHandle">handle</link>).  The
+socket is made non-blocking, its buffers are made large enough for any
+datagram as those of a new <classname>UDPSocket</classname>, and the
+<classname>UDPSocket</classname> has it from then on, and closes it.
+Sent to the <classname>MulticastSocket</classname> class, it returns a
+<classname>MulticastSocket</classname>, whose
+<methodname>timeToLive</methodname> and <methodname>loopback</methodname>
+are set to those of a new one (<literal>1</literal>,
+<literal>.true</literal>).  The conditions are those of
+<link linkend="mthTCPSocketAdopt">TCPSocket~adopt</link>.</para>
+
+<para>Where each datagram was sent to is not known on an adopted socket:
+an answer leaves from the address the system chooses.</para>
+
+<para><emphasis role="bold">Returns:</emphasis> a <classname>UDPSocket</classname> (or a
+<classname>MulticastSocket</classname>).</para>
+</section>
 
 
 <!-- available method -->
@@ -5094,6 +5510,31 @@ has been called, <literal>.false</literal> before, and after
 </section>
 
 
+<!-- detach method -->
+<section id="mthUDPSocketDetach"><title>&added53; detach</title>
+<indexterm><primary>detach method</primary>
+<secondary>of UDPSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/socket_detach.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Gives up the socket without closing it, and returns its handle (see
+<link linkend="mthUDPSocketHandle">handle</link>).  The
+<classname>UDPSocket</classname> is closed from then on; the socket is
+not.  <methodname>detach</methodname> waits until a
+<methodname>receive</methodname> under way in another activity has
+ended.  One on several sockets (see
+<link linkend="mthUDPSocketHandles">handles</link>), or one that is
+closed, raises a <literal>SYNTAX</literal> condition,
+<literal>48.3</literal>, and nothing is given up.</para>
+
+<para><emphasis role="bold">Returns:</emphasis> the handle, a whole number.</para>
+</section>
+
+
 <!-- disconnect method -->
 <section id="mthUDPSocketDisconnect"><title>&added53; disconnect</title>
 <indexterm><primary>disconnect method</primary>
@@ -5130,6 +5571,49 @@ u~send("to 192.0.2.10 only")
 u~disconnect
 u~send("anywhere", "192.0.2.11", 5000)
 </programlisting>
+</section>
+
+
+<!-- handle method -->
+<section id="mthUDPSocketHandle"><title>&added53; handle</title>
+<indexterm><primary>handle method</primary>
+<secondary>of UDPSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/socket_handle.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns the system&apos;s socket, a whole number (a file
+descriptor, or on Windows a <literal>SOCKET</literal>), or
+<literal>.nil</literal> if it is closed.  Of a
+<classname>UDPSocket</classname> on a name with several addresses, or of
+a <classname>UDPSocket</classname> or <classname>MulticastSocket</classname>
+on every address on NetBSD (two sockets, IPv6 and IPv4), the first
+one&apos;s: see <link linkend="mthUDPSocketHandles">handles</link>.  The
+<classname>UDPSocket</classname> still has it, and closes it.</para>
+
+<para><emphasis role="bold">Returns:</emphasis> a whole number, or <literal>.nil</literal>.</para>
+</section>
+
+
+<!-- handles method -->
+<section id="mthUDPSocketHandles"><title>&added53; handles</title>
+<indexterm><primary>handles method</primary>
+<secondary>of UDPSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/socket_handles.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns an <classname>Array</classname> of the system&apos;s
+sockets: one; or one for each address of a name; or, on NetBSD, two for
+every address; none once it is closed.</para>
+
+<para><emphasis role="bold">Returns:</emphasis> an <classname>Array</classname>; a new one at every call.</para>
 </section>
 
 
@@ -5917,11 +6401,17 @@ port 5000</literal>.</para>
 <indexterm><primary>DTLSSocket class</primary>
 <secondary>acceptedIssuers method</secondary></indexterm>
 <indexterm><primary>DTLSSocket class</primary>
+<secondary>adopt method</secondary></indexterm>
+<indexterm><primary>DTLSSocket class</primary>
 <secondary>applicationProtocol method</secondary></indexterm>
 <indexterm><primary>DTLSSocket class</primary>
 <secondary>cipher method</secondary></indexterm>
 <indexterm><primary>DTLSSocket class</primary>
 <secondary>close method</secondary></indexterm>
+<indexterm><primary>DTLSSocket class</primary>
+<secondary>handle method</secondary></indexterm>
+<indexterm><primary>DTLSSocket class</primary>
+<secondary>handles method</secondary></indexterm>
 <indexterm><primary>DTLSSocket class</primary>
 <secondary>localAddress method</secondary></indexterm>
 <indexterm><primary>DTLSSocket class</primary>
@@ -6004,9 +6494,12 @@ s~close
  <row><entry>
   <simplelist columns="3">
    <member><xref linkend="mthDTLSSocketAcceptedIssuers" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthDTLSSocketAdopt" xrefstyle="select:title"/></member>
    <member><xref linkend="mthDTLSSocketApplicationProtocol" xrefstyle="select:title"/></member>
    <member><xref linkend="mthDTLSSocketCipher" xrefstyle="select:title"/></member>
    <member><xref linkend="mthDTLSSocketClose" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthDTLSSocketHandle" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthDTLSSocketHandles" xrefstyle="select:title"/></member>
    <member><xref linkend="mthDTLSSocketLocalAddress" xrefstyle="select:title"/></member>
    <member><xref linkend="mthDTLSSocketLocalPort" xrefstyle="select:title"/></member>
    <member><xref linkend="mthDTLSSocketNew" xrefstyle="select:title"/></member>
@@ -6052,6 +6545,37 @@ names, as <link linkend="mthTCPSocketAcceptedIssuers">TCPSocket&apos;s
 acceptedIssuers</link>.  The array is empty when the server did not ask
 or named none, and on a socket that a
 <classname>DTLSServerSocket</classname> accepted.</para>
+</section>
+
+
+<!-- adopt class method -->
+<section id="mthDTLSSocketAdopt"><title>&added53; adopt (Class Method)</title>
+<indexterm><primary>adopt method</primary>
+<secondary>of DTLSSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/dtlsSocket_adopt.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns a new <classname>DTLSSocket</classname> for a connected UDP
+socket that the program got from elsewhere (see
+<link linkend="mthUDPSocketAdopt">UDPSocket~adopt</link>), with the
+handshake made at once, as <link linkend="mthDTLSSocketNew">new</link>
+makes it: <emphasis role="italic">host</emphasis> is the name the
+server&apos;s certificate must have (without it, the peer&apos;s
+address); <emphasis role="italic">options</emphasis>, a
+<classname>TLSOptions</classname>;
+<emphasis role="italic">connectTimeout</emphasis>, in seconds, bounds the
+handshake.  The <classname>DTLSSocket</classname> has the socket from then
+on, and closes it; a handshake that fails closes it too, and raises a
+<literal>SYNTAX</literal> condition, <literal>48.4</literal>.  A handle
+that is no socket&apos;s raises <literal>48.4</literal>; a socket of
+another kind (one that is not connected), <literal>88.917</literal>, and
+it is left as it was.</para>
+
+<para><emphasis role="bold">Returns:</emphasis> a <classname>DTLSSocket</classname>.</para>
 </section>
 
 
@@ -6118,6 +6642,48 @@ does.</para>
 <literal>close_notify</literal>), and closes the socket.</para>
 
 <para><emphasis role="bold">Returns:</emphasis> <literal>READY:</literal>.</para>
+</section>
+
+
+<!-- handle method -->
+<section id="mthDTLSSocketHandle"><title>&added53; handle</title>
+<indexterm><primary>handle method</primary>
+<secondary>of DTLSSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/socket_handle.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns the system&apos;s socket, a whole number (a file
+descriptor, or on Windows a <literal>SOCKET</literal>), or
+<literal>.nil</literal> once closed.  Of a <classname>DTLSSocket</classname>
+that a <classname>DTLSServerSocket</classname> accepted, its server&apos;s
+socket, which all its clients share.  What is written to it directly goes
+past DTLS, in the clear.  There is no <methodname>detach</methodname>:
+DTLS&apos;s state cannot go with the handle.</para>
+
+<para><emphasis role="bold">Returns:</emphasis> a whole number, or <literal>.nil</literal>.</para>
+</section>
+
+
+<!-- handles method -->
+<section id="mthDTLSSocketHandles"><title>&added53; handles</title>
+<indexterm><primary>handles method</primary>
+<secondary>of DTLSSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/socket_handles.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns an <classname>Array</classname> of the system&apos;s
+sockets (see <link linkend="mthDTLSSocketHandle">handle</link>): one; of
+an accepted client, those of its server; none once closed.</para>
+
+<para><emphasis role="bold">Returns:</emphasis> an <classname>Array</classname>; a new one at every call.</para>
 </section>
 
 
@@ -6673,7 +7239,13 @@ it waits for the handshake to end, as
 <indexterm><primary>DTLSServerSocket class</primary>
 <secondary>acceptTimeout attribute</secondary></indexterm>
 <indexterm><primary>DTLSServerSocket class</primary>
+<secondary>adopt method</secondary></indexterm>
+<indexterm><primary>DTLSServerSocket class</primary>
 <secondary>close method</secondary></indexterm>
+<indexterm><primary>DTLSServerSocket class</primary>
+<secondary>handle method</secondary></indexterm>
+<indexterm><primary>DTLSServerSocket class</primary>
+<secondary>handles method</secondary></indexterm>
 <indexterm><primary>DTLSServerSocket class</primary>
 <secondary>localAddress method</secondary></indexterm>
 <indexterm><primary>DTLSServerSocket class</primary>
@@ -6750,7 +7322,10 @@ end
   <simplelist columns="3">
    <member><xref linkend="mthDTLSServerSocketAccept" xrefstyle="select:title"/></member>
    <member><xref linkend="mthDTLSServerSocketAcceptTimeout" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthDTLSServerSocketAdopt" xrefstyle="select:title"/></member>
    <member><xref linkend="mthDTLSServerSocketClose" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthDTLSServerSocketHandle" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthDTLSServerSocketHandles" xrefstyle="select:title"/></member>
    <member><xref linkend="mthDTLSServerSocketLocalAddress" xrefstyle="select:title"/></member>
    <member><xref linkend="mthDTLSServerSocketLocalAddresses" xrefstyle="select:title"/></member>
    <member><xref linkend="mthDTLSServerSocketLocalPort" xrefstyle="select:title"/></member>
@@ -6815,6 +7390,33 @@ expired.</para>
 </section>
 
 
+<!-- adopt class method -->
+<section id="mthDTLSServerSocketAdopt"><title>&added53; adopt (Class Method)</title>
+<indexterm><primary>adopt method</primary>
+<secondary>of DTLSServerSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/dtlsServerSocket_adopt.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns a new <classname>DTLSServerSocket</classname> for a UDP
+socket that is not connected, that the program got from elsewhere
+(<command>inetd</command>, systemd&apos;s socket activation, another
+library): <emphasis role="italic">handle</emphasis> is its handle, a
+whole number; <emphasis role="italic">options</emphasis>, a
+<classname>TLSOptions</classname> with the server&apos;s certificate, as
+for <link linkend="mthDTLSServerSocketNew">new</link>.  The server has the
+socket from then on, and closes it.  On a socket bound to every address,
+an answer leaves from the address its client sent to, as on a new
+server&apos;s.  The conditions are those of
+<link linkend="mthDTLSSocketAdopt">DTLSSocket~adopt</link>.</para>
+
+<para><emphasis role="bold">Returns:</emphasis> a <classname>DTLSServerSocket</classname>.</para>
+</section>
+
+
 <!-- close method -->
 <section id="mthDTLSServerSocketClose"><title>&added53; close</title>
 <indexterm><primary>close method</primary>
@@ -6829,6 +7431,46 @@ expired.</para>
 <para>Stops the server.  The connections it accepted end with it.</para>
 
 <para><emphasis role="bold">Returns:</emphasis> <literal>READY:</literal>.</para>
+</section>
+
+
+<!-- handle method -->
+<section id="mthDTLSServerSocketHandle"><title>&added53; handle</title>
+<indexterm><primary>handle method</primary>
+<secondary>of DTLSServerSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/socket_handle.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns the system&apos;s socket the server receives on, a whole
+number, or <literal>.nil</literal> once closed; on a name with several
+addresses, or on every address on NetBSD, the first one&apos;s (see
+<link linkend="mthDTLSServerSocketHandles">handles</link>).  Its clients
+share it.</para>
+
+<para><emphasis role="bold">Returns:</emphasis> a whole number, or <literal>.nil</literal>.</para>
+</section>
+
+
+<!-- handles method -->
+<section id="mthDTLSServerSocketHandles"><title>&added53; handles</title>
+<indexterm><primary>handles method</primary>
+<secondary>of DTLSServerSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/socket_handles.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns an <classname>Array</classname> of the system&apos;s
+sockets the server receives on: one, one for each address of a name, or
+two on NetBSD for every address; none once closed.</para>
+
+<para><emphasis role="bold">Returns:</emphasis> an <classname>Array</classname>; a new one at every call.</para>
 </section>
 
 
