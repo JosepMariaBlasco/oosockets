@@ -168,6 +168,7 @@
 #ifdef __APPLE__
   #include <AvailabilityMacros.h>          // MAC_OS_X_VERSION_MAX_ALLOWED: the SDK's age
   #include <libproc.h>                     // proc_pidfdinfo: whether a socket listens (P13)
+  #include <sys/select.h>                  // select: urgent data (P5)
   #include <Security/Security.h>
   // An older SDK (SourceForge's macOS 10 builder) does not declare what came
   // with macOS 10.14: SecTrustEvaluateWithError. It is called only when the SDK
@@ -14031,6 +14032,69 @@ static bool keepsNext(Sock *s, sock_t fd)
 }
 #endif
 
+#if defined(__APPLE__) || defined(OOSOCKETS_SELECT_URGENT)
+// poll, by select: macOS's poll does not report TCP's urgent data, POLLPRI
+// or POLLRDBAND (measured, CI, 10/12/2026), select's exceptfds do
+// (OOSOCKETS_SELECT_URGENT: to compile it elsewhere, for a check). POLLPRI
+// asked: in exceptfds; POLLIN: readfds; POLLOUT: writefds. A socket past
+// FD_SETSIZE is left to poll.
+static int pollBySelect(std::vector<struct pollfd> &p, int ms)
+{
+    fd_set r, w, x;
+    FD_ZERO(&r);
+    FD_ZERO(&w);
+    FD_ZERO(&x);
+    int top = -1;
+    for (struct pollfd &one : p)
+    {
+        one.revents = 0;
+        if (one.fd < 0 || one.fd >= FD_SETSIZE)
+        {
+            return poll(p.data(), (nfds_t)p.size(), ms);
+        }
+        if (one.events & POLLIN)
+        {
+            FD_SET(one.fd, &r);
+        }
+        if (one.events & POLLOUT)
+        {
+            FD_SET(one.fd, &w);
+        }
+        if (one.events & (POLLPRI | POLLRDBAND))
+        {
+            FD_SET(one.fd, &x);
+        }
+        top = one.fd > top ? one.fd : top;
+    }
+    struct timeval tv;
+    tv.tv_sec = ms / 1000;
+    tv.tv_usec = (ms % 1000) * 1000;
+    int rc = select(top + 1, &r, &w, &x, ms < 0 ? nullptr : &tv);
+    if (rc <= 0)
+    {
+        return rc;
+    }
+    int n = 0;
+    for (struct pollfd &one : p)
+    {
+        if (FD_ISSET(one.fd, &r))
+        {
+            one.revents |= POLLIN;
+        }
+        if (FD_ISSET(one.fd, &w))
+        {
+            one.revents |= POLLOUT;
+        }
+        if (FD_ISSET(one.fd, &x))
+        {
+            one.revents |= POLLPRI;
+        }
+        n += one.revents != 0 ? 1 : 0;
+    }
+    return n;
+}
+#endif
+
 RexxMethod4(RexxArrayObject, sockets_poll, RexxArrayObject, objects, CSTRING, kinds, CSTRING, mode, double, timeout)
 {
     size_t count = context->ArrayItems(objects);
@@ -14226,6 +14290,13 @@ RexxMethod4(RexxArrayObject, sockets_poll, RexxArrayObject, objects, CSTRING, ki
     }
     else
     {
+#if defined(__APPLE__) || defined(OOSOCKETS_SELECT_URGENT)
+        if (urgent)
+        {
+            rc = pollBySelect(p, ms);  // macOS's poll does not report urgent data
+        }
+        else
+#endif
         rc = pollsock(p.data(), (unsigned)p.size(), ms);
         e = rc < 0 ? lastError() : 0;
     }
