@@ -163,6 +163,7 @@
 
 #ifdef __APPLE__
   #include <AvailabilityMacros.h>          // MAC_OS_X_VERSION_MAX_ALLOWED: the SDK's age
+  #include <libproc.h>                     // proc_pidfdinfo: whether a socket listens (P13)
   #include <Security/Security.h>
   // An older SDK (SourceForge's macOS 10 builder) does not declare what came
   // with macOS 10.14: SecTrustEvaluateWithError. It is called only when the SDK
@@ -11150,6 +11151,18 @@ static int handleKind(sock_t fd, HandleKind &k)
     {
         k.listening = on != 0;
     }
+#ifdef __APPLE__
+    // macOS answers SO_ACCEPTCONN with 0 for a socket that listens
+    // (measured, CI, 10/12/2026); the kernel's own view of the socket says.
+    if (type == SOCK_STREAM && !k.listening)
+    {
+        struct socket_fdinfo info;
+        if (proc_pidfdinfo(getpid(), (int)fd, PROC_PIDFDSOCKETINFO, &info, sizeof(info)) == (int)sizeof(info))
+        {
+            k.listening = (info.psi.soi_options & SO_ACCEPTCONN) != 0;
+        }
+    }
+#endif
     struct sockaddr_storage peer;
     memset(&peer, 0, sizeof(peer));
     socklen_type peerLen = sizeof(peer);
