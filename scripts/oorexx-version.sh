@@ -9,7 +9,7 @@
 #
 # The minimum (README, "Building"): the newest trunk revision ooSockets has
 # been verified on, raised whenever the install or the docs are touched.
-OOREXX_MIN_REV=13857
+OOREXX_MIN_REV=13909
 
 # The newest revision of a tree of ooRexx's SVN: SourceForge's server gives it
 # in the ETag of the tree's directory (W/"13857//main/trunk"), so no svn

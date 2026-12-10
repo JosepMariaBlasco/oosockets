@@ -666,7 +666,7 @@ ooRexx builds and installs `oosockets` and `oosockets.cls` itself (main/trunk
 r13722 and later). What follows builds this working copy apart, against an
 installed ooRexx, to try a change.
 
-Needs CMake, a C++11 compiler, an installed ooRexx 5.x (main/trunk r13857
+Needs CMake, a C++11 compiler, an installed ooRexx 5.x (main/trunk r13909
 or later, the newest it has been verified on: `scripts/oorexx-version.sh`;
 `scripts/get-oorexx.sh trunk <name> <dir>` builds main/trunk's newest
 revision from SourceForge's SVN, or `OOREXX_REV`'s, as the CI does: each
