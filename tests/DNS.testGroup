@@ -31,6 +31,8 @@ return testResult
   net = oo:Network
   net~nameServers = .nil
   net~lookupTimeout = .nil
+  net~nameServerTimeout = .nil
+  net~nameServerAttempts = .nil
   do s over servers
     s~stop
   end
@@ -495,6 +497,73 @@ return testResult
   self~assertSame("timed out (slow.example.test)", c~additional[1])
   self~assertSame(2, s~asked~items)
   self~assertTrue(took >= 0.5 & took < 3, "took" took)
+
+-- nameServerTimeout and nameServerAttempts (Rony, 9/12/2026): set, they
+-- are lookup's, before the system's and the tests' own.
+::method test_nameServerTimeout_and_nameServerAttempts
+  net = oo:Network
+  s = self~server(5, 1)                      -- the tests': 5 seconds, 1 round
+  s~answer("slow.example.test A", "silent")
+  self~assertSame(5, net~nameServerTimeout)
+  self~assertSame(1, net~nameServerAttempts)
+  net~nameServerTimeout = 0.3
+  net~nameServerAttempts = 3
+  self~assertSame(0.3, net~nameServerTimeout)
+  self~assertSame(3, net~nameServerAttempts)
+  call time "R"
+  c = self~lookupFails("slow.example.test", "A")
+  took = time("E")
+  self~assertSame("timed out (slow.example.test)", c~additional[1])
+  self~assertSame(3, s~asked~items)          -- three rounds of one server
+  self~assertTrue(took >= 0.8 & took < 3, "took" took)
+  -- .nil: the system's (here the tests') again
+  net~nameServerTimeout = .nil
+  net~nameServerAttempts = .nil
+  self~assertSame(5, net~nameServerTimeout)
+  self~assertSame(1, net~nameServerAttempts)
+
+-- Without anything set, the system's: resolv.conf's, or 5 and 2.
+::method test_nameServerTimeout_and_attempts_are_the_systems
+  net = oo:Network
+  call value "OOSOCKETS_TEST_DNS", .nil, "ENVIRONMENT"
+  t = net~nameServerTimeout
+  a = net~nameServerAttempts
+  self~assertTrue(t~dataType("N") & t > 0 & t <= 30, "timeout" t)
+  self~assertTrue(a~dataType("W") & a >= 1 & a <= 5, "attempts" a)
+
+::method test_nameServerTimeout_and_attempts_that_are_not
+  net = oo:Network
+  do bad over .array~of(0, -1, "x")
+    c = .nil
+    do
+      net~nameServerTimeout = bad
+    catch c = syntax
+    end
+    self~assertNotSame(.nil, c, "timeout" bad)
+  end
+  do bad over .array~of(0, 101, 1.5, "x")
+    c = .nil
+    do
+      net~nameServerAttempts = bad
+    catch c = syntax
+    end
+    self~assertNotSame(.nil, c, "attempts" bad)
+  end
+  self~assertSame(88.917, self~setFails("nameServerTimeout", 0)~code)
+  self~assertSame(88.925, self~setFails("nameServerTimeout", -1)~code)
+  self~assertSame(88.907, self~setFails("nameServerAttempts", 101)~code)
+  self~assertSame(88.905, self~setFails("nameServerAttempts", 1.5)~code)
+
+-- The condition of setting Network's attribute name to value.
+::method setFails private
+  use arg name, value
+  net = oo:Network
+  c = .nil
+  do
+    net~send(name"=", value)
+  catch c = syntax
+  end
+  return c
 
 -- Without a timeout, Network~lookupTimeout is the limit, if set.
 ::method test_lookupTimeout_limits_a_lookup_without_a_timeout

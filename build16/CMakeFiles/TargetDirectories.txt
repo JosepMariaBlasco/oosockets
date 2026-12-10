@@ -1,0 +1,8 @@
+/home/claude/project/build16/CMakeFiles/oosockets.dir
+/home/claude/project/build16/CMakeFiles/oosockets_cls.dir
+/home/claude/project/build16/CMakeFiles/edit_cache.dir
+/home/claude/project/build16/CMakeFiles/rebuild_cache.dir
+/home/claude/project/build16/CMakeFiles/list_install_components.dir
+/home/claude/project/build16/CMakeFiles/install.dir
+/home/claude/project/build16/CMakeFiles/install/local.dir
+/home/claude/project/build16/CMakeFiles/install/strip.dir

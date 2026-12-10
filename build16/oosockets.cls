@@ -1,0 +1,5234 @@
+/*----------------------------------------------------------------------------*/
+/*                                                                            */
+/* Copyright (c) 2026 Rexx Language Association. All rights reserved.         */
+/*                                                                            */
+/* This program and the accompanying materials are made available under       */
+/* the terms of the Common Public License v1.0 which accompanies this         */
+/* distribution. A copy is also available at the following address:           */
+/* https://www.oorexx.org/license.html                                        */
+/*                                                                            */
+/* Redistribution and use in source and binary forms, with or                 */
+/* without modification, are permitted provided that the following            */
+/* conditions are met:                                                        */
+/*                                                                            */
+/* Redistributions of source code must retain the above copyright             */
+/* notice, this list of conditions and the following disclaimer.              */
+/* Redistributions in binary form must reproduce the above copyright          */
+/* notice, this list of conditions and the following disclaimer in            */
+/* the documentation and/or other materials provided with the distribution.   */
+/*                                                                            */
+/* Neither the name of Rexx Language Association nor the names                */
+/* of its contributors may be used to endorse or promote products             */
+/* derived from this software without specific prior written permission.      */
+/*                                                                            */
+/* THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS        */
+/* "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT          */
+/* LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS          */
+/* FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT   */
+/* OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,      */
+/* SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED   */
+/* TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA,        */
+/* OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY     */
+/* OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING    */
+/* NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS         */
+/* SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.               */
+/*                                                                            */
+/*----------------------------------------------------------------------------*/
+
+/* oosockets.cls: TCP and UDP sockets for ooRexx, IPv4 and IPv6, with TLS.
+
+   s = .TCPSocket~new("localhost", 8888)   -- connects: IPv6 or IPv4
+   s~lineOut("Hello")                      -- a socket is a Rexx stream
+   say s~lineIn
+   s~close
+
+   srv = .TCPServerSocket~new(8888)        -- every address, IPv6 and IPv4
+   client = srv~accept                     -- waits; returns a .TCPSocket
+
+   Failing to connect (or to listen) is a SYNTAX condition, 48.3:
+     "Socket error: connection refused (localhost, port 8888)".
+   Once connected, the end of the connection, a timeout or an error is
+   NOTREADY, as for any stream.
+
+   Writes go out when written, unless s~bufferOutput = .true; then they
+   are kept until the buffer fills, flush, close, or a read that has to
+   wait (so a request is never left in the buffer while its reply is
+   awaited).
+
+   s = .TLSSocket~new("www.example.com", 443)   -- certificate verified
+   srv = .TLSServerSocket~new(9999, .TLSOptions~new~certificate("srv.p12", "pw"))
+
+   u = .UDPSocket~new                      -- UDP: datagrams, not a stream
+   u~send("ping", "localhost", 5000)
+   d = u~receive                           -- a .Datagram: data, address, port
+
+   .Network has the lookups (resolve, hostName...), this machine's
+   interfaces, and select, which waits on sockets of any of the classes.
+
+   Strings are bytes, and so is the network: nothing is converted.      */
+
+::requires "oosockets" LIBRARY
+
+/* HALT (Ctrl-C). The methods that wait for the network trap HALT and pass
+   it on to their caller ("halted: raise propagate"), so that it reaches
+   the program at the line that called them, and its own SIGNAL ON HALT
+   catches it: without that, a HALT raised inside a method of this package
+   would end the program from there, past the program's own trap.      */
+
+
+/*============================================================================*/
+/* TCPSocket: a connected TCP socket, either end                              */
+/*============================================================================*/
+
+::class TCPSocket public subclass InputOutputStream inherit SocketOutput OptionsByName ReadGate
+
+/* ---- the native layer (oosockets.cpp) ---------------------------------- */
+::method nConnect  private external "LIBRARY oosockets socket_connect"
+::method nConnectMore private external "LIBRARY oosockets socket_connect_more"
+::method nTLSMore  private external "LIBRARY oosockets socket_tls_more"
+::method nAdopt    private external "LIBRARY oosockets socket_adopt"
+::method nRecv     private unguarded external "LIBRARY oosockets socket_recv"
+::method nPeek     private unguarded external "LIBRARY oosockets socket_peek"
+::method nSend     private unguarded external "LIBRARY oosockets socket_send"
+::method nShutdown private unguarded external "LIBRARY oosockets socket_shutdown"
+::method nNoDelay  private unguarded external "LIBRARY oosockets socket_nodelay"
+::method nKeepAlive private unguarded external "LIBRARY oosockets socket_keepalive"
+::method nKeepOption private unguarded external "LIBRARY oosockets socket_keep_option"
+::method nLingerWait private unguarded external "LIBRARY oosockets socket_linger_wait"
+::method nAbort    private unguarded external "LIBRARY oosockets socket_abort"
+::method nBufferSize private unguarded external "LIBRARY oosockets sock_buffer_size"
+::method nOption    private unguarded external "LIBRARY oosockets sock_option"
+::method optionWho  private unguarded
+  return "TCPSocket"
+::method nClose    private unguarded external "LIBRARY oosockets sock_close"
+::method nFree     private external "LIBRARY oosockets sock_free"
+::method nAddress  private unguarded external "LIBRARY oosockets sock_address"
+::method nStartTLS private external "LIBRARY oosockets socket_starttls"
+::method nStartTLSServer private external "LIBRARY oosockets socket_starttls_server"
+::method nTLSInfo  private unguarded external "LIBRARY oosockets socket_tlsinfo"
+::method nPeerCertificates private unguarded external "LIBRARY oosockets socket_peer_certificates"
+::method nAcceptedIssuers private unguarded external "LIBRARY oosockets socket_accepted_issuers"
+
+/* ---- class methods ------------------------------------------------------ */
+
+/** A StringTable of every name option knows, the same on every system
+    (see OptionsByName, below), with the value the option of a new TCPSocket
+    has on this system; .nil for an option this system has not (as it is
+    configured), and where no value is known (SO_ERROR; TCP_KEEPIDLE on a
+    Windows that sets it and cannot read it). A new table at every call.
+    Every socket class has its own, with the values of a new socket of its
+    kind. */
+::method options class
+  use strict arg
+  all = self~nOptions("TCP", "IPv4")
+  all["SO_ERROR"] = .nil
+  all["SO_KEEPALIVE"] = 0
+  all["SO_LINGER"] = "0 0"
+  all["SO_RCVTIMEO"] = 0
+  all["SO_REUSEADDR"] = 0
+  all["SO_REUSEPORT"] = 0
+  all["SO_SNDTIMEO"] = 0
+  all["SO_TYPE"] = "STREAM"
+  all["TCP_NODELAY"] = 0
+  return all
+
+::method nOptions class private external "LIBRARY oosockets socket_options"
+
+/* ---- making one --------------------------------------------------------- */
+
+/** new(host, port [, connectTimeout [, localAddress [, localPort]]]):
+    connects. port is a number, or a service name ("http"). connectTimeout
+    in seconds (fractions allowed); without it, the system's. In place of
+    host, an array (or another collection) of addresses or names: they are
+    tried in the order given, and the first that answers is the connection.
+    localAddress and localPort, the connection's own end: by default the
+    system chooses both; with an address, only the host's addresses of its
+    family are tried; with a port, one address at a time (each
+    has its quarter of a second, the last one the time left). */
+::method init
+  expose buffer atEnd closed st desc name lineEnd readTimeout writeTimeout peerHost peerPort tls keepIdle keepInterval keepCount linger inputShut peerChain
+  signal on halt name halted          -- to the caller: see "halted" below
+  self~init:super
+  buffer = ""; atEnd = .false; closed = .false; inputShut = .false
+  peerChain = .nil
+  keepIdle = .nil; keepInterval = .nil; keepCount = .nil; linger = .nil
+  st = "READY"; desc = "READY:"
+  lineEnd = "0d0a"x
+  readTimeout = .nil; writeTimeout = .nil
+  tls = .false
+
+  if arg(1, "E"), arg(1)~isA(.Pointer) then do  -- from TCPServerSocket~accept
+    use arg pointer, unixPath = .nil
+    self~nAdopt(pointer)
+    tls = self~nTLSInfo[4] == 1                -- from TLSServerSocket~accept
+    if unixPath \== .nil then do                -- a UnixSocket (P16): known by its path
+      peerHost = unixPath; peerPort = ""
+      name = unixPath
+      return
+    end
+    peerHost = self~remoteAddress; peerPort = self~remotePort
+    name = hostAndPort(peerHost, peerPort)
+    return
+  end
+
+  use strict arg host, port, connectTimeout = .nil, localAddress = "", localPort = 0
+  -- In place of the host, a collection of addresses (or names): tried in
+  -- the order given.
+  addresses = .nil
+  if host~isA(.Collection) then do
+    addresses = host~makeArray
+    if addresses~items == 0 then raise syntax 88.917 array("host", "must not be an empty collection")
+    do i = 1 to addresses~items
+      a = addresses[i]
+      if a~isA(.String) then
+        if a \== "", a~verify(" " || "09"x, "M") == 0 then iterate
+      raise syntax 88.917 array("host", "item" i "must be an address or a name; found" a)
+    end
+    host = addresses~makeString("L", ", ")
+  end
+  host = host~string; port = port~string
+  if host == "" then raise syntax 88.908 array("host")
+  if port~dataType("W") then do
+    if port < 0 | port > 65535 then
+      raise syntax 88.907 array("port", 0, 65535, port)
+    port = port + 0
+  end
+  else if port == "" then raise syntax 88.908 array("port")
+  timeout = checkTimeout(connectTimeout, "TCPSocket~new", "connectTimeout")
+  if timeout == .nil then timeout = -1
+  -- The client's own end (P7): "" (or .nil) any address, 0 (or .nil) a
+  -- port of the system's choice.
+  if localAddress == .nil then localAddress = ""
+  localAddress = localAddress~string
+  if localPort == .nil then localPort = 0
+  localPort = localPort~string
+  if \localPort~dataType("W") then
+    raise syntax 88.903 array("localPort", localPort)
+  if localPort < 0 | localPort > 65535 then
+    raise syntax 88.907 array("localPort", 0, 65535, localPort)
+  localPort = localPort + 0
+
+  name = hostAndPort(host, port)
+  peerHost = host; peerPort = port
+  -- without a connectTimeout, the lookups have Network~lookupTimeout
+  looking = .Network~lookupLeft
+  if addresses == .nil then r = self~nConnect(host, port, timeout, 0, localAddress, localPort, looking)
+  else r = self~nConnect(addresses~makeString("L", " "), port, timeout, 1, localAddress, localPort, looking)
+  loop while r[1] == "AGAIN"                 -- see "HALT" in oosockets.cpp
+    r = self~nConnectMore(r[2])
+  end
+  select
+    when r[1] == "OK" then
+      if addresses \== .nil then do           -- the one that answered
+        peerHost = self~remoteAddress
+        name = hostAndPort(peerHost, port)
+      end
+    when r[1] == "TIMEOUT" then
+      raise syntax (errorCode(self)) array("timed out (" || host || ", port" port")", "ETIMEDOUT", 0, "", "SOCKET")
+    otherwise
+      raise syntax (errorCode(self)) array(r[2] "(" || host || ", port" port")", r[3], r[4], r[5], r[6])
+  end
+  return
+halted:
+  raise propagate
+
+::method uninit
+  self~nFree
+
+/* ---- input -------------------------------------------------------------- */
+
+/** One line. A line ends with LF; a CR before it is removed. Waits until
+    a whole line arrives. At the end of the connection, a last line
+    without LF is returned; after it, NOTREADY. */
+::method lineIn unguarded
+  expose buffer atEnd closed st desc name readTimeout
+  signal on halt name halted
+  use strict arg line = .nil, count = 1
+  if line \== .nil then
+    raise syntax 93.958
+  if count \== 1 then do
+    if count == 0 then return ""
+    raise syntax 93.914 array("count", "0, 1", count)
+  end
+  self~enterRead                             -- see ReadGate
+  do
+    loop
+      p = buffer~pos("0a"x)
+      if p > 0 then do
+        line = buffer~left(p - 1); buffer = buffer~substr(p + 1)
+        if line~right(1) == "0d"x then line = line~left(line~length - 1)
+        self~ready
+        return line
+      end
+      if atEnd | closed then do
+        if buffer \== "" then do
+          line = buffer; buffer = ""
+          if line~right(1) == "0d"x then line = line~left(line~length - 1)
+          self~ready
+          return line
+        end
+        self~endOfStream
+        raise notready description(name) additional(self) return ""
+      end
+      r = self~fill(readTimeout)             -- "EOF": round again, to the end
+      if r == "TIMEOUT" | r == "ERROR" then
+        raise notready description(name) additional(self) return ""
+    end
+  finally
+    self~leaveRead
+  end
+  return
+halted:
+  raise propagate
+
+/** charIn(, n): exactly n bytes (default 1), waiting for them; fewer only
+    at the end of the connection, and then NOTREADY. */
+::method charIn unguarded
+  expose buffer atEnd closed name readTimeout
+  signal on halt name halted
+  use strict arg start = .nil, length = 1
+  if start \== .nil then
+    raise syntax 93.958
+  if \length~dataType("W") | length < 0 then
+    raise syntax 93.906 array("length", length)
+  if length == 0 then return ""
+  self~enterRead                             -- see ReadGate
+  do
+    loop while buffer~length < length
+      if atEnd | closed then do
+        data = buffer; buffer = ""
+        self~endOfStream
+        raise notready description(name) additional(self) return (data)
+      end
+      r = self~fill(readTimeout)             -- "EOF": round again, to the end
+      if r == "TIMEOUT" | r == "ERROR" then
+        raise notready description(name) additional(self) return ""
+    end
+    data = buffer~left(length); buffer = buffer~substr(length + 1)
+    self~ready
+  finally
+    self~leaveRead
+  end
+  return data
+halted:
+  raise propagate
+
+/** read([max]): whatever has arrived, up to max bytes (default 65536),
+    waiting only if nothing has. At the end of the connection, NOTREADY
+    and "". */
+::method read unguarded
+  expose buffer atEnd closed name readTimeout
+  signal on halt name halted
+  use strict arg max = 65536
+  if \max~dataType("W") | max < 1 then
+    raise syntax 93.907 array("max", max)
+  self~enterRead                             -- see ReadGate
+  do
+    if buffer == "", \(atEnd | closed) then do
+      r = self~fill(readTimeout)             -- "EOF": round again, to the end
+      if r == "TIMEOUT" | r == "ERROR" then
+        raise notready description(name) additional(self) return ""
+    end
+    if buffer == "" then do
+      self~endOfStream
+      raise notready description(name) additional(self) return ""
+    end
+    data = buffer~left(min(max, buffer~length)); buffer = buffer~substr(data~length + 1)
+    self~ready
+  finally
+    self~leaveRead
+  end
+  return data
+halted:
+  raise propagate
+
+/** peek([max]): what read(max) would return, up to max bytes (default
+    65536), left where it is: the next read returns it again. Waits as
+    read does (readTimeout) when nothing has arrived; at the end of the
+    connection, NOTREADY and "", as read. Bytes that peek has seen and the
+    program has not read are not "data that arrived before the TLS
+    handshake": a server that serves TLS and plain text on one port can
+    look at the first byte (a TLS handshake begins with "16"x) and then
+    call startTLSServer. */
+::method peek unguarded
+  expose buffer atEnd closed name readTimeout
+  signal on halt name halted
+  use strict arg max = 65536
+  if \max~dataType("W") | max < 1 then
+    raise syntax 93.907 array("max", max)
+  self~enterRead                             -- see ReadGate
+  do
+    -- What is in the buffer, read would return first; else it is looked
+    -- at where it is (the system, or TLS), and not taken into the buffer.
+    if buffer == "", \(atEnd | closed) then do
+      r = self~peekWire(max, readTimeout)
+      if r[1] == "OK" then do
+        self~ready
+        return r[2]
+      end
+      if r[1] == "TIMEOUT" | r[1] == "ERROR" then
+        raise notready description(name) additional(self) return ""
+    end
+    if buffer == "" then do
+      self~endOfStream
+      raise notready description(name) additional(self) return ""
+    end
+    data = buffer~left(min(max, buffer~length))
+    self~ready
+  finally
+    self~leaveRead
+  end
+  return data
+halted:
+  raise propagate
+
+/** chars: the bytes that have arrived; 1 if none have yet but the
+    connection is open (more may come); 0 at its end. Never waits: not
+    for a read that waits in another activity either (what arrives then
+    is that read's, and the answer is 1; 0 once the socket is closed, as
+    select then says it is ready: Rony, 4/12/2026). */
+::method chars unguarded
+  expose buffer atEnd closed st inputShut
+  if inputShut then return 0
+  if closed, self~readBusy then return 0
+  if buffer \== "" then return buffer~length
+  if atEnd | closed | st == "ERROR" then return 0
+  return self~look("C")
+
+/** lines: 1 while the connection can still deliver a line, 0 at its end.
+    Never waits, as chars. */
+::method lines unguarded
+  expose buffer atEnd closed st inputShut
+  use strict arg option = "N"
+  if inputShut then return 0
+  if closed, self~readBusy then return 0
+  if buffer \== "" then return 1
+  if atEnd | closed | st == "ERROR" then return 0
+  return self~look("L")
+
+/** available: the bytes read and charIn can return without waiting; 0 if
+    none have arrived, and at the end. Never waits: while a read waits in
+    another activity, 0 (what arrives is that read's). */
+::method available unguarded
+  return self~look("A")
+
+-- chars, lines and available: what has arrived comes into the buffer,
+-- without waiting, and then the answer. While a read is under way in
+-- another activity the buffer is that read's: 1 for chars and lines (more
+-- may come; 0 if the socket is closed), 0 for available.
+::method look private unguarded
+  expose buffer atEnd closed st inputShut
+  use arg what
+  if inputShut then do
+    self~drainInput
+    return 0
+  end
+  if \self~tryEnterRead then do
+    if what == "A" | closed then return 0
+    return 1
+  end
+  do
+    if \(atEnd | closed), st \== "ERROR" then
+      if what == "A" | buffer == "" then self~fill(0, .true)
+    select
+      when what == "A" then n = buffer~length
+      when buffer \== "" then do
+        n = 1
+        if what == "C" then n = buffer~length
+      end
+      when atEnd | closed | st == "ERROR" then n = 0
+      otherwise n = 1
+    end
+  finally
+    self~leaveRead
+  end
+  return n
+
+/* ---- output ------------------------------------------------------------- */
+
+/** lineOut(text): the text and a line end (CRLF unless lineEnd says
+    otherwise). 0 when written; 1 and NOTREADY when not. */
+::method lineOut unguarded
+  expose lineEnd name
+  signal on halt name halted
+  use strict arg text = .nil
+  if text == .nil then return 0
+  if self~put(text~string || lineEnd) then return 0
+  raise notready description(name) additional(self) return (1)
+halted:
+  raise propagate
+
+/** charOut(text): the bytes. 0 when written; else the number of bytes
+    not written, and NOTREADY. */
+::method charOut unguarded
+  expose name
+  signal on halt name halted
+  use strict arg text = .nil, start = .nil
+  if start \== .nil then
+    raise syntax 93.958
+  if text == .nil then return 0
+  text = text~string
+  if self~put(text) then return 0
+  raise notready description(name) additional(self) return (text~length)
+halted:
+  raise propagate
+
+/** say(text): as lineOut, so that a socket can be .output's destination. */
+::method say unguarded
+  expose lineEnd name
+  signal on halt name halted
+  use strict arg text = ""
+  if self~put(text~string || lineEnd) then return 0
+  raise notready description(name) additional(self) return (1)
+halted:
+  raise propagate
+
+/** flush: sends what bufferOutput has kept. "READY:" when sent (or when
+    nothing was kept); else NOTREADY, and the description. */
+::method flush unguarded
+  expose desc name
+  signal on halt name halted
+  if self~sendKept then return "READY:"
+  raise notready description(name) additional(self) return (desc)
+halted:
+  raise propagate
+
+/* ---- the connection ----------------------------------------------------- */
+
+/** close: sends what bufferOutput has kept, then closes the connection.
+    "READY:"; if what was kept could not be sent, NOTREADY and that
+    description (the socket is closed all the same). Closing twice is
+    harmless. With linger set, close first tells the peer that nothing
+    more is coming and waits, at most that long, until the peer has closed
+    its end too; if it has not, or the connection breaks, NOTREADY
+    ("NOTREADY:TIMEOUT", or the error's description). */
+::method close unguarded
+  expose closed st desc name linger
+  signal on halt name halted
+  lingering = .false
+  sent = .true
+  -- not behind a write under way in another activity: that write sends
+  -- what was kept, and the close makes it end (its result says how)
+  if \closed then sent = self~sendKept("TRY")
+  self~drainInput               -- after shutdownInput: unread bytes would reset
+  failure = desc
+  if sent, \closed, linger \== .nil then do
+    lingering = .true
+    self~nShutdown                           -- what fails here, the wait reports
+    r = self~nLingerWait(linger)
+    loop while r[1] == "AGAIN"               -- see "HALT" in oosockets.cpp
+      r = self~nLingerWait(r[2])
+    end
+    select
+      when r[1] == "OK" then nop
+      when r[1] == "TIMEOUT" then do
+        sent = .false; failure = "NOTREADY:TIMEOUT"
+      end
+      otherwise
+        sent = .false; failure = ("ERROR:" || r[3] r[2])~strip
+    end
+  end
+  self~nClose
+  closed = .true
+  st = "UNKNOWN"; desc = "UNKNOWN:"
+  if sent then return "READY:"
+  raise notready description(name) additional(self) return (failure)
+halted:
+  if lingering then do                       -- only the wait is given up
+    self~nClose
+    closed = .true
+    st = "UNKNOWN"; desc = "UNKNOWN:"
+  end
+  raise propagate
+
+/** abort: drops the connection at once (a TCP reset). What bufferOutput
+    has kept, and what the system has not sent yet, is lost; the peer's
+    next read or write fails ("connection reset by peer") instead of
+    reading the end of the stream. "READY:". Harmless on a closed socket. */
+::method abort unguarded
+  expose closed st desc
+  self~nAbort
+  closed = .true
+  st = "UNKNOWN"; desc = "UNKNOWN:"
+  self~dropKept                 -- a write under way drops it itself as it fails
+  return "READY:"
+
+/** shutdownOutput: tells the peer nothing more is coming (it reads the
+    end of the stream); this end can still read. */
+::method shutdownOutput unguarded
+  expose name
+  signal on halt name halted
+  if \self~sendKept then
+    raise notready description(name) additional(self) return (1)
+  r = self~nShutdown
+  if r[1] == "OK" then return 0
+  self~failed(r)
+  raise notready description(name) additional(self) return (1)
+halted:
+  raise propagate
+
+/** shutdownInput: this end reads no more (Java's shutdownInput). From now
+    on every read is at the end of the stream (NOTREADY, "NOTREADY:EOF"),
+    chars, lines and available are 0, and what had arrived and was not read
+    is dropped; writing goes on as before. What the peer sends afterwards
+    is taken in and thrown away whenever this socket is used (to read, to
+    write, in select, at close): the peer is not told, and its writes go on
+    succeeding. A read waiting in another activity ends as at the end of
+    the stream. 0; on a closed socket, NOTREADY and 1. The systems' own
+    shutdown of the input is not used: what it does differs from system to
+    system (on Windows and macOS the connection is reset when the peer goes
+    on sending). */
+::method shutdownInput unguarded
+  expose closed inputShut name st desc
+  signal on halt name halted
+  use strict arg
+  if closed then do
+    st = "NOTREADY"; desc = "NOTREADY:closed"
+    raise notready description(name) additional(self) return (1)
+  end
+  inputShut = .true             -- a read under way sees it within a slice
+  self~drainInput
+  return 0
+halted:
+  raise propagate
+
+::method state unguarded
+  expose st
+  return st
+
+/** As for streams: "READY:", "NOTREADY:EOF", "NOTREADY:TIMEOUT",
+    "ERROR:ECONNRESET connection reset by peer", "UNKNOWN:" once closed. */
+::method description unguarded
+  expose desc
+  return desc
+
+::method remoteAddress unguarded
+  r = self~nAddress("R")
+  if r[1] == "OK" then return r[2]
+  return ""
+
+::method remotePort unguarded
+  r = self~nAddress("R")
+  if r[1] == "OK" then return r[3]
+  return 0
+
+::method localAddress unguarded
+  r = self~nAddress("L")
+  if r[1] == "OK" then return r[2]
+  return ""
+
+::method localPort unguarded
+  r = self~nAddress("L")
+  if r[1] == "OK" then return r[3]
+  return 0
+
+/** The line end lineOut writes: "0d0a"x (CRLF) unless set. */
+::attribute lineEnd get unguarded
+::attribute lineEnd set unguarded
+  expose lineEnd
+  use strict arg value
+  lineEnd = value~string
+
+/** Seconds a read may wait (fractions allowed); .nil, the default: as
+    long as it takes. An expired timeout is NOTREADY ("NOTREADY:TIMEOUT");
+    the socket stays usable. */
+::attribute readTimeout get unguarded
+::attribute readTimeout set unguarded
+  expose readTimeout
+  use strict arg value
+  readTimeout = checkTimeout(value, "TCPSocket~readTimeout=", "value")
+
+/** Seconds a write may wait; .nil, the default: as long as it takes. */
+::attribute writeTimeout get unguarded
+::attribute writeTimeout set unguarded
+  expose writeTimeout
+  use strict arg value
+  writeTimeout = checkTimeout(value, "TCPSocket~writeTimeout=", "value")
+
+/** .true when writes are kept in a buffer, .false (the default) when each
+    goes out when written. Set to .true (a 65536-byte buffer), to a
+    number of bytes, or to .false (which sends what was kept). 1 and 0
+    are .true and .false. */
+::attribute bufferOutput get unguarded
+  return self~keepSize > 0
+::attribute bufferOutput set unguarded
+  expose name
+  signal on halt name halted
+  use strict arg value
+  select
+    when value == .true then size = 65536
+    when value == .false then size = 0
+    when value~dataType("W"), value > 0 then size = value + 0
+    otherwise
+      raise syntax 88.917 array("bufferOutput", "must be .true, .false or a positive whole number of bytes; found" value)
+  end
+  self~enterWrite                            -- see SocketOutput
+  do
+    ok = self~sendKept("HELD")
+    if ok then self~keepSize = size
+  finally
+    self~leaveWrite
+  end
+  if \ok then
+    raise notready description(name) additional(self)
+  return
+halted:
+  raise propagate
+
+/** .true when small writes go out at once (TCP_NODELAY), .false (the
+    system's default) when the system may wait briefly to join them
+    (Nagle's algorithm). */
+::attribute noDelay get unguarded
+  r = self~nNoDelay(-1)
+  if r[1] == "OK" then return r[2] == 1
+  return .false
+::attribute noDelay set unguarded
+  expose name
+  use strict arg value
+  if value \== .true & value \== .false then
+    raise syntax 88.927 array("noDelay", value)
+  r = self~nNoDelay(value)
+  if r[1] \== "OK" then do
+    self~failed(r)
+    raise notready description(name) additional(self)
+  end
+
+/** .false (the default): a connection without traffic is never checked.
+    .true: the system probes the peer now and then (TCP keep-alive), and a
+    peer that is gone makes a waiting read, or the next read or write,
+    fail. When and how often: keepAliveIdle, keepAliveInterval and
+    keepAliveCount, each the system's own until it is set (typically the
+    first probe after two hours). 1 and 0 are .true and .false. */
+::attribute keepAlive get unguarded
+  r = self~nKeepAlive(-1)
+  if r[1] \== "OK" then return .false
+  return r[2] == 1
+::attribute keepAlive set unguarded
+  use strict arg value
+  select
+    when value == .true then r = self~nKeepAlive(1)
+    when value == .false then r = self~nKeepAlive(0)
+    otherwise
+      raise syntax 88.927 array("keepAlive", value)
+  end
+  if r[1] \== "OK" then self~optionFailed(r)
+
+/** The seconds without traffic before the first keep-alive probe: a whole
+    number, 1 or more. Reads back what was set, or .nil while it is the
+    system's own (often two hours). It counts once keepAlive is .true, and
+    does not turn the probes on itself. Where the system cannot set it for
+    one socket (OpenBSD), SYNTAX 48.3 (ENOPROTOOPT). */
+::attribute keepAliveIdle get unguarded
+  expose keepIdle
+  return keepIdle
+::attribute keepAliveIdle set unguarded
+  expose keepIdle
+  use strict arg value
+  if \value~isA(.String) then signal bad
+  if \value~dataType("W") then signal bad
+  if value < 1 then signal bad
+  r = self~nKeepOption("D", value + 0)
+  if r[1] \== "OK" then self~optionFailed(r)
+  keepIdle = value + 0
+  return
+bad:
+  raise syntax 88.905 array("keepAliveIdle", value)
+
+/** The seconds between two keep-alive probes that get no answer
+    (TCP_KEEPINTVL): a whole number, 1 or more. Reads back what was set, or
+    .nil while it is the system's own (often 75 seconds). Where the system
+    cannot set it for one socket, SYNTAX 48.3 (ENOPROTOOPT). See
+    keepAlive, which turns the probes on. */
+::attribute keepAliveInterval get unguarded
+  expose keepInterval
+  return keepInterval
+::attribute keepAliveInterval set unguarded
+  expose keepInterval
+  use strict arg value
+  if \value~isA(.String) then signal bad
+  if \value~dataType("W") then signal bad
+  if value < 1 then signal bad
+  r = self~nKeepOption("I", value + 0)
+  if r[1] \== "OK" then self~optionFailed(r)
+  keepInterval = value + 0
+  return
+bad:
+  raise syntax 88.905 array("keepAliveInterval", value)
+
+/** How many keep-alive probes without an answer end the connection
+    (TCP_KEEPCNT): a whole number, 1 or more. Reads back what was set, or
+    .nil while it is the system's own. As keepAliveInterval. */
+::attribute keepAliveCount get unguarded
+  expose keepCount
+  return keepCount
+::attribute keepAliveCount set unguarded
+  expose keepCount
+  use strict arg value
+  if \value~isA(.String) then signal bad
+  if \value~dataType("W") then signal bad
+  if value < 1 then signal bad
+  r = self~nKeepOption("C", value + 0)
+  if r[1] \== "OK" then self~optionFailed(r)
+  keepCount = value + 0
+  return
+bad:
+  raise syntax 88.905 array("keepAliveCount", value)
+
+/** .nil (the default): close returns at once, and the system goes on
+    sending what was written; the program does not learn whether it
+    arrived. A number of seconds (more than 0, fractions allowed): close
+    waits, at most that long, until the peer has closed its end, which it
+    does after reading everything; see close. (To drop a connection
+    without sending the rest: abort.) */
+::attribute linger get unguarded
+::attribute linger set unguarded
+  expose linger
+  use strict arg value
+  if value \== .nil then do
+    if \value~isA(.String) then signal bad
+    if \value~dataType("N") then signal bad
+    if value <= 0 then signal bad
+    value = value + 0
+  end
+  linger = value
+  return
+bad:
+  raise syntax 88.917 array("linger", "must be .nil or a number of seconds greater than 0; found" value)
+
+/** The size in bytes of the system's buffer for what arrives (SO_RCVBUF).
+    Reading it gives what the system says, which is not always what was
+    set: every system has its limits, and Linux reports twice the size
+    asked for. 0 on a closed socket. */
+::attribute receiveBufferSize get unguarded
+  r = self~nBufferSize("R", -1)
+  if r[1] == "OK" then return r[2]
+  return 0
+::attribute receiveBufferSize set unguarded
+  use strict arg value
+  r = self~nBufferSize("R", checkBufferSize(value, "TCPSocket~receiveBufferSize="))
+  if r[1] \== "OK" then self~optionFailed(r)
+
+/** The size in bytes of the system's buffer for what is sent (SO_SNDBUF);
+    as receiveBufferSize. */
+::attribute sendBufferSize get unguarded
+  r = self~nBufferSize("S", -1)
+  if r[1] == "OK" then return r[2]
+  return 0
+::attribute sendBufferSize set unguarded
+  use strict arg value
+  r = self~nBufferSize("S", checkBufferSize(value, "TCPSocket~sendBufferSize="))
+  if r[1] \== "OK" then self~optionFailed(r)
+
+/* ---- TLS ---------------------------------------------------------------- */
+
+/** startTLS([host [, options]]): TLS on this connection from now on (what
+    SMTP, IMAP or FTP do after STARTTLS). host is the name the server's
+    certificate must have; without it, the host this socket was made with.
+    options: a TLSOptions (certificates trusted, the client's own
+    certificate for a server that asks for one, pins). The handshake waits
+    at most readTimeout. Not making it is a SYNTAX condition, 48.4, and the
+    socket is closed. */
+::method startTLS unguarded
+  expose peerHost readTimeout
+  signal on halt name halted
+  use strict arg host = .nil, options = .nil
+  if host == .nil then host = peerHost
+  self~enterRead                             -- the handshake reads and writes
+  do
+    self~enterWrite
+    do
+      self~handshake(host~string, options, readTimeout, "TCPSocket~startTLS")
+    finally
+      self~leaveWrite
+    end
+  finally
+    self~leaveRead
+  end
+  return self
+halted:
+  raise propagate
+
+/** .true once TLS has started (TLSSocket, or startTLS). */
+::method secure unguarded
+  expose tls
+  return tls
+
+/** The TLS protocol in use ("TLSv1.3", "TLSv1.2"); "" without TLS. On a
+    socket a TLSServerSocket accepted, whose handshake has not been made
+    yet, it is made now, as peerCertificate makes it: waiting at most
+    readTimeout, and if it fails NOTREADY is raised and "" returned. */
+::method protocol unguarded
+  expose name
+  signal on halt name halted
+  if \self~handshakeMade then
+    raise notready description(name) additional(self) return ("")
+  return self~nTLSInfo[2]
+halted:
+  raise propagate
+
+/** The TLS cipher suite in use ("TLS_AES_256_GCM_SHA384"); "" without TLS.
+    As protocol on an accepted socket whose handshake has not been made. */
+::method cipher unguarded
+  expose name
+  signal on halt name halted
+  if \self~handshakeMade then
+    raise notready description(name) additional(self) return ("")
+  return self~nTLSInfo[3]
+halted:
+  raise propagate
+
+/** The application protocol chosen in the TLS handshake (ALPN,
+    TLSOptions~protocols): "h2", "http/1.1", ...; "" when none was (one end
+    offered none), and without TLS. As protocol on an accepted socket
+    whose handshake has not been made. */
+::method applicationProtocol unguarded
+  expose name
+  signal on halt name halted
+  if \self~handshakeMade then
+    raise notready description(name) additional(self) return ("")
+  return self~nTLSInfo[5]
+halted:
+  raise propagate
+
+/** The name the client asked for in the TLS handshake (SNI): on a socket a
+    TLSServerSocket accepted (or after startTLSServer), the one its
+    certificate was chosen for (TLSOptions~certificate); on a client's,
+    the one it sent (none for an address). "" when there was none, and
+    without TLS. As protocol on an accepted socket whose handshake has not
+    been made, but if it fails, NOTREADY returns the name asked for: whom
+    the client wanted. */
+::method serverName unguarded
+  expose name
+  signal on halt name halted
+  if \self~handshakeMade then
+    raise notready description(name) additional(self) return (self~nTLSInfo[6])
+  return self~nTLSInfo[6]
+halted:
+  raise propagate
+
+/** acceptedIssuers: the authorities a server named when it asked this
+    client for a certificate (a server with TLSOptions~clientCertificate
+    names the certificates it trusts), an array of names in the form of
+    Certificate's subject, in the server's order: which of its certificates
+    a client could present. Empty when the server did not ask, or named
+    none; on a server's socket; and without TLS. (Windows' own TLS decides
+    the list a server sends, and gives a client only a TLS 1.2 server's:
+    see the chapter.) */
+::method acceptedIssuers unguarded
+  expose tls
+  if \tls then return .array~new
+  return issuerNames(self~nAcceptedIssuers)
+
+/** peerCertificate: the certificate the other end presented in the TLS
+    handshake, a Certificate: the server's, for a client; the client's, for
+    a server that asked for one (TLSOptions~clientCertificate). .nil
+    without TLS, and when the other end presented none. It has been
+    verified: the handshake fails otherwise. On a socket a TLSServerSocket
+    accepted, whose handshake has not been made yet (it happens on the
+    first read or write), it is made now, waiting at most readTimeout; if
+    it fails, NOTREADY is raised, as a read would, and .nil returned. Still
+    there once the socket is closed. */
+::method peerCertificate unguarded
+  expose name
+  signal on halt name halted
+  chain = self~peerChain
+  if chain == .nil then
+    raise notready description(name) additional(self) return (.nil)
+  if chain~items == 0 then return .nil
+  return chain[1]
+halted:
+  raise propagate
+
+/** peerCertificates: an array of the certificates the other end presented,
+    its own first, then the one that signed it, and so on, as far as it
+    sent them (the root is usually not sent). Empty without TLS and when
+    it presented none. Only the first has been verified for what it is; the
+    others helped. As peerCertificate otherwise. */
+::method peerCertificates unguarded
+  expose name
+  signal on halt name halted
+  chain = self~peerChain
+  if chain == .nil then
+    raise notready description(name) additional(self) return (.array~new)
+  return chain~copy
+halted:
+  raise propagate
+
+-- The peer's certificates, as Certificates (made once); .nil if the
+-- handshake of an accepted socket, made now, failed (the state says how).
+-- The native layer keeps them from the end of the handshake on, also once
+-- the connection has failed or is closed.
+::method peerChain private unguarded
+  expose tls peerChain
+  signal on halt name halted
+  if peerChain \== .nil then return peerChain
+  if \tls then return .array~new
+  if \self~handshakeMade then return .nil
+  r = self~nPeerCertificates
+  if r[1] \== "OK" then return .array~new
+  peerChain = certificateChain(r[2])
+  return peerChain
+halted:
+  raise propagate
+
+-- Makes the handshake of a socket a TLSServerSocket accepted, if it has not
+-- been made yet (it happens on the first read or write, or here: for
+-- peerCertificate, protocol and cipher), waiting at most readTimeout.
+-- .false if it failed: the state says how, as after a read.
+::method handshakeMade private unguarded
+  expose tls readTimeout st desc
+  signal on halt name halted
+  if \tls then return .true
+  r = self~nPeerCertificates
+  if r[1] \== "PENDING" then return .true      -- made, or no TLS any more
+  timeout = readTimeout
+  if timeout == .nil then timeout = -1
+  self~enterRead                             -- the handshake reads and writes
+  do
+    self~enterWrite
+    do
+      r = self~nTLSMore(timeout)
+      loop while r[1] == "AGAIN"
+        r = self~nTLSMore(r[2])
+      end
+    finally
+      self~leaveWrite
+    end
+  finally
+    self~leaveRead
+  end
+  select
+    when r[1] == "OK" then return .true
+    when r[1] == "TIMEOUT" then do
+      st = "NOTREADY"; desc = "NOTREADY:TIMEOUT"
+    end
+    -- as a read's: "ERROR:TLS handshake failed: ..."
+    when r[6] == "SOCKET" then self~failed(r)
+    when r[2]~abbrev("handshake failed: ") then do
+      st = "ERROR"; desc = "ERROR:TLS" r[2]
+    end
+    otherwise
+      st = "ERROR"; desc = "ERROR:TLS handshake failed:" r[2]
+  end
+  return .false
+halted:
+  raise propagate
+
+/** startTLSServer(options): the server's side of TLS on this connection,
+    from now on (an SMTP server after STARTTLS). options: a TLSOptions with
+    the server's certificate (and clientCertificate, to ask the client for
+    one). The handshake is made now, waiting at most readTimeout; not making
+    it is a SYNTAX condition, 48.4, and the socket is closed. */
+::method startTLSServer unguarded
+  expose tls closed st desc peerHost peerPort readTimeout
+  signal on halt name halted
+  use strict arg options
+  settings = serverSettings(options, "TCPSocket~startTLSServer")
+  where = self~optionWhere
+  self~enterRead                             -- the handshake reads and writes
+  do
+    self~enterWrite
+    do
+      self~beforeHandshake(where)
+      timeout = readTimeout
+      if timeout == .nil then timeout = -1
+      r = self~nStartTLSServer(settings, timeout)
+      loop while r[1] == "AGAIN"
+        r = self~nTLSMore(r[2])
+      end
+    finally
+      self~leaveWrite
+    end
+  finally
+    self~leaveRead
+  end
+  if r[1] == "OK" then do
+    tls = .true
+    return self
+  end
+  self~nClose; closed = .true; st = "UNKNOWN"; desc = "UNKNOWN:"
+  if r[1] == "TIMEOUT" then
+    raise syntax 48.4 array("timed out" where, "ETIMEDOUT", 0, "", "TLS")
+  raise syntax 48.4 array(r[2] where, r[3], r[4], r[5], r[6])
+halted:
+  raise propagate
+
+/** host:port, as given or as accepted ("[::1]:8888" for IPv6). */
+/** readable([timeout [, mode]]): .true when the socket is ready, waiting
+    for it up to timeout seconds (.nil, the default: as long as it takes;
+    0: no wait). mode as in Network~select: "R" (default), "L", "W". */
+::method readable unguarded
+  signal on halt name halted
+  use strict arg timeout = .nil, mode = "R"
+  return .Network~selectFor(.array~of(self), timeout, mode, "TCPSocket~readable")~items > 0
+halted:
+  raise propagate
+
+::method string unguarded
+  expose name
+  return name
+
+-- select: ready without asking the system?
+::method readyNow package unguarded
+  expose buffer atEnd closed st inputShut
+  use arg mode
+  if atEnd | closed | inputShut | st == "ERROR" then return .true
+  if mode \== "W", self~readBusy then return .false  -- what arrives is that read's
+  if mode == "R" then return buffer \== ""
+  if mode == "L" then return buffer~pos("0a"x) > 0
+  return .false
+
+-- select: what has arrived comes into the buffer, without waiting;
+-- before that (first), what was kept to send goes out, as much of it as
+-- goes without waiting (the rest, before the next read). Neither is done
+-- while another activity reads, or writes: that read or write does it.
+::method fillNow package unguarded
+  expose atEnd closed st
+  signal on halt name halted
+  use arg first
+  self~drainInput
+  if atEnd | closed | st == "ERROR" then return
+  if first, self~keptLength > 0 then do
+    r = self~sendKeptNow
+    if r \== .nil then
+      if r[1] \== "OK", r[1] \== "TIMEOUT" then do
+        self~failed(r)
+        return
+      end
+  end
+  if \self~tryEnterRead then return
+  do
+    self~fill(0, .true)
+  finally
+    self~leaveRead
+  end
+  return
+halted:
+  raise propagate
+
+/* ---- private ------------------------------------------------------------ */
+
+-- The client's side of the TLS handshake. timeout: .nil, as long as it
+-- takes. On failure the socket is closed and a SYNTAX condition raised.
+-- The caller holds both gates (ReadGate, SocketOutput).
+::method handshake private unguarded
+  expose closed st desc peerPort tls
+  signal on halt name halted
+  use arg host, options, timeout, who
+  if options \== .nil, \options~isA(.TLSOptions) then
+    raise syntax 88.914 array("options", "TLSOptions")
+  where = "(" || host || ", port" peerPort")"
+  if peerPort == "" then where = "(" || host || ")"   -- a UnixSocket (P16)
+  self~beforeHandshake(where)
+  if options == .nil then options = .TLSOptions~new
+  if timeout == .nil then timeout = -1
+  r = self~nStartTLS(host, options~settings, timeout)
+  loop while r[1] == "AGAIN"
+    r = self~nTLSMore(r[2])
+  end
+  if r[1] == "OK" then do
+    tls = .true
+    -- TLSOptions~pin: verified as ever, the server's certificate must
+    -- also be one of those pinned, before anything is sent or read
+    if options~pinned(self~nPeerCertificates) then return
+    self~nClose; closed = .true; st = "UNKNOWN"; desc = "UNKNOWN:"
+    raise syntax 48.4 array("certificate is not one of those pinned" where, "", 0, "", "TLS")
+  end
+  self~nClose; closed = .true; st = "UNKNOWN"; desc = "UNKNOWN:"
+  if r[1] == "TIMEOUT" then
+    raise syntax 48.4 array("timed out" where, "ETIMEDOUT", 0, "", "TLS")
+  raise syntax 48.4 array(r[2] where, r[3], r[4], r[5], r[6])
+halted:
+  raise propagate
+
+-- What must hold before either side's handshake (both gates held).
+::method beforeHandshake private unguarded
+  expose buffer closed st desc tls inputShut
+  signal on halt name halted
+  use arg where
+  if tls then
+    raise syntax 48.4 array("TLS has already started on this connection" where, "", 0, "", "TLS")
+  if closed then
+    raise syntax 48.4 array("the socket is closed" where, "EBADF", 0, "", "SOCKET")
+  if inputShut then
+    raise syntax 48.4 array("the input has been shut down" where, "", 0, "", "SOCKET")
+  if \self~sendKept("HELD") then
+    raise syntax 48.4 array("what was kept to send could not be sent" where, "", 0, "", "SOCKET")
+  if buffer \== "" then do
+    -- Bytes that came before the handshake, in clear, would be taken as
+    -- if they had come over TLS (the STARTTLS injection attacks).
+    self~nClose; closed = .true; st = "UNKNOWN"; desc = "UNKNOWN:"
+    raise syntax 48.4 array("data arrived before the TLS handshake" where, "", 0, "", "TLS")
+  end
+  return
+halted:
+  raise propagate
+
+-- Reads what arrives into the buffer. "OK", "EOF", "TIMEOUT" or "ERROR";
+-- the state is set for the last three, but a poll (chars and lines, which
+-- only look: timeout 0, poll .true) leaves it alone when nothing has come.
+-- A read whose readTimeout is 0 is not a poll: its NOTREADY has its
+-- description, as with any other timeout. Called only by who holds the
+-- read gate (ReadGate), so the buffer is its own.
+::method fill private unguarded
+  expose buffer atEnd closed st desc inputShut
+  signal on halt name halted
+  use arg timeout, poll = .false
+  if closed then do
+    st = "NOTREADY"; desc = "NOTREADY:closed"
+    return "ERROR"
+  end
+  if inputShut then do
+    self~discardInput
+    return "EOF"
+  end
+  if timeout == .nil then timeout = -1
+  -- About to wait: what was kept goes out first (it may be the request
+  -- whose reply this read is waiting for).
+  if \poll, self~keptLength > 0 then
+    if \self~sendKept then do
+      if st == "NOTREADY", desc == "NOTREADY:TIMEOUT" then return "TIMEOUT"
+      return "ERROR"
+    end
+  r = self~nRecv(65536, timeout)
+  loop while r[1] == "AGAIN", \inputShut     -- see "HALT" in oosockets.cpp
+    r = self~nRecv(65536, r[2])
+  end
+  if inputShut then do                       -- shutdownInput, while it waited
+    self~discardInput
+    return "EOF"
+  end
+  select
+    when r[1] == "OK" then do
+      buffer = buffer || r[2]
+      return "OK"
+    end
+    when r[1] == "EOF" then do
+      atEnd = .true
+      return "EOF"
+    end
+    when r[1] == "TIMEOUT" then do
+      if \poll then do
+        st = "NOTREADY"; desc = "NOTREADY:TIMEOUT"
+      end
+      return "TIMEOUT"
+    end
+    otherwise
+      self~failed(r)
+      return "ERROR"
+  end
+  return
+halted:
+  raise propagate
+
+-- As fill, but what has arrived stays where it is (peek): "OK" and the
+-- bytes, "EOF", "TIMEOUT" or "ERROR". Called by who holds the read gate.
+::method peekWire private unguarded
+  expose atEnd closed st desc inputShut
+  signal on halt name halted
+  use arg max, timeout
+  if closed then do
+    st = "NOTREADY"; desc = "NOTREADY:closed"
+    return .array~of("ERROR")
+  end
+  if inputShut then do
+    self~discardInput
+    return .array~of("EOF")
+  end
+  if timeout == .nil then timeout = -1
+  if self~keptLength > 0 then                -- as fill: what was kept goes first
+    if \self~sendKept then do
+      if st == "NOTREADY", desc == "NOTREADY:TIMEOUT" then return .array~of("TIMEOUT")
+      return .array~of("ERROR")
+    end
+  r = self~nPeek(max, timeout)
+  loop while r[1] == "AGAIN", \inputShut     -- see "HALT" in oosockets.cpp
+    r = self~nPeek(max, r[2])
+  end
+  if inputShut then do                       -- shutdownInput, while it waited
+    self~discardInput
+    return .array~of("EOF")
+  end
+  select
+    when r[1] == "OK" then return r
+    when r[1] == "EOF" then do
+      atEnd = .true
+      return r
+    end
+    when r[1] == "TIMEOUT" then do
+      st = "NOTREADY"; desc = "NOTREADY:TIMEOUT"
+      return r
+    end
+    otherwise
+      self~failed(r)
+      return .array~of("ERROR")
+  end
+  return
+halted:
+  raise propagate
+
+-- Writes all of data (or keeps it, see bufferOutput). .true when written
+-- or kept; else the state says why.
+::method put private unguarded
+  expose closed st desc writeTimeout
+  signal on halt name halted
+  use arg data
+  if closed then do
+    st = "NOTREADY"; desc = "NOTREADY:closed"
+    return .false
+  end
+  self~drainInput                            -- see shutdownInput
+  timeout = writeTimeout
+  if timeout == .nil then timeout = -1
+  self~enterWrite                            -- see SocketOutput
+  do
+    if closed then r = .nil                  -- closed while it waited
+    else r = self~keep(data, timeout)
+  finally
+    self~leaveWrite
+  end
+  if r == .nil then do
+    st = "NOTREADY"; desc = "NOTREADY:closed"
+    return .false
+  end
+  return self~sent(r)
+halted:
+  raise propagate
+
+-- Sends what was kept. .true when sent (or nothing was kept); else the
+-- state says why. how: "WAIT", after a write under way in another
+-- activity; "TRY", not then (.true: that write sends what was kept, and
+-- its result says how it went); "HELD", the caller holds the write gate.
+::method sendKept private unguarded
+  expose closed st desc writeTimeout
+  signal on halt name halted
+  use arg how = "WAIT"
+  if self~keptLength == 0 then return .true
+  if closed then do
+    st = "NOTREADY"; desc = "NOTREADY:closed"
+    return .false
+  end
+  timeout = writeTimeout
+  if timeout == .nil then timeout = -1
+  if how == "HELD" then return self~sent(self~sendAllKept(timeout))
+  if how == "TRY" then do
+    if \self~tryEnterWrite then return .true
+  end
+  else self~enterWrite
+  do
+    r = self~sendAllKept(timeout)
+  finally
+    self~leaveWrite
+  end
+  return self~sent(r)
+halted:
+  raise propagate
+
+-- select: sends of what was kept what goes without waiting. nSend's
+-- result; .nil while a write is under way (it sends what was kept).
+::method sendKeptNow private unguarded
+  signal on halt name halted
+  if \self~tryEnterWrite then return .nil
+  do
+    r = self~sendAllKept(0)
+  finally
+    self~leaveWrite
+  end
+  return r
+halted:
+  raise propagate
+
+-- The state after a send's result.
+::method sent private unguarded
+  expose st desc
+  use arg r
+  if r[1] == "OK" then do
+    self~ready
+    return .true
+  end
+  if r[1] == "TIMEOUT" then do
+    st = "NOTREADY"; desc = "NOTREADY:TIMEOUT"
+    return .false
+  end
+  self~failed(r)
+  return .false
+
+::method ready private unguarded
+  expose st desc
+  st = "READY"; desc = "READY:"
+
+::method endOfStream private unguarded
+  expose st desc
+  st = "NOTREADY"; desc = "NOTREADY:EOF"
+
+-- After shutdownInput: what has arrived is taken in and dropped, without
+-- waiting, unless a read under way in another activity is doing it.
+::method drainInput private unguarded
+  expose inputShut closed
+  if \inputShut | closed then return
+  if \self~tryEnterRead then return
+  do
+    self~discardInput
+  finally
+    self~leaveRead
+  end
+
+-- The same, by who holds the read gate: the buffer is dropped, the input
+-- is at its end, and what the system has is read and thrown away (as much
+-- as comes without waiting, up to 64 reads at a time; TLS records too, so
+-- that the peer's close_notify and TLS's own messages are taken in).
+::method discardInput private unguarded
+  expose buffer atEnd closed
+  buffer = ""; atEnd = .true
+  if closed then return
+  do 64
+    r = self~nRecv(65536, 0)
+    if r[1] \== "OK" then leave
+  end
+
+::method failed private unguarded
+  expose st desc
+  use arg r
+  st = "ERROR"; desc = ("ERROR:" || r[3] r[2])~strip
+
+-- option's names that are this class's attributes (OptionsByName).
+::method optionOfMine private unguarded
+  expose linger readTimeout writeTimeout
+  use arg name, set, value
+  select case name
+    when "SO_RCVTIMEO" then return optionMilliseconds("TCPSocket", name, set, readTimeout, "readTimeout")
+    when "SO_SNDTIMEO" then return optionMilliseconds("TCPSocket", name, set, writeTimeout, "writeTimeout")
+    when "SO_REUSEADDR", "SO_REUSEPORT" then return optionReuse("TCPSocket", name, set, 0)
+    when "SO_LINGER" then do
+      if set then do
+        -- "onoff seconds", as the system's structure
+        if \value~isA(.String) then signal badLinger
+        parse var value onOff seconds rest
+        if rest \== "" | \onOff~dataType("W") | \seconds~dataType("W") then signal badLinger
+        if onOff < 0 | seconds < 0 then signal badLinger
+        select
+          when onOff = 0 then self~linger = .nil
+          when seconds = 0 then
+            raise syntax 88.937 array("SO_LINGER with 0 seconds", "the abort method")
+          otherwise self~linger = seconds
+        end
+      end
+      if linger == .nil then return "0 0"
+      return "1" linger
+    end
+    when "TCP_KEEPIDLE" then if set then do
+      self~keepAliveIdle = value
+      return value + 0
+    end
+    when "TCP_KEEPINTVL" then if set then do
+      self~keepAliveInterval = value
+      return value + 0
+    end
+    when "TCP_KEEPCNT" then if set then do
+      self~keepAliveCount = value
+      return value + 0
+    end
+    otherwise nop
+  end
+  return .nil
+badLinger:
+  raise syntax 88.917 array("value", "of SO_LINGER must be two whole numbers, on or off (1 or 0) and the seconds; found" value)
+
+-- The attribute an option's name is (read on a closed socket, the name
+-- answers as the attribute); "" for the others.
+::method optionAttribute private unguarded
+  use arg name
+  select case name
+    when "SO_KEEPALIVE" then return "keepAlive"
+    when "TCP_NODELAY" then return "noDelay"
+    when "SO_RCVBUF" then return "receiveBufferSize"
+    when "SO_SNDBUF" then return "sendBufferSize"
+    when "TCP_KEEPIDLE" then return "keepAliveIdle"
+    when "TCP_KEEPINTVL" then return "keepAliveInterval"
+    when "TCP_KEEPCNT" then return "keepAliveCount"
+    otherwise return ""
+  end
+
+::method optionWhere private unguarded
+  expose peerHost peerPort
+  if peerPort == "" then return "(" || peerHost || ")"   -- a UnixSocket (P16)
+  return "(" || peerHost || ", port" peerPort")"
+
+-- An option could not be set: SYNTAX 48.3, 48.4 for a TLS
+-- class (the stream's state is not
+-- touched: the connection is as good as it was).
+::method optionFailed private unguarded
+  use arg r
+  raise syntax (errorCode(self)) array(r[2] self~optionWhere, r[3], r[4], r[5], r[6])
+
+
+/*============================================================================*/
+/* SocketOutput: TCPSocket's write buffer                                     */
+/*============================================================================*/
+
+/* A mixin, so that its write gate is a scope of its own. A write may wait
+   (writeTimeout, a peer that does not read), and nothing that must never
+   wait (select, close, abort) may wait behind it: so no method here is
+   guarded, and none holds a lock while it waits. Instead, one activity at
+   a time writes: enterWrite waits until no other does (a short guarded
+   section), sets writing, and lets the lock go; leaveWrite, in a FINALLY
+   clause, clears it however the write ends (sent, NOTREADY, SYNTAX,
+   HALT). tryEnterWrite takes the gate only if it is free, without
+   waiting. Data is kept and sent in order, whichever activity sends it;
+   keep, sendAllKept, sendAll and dropKept are called only by who holds
+   the gate. Results are nSend's.                                         */
+
+::class SocketOutput mixinclass Object
+
+-- Waits until no other activity writes, and writes from now on.
+::method enterWrite private unguarded
+  expose writing
+  guard on
+  if var("writing") == 0 then writing = .false
+  guard on when \writing
+  writing = .true
+  guard off
+
+-- As enterWrite, but only if no other activity writes now: .true if the
+-- gate was taken, .false (without waiting) if not.
+::method tryEnterWrite private unguarded
+  expose writing
+  guard on
+  if var("writing") == 0 then writing = .false
+  if writing then do
+    guard off
+    return .false
+  end
+  writing = .true
+  guard off
+  return .true
+
+::method leaveWrite private unguarded
+  expose writing
+  guard on
+  writing = .false
+  guard off
+
+-- keep(data, timeout): sends data at once if nothing is kept and no
+-- buffer is set; else adds it to what is kept, and sends all of it when
+-- the buffer is full.
+::method keep private unguarded
+  expose kept keepSize
+  signal on halt name halted
+  use arg data, timeout
+  if var("kept") == 0 then kept = .mutableBuffer~new
+  if var("keepSize") == 0 then keepSize = 0
+  if keepSize == 0, kept~length == 0 then return self~sendAll(data, timeout)
+  kept~append(data)
+  if kept~length < keepSize then return .array~of("OK", 0)
+  return self~sendAllKept(timeout)
+halted:
+  raise propagate
+
+-- Sends all that is kept. On a timeout, what did not go out stays kept;
+-- on an error, it is dropped (the connection is broken).
+::method sendAllKept private unguarded
+  expose kept
+  signal on halt name halted
+  use arg timeout
+  if var("kept") == 0 then kept = .mutableBuffer~new
+  if kept~length == 0 then return .array~of("OK", 0)
+  r = self~nSend(kept~string, timeout)
+  loop while r[1] == "AGAIN"               -- see "HALT" in oosockets.cpp
+    kept = .mutableBuffer~new(kept~substr(r[2] + 1))   -- what went out is not kept
+    r = self~nSend(kept~string, r[3])
+  end
+  select
+    when r[1] == "OK" then kept~setBufferSize(0)
+    when r[1] == "TIMEOUT" then kept = .mutableBuffer~new(kept~substr(r[2] + 1))
+    otherwise kept~setBufferSize(0)
+  end
+  return r
+halted:
+  raise propagate
+
+-- nSend, going on after each "AGAIN" (see "HALT" in oosockets.cpp); the
+-- count of bytes sent in the result is the whole call's.
+::method sendAll private unguarded
+  signal on halt name halted
+  use arg data, timeout
+  total = 0
+  r = self~nSend(data, timeout)
+  loop while r[1] == "AGAIN"
+    total += r[2]
+    data = data~substr(r[2] + 1)
+    r = self~nSend(data, r[3])
+  end
+  if r~items > 1, r[2]~dataType("W") then r[2] = r[2] + total
+  return r
+halted:
+  raise propagate
+
+-- Forgets what is kept (TCPSocket~abort). Not while a write is under way:
+-- that write fails, and drops it itself.
+::method dropKept private unguarded
+  expose kept
+  if \self~tryEnterWrite then return
+  if var("kept") then kept = .mutableBuffer~new
+  self~leaveWrite
+
+-- Bytes kept, without the gate.
+::method keptLength private unguarded
+  expose kept
+  if var("kept") == 0 then return 0
+  return kept~length
+
+::attribute keepSize get private unguarded
+  expose keepSize
+  if var("keepSize") == 0 then return 0
+  return keepSize
+::attribute keepSize set private unguarded     -- by who holds the gate
+  expose keepSize
+  use arg keepSize
+
+
+/*============================================================================*/
+/* ReadGate: the reads under way, for every class                             */
+/*============================================================================*/
+
+/* What may wait for data (TCPSocket's read, charIn and lineIn; accept;
+   receive) is unguarded, and holds no lock while it waits: select,
+   readable, chars, lines, available and close must never wait behind it.
+   Instead it enters this gate in a short guarded section, and leaves it
+   in a FINALLY clause, however it ends (data, the end, NOTREADY, SYNTAX,
+   HALT). From the gate's first clause on, the others see the read: select
+   and readable leave the socket alone (not ready, unless closed); chars
+   and lines answer 1, available 0. A mixin, so that the gate's lock is a
+   scope of its own.
+
+   enterRead(.true), a TCPSocket's reads and the servers' accept: one at a
+   time, the next waits for the gate (the buffer and the order of the
+   stream are one reader's). enterRead(.false), receive of UDPSocket and
+   DTLSSocket: several at once, as before, each with its own timeout (each
+   datagram goes to one of them). tryEnterRead: the gate only if no read
+   is under way, without waiting (chars, lines, available, select).     */
+
+::class ReadGate mixinclass Object
+
+-- Counts a read; with exclusive (the default), first waits until no other
+-- read is under way.
+::method enterRead private unguarded
+  expose reading
+  use arg exclusive = .true
+  guard on
+  if var("reading") == 0 then reading = 0
+  if exclusive then guard on when reading == 0
+  reading += 1
+  guard off
+
+-- The gate, only if no read is under way: .true if taken, .false (without
+-- waiting) if not.
+::method tryEnterRead private unguarded
+  expose reading
+  guard on
+  if var("reading") == 0 then reading = 0
+  if reading > 0 then do
+    guard off
+    return .false
+  end
+  reading = 1
+  guard off
+  return .true
+
+::method leaveRead private unguarded
+  expose reading
+  guard on
+  reading -= 1
+  guard off
+
+-- select: is a read under way (in another activity)? Without waiting.
+::method readBusy package unguarded
+  expose reading
+  if var("reading") == 0 then return .false
+  return reading > 0
+
+
+/*============================================================================*/
+/* OptionsByName: the system's socket options, for TCPSocket, TCPServerSocket and   */
+/* UDPSocket                                                                  */
+/*============================================================================*/
+
+/* The options a program needs are attributes (noDelay, keepAlive, linger,
+   receiveBufferSize, broadcast...). option reaches the others, and those
+   too, by the names the systems give them: .TCPSocket~options lists the
+   names this system has.
+
+   s~option("SO_DONTROUTE", 1)
+   say s~option("SO_RCVLOWAT")
+
+   An option that is on or off takes and returns 1 or 0, the others whole
+   numbers; SO_TYPE returns STREAM, DGRAM or RAW; SO_LINGER is two numbers,
+   "1 5" or "0 0", and is the linger attribute; SO_RCVTIMEO and SO_SNDTIMEO
+   are the timeout attributes in milliseconds (0: none), and cannot be set
+   here. A name that is not in the list, a value of the wrong kind, and
+   setting what can only be read are SYNTAX 88.9xx; what the system
+   refuses, and a closed socket, SYNTAX 48.3 (48.4 for a TLS class)
+   with the system's name for the error (ENOPROTOOPT, EINVAL, EACCES...).
+
+   A class that inherits this has the methods nOption (the native one:
+   it needs the class's own socket), optionOfMine(name, set, value), which
+   answers the names that are its own attributes (.nil for the others),
+   optionAttribute(name), the attribute a name is ("" for the others), and
+   optionWho and optionWhere, for the messages of the errors.              */
+
+::class OptionsByName mixinclass Object
+
+/** options: a StringTable of every name with its value for this socket,
+    .nil where this system or this socket has no such option; the indexes
+    are those of .TCPSocket~options, the same on every system (SO_ERROR is
+    .nil: reading it clears it, so it is read by name only). On a closed
+    socket, a name that is an attribute is what the attribute is then, and
+    the others .nil. As annotation and annotations: option is one, by its
+    name; options is all. */
+::method options unguarded
+  self~optionsHere("options")
+  closed = self~nOption("SO_TYPE", 0, 0)[1] \== "OK"
+  all = .StringTable~new
+  do n over .TCPSocket~options~allIndexes
+    all[n] = .nil
+    if n == "SO_ERROR" then iterate
+    if self~optionOutside(n) then iterate
+    v = self~optionOfMine(n, .false, .nil)
+    if v == .nil then do
+      r = self~nOption(n, 0, 0)
+      if r[1] == "OK" then v = r[2]
+      else if closed then v = self~optionOfClosed(n)
+    end
+    all[n] = v
+  end
+  return all
+
+/** option(name [, value]): the value of an option of the system's; with a
+    value, sets it first. Read on a closed socket, a name that is an
+    attribute is what the attribute is then; the others, 48.3 (48.4
+    for a TLS class). */
+::method option unguarded
+  use strict arg name, value = .nil
+  self~optionsHere("option")
+  set = arg(2, "E")
+  who = self~optionWho
+  if \name~isA(.String) then
+    raise syntax 88.909 array("name")
+  name = name~upper
+  mine = self~optionOfMine(name, set, value)
+  if mine \== .nil then return mine
+  if set then do
+    if \value~isA(.String) then signal badValue
+    if \value~dataType("W") then signal badValue
+    r = self~nOption(name, 1, value + 0)
+  end
+  else r = self~nOption(name, 0, 0)
+  select case r[1]
+    when "OK" then return r[2]
+    when "UNKNOWN" then
+      raise syntax 88.917 array("name", "must be an index of .TCPSocket~options; found" name)
+    when "READONLY" then
+      raise syntax 88.936 array(name)
+    when "BOOLEAN" then
+      raise syntax 88.927 array("value", value)
+    otherwise
+      -- a closed socket: a name that is an attribute reads as the attribute does
+      if \set, r[1] \== "MISSING", self~optionAttribute(name) \== "" then
+        if self~nOption("SO_TYPE", 0, 0)[1] \== "OK" then return self~optionOfClosed(name)
+      self~optionRefused(name, r)
+  end
+badValue:
+  raise syntax 88.903 array("value", value)
+
+-- Whether a name is not this object's at all (a UnixSocket: TCP's): .nil in
+-- options, and option raises.
+::method optionOutside private unguarded
+  return .false
+
+-- Whether this object has options of its own: an accepted DTLSSocket has
+-- not (it overrides this). how is "option" or "options".
+::method optionsHere private unguarded
+  return
+
+-- 48.3 (48.4 for a TLS class): the system refuses the option, or has none of that name
+-- ("MISSING": the same condition, so that a program has one to catch).
+::method optionRefused private unguarded
+  use arg name, r
+  if r[1] == "MISSING" then
+    raise syntax (errorCode(self)) array(name || ": not supported on this system" self~optionWhere, "ENOPROTOOPT", r[2], "", "SOCKET")
+  raise syntax (errorCode(self)) array(name || ":" r[2] self~optionWhere, r[3], r[4], r[5], r[6])
+
+-- A closed socket's option whose name is an attribute (optionAttribute):
+-- what the attribute answers then, .true and .false as 1 and 0; .nil for
+-- the other names.
+::method optionOfClosed private unguarded
+  use arg name
+  attribute = self~optionAttribute(name)
+  if attribute == "" then return .nil
+  value = self~sendWith(attribute, .array~new)      -- not send: a UDPSocket has its own
+  if value == .true then return 1
+  if value == .false then return 0
+  return value
+
+-- SO_RCVTIMEO, SO_SNDTIMEO: a timeout attribute's seconds, as milliseconds.
+::routine optionMilliseconds
+  use arg who, name, set, seconds, attribute
+  if set then do
+    if attribute == "" then raise syntax 88.936 array(name)
+    raise syntax 88.937 array(name, "the" attribute "attribute")
+  end
+  if seconds == .nil then return 0
+  return format(seconds * 1000, , 0) + 0
+
+-- SO_REUSEADDR, SO_REUSEPORT: read only, and in our terms, the same on
+-- every system: whether this socket shares its address (a TCPServerSocket's
+-- port can be taken again at once; a MulticastSocket shares its port), not
+-- which option of the system was used for that.
+::routine optionReuse
+  use arg who, name, set, shares
+  if set then raise syntax 88.936 array(name)
+  return shares
+
+-- SO_LINGER where there is no connection to close.
+::routine optionNoLinger
+  use arg who, set
+  if set then raise syntax 88.938 array("SO_LINGER", "a" who, "a TCPSocket")
+  return "0 0"
+
+
+/*============================================================================*/
+/* TLSSocket: a TCPSocket over TLS                                            */
+/*============================================================================*/
+
+/* new(host, port [, options [, connectTimeout [, localAddress
+   [, localPort]]]]): connects, and makes the TLS handshake (localAddress
+   and localPort as for TCPSocket~new). The server's certificate must be good for host: the
+   system decides (its trusted roots, its rules), unless options trust
+   certificates explicitly; then only those count. There is no way to turn
+   verification off. Not making the connection is a SYNTAX condition,
+   48.4: "TLS error: certificate has expired (expired.badssl.com, port
+   443)". connectTimeout, in seconds, covers the connection and the
+   handshake together.
+
+   Once connected, a TLSSocket is a TCPSocket: the same methods, the same
+   NOTREADY. A peer that closes without TLS's own close (close_notify) is
+   taken as the end of the stream, as most HTTP servers do it.          */
+
+::class TLSSocket public subclass TCPSocket
+
+::method init
+  signal on halt name halted
+  if arg() == 1, arg(1)~isA(.Pointer) then do  -- from TLSServerSocket~accept
+    self~init:super(arg(1))
+    return
+  end
+  use strict arg host, port, options = .nil, connectTimeout = .nil, localAddress = "", localPort = 0
+  if options \== .nil, \options~isA(.TLSOptions) then
+    raise syntax 88.914 array("options", "TLSOptions")
+  if host~isA(.Collection) then
+    raise syntax 88.938 array("A collection of addresses", "TLSSocket~new", "TCPSocket~new, then startTLS with the name the server's certificate has")
+  timeout = checkTimeout(connectTimeout, "TLSSocket~new", "connectTimeout")
+  started = .DateTime~new
+  self~init:super(host, port, timeout, localAddress, localPort)
+  if timeout \== .nil then
+    timeout = max(0, timeout - (.DateTime~new - started)~totalSeconds)
+  self~handshake(host~string, options, timeout, "TLSSocket~new")
+  return
+halted:
+  raise propagate
+
+
+/*============================================================================*/
+/* TLSOptions: optional settings for TLS                                      */
+/*============================================================================*/
+
+/*   opts = .TLSOptions~new~trust("mySrv.pem")
+     s = .TLSSocket~new("localhost", 9999, opts)
+
+   Nothing in it turns verification off. One TLSOptions says the same for
+   whichever end uses it: trust, whose certificates this end takes (the
+   server's, for a client; its clients', for a server that asks for them);
+   certificate, this end's own (a server's always; a client's, for a server
+   that asks for one); clientCertificate, whether a server asks; pin, the
+   server's certificate a client insists on.                            */
+
+::class TLSOptions public
+
+::method nLoad private external "LIBRARY oosockets tls_load_certificates"
+::method nOpenSSLVersion class private external "LIBRARY oosockets tls_openssl_version"
+
+/** openSSLVersion (class method): the version of the OpenSSL that
+    ooSockets uses ("OpenSSL 3.5.1 1 Jul 2025"), loading it if it has not
+    yet; .nil if there is none. Any OpenSSL from 3.0 on is taken, the
+    newest found (Rony, 6/12/2026). On Windows TLS is Schannel's whatever
+    this says, unless OOSOCKETS_TLS=openssl; OpenSSL is DTLS's. */
+::method openSSLVersion class
+  use strict arg
+  return self~nOpenSSLVersion
+::method nCheckIdentity private external "LIBRARY oosockets tls_check_identity"
+
+::method init
+  expose trusted minVersion clientCertificate pins identities protocols
+  trusted = .array~new
+  minVersion = "1.2"
+  clientCertificate = "none"
+  pins = .array~new
+  identities = .array~new
+  protocols = .array~new
+
+/** trust(file [, password]): trusts the certificates in file (PEM, DER, or
+    a PKCS#12 keystore with its password, as Java's keytool makes them),
+    and from then on only the certificates trusted so: the system's roots
+    no longer count. May be called more than once. Returns the TLSOptions.
+    A file that cannot be used is a SYNTAX condition, 48.4. For a client,
+    the certificates its server's is checked with; for a server that asks
+    its clients for a certificate (clientCertificate), those theirs are
+    checked with. */
+::method trust
+  expose trusted
+  use strict arg file, password = ""
+  r = self~nLoad(file~string, password~string)
+  if r[1] \== "OK" then
+    raise syntax 48.4 array("cannot use" file~string":" r[2], r[3], r[4], r[5], r[6])
+  trusted~appendAll(r[2])
+  return self
+
+/** certificate(file [, password [, names]]): this end's certificate and
+    its private key, in file: a PKCS#12 keystore with its password (as
+    keytool makes them), or PEM with both. What a TLSServerSocket presents
+    to its clients; and what a client (TLSSocket, startTLS, DTLSSocket)
+    presents to a server that asks for one (mutual TLS). Returns the
+    TLSOptions. A file that cannot be used is a SYNTAX condition, 48.4.
+    A server may be given several, each for the names in names (a string,
+    or an array of them; "*.example.org" is any one label before
+    example.org); without names, the DNS names among the certificate's own
+    alternative names. To each client it presents the one for the name the
+    client asked for (SNI, serverName), the first given when the client
+    asked for none, or for a name none of them has. A client may be given
+    several too: to a server that asks for one, it presents the first whose
+    chain has one of the authorities the server names (acceptedIssuers);
+    the first given when none has, or the server names none, or the system
+    does not show them (Windows' own TLS with TLS 1.3). */
+::method certificate
+  expose identities
+  use strict arg file, password = "", names = .nil
+  file = file~string; password = password~string
+  r = self~nCheckIdentity(file, password)
+  if r[1] \== "OK" then
+    raise syntax 48.4 array("cannot use" file":" r[2], r[3], r[4], r[5], r[6])
+  if names == .nil then
+    names = dnsNames(.Certificate~new(r[2])~names)
+  else
+    names = sniNames(names, "names")
+  identities~append(.array~of(file, password, names))
+  return self
+
+/** The first certificate's file and password, as an array, or .nil if
+    none was given (for TLSServerSocket and startTLSServer). */
+::method identity package
+  expose identities
+  if identities~items == 0 then return .nil
+  return .array~of(identities[1][1], identities[1][2])
+
+/** How many certificates were given (certificate). */
+::method identityCount package
+  expose identities
+  return identities~items
+
+/** protocols: the application protocols this end speaks over TLS (ALPN,
+    RFC 7301), an array of names, the preferred first ("h2", "http/1.1");
+    empty (the default), none. A client offers them, and a server chooses
+    the first of its own that the client offers (applicationProtocol); a
+    client that offers some, none of them the server's, fails the
+    handshake (no_application_protocol), as RFC 7301 wants. A client that
+    offers none gets none, from any server. Each name is 1 to 255 bytes.
+    For TLS and DTLS alike (DTLSSocket, DTLSServerSocket). */
+::attribute protocols get
+  expose protocols
+  return protocols~copy
+::attribute protocols set
+  expose protocols
+  use strict arg value
+  if \value~isA(.Array) then
+    raise syntax 88.914 array("protocols", "Array")
+  list = .array~new
+  do item over value~allItems
+    name = item~string
+    if name~length < 1 | name~length > 255 then
+      raise syntax 88.917 array("protocols", "must be names of 1 to 255 bytes; found" '"'name'"')
+    list~append(name)
+  end
+  protocols = list
+
+/** The certificates trusted, as an array of DER strings (a copy). */
+::method trusted
+  expose trusted
+  return trusted~copy
+
+/** clientCertificate: whether a server asks its clients for a certificate
+    (mutual TLS): "none" (the default), it does not; "request", it asks,
+    and a client may have none; "require", a client that presents none
+    fails the handshake. A certificate a client presents is verified either
+    way, with the certificates trusted (trust), and one that is not good
+    fails the handshake; the server reads it with peerCertificate. A server
+    that asks must say whose certificates it takes (trust: the clients'
+    own, or their CA's): without, making the server is a SYNTAX condition,
+    88.938. It names them to its clients (acceptedIssuers). Nothing to a
+    client. */
+::attribute clientCertificate get
+::attribute clientCertificate set
+  expose clientCertificate
+  use strict arg value
+  mode = value~string~lower
+  if \.array~of("none", "request", "require")~hasItem(mode) then
+    raise syntax 88.916 array("clientCertificate", '"none", "request", "require"', value)
+  clientCertificate = mode
+
+/** pin(fingerprint): a client takes a server only if its certificate has
+    this SHA-256 fingerprint (64 hexadecimal digits, as Certificate's
+    fingerprint; colons and blanks between them are allowed), besides
+    verifying it as ever. May be called more than once: any of those
+    pinned will do. Returns the TLSOptions. A server cannot pin: it trusts
+    its clients' certificates themselves (trust). */
+::method pin
+  expose pins
+  use strict arg fingerprint
+  f = fingerprint~string~changeStr(":", "")~space(0)~upper
+  if f~length \== 64 | \f~dataType("X") then
+    raise syntax 88.917 array("fingerprint", "must be a SHA-256 fingerprint, 64 hexadecimal digits; found" fingerprint)
+  pins~append(f)
+  return self
+
+/** The fingerprints pinned, as an array (a copy). */
+::method pins
+  expose pins
+  return pins~copy
+
+-- Whether a client may go on with the server whose certificates r has (a
+-- result of nPeerCertificates): nothing pinned, or its certificate is.
+::method pinned package
+  expose pins
+  use arg r
+  if pins~items == 0 then return .true
+  if r[1] \== "OK" then return .false
+  if r[2]~items == 0 then return .false
+  return pins~hasItem(.Certificate~fingerprintOf(r[2][1]))
+
+-- What the native layer takes (TlsSettings in oosockets.cpp).
+::method settings package
+  expose trusted minVersion identities clientCertificate protocols
+  file = ""; password = ""
+  if identities~items > 0 then do
+    file = identities[1][1]; password = identities[1][2]
+  end
+  ids = .array~new
+  do id over identities
+    ids~append(.array~of(id[1], id[2], id[3]~copy))
+  end
+  return .array~of(trusted~copy, minVersion, file, password, clientCertificate, protocols~copy, ids)
+
+/** The oldest TLS version accepted: "1.2" (the default) or "1.3". */
+::attribute minVersion get
+::attribute minVersion set
+  expose minVersion
+  use strict arg value
+  value = value~string
+  if value \== "1.2", value \== "1.3" then
+    raise syntax 88.916 array("minVersion", '"1.2", "1.3"', value)
+  minVersion = value
+
+/*============================================================================*/
+/* Certificate: an X.509 certificate, read                                    */
+/*============================================================================*/
+
+/* What peerCertificate and peerCertificates return: whom a TLS (or DTLS)
+   connection is with.
+
+     c = s~peerCertificate
+     say c~subject          -- CN=www.example.org,O=Example,C=AT
+     say c~issuer           -- CN=Example CA,O=Example,C=AT
+     say c~notAfter         -- 2027-03-01T12:00:00.000000 (a .DateTime, UTC)
+     say c~names~makeString("L", ", ")   -- www.example.org, example.org
+     say c~fingerprint      -- 64 hexadecimal digits (SHA-256): TLSOptions~pin
+
+   The certificate is read here, in Rexx, from its bytes (DER), so that
+   every field reads the same on every system, whichever TLS made the
+   connection (OpenSSL, Schannel).                                       */
+
+::class Certificate public
+
+::method nSha256 class private external "LIBRARY oosockets tls_sha256"
+
+/** fingerprintOf(der) (class method): the SHA-256 of der, as 64
+    hexadecimal digits. */
+::method fingerprintOf class
+  use strict arg der
+  r = self~nSha256(der~string)
+  if r[1] \== "OK" then
+    raise syntax 48.4 array(r[2], r[3], r[4], r[5], r[6])
+  return r[2]~c2x
+
+/** new(data): the certificate in data, a string: its DER bytes, or PEM
+    (the first certificate of it). What is not a certificate is a SYNTAX
+    condition, 88.917. */
+::method init
+  expose der subject issuer notBefore notAfter names serial fingerprint
+  use strict arg data
+  der = data~string
+  begin = "-----BEGIN CERTIFICATE-----"
+  p = der~pos(begin)
+  if p > 0 then do
+    q = der~pos("-----END CERTIFICATE-----", p)
+    if q == 0 then signal notOne
+    b64 = der~substr(p + begin~length, q - p - begin~length)~space(0)~translate("", "0d0a09"x)~space(0)
+    signal on syntax name notOne             -- not base64
+    der = b64~decodeBase64
+    signal off syntax
+  end
+  subject = ""; issuer = ""; notBefore = .nil; notAfter = .nil; names = .array~new; serial = ""
+  if \self~read then signal notOne
+  fingerprint = self~class~fingerprintOf(der)
+  return
+notOne:
+  raise syntax 88.917 array("data", "must be a certificate (DER or PEM)")
+
+/** The subject, whom the certificate is for, as a distinguished name in
+    RFC 4514's form: "CN=www.example.org,O=Example,C=AT". */
+::attribute subject get
+/** The issuer, who signed it, in the same form. */
+::attribute issuer get
+/** From when and until when it is valid: .DateTime objects, in UTC. */
+::attribute notBefore get
+::attribute notAfter get
+/** Its serial number, in hexadecimal. */
+::attribute serial get
+/** Its SHA-256 fingerprint: 64 hexadecimal digits (TLSOptions~pin). */
+::attribute fingerprint get
+/** The certificate's bytes (DER). */
+::attribute der get
+
+/** The subject's alternative names, an array (a copy): the DNS names and
+    IP addresses the certificate is for (what a client checks the host
+    name against), and its mail addresses and URIs. */
+::method names
+  expose names
+  return names~copy
+
+/** The certificate as PEM: base64 between BEGIN and END CERTIFICATE lines. */
+::method pem
+  expose der
+  nl = "0a"x
+  b64 = der~encodeBase64~translate("", "0d0a"x)~space(0)
+  out = "-----BEGIN CERTIFICATE-----" || nl
+  do i = 1 to b64~length by 64
+    out = out || b64~substr(i, 64)~strip("T") || nl
+  end
+  return out || "-----END CERTIFICATE-----" || nl
+
+/** The subject, so that say c shows whom it is for. */
+::method string
+  expose subject
+  return subject
+
+-- Reads the fields from der (X.509, RFC 5280): .false if it is not one.
+--   Certificate ::= SEQUENCE { tbsCertificate, signatureAlgorithm, signature }
+--   TBSCertificate ::= SEQUENCE { [0] version, serialNumber, signature,
+--     issuer, validity, subject, subjectPublicKeyInfo, ..., [3] extensions }
+::method read private
+  expose der subject issuer notBefore notAfter names serial
+  t = derItem(der, 1)
+  if t == .nil then return .false
+  if t~tag \== "30" | t~next \== der~length + 1 then return .false
+  tbs = derItem(der, t~start)
+  if tbs == .nil then return .false
+  if tbs~tag \== "30" then return .false
+  items = derItems(der, tbs~start, tbs~length)
+  if items == .nil then return .false
+  i = 1
+  if items~items >= 1, items[1]~tag == "A0" then i = 2      -- version
+  if items~items < i + 5 then return .false
+  if items[i]~tag \== "02" then return .false
+  serial = items[i]~value(der)~c2x
+  if serial~length > 2, serial~left(2) == "00" then serial = serial~substr(3)   -- the sign's byte
+  issuer = distinguishedName(der, items[i + 2])
+  subject = distinguishedName(der, items[i + 4])
+  if issuer == .nil | subject == .nil then return .false
+  validity = items[i + 3]
+  if validity~tag \== "30" then return .false
+  times = derItems(der, validity~start, validity~length)
+  if times == .nil then return .false
+  if times~items \== 2 then return .false
+  notBefore = derTime(times[1]~tag, times[1]~value(der))
+  notAfter = derTime(times[2]~tag, times[2]~value(der))
+  if notBefore == .nil | notAfter == .nil then return .false
+  do j = i + 6 to items~items
+    if items[j]~tag == "A3" then do                -- extensions
+      list = derItem(der, items[j]~start)
+      if list == .nil then return .false
+      extensions = derItems(der, list~start, list~length)
+      if extensions == .nil then return .false
+      do e over extensions
+        parts = derItems(der, e~start, e~length)
+        if parts == .nil then return .false
+        if parts~items < 2 then iterate
+        if parts[1]~value(der)~c2x \== "551D11" then iterate   -- 2.5.29.17, subjectAltName
+        general = derItem(der, parts~lastItem~start)             -- inside the OCTET STRING
+        if general == .nil then return .false
+        entries = derItems(der, general~start, general~length)
+        if entries == .nil then return .false
+        do n over entries
+          v = n~value(der)
+          select case n~tag
+            when "82", "81", "86" then names~append(v)     -- dNSName, rfc822Name, URI
+            when "87" then do                              -- iPAddress
+              a = addressText(v)
+              if a \== "" then names~append(a)
+            end
+            otherwise nop
+          end
+        end
+      end
+    end
+  end
+  return .true
+
+
+-- One item of DER (tag, length, value) in a string.
+::class DerItem private
+::attribute at             -- where it starts
+::attribute tag            -- its tag, in hexadecimal ("30")
+::attribute start          -- where its value starts
+::attribute length         -- and how long it is
+::attribute next           -- where the next item starts
+::method init
+  expose at tag start length next
+  use arg at, tag, start, length, next
+::method value
+  expose start length
+  use arg d
+  return d~substr(start, length)
+
+-- The item at p of d; .nil if there is none whole.
+::routine derItem
+  use arg d, p
+  if p + 1 > d~length then return .nil
+  at = p
+  tag = d~subchar(p)~c2x
+  if tag~x2d // 32 == 31 then return .nil    -- a tag of several bytes: a certificate has none
+  l = d~subchar(p + 1)~c2d
+  p = p + 2
+  if l >= 128 then do
+    n = l - 128
+    if n == 0 | n > 4 | p + n - 1 > d~length then return .nil
+    l = d~substr(p, n)~c2d
+    p = p + n
+  end
+  if p + l - 1 > d~length then return .nil
+  return .DerItem~new(at, tag, p, l, p + l)
+
+-- The items that fill the length bytes of d from p, as an array; .nil if
+-- they do not fill them exactly.
+::routine derItems
+  use arg d, p, length
+  items = .array~new
+  stop = p + length
+  loop while p < stop
+    t = derItem(d, p)
+    if t == .nil then return .nil
+    if t~next > stop then return .nil
+    items~append(t)
+    p = t~next
+  end
+  return items
+
+-- A Name (RFC 5280), a SEQUENCE of sets of attribute and value, as RFC
+-- 4514 writes it: the last first, "CN=localhost,O=Example"; .nil if it is
+-- not one.
+::routine distinguishedName
+  use arg d, name
+  if name~tag \== "30" then return .nil
+  sets = derItems(d, name~start, name~length)
+  if sets == .nil then return .nil
+  out = .array~new
+  do set over sets
+    if set~tag \== "31" then return .nil
+    pairs = derItems(d, set~start, set~length)
+    if pairs == .nil then return .nil
+    texts = .array~new
+    do pair over pairs
+      av = derItems(d, pair~start, pair~length)
+      if av == .nil then return .nil
+      if av~items \== 2 then return .nil
+      if av[1]~tag \== "06" then return .nil
+      type = attributeName(av[1]~value(d))
+      -- a type without a name: its value is "#" and the hexadecimal of its
+      -- DER, whatever it is (RFC 4514, 2.4)
+      if type~verify("0123456789.") == 0 then
+        texts~append(type"=#" || d~substr(av[2]~at, av[2]~next - av[2]~at)~c2x)
+      else texts~append(type"="attributeValue(d, av[2]))
+    end
+    out~append(texts~makeString("L", "+"))
+  end
+  text = ""
+  do i = out~items to 1 by -1
+    text = text || out[i]
+    if i > 1 then text = text","
+  end
+  return text
+
+-- An attribute's name: the short ones of RFC 4514 and, for the other types
+-- certificates use, OpenSSL's; else its object identifier in numbers.
+::routine attributeName
+  use arg oid
+  hex = oid~c2x
+  select case hex
+    when "550403" then return "CN"
+    when "550406" then return "C"
+    when "550407" then return "L"
+    when "550408" then return "ST"
+    when "55040A" then return "O"
+    when "55040B" then return "OU"
+    when "550409" then return "STREET"
+    when "550405" then return "serialNumber"
+    when "550404" then return "SN"
+    when "55042A" then return "GN"
+    when "55040C" then return "title"
+    when "0992268993F22C640119" then return "DC"
+    when "0992268993F22C640101" then return "UID"
+    when "2A864886F70D010901" then return "emailAddress"
+    when "550411" then return "postalCode"
+    when "55040F" then return "businessCategory"
+    when "550441" then return "pseudonym"
+    when "55042B" then return "initials"
+    when "550461" then return "organizationIdentifier"
+    when "2B0601040182373C020103" then return "jurisdictionC"
+    when "2B0601040182373C020102" then return "jurisdictionST"
+    when "2B0601040182373C020101" then return "jurisdictionL"
+    otherwise nop
+  end
+  -- the first byte is 40 * first + second; then base 128, the last byte of
+  -- each number without the top bit
+  first = oid~subchar(1)~c2d
+  text = min(first % 40, 2)"."first - 40 * min(first % 40, 2)
+  n = 0
+  do i = 2 to oid~length
+    b = oid~subchar(i)~c2d
+    n = n * 128 + b // 128
+    if b < 128 then do
+      text = text"."n
+      n = 0
+    end
+  end
+  return text
+
+-- An attribute's value as RFC 4514 writes it: its text in UTF-8, the
+-- characters with a meaning there escaped, and the control characters
+-- (below 32, and 127) as "\" and two hexadecimal digits, so that a name is
+-- always one line; what is not a string, "#" and its bytes in hexadecimal.
+::routine attributeValue
+  use arg d, item
+  v = item~value(d)
+  select case item~tag
+    when "0C", "13", "16", "12", "1A" then text = v     -- UTF8, Printable, IA5, Numeric, Visible
+    when "14" then text = utf8Of(v, 1)                   -- Teletex: taken as Latin-1
+    when "1E" then text = utf8Of(v, 2)                   -- BMPString
+    when "1C" then text = utf8Of(v, 4)                   -- UniversalString
+    otherwise return "#" || d~substr(item~at, item~next - item~at)~c2x
+  end
+  out = ""
+  do i = 1 to text~length
+    c = text~subchar(i)
+    select
+      when '"+,;<>\'~pos(c) > 0 then out = out"\"c
+      when c << " " | c == "7F"x then out = out"\"c~c2x
+      when c == " ", (i == 1 | i == text~length) then out = out"\ "
+      when c == "#", i == 1 then out = out"\#"
+      otherwise out = out || c
+    end
+  end
+  return out
+
+-- The characters of v, each of size bytes (big-endian), as UTF-8.
+::routine utf8Of
+  use arg v, size
+  out = ""
+  do i = 1 to v~length - size + 1 by size
+    n = v~substr(i, size)~c2d
+    select
+      when n < 128 then out = out || n~d2c
+      when n < 2048 then out = out || (192 + n % 64)~d2c || (128 + n // 64)~d2c
+      when n < 65536 then
+        out = out || (224 + n % 4096)~d2c || (128 + n % 64 // 64)~d2c || (128 + n // 64)~d2c
+      otherwise
+        out = out || (240 + n % 262144 // 8)~d2c || (128 + n % 4096 // 64)~d2c || (128 + n % 64 // 64)~d2c || (128 + n // 64)~d2c
+    end
+  end
+  return out
+
+-- UTCTime ("17", YYMMDDHHMMSSZ: 50 to 99 are 19xx) or GeneralizedTime
+-- ("18", YYYYMMDDHHMMSSZ) as a .DateTime in UTC; .nil if it is neither.
+::routine derTime
+  use arg tag, v
+  select
+    when tag == "17", v~length == 13 then do
+      parse var v yy +2 rest
+      if \yy~dataType("W") then return .nil
+      if yy >= 50 then v = "19" || v
+      else v = "20" || v
+    end
+    when tag == "18", v~length == 15 then nop
+    otherwise return .nil
+  end
+  parse var v year +4 month +2 day +2 hours +2 minutes +2 seconds +2 z
+  if z \== "Z" | v~left(14)~verify("0123456789") > 0 then return .nil
+  signal on syntax name notOne               -- the 31st of February
+  return .DateTime~new(year, month, day, hours, minutes, seconds, 0, 0)
+notOne:
+  return .nil
+
+-- An address of a certificate's alternative names, 4 or 16 bytes, as text
+-- ("127.0.0.1", "::1": RFC 5952); "" for any other length.
+::routine addressText
+  use arg v
+  if v~length == 4 then
+    return v~subchar(1)~c2d"."v~subchar(2)~c2d"."v~subchar(3)~c2d"."v~subchar(4)~c2d
+  if v~length \== 16 then return ""
+  -- an IPv4 address mapped into IPv6: "::ffff:192.0.2.1" (RFC 5952, 5)
+  if v~left(12) == "00000000000000000000FFFF"x then return "::ffff:"addressText(v~right(4))
+  groups = .array~new
+  do i = 1 to 15 by 2
+    groups~append(v~substr(i, 2)~c2x~strip("L", "0")~lower)
+    if groups~lastItem == "" then groups[groups~items] = "0"
+  end
+  -- the longest run of two or more zero groups, the first of the longest,
+  -- becomes "::"
+  best = 0; bestLength = 1; run = 0
+  do i = 1 to 8
+    if groups[i] == "0" then do
+      run = run + 1
+      if run > bestLength then do
+        best = i - run + 1; bestLength = run
+      end
+    end
+    else run = 0
+  end
+  if best == 0 then return groups~makeString("L", ":")
+  left = ""; right = ""
+  do i = 1 to best - 1
+    left = left || groups[i]
+    if i < best - 1 then left = left":"
+  end
+  do i = best + bestLength to 8
+    right = right || groups[i]
+    if i < 8 then right = right":"
+  end
+  return left"::"right
+
+
+/*============================================================================*/
+/* TCPServerSocket: a listening TCP socket                                    */
+/*============================================================================*/
+
+::class TCPServerSocket public inherit OptionsByName ReadGate
+
+::method nListen private external "LIBRARY oosockets server_listen"
+::method nServerAdopt private external "LIBRARY oosockets server_adopt"
+::method nAccept private unguarded external "LIBRARY oosockets server_accept"
+::method nClose  private unguarded external "LIBRARY oosockets sock_close"
+::method nFree   private external "LIBRARY oosockets sock_free"
+::method nAddress private unguarded external "LIBRARY oosockets sock_address"
+::method nBufferSize private unguarded external "LIBRARY oosockets sock_buffer_size"
+::method nOption    private unguarded external "LIBRARY oosockets sock_option"
+::method optionWho  private unguarded
+  return "TCPServerSocket"
+
+/** new(port [, address [, backlog]]): listens. port 0 asks the system for
+    a free one (see localPort). Without an address, on every address,
+    IPv6 and IPv4. */
+::method init
+  expose port closed acceptTimeout where
+  signal on halt name halted
+  if arg(1, "E"), arg(1)~isA(.Pointer) then do  -- a UnixServerSocket's (P16)
+    use strict arg pointer, unixPath
+    self~nServerAdopt(pointer)
+    port = 0; closed = .false; acceptTimeout = .nil
+    where = unixPath
+    return
+  end
+  use strict arg port, address = "", backlog = 0
+  port = port~string; address = address~string
+  if \port~dataType("W") then
+    raise syntax 88.903 array("port", port)
+  if port < 0 | port > 65535 then
+    raise syntax 88.907 array("port", 0, 65535, port)
+  if \backlog~dataType("W") | backlog < 0 then
+    raise syntax 88.904 array("backlog", backlog)
+  port = port + 0
+  closed = .false; acceptTimeout = .nil
+  r = self~nListen(port, address, backlog, .Network~lookupLeft)
+  loop while r[1] == "LOOKUP"                -- a name's lookup: see "Lookups" in oosockets.cpp
+    r = self~nListen(port, address, backlog, r[2])
+  end
+  if r[1] \== "OK" then do
+    where = "port" port
+    if address \== "" then where = address || "," where
+    if r[1] == "TIMEOUT" then               -- Network~lookupTimeout
+      raise syntax (errorCode(self)) array("timed out (" || where || ")", "ETIMEDOUT", 0, "", "SOCKET")
+    raise syntax (errorCode(self)) array(r[2] "(" || where || ")", r[3], r[4], r[5], r[6])
+  end
+  if port == 0 then port = self~localPort
+  where = "port" port
+  return
+halted:
+  raise propagate
+
+::method uninit
+  self~nFree
+
+/** accept: waits for a client and returns its .TCPSocket. With an
+    acceptTimeout that expires, returns .nil. */
+::method accept unguarded
+  expose closed acceptTimeout where
+  signal on halt name halted
+  if closed then
+    raise syntax (errorCode(self)) array("the server socket is closed (" || where || ")", "EBADF", 0, "", "SOCKET")
+  timeout = acceptTimeout
+  if timeout == .nil then timeout = -1
+  self~enterRead                             -- one accept at a time: see ReadGate
+  do
+    r = self~nAccept(timeout)
+    loop while r[1] == "AGAIN"               -- see "HALT" in oosockets.cpp
+      r = self~nAccept(r[2])
+    end
+  finally
+    self~leaveRead
+  end
+  select
+    when r[1] == "OK" then return self~accepted(r[2])
+    when r[1] == "TIMEOUT" then return .nil
+    otherwise
+      raise syntax (errorCode(self)) array(r[2] "(accepting on" where || ")", r[3], r[4], r[5], r[6])
+  end
+  return
+halted:
+  raise propagate
+
+::method close unguarded
+  expose closed
+  self~nClose
+  closed = .true
+  return "READY:"
+
+-- The TCPSocket for an accepted connection.
+::method accepted private
+  use arg pointer
+  return .TCPSocket~new(pointer)
+
+/** readable([timeout]): .true when a client is waiting to be accepted,
+    waiting for one up to timeout seconds (.nil, the default: as long as
+    it takes; 0: no wait). See Network~select. */
+::method readable unguarded
+  signal on halt name halted
+  use strict arg timeout = .nil, mode = "R"
+  return .Network~selectFor(.array~of(self), timeout, mode, "TCPServerSocket~readable")~items > 0
+halted:
+  raise propagate
+
+::method readyNow package unguarded
+  expose closed
+  return closed
+
+::method localAddress unguarded
+  r = self~nAddress("L")
+  if r[1] == "OK" then return r[2]
+  return ""
+
+::method localPort unguarded
+  r = self~nAddress("L")
+  if r[1] == "OK" then return r[3]
+  return 0
+
+/** localAddresses (P15): an Array of the addresses the server listens on,
+    localAddress's first: one, unless the server was made with a name that
+    has several ("localhost": ::1 and 127.0.0.1). Empty once closed. */
+::method localAddresses unguarded
+  use strict arg
+  r = self~nAddress("A")
+  if r[1] == "OK" then return r[2]
+  return .array~new
+
+/** Seconds accept may wait; .nil, the default: as long as it takes. */
+::attribute acceptTimeout get unguarded
+::attribute acceptTimeout set unguarded
+  expose acceptTimeout
+  use strict arg value
+  acceptTimeout = checkTimeout(value, "TCPServerSocket~acceptTimeout=", "value")
+
+/** The size in bytes of the system's buffers for what arrives (SO_RCVBUF)
+    and for what is sent (SO_SNDBUF): the connections accepted from now on
+    start with these sizes. Reading gives what the system says (see
+    TCPSocket~receiveBufferSize); 0 on a closed server socket. */
+::attribute receiveBufferSize get unguarded
+  r = self~nBufferSize("R", -1)
+  if r[1] == "OK" then return r[2]
+  return 0
+::attribute receiveBufferSize set unguarded
+  use strict arg value
+  self~bufferSize("R", checkBufferSize(value, "TCPServerSocket~receiveBufferSize="))
+
+::attribute sendBufferSize get unguarded
+  r = self~nBufferSize("S", -1)
+  if r[1] == "OK" then return r[2]
+  return 0
+::attribute sendBufferSize set unguarded
+  use strict arg value
+  self~bufferSize("S", checkBufferSize(value, "TCPServerSocket~sendBufferSize="))
+
+/** options (class method): as TCPSocket's, with the values of a new
+    TCPServerSocket made without an address. */
+::method options class
+  use strict arg
+  all = self~nOptions("TCP", "IPv6")
+  all["SO_ERROR"] = .nil
+  all["SO_LINGER"] = "0 0"
+  all["SO_RCVTIMEO"] = 0
+  all["SO_SNDTIMEO"] = 0
+  all["SO_REUSEADDR"] = 1
+  all["SO_REUSEPORT"] = 0
+  all["SO_TYPE"] = "STREAM"
+  return all
+
+::method nOptions class private external "LIBRARY oosockets socket_options"
+
+-- option's names that are this class's attributes (OptionsByName). The
+-- sizes go through the attributes, which see to the sockets accepted.
+::method optionOfMine private unguarded
+  expose acceptTimeout
+  use arg name, set, value
+  select case name
+    when "SO_RCVTIMEO" then return optionMilliseconds("TCPServerSocket", name, set, acceptTimeout, "acceptTimeout")
+    when "SO_SNDTIMEO" then return optionMilliseconds("TCPServerSocket", name, set, .nil, "")
+    when "SO_REUSEADDR" then return optionReuse("TCPServerSocket", name, set, 1)
+    when "SO_REUSEPORT" then return optionReuse("TCPServerSocket", name, set, 0)
+    when "SO_LINGER" then return optionNoLinger("TCPServerSocket", set)
+    when "SO_RCVBUF" then if set then do
+      self~receiveBufferSize = value
+      return self~receiveBufferSize
+    end
+    when "SO_SNDBUF" then if set then do
+      self~sendBufferSize = value
+      return self~sendBufferSize
+    end
+    otherwise nop
+  end
+  return .nil
+
+::method optionAttribute private unguarded
+  use arg name
+  if name == "SO_RCVBUF" then return "receiveBufferSize"
+  if name == "SO_SNDBUF" then return "sendBufferSize"
+  return ""
+
+::method optionWhere private unguarded
+  expose where
+  return "(" || where || ")"
+
+::method bufferSize private unguarded
+  expose closed where
+  use arg which, bytes
+  if closed then
+    raise syntax (errorCode(self)) array("the server socket is closed (" || where || ")", "EBADF", 0, "", "SOCKET")
+  r = self~nBufferSize(which, bytes)
+  if r[1] \== "OK" then
+    raise syntax (errorCode(self)) array(r[2] "(" || where || ")", r[3], r[4], r[5], r[6])
+
+::method string unguarded
+  expose port
+  return "a TCPServerSocket on port" port
+
+
+/*============================================================================*/
+/* TLSServerSocket: a listening socket whose connections are TLS              */
+/*============================================================================*/
+
+/* new(port, options [, address [, backlog]]): listens, as TCPServerSocket.
+   options: a TLSOptions with the server's certificate (certificate(file
+   [, password])). accept returns a TLSSocket at once; its TLS handshake
+   happens on its first read or write, in the activity that serves it, so
+   a client that fails the handshake (a browser that does not trust the
+   certificate, a port scanner) or never makes it does not stop the
+   server: that socket gets NOTREADY, its description says why ("ERROR:TLS
+   handshake failed: tlsv1 alert unknown ca"), and the handshake waits at
+   most readTimeout (or writeTimeout, if it starts with a write).      */
+
+::class TLSServerSocket public subclass TCPServerSocket
+
+::method nTLS private external "LIBRARY oosockets server_tls"
+
+::method init
+  use strict arg port, options, address = "", backlog = 0
+  settings = serverSettings(options, "TLSServerSocket~new")
+  self~init:super(port, address, backlog)
+  r = self~nTLS(settings)
+  if r[1] \== "OK" then do
+    self~close
+    raise syntax 48.4 array(r[2], r[3], r[4], r[5], r[6])
+  end
+
+::method accepted private
+  use arg pointer
+  return .TLSSocket~new(pointer)
+
+::method string unguarded
+  return "a TLSServerSocket on port" self~localPort
+
+
+/*============================================================================*/
+/* UnixSocket, UnixServerSocket: Unix domain sockets (P16)                    */
+/*============================================================================*/
+
+/* A stream socket on a path of the file system instead of an address and a
+   port, for programs on one machine: Linux, macOS, the BSDs, Solaris and
+   illumos, and Windows 10 (1803) and later. A UnixSocket is a TCPSocket in
+   everything else (a stream: lineIn, lineOut, timeouts, NOTREADY, select),
+   but for TCP's own attributes (noDelay and keep-alive's).
+
+   srv = .UnixServerSocket~new("/tmp/myapp.sock")
+   c = .UnixSocket~new("/tmp/myapp.sock")      -- in another program
+   s = srv~accept                              -- a .UnixSocket
+   srv~close                                   -- and the file is gone
+
+   Failing to connect, or to listen, is a SYNTAX condition, 48.3:
+     "Socket error: connection refused (/tmp/myapp.sock)".              */
+
+::class UnixSocket public subclass TCPSocket
+
+::method nUnixConnect     private external "LIBRARY oosockets unix_connect"
+::method nUnixConnectMore private external "LIBRARY oosockets unix_connect_more"
+::method nUnixDrop        private external "LIBRARY oosockets unix_drop"
+::method optionWho  private unguarded
+  return "UnixSocket"
+
+/** new(path [, connectTimeout]): connects to the UnixServerSocket on path.
+    connectTimeout in seconds (fractions allowed); without it, as long as
+    it takes (a server whose queue is full is waited for). */
+::method init
+  expose path
+  signal on halt name halted
+  pending = .nil
+  if arg(1, "E"), arg(1)~isA(.Pointer) then do  -- from UnixServerSocket~accept
+    use arg pointer, path
+    self~init:super(pointer, path)
+    return
+  end
+  use strict arg path, connectTimeout = .nil
+  path = checkPath(path)
+  timeout = checkTimeout(connectTimeout, "UnixSocket~new", "connectTimeout")
+  if timeout == .nil then timeout = -1
+  r = self~nUnixConnect(path, timeout)
+  loop while r[1] == "AGAIN"                 -- see "HALT" in oosockets.cpp
+    pending = r[2]
+    r = self~nUnixConnectMore(pending, r[3])
+  end
+  pending = .nil
+  select
+    when r[1] == "OK" then self~init:super(r[2], path)
+    when r[1] == "TIMEOUT" then
+      raise syntax (errorCode(self)) array("timed out (" || path || ")", "ETIMEDOUT", 0, "", "SOCKET")
+    otherwise
+      raise syntax (errorCode(self)) array(r[2] "(" || path || ")", r[3], r[4], r[5], r[6])
+  end
+  return
+halted:
+  if pending \== .nil then self~nUnixDrop(pending)
+  raise propagate
+
+/** The path: the server's, at either end. */
+::attribute path get unguarded
+
+/** The values of a new UnixSocket's options on this system (see
+    TCPSocket~options): TCP's own are .nil. */
+::method options class
+  use strict arg
+  all = self~nOptions("UNIX", "IPv4")
+  do name over unixOutside()~makeArray(" ")
+    all[name] = .nil                         -- not a UnixSocket's (optionOutside)
+  end
+  all["SO_ERROR"] = .nil
+  all["SO_LINGER"] = "0 0"
+  all["SO_RCVTIMEO"] = 0
+  all["SO_REUSEADDR"] = 0
+  all["SO_REUSEPORT"] = 0
+  all["SO_SNDTIMEO"] = 0
+  all["SO_TYPE"] = "STREAM"
+  return all
+
+::method nOptions class private external "LIBRARY oosockets socket_options"
+
+-- TCP's own attributes: there is no TCP here. .nil, as in options: not
+-- this kind of socket's (Rony, 9/12/2026: .false for noDelay would say
+-- that small writes wait); 88.938 to set them.
+::attribute noDelay get unguarded
+  return .nil
+::attribute noDelay set unguarded
+  raise syntax 88.938 array("noDelay", "a UnixSocket", "a TCPSocket")
+::attribute keepAlive get unguarded
+  return .nil
+::attribute keepAlive set unguarded
+  raise syntax 88.938 array("keepAlive", "a UnixSocket", "a TCPSocket")
+::attribute keepAliveIdle get unguarded
+  return .nil
+::attribute keepAliveIdle set unguarded
+  raise syntax 88.938 array("keepAliveIdle", "a UnixSocket", "a TCPSocket")
+::attribute keepAliveInterval get unguarded
+  return .nil
+::attribute keepAliveInterval set unguarded
+  raise syntax 88.938 array("keepAliveInterval", "a UnixSocket", "a TCPSocket")
+::attribute keepAliveCount get unguarded
+  return .nil
+::attribute keepAliveCount set unguarded
+  raise syntax 88.938 array("keepAliveCount", "a UnixSocket", "a TCPSocket")
+
+-- option's names of TCP and IP are not a UnixSocket's, on any system
+-- (macOS reads TCP_NODELAY of one, Linux refuses it, NetBSD's IP_TOS is
+-- anything): .nil in options, 88.938 from option.
+::method optionOutside private unguarded
+  use arg name
+  return unixOutside()~wordPos(name) > 0
+
+::method optionOfMine private unguarded
+  use arg name, set, value
+  if self~optionOutside(name) then
+    raise syntax 88.938 array(name, "a UnixSocket", "a TCPSocket")
+  forward class (super)
+
+::method optionAttribute private unguarded
+  use arg name
+  if unixOutside()~wordPos(name) > 0 then return ""
+  forward class (super)
+
+
+::class UnixServerSocket public subclass TCPServerSocket
+
+::method nUnixListen private external "LIBRARY oosockets unix_listen"
+::method optionWho  private unguarded
+  return "UnixServerSocket"
+
+-- As a UnixSocket's: TCP's and IP's names are not its own.
+::method optionOutside private unguarded
+  use arg name
+  return unixOutside()~wordPos(name) > 0
+
+::method optionOfMine private unguarded
+  use arg name, set, value
+  if self~optionOutside(name) then
+    raise syntax 88.938 array(name, "a UnixServerSocket", "a TCPServerSocket")
+  forward class (super)
+
+/** new(path [, replace [, backlog]]): listens on path, a new file of the
+    file system, removed again by close. A socket's file left there (by a
+    server that ended without closing) is taken over if replace is .true;
+    else, as anything else on path, a SYNTAX condition, 48.3. */
+::method init
+  expose path
+  signal on halt name halted
+  use strict arg path, replace = .false, backlog = 0
+  path = checkPath(path)
+  if replace \== .true & replace \== .false then
+    raise syntax 88.927 array("replace", replace)
+  if \backlog~dataType("W") | backlog < 0 then
+    raise syntax 88.904 array("backlog", backlog)
+  r = self~nUnixListen(path, replace, backlog)
+  if r[1] \== "OK" then
+    raise syntax (errorCode(self)) array(r[2] "(" || path || ")", r[3], r[4], r[5], r[6])
+  self~init:super(r[2], path)
+  return
+halted:
+  raise propagate
+
+/** The path it listens on. */
+::attribute path get unguarded
+
+::method accepted private
+  expose path
+  use arg pointer
+  return .UnixSocket~new(pointer, path)
+
+/** The values of a new UnixServerSocket's options on this system (see
+    TCPSocket~options). */
+::method options class
+  use strict arg
+  all = self~nOptions("UNIX", "IPv4")
+  do name over unixOutside()~makeArray(" ")
+    all[name] = .nil                         -- not a UnixServerSocket's (optionOutside)
+  end
+  all["SO_ERROR"] = .nil
+  all["SO_LINGER"] = "0 0"
+  all["SO_RCVTIMEO"] = 0
+  all["SO_SNDTIMEO"] = 0
+  all["SO_REUSEADDR"] = 1
+  all["SO_REUSEPORT"] = 0
+  all["SO_TYPE"] = "STREAM"
+  return all
+
+::method nOptions class private external "LIBRARY oosockets socket_options"
+
+::method string unguarded
+  expose path
+  return "a UnixServerSocket on" path
+
+
+/*============================================================================*/
+/* UDPSocket: a UDP socket                                                    */
+/*============================================================================*/
+
+/* Not a stream: each send is one datagram, which arrives whole or not at
+   all, and receive returns the next one with who sent it.
+
+   s = .UDPSocket~new(5000)                 -- every address, IPv6 and IPv4
+   d = s~receive                            -- waits; a .Datagram
+   s~send(d~data~upper, d~address, d~port)  -- an answer to its sender
+
+   Every error is a SYNTAX condition, 48.3:
+     "Socket error: message too long (localhost, port 5000)".          */
+
+::class UDPSocket public inherit OptionsByName ReadGate
+
+::method nOpen      private external "LIBRARY oosockets udp_open"
+::method nConnect   private external "LIBRARY oosockets udp_connect"
+::method nDisconnect private external "LIBRARY oosockets udp_disconnect"
+::method nSend      private unguarded external "LIBRARY oosockets udp_send"
+::method nReceive   private unguarded external "LIBRARY oosockets udp_receive"
+::method nPeek      private unguarded external "LIBRARY oosockets udp_peek"
+::method nBroadcast private unguarded external "LIBRARY oosockets udp_broadcast"
+::method nAvailable private unguarded external "LIBRARY oosockets udp_available"
+::method nBufferSize private unguarded external "LIBRARY oosockets sock_buffer_size"
+::method nOption    private unguarded external "LIBRARY oosockets sock_option"
+::method optionWho  private unguarded
+  return "UDPSocket"
+::method nClose     private unguarded external "LIBRARY oosockets sock_close"
+::method nFree      private external "LIBRARY oosockets sock_free"
+::method nAddress   private unguarded external "LIBRARY oosockets sock_address"
+
+/** new([port [, address]]): a UDP socket on port (without it, or 0, one
+    the system chooses: see localPort). Without an address, on every
+    address, IPv6 and IPv4. With a name, on every address of the name
+    ("localhost": ::1 and 127.0.0.1; see localAddresses), as a
+    TCPServerSocket: receive takes what comes to any of them. Either way, an
+    answer to a datagram leaves from the address the datagram came to (on
+    every address, the system says which that was: P26). */
+::method init
+  expose port closed peer receiveTimeout
+  signal on halt name halted
+  use strict arg port = 0, address = ""
+  port = port~string; address = address~string
+  if \port~dataType("W") then
+    raise syntax 88.903 array("port", port)
+  if port < 0 | port > 65535 then
+    raise syntax 88.907 array("port", 0, 65535, port)
+  port = port + 0
+  closed = .false; peer = .nil; receiveTimeout = .nil
+  r = self~nOpen(port, address, self~sharesPort, .Network~lookupLeft)
+  loop while r[1] == "LOOKUP"                -- a name's lookup: see "Lookups" in oosockets.cpp
+    r = self~nOpen(port, address, self~sharesPort, r[2])
+  end
+  if r[1] \== "OK" then do
+    where = "port" port
+    if address \== "" then where = address || "," where
+    if r[1] == "TIMEOUT" then               -- Network~lookupTimeout
+      raise syntax 48.3 array("timed out (" || where || ")", "ETIMEDOUT", 0, "", "SOCKET")
+    raise syntax 48.3 array(r[2] "(" || where || ")", r[3], r[4], r[5], r[6])
+  end
+  if port == 0 then port = self~localPort
+  return
+halted:
+  raise propagate
+
+::method uninit
+  self~nFree
+
+/** send(data, host, port): data as one datagram to host (a name or an
+    address) and port. On a connected socket, send(data). */
+::method send unguarded
+  expose peer
+  signal on halt name halted
+  if peer == .nil then do
+    use strict arg data, host, port
+    host = host~string
+    if host == "" then
+      raise syntax 88.908 array("host")
+    port = checkPort(port, "UDPSocket~send")
+  end
+  else do
+    if arg() > 1 then
+      raise syntax 88.938 array("A host and port", "a UDPSocket connected to" hostAndPort(peer[1], peer[2]), "send(data)")
+    use strict arg data
+    host = ""; port = ""
+  end
+  self~checkOpen
+  data = data~string
+  if host == "" then r = self~nSend(data, host, port, -1)
+  else r = self~nSend(data, host, port, .Network~lookupLeft)
+  loop while r[1] == "LOOKUP"                -- a name's lookup: see "Lookups" in oosockets.cpp
+    r = self~nSend(data, host, port, r[2])
+  end
+  if r[1] == "OK" then return
+  self~raiseError(r, host, port)
+halted:
+  raise propagate
+
+/** receive: waits for the next datagram and returns it as a .Datagram.
+    With a receiveTimeout that expires, returns .nil. */
+::method receive unguarded
+  signal on halt name halted
+  return self~take(.false)
+halted:
+  raise propagate
+
+/** peek: as receive, but the datagram stays: the next receive (or peek)
+    returns it again. Waits as receive does; .nil when receiveTimeout
+    expires. */
+::method peek unguarded
+  signal on halt name halted
+  return self~take(.true)
+halted:
+  raise propagate
+
+-- receive and peek (peek .true): nReceive or nPeek, which wait in slices.
+::method take private unguarded
+  expose receiveTimeout
+  signal on halt name halted
+  use arg peek
+  self~checkOpen
+  timeout = receiveTimeout
+  if timeout == .nil then timeout = -1
+  self~enterRead(.false)                     -- see ReadGate
+  do
+    if peek then r = self~nPeek(timeout)
+    else r = self~nReceive(timeout)
+    loop while r[1] == "AGAIN"               -- see "HALT" in oosockets.cpp
+      if peek then r = self~nPeek(r[2])
+      else r = self~nReceive(r[2])
+    end
+  finally
+    self~leaveRead
+  end
+  select
+    when r[1] == "OK" then return .Datagram~new(r[2], r[3], r[4], r[5])
+    when r[1] == "TIMEOUT" then return .nil
+    otherwise self~raiseError(r, "", "")
+  end
+  return
+halted:
+  raise propagate
+
+/** connect(host, port): from now on send(data) goes there, and only its
+    datagrams are received. A datagram to a port where nobody listens can
+    then make the next receive (or send) fail with "connection refused". */
+::method connect
+  expose peer
+  signal on halt name halted
+  use strict arg host, port
+  host = host~string
+  if host == "" then
+    raise syntax 88.908 array("host")
+  port = checkPort(port, "UDPSocket~connect")
+  self~checkOpen
+  r = self~nConnect(host, port, .Network~lookupLeft)
+  loop while r[1] == "LOOKUP"                -- a name's lookup: see "Lookups" in oosockets.cpp
+    r = self~nConnect(host, port, r[2])
+  end
+  if r[1] \== "OK" then self~raiseError(r, host, port)
+  peer = .array~of(host, port)
+  return
+halted:
+  raise propagate
+
+/** disconnect: undoes connect (P8, Java's DatagramSocket~disconnect):
+    send takes a host and a port again, and datagrams from anywhere are
+    received. Nothing to undo (not connected, or closed): nothing done. */
+::method disconnect
+  expose peer closed
+  use strict arg
+  if peer == .nil then return
+  if closed then do
+    peer = .nil
+    return
+  end
+  r = self~nDisconnect
+  if r[1] \== "OK" then self~raiseError(r, "", "")
+  peer = .nil
+
+/** .true once connect has been made, until disconnect. */
+::method connected unguarded
+  expose peer
+  return peer \== .nil
+
+::method close unguarded
+  expose closed
+  closed = .true                -- first: a receive it wakes must see it
+  self~nClose
+  return "READY:"
+
+/** Seconds receive may wait; .nil, the default: as long as it takes. */
+::attribute receiveTimeout get unguarded
+::attribute receiveTimeout set unguarded
+  expose receiveTimeout
+  use strict arg value
+  receiveTimeout = checkTimeout(value, "UDPSocket~receiveTimeout=", "value")
+
+/** available: the size in bytes of the next datagram that waits, 0 if
+    none does (an empty datagram is 0 too). Never waits; while a receive
+    waits in another activity, 0 (the datagram is that receive's). */
+::method available unguarded
+  if self~readBusy then return 0
+  return self~nAvailable[2]
+
+/** .true when datagrams may be sent to broadcast addresses
+    (255.255.255.255, or a network's own); .false, the default. */
+::attribute broadcast get unguarded
+  r = self~nBroadcast(-1)
+  if r[1] == "OK" then return r[2] == 1
+  return .false
+::attribute broadcast set unguarded
+  use strict arg value
+  if value \== .true & value \== .false then
+    raise syntax 88.927 array("broadcast", value)
+  self~checkOpen
+  r = self~nBroadcast(value)
+  if r[1] \== "OK" then self~raiseError(r, "", "")
+
+/** The size in bytes of the system's buffer for the datagrams that arrive
+    and are not received yet (SO_RCVBUF): when it is full, the system
+    drops what comes. Reading gives what the system says (see
+    TCPSocket~receiveBufferSize); 0 on a closed socket. A new UDPSocket has
+    room for at least 131072 bytes. */
+::attribute receiveBufferSize get unguarded
+  r = self~nBufferSize("R", -1)
+  if r[1] == "OK" then return r[2]
+  return 0
+::attribute receiveBufferSize set unguarded
+  use strict arg value
+  bytes = checkBufferSize(value, "UDPSocket~receiveBufferSize=")
+  self~checkOpen
+  r = self~nBufferSize("R", bytes)
+  if r[1] \== "OK" then self~raiseError(r, "", "")
+
+/** The size in bytes of the system's buffer for what is sent (SO_SNDBUF).
+    On some systems (macOS) a datagram cannot be bigger than it. */
+::attribute sendBufferSize get unguarded
+  r = self~nBufferSize("S", -1)
+  if r[1] == "OK" then return r[2]
+  return 0
+::attribute sendBufferSize set unguarded
+  use strict arg value
+  bytes = checkBufferSize(value, "UDPSocket~sendBufferSize=")
+  self~checkOpen
+  r = self~nBufferSize("S", bytes)
+  if r[1] \== "OK" then self~raiseError(r, "", "")
+
+::method localAddress unguarded
+  r = self~nAddress("L")
+  if r[1] == "OK" then return r[2]
+  return ""
+
+::method localPort unguarded
+  r = self~nAddress("L")
+  if r[1] == "OK" then return r[3]
+  return 0
+
+/** localAddresses: an Array of the addresses the socket is on,
+    localAddress's first: one, unless the socket was made with a name that
+    has several ("localhost": ::1 and 127.0.0.1). Empty once closed. */
+::method localAddresses unguarded
+  use strict arg
+  r = self~nAddress("A")
+  if r[1] == "OK" then return r[2]
+  return .array~new
+
+/** The connected peer's address and port ("" and 0 if not connected). */
+::method remoteAddress unguarded
+  r = self~nAddress("R")
+  if r[1] == "OK" then return r[2]
+  return ""
+
+::method remotePort unguarded
+  r = self~nAddress("R")
+  if r[1] == "OK" then return r[3]
+  return 0
+
+::method string unguarded
+  expose port
+  return "a UDPSocket on port" port
+
+/** readable([timeout [, mode]]): .true when a datagram is waiting to be
+    received, waiting for one up to timeout seconds (.nil, the default: as
+    long as it takes; 0: no wait). See Network~select. */
+::method readable unguarded
+  signal on halt name halted
+  use strict arg timeout = .nil, mode = "R"
+  return .Network~selectFor(.array~of(self), timeout, mode, "UDPSocket~readable")~items > 0
+halted:
+  raise propagate
+
+::method readyNow package unguarded
+  expose closed
+  return closed
+
+::method checkOpen private unguarded
+  expose closed port
+  if closed then
+    raise syntax 48.3 array("the UDP socket is closed (port" port")", "EBADF", 0, "", "SOCKET")
+
+/** options (class method): as TCPSocket's, with the values of a new
+    UDPSocket made without an address (a MulticastSocket's own). */
+::method options class
+  use strict arg
+  shares = self == .MulticastSocket | self~isSubclassOf(.MulticastSocket)
+  if shares then all = self~nOptions("MULTICAST", "IPv6")
+  else all = self~nOptions("UDP", "IPv6")
+  all["SO_ERROR"] = .nil
+  all["SO_LINGER"] = "0 0"
+  all["SO_RCVTIMEO"] = 0
+  all["SO_SNDTIMEO"] = 0
+  all["SO_REUSEADDR"] = shares + 0
+  all["SO_REUSEPORT"] = shares + 0
+  all["SO_TYPE"] = "DGRAM"
+  return all
+
+::method nOptions class private external "LIBRARY oosockets socket_options"
+
+-- option's names that are this class's attributes (OptionsByName).
+::method optionOfMine private unguarded
+  expose receiveTimeout
+  use arg name, set, value
+  select case name
+    when "SO_RCVTIMEO" then return optionMilliseconds("UDPSocket", name, set, receiveTimeout, "receiveTimeout")
+    when "SO_SNDTIMEO" then return optionMilliseconds("UDPSocket", name, set, .nil, "")
+    when "SO_REUSEADDR", "SO_REUSEPORT" then return optionReuse(self~optionWho, name, set, self~isA(.MulticastSocket) + 0)
+    when "SO_LINGER" then return optionNoLinger("UDPSocket", set)
+    when "SO_RCVBUF" then if set then do      -- a MulticastSocket's two sockets
+      self~receiveBufferSize = value
+      return self~receiveBufferSize
+    end
+    when "SO_SNDBUF" then if set then do
+      self~sendBufferSize = value
+      return self~sendBufferSize
+    end
+    otherwise nop
+  end
+  return .nil
+
+::method optionAttribute private unguarded
+  use arg name
+  if name == "SO_RCVBUF" then return "receiveBufferSize"
+  if name == "SO_SNDBUF" then return "sendBufferSize"
+  if name == "SO_BROADCAST" then return "broadcast"
+  return ""
+
+::method optionWhere private unguarded
+  expose port peer
+  if peer \== .nil then return "(" || peer[1] || ", port" peer[2]")"
+  return "(port" port")"
+
+-- .true when other sockets may take the same port (MulticastSocket).
+::method sharesPort private unguarded
+  return .false
+
+-- 48.3 for a failure; where is host and port, the connected peer's, or
+-- this socket's own port.
+::method raiseError private unguarded
+  expose closed port peer
+  use arg r, host, port2
+  if closed then
+    raise syntax 48.3 array("the UDP socket is closed (port" port")", "EBADF", 0, "", "SOCKET")
+  select
+    when host \== "" then where = host || ", port" port2
+    when peer \== .nil then where = peer[1] || ", port" peer[2]
+    otherwise where = "port" port
+  end
+  if r[1] == "TIMEOUT" then                 -- a name's lookup: Network~lookupTimeout
+    raise syntax 48.3 array("timed out (" || where || ")", "ETIMEDOUT", 0, "", "SOCKET")
+  raise syntax 48.3 array(r[2] "(" || where || ")", r[3], r[4], r[5], r[6])
+
+
+/*============================================================================*/
+/* MulticastSocket: a UDPSocket that joins multicast groups                   */
+/*============================================================================*/
+
+/* new([port [, address]]): a UDPSocket whose port other sockets (other
+   programs on the same machine) may take too, so that all of them
+   receive the datagrams of the groups they join. A datagram sent to the
+   port alone, not to a group, reaches only one of them.
+
+   m = .MulticastSocket~new(5000)
+   m~joinGroup("239.1.2.3")                 -- IPv4; or "ff15::1234", IPv6
+   d = m~receive                            -- what anyone sends to the group
+   m~send("hello", "239.1.2.3", 5000)       -- to every member
+
+   Every error is a SYNTAX condition, 48.3, as for UDPSocket:
+     "Socket error: not a multicast address (10.0.0.1, port 5000)".   */
+
+::class MulticastSocket public subclass UDPSocket
+
+::method nGroup  private unguarded external "LIBRARY oosockets mcast_group"
+::method nGroupOption private unguarded external "LIBRARY oosockets mcast_option"
+
+::method init
+  expose timeToLive loopback networkInterface
+  forward class (super) continue
+  timeToLive = 1; loopback = .true; networkInterface = ""
+
+/** joinGroup(group [, interface]): receives, from now on, what is sent to
+    group (an IPv4 address from 224.0.0.0 to 239.255.255.255, or an IPv6
+    one starting with ff), arriving on interface (its name, its index, or
+    one of its addresses; without it, the one the system chooses). */
+::method joinGroup unguarded
+  signal on halt name halted
+  use strict arg group, interface = ""
+  self~group(group, interface, .true, "MulticastSocket~joinGroup")
+  return
+halted:
+  raise propagate
+
+/** leaveGroup(group [, interface]): no longer receives what is sent to
+    group. */
+::method leaveGroup unguarded
+  signal on halt name halted
+  use strict arg group, interface = ""
+  self~group(group, interface, .false, "MulticastSocket~leaveGroup")
+  return
+halted:
+  raise propagate
+
+/** How many routers a datagram sent to a group may cross: 1, the default,
+    keeps it in the local network; 0, in this machine. (IPv6's hop limit.) */
+::attribute timeToLive get unguarded
+::attribute timeToLive set unguarded
+  expose timeToLive
+  use strict arg value
+  if \value~dataType("W") then
+    raise syntax 88.903 array("timeToLive", value)
+  if value < 0 | value > 255 then
+    raise syntax 88.907 array("timeToLive", 0, 255, value)
+  self~groupOption("TTL", value + 0)
+  timeToLive = value + 0
+
+/** .true, the default: a datagram this socket sends to a group reaches the
+    members on this same machine too. On Windows it is the receiving socket
+    that decides: .false there means this socket does not receive what is
+    sent to its groups from this machine. */
+::attribute loopback get unguarded
+::attribute loopback set unguarded
+  expose loopback
+  use strict arg value
+  if value \== .true & value \== .false then
+    raise syntax 88.927 array("loopback", value)
+  self~groupOption("LOOP", value + 0)            -- 1 or 0
+  loopback = value
+
+/** The interface datagrams to a group leave from (its name, its index or
+    one of its addresses); "", the default: the one the system chooses. */
+::attribute networkInterface get unguarded
+::attribute networkInterface set unguarded
+  expose networkInterface
+  use strict arg value
+  value = value~string
+  self~groupOption("IF", value)
+  networkInterface = value
+
+::method string unguarded
+  return "a MulticastSocket on port" self~localPort
+
+::method sharesPort private unguarded
+  return .true
+
+::method group private unguarded
+  signal on halt name halted
+  use arg group, interface, join, who
+  group = group~string; interface = interface~string
+  if group == "" then
+    raise syntax 88.908 array("group")
+  self~checkOpen
+  r = self~nGroup(group, interface, join, .Network~lookupLeft)
+  loop while r[1] == "LOOKUP"                -- a name's lookup: see "Lookups" in oosockets.cpp
+    r = self~nGroup(group, interface, join, r[2])
+  end
+  if r[1] \== "OK" then self~raiseError(r, group, self~localPort)
+  return
+halted:
+  raise propagate
+
+::method groupOption private unguarded
+  use arg name, value
+  self~checkOpen
+  r = self~nGroupOption(name, value)
+  if r[1] \== "OK" then self~raiseError(r, "", "")
+
+
+/*============================================================================*/
+/* DTLSSocket: TLS over UDP                                                   */
+/*============================================================================*/
+
+/* new(host, port [, options [, connectTimeout]]): a UDP socket that
+   sends to host and port only, and makes the DTLS handshake (DTLS 1.2).
+   As for TLSSocket, the server's certificate must be good for host: the
+   system decides, unless options (a TLSOptions) trust certificates
+   explicitly. connectTimeout, in seconds, bounds the handshake (DTLS sends
+   its messages again when they are lost: without a timeout, a server that
+   never answers makes new wait for about a minute and then fail).
+
+   s = .DTLSSocket~new("localhost", 4433)
+   s~send("hello")                          -- one datagram, encrypted
+   d = s~receive                            -- a .Datagram, decrypted
+   s~close                                  -- tells the server (close_notify)
+
+   Like a UDPSocket, not a stream: each send is one datagram (up to 16,384
+   bytes), which arrives whole or not at all, and in any order. Every error
+   is a SYNTAX condition, 48.4: "TLS error: certificate has expired
+   (localhost, port 4433)", "TLS error: the peer closed the connection
+   (localhost, port 4433)" once the server has closed it.          */
+
+::class DTLSSocket public inherit OptionsByName ReadGate
+
+::method nConnect private external "LIBRARY oosockets dtls_connect"
+::method nMore    private external "LIBRARY oosockets dtls_more"
+::method nAdopt   private external "LIBRARY oosockets dtls_adopt"
+::method nSend    private unguarded external "LIBRARY oosockets dtls_send"
+::method nReceive private unguarded external "LIBRARY oosockets dtls_receive"
+::method nPeek    private unguarded external "LIBRARY oosockets dtls_peek"
+::method nInfo    private unguarded external "LIBRARY oosockets dtls_info"
+::method nPeerCertificates private unguarded external "LIBRARY oosockets dtls_peer_certificates"
+::method nAcceptedIssuers private unguarded external "LIBRARY oosockets dtls_accepted_issuers"
+::method nHandshake private unguarded external "LIBRARY oosockets dtls_handshake"
+::method nAddress private unguarded external "LIBRARY oosockets dtls_address"
+::method nClose   private unguarded external "LIBRARY oosockets dtls_close"
+::method nFree    private external "LIBRARY oosockets dtls_free"
+::method nOption     private unguarded external "LIBRARY oosockets dtls_option"
+::method nBufferSize private unguarded external "LIBRARY oosockets dtls_buffer_size"
+::method optionWho   private unguarded
+  return "DTLSSocket"
+
+::method init
+  expose host port closed receiveTimeout accepted peerDers peerChain
+  signal on halt name halted
+  closed = .false; receiveTimeout = .nil; accepted = .false
+  peerDers = .nil; peerChain = .nil
+  if arg() == 1, arg(1)~isA(.Pointer) then do  -- from DTLSServerSocket~accept
+    accepted = .true
+    self~nAdopt(arg(1))
+    host = self~remoteAddress; port = self~remotePort
+    return
+  end
+  use strict arg host, port, options = .nil, connectTimeout = .nil
+  host = host~string
+  if host == "" then
+    raise syntax 88.908 array("host")
+  port = checkPort(port, "DTLSSocket~new")
+  if options \== .nil, \options~isA(.TLSOptions) then
+    raise syntax 88.914 array("options", "TLSOptions")
+  timeout = checkTimeout(connectTimeout, "DTLSSocket~new", "connectTimeout")
+  if timeout == .nil then timeout = -1
+  if options == .nil then options = .TLSOptions~new
+  where = "(" || host || ", port" port")"
+  settings = options~settings
+  -- The host's lookup, within the timeout, or, without one, within
+  -- Network~lookupTimeout: see "Lookups" in oosockets.cpp
+  if timeout >= 0 then do
+    r = self~nConnect(host, port, settings, timeout, -1)
+    loop while r[1] == "LOOKUP"
+      r = self~nConnect(host, port, settings, r[2], -1)
+    end
+  end
+  else do
+    r = self~nConnect(host, port, settings, -1, .Network~lookupLeft)
+    loop while r[1] == "LOOKUP"
+      r = self~nConnect(host, port, settings, -1, r[2])
+    end
+  end
+  loop while r[1] == "AGAIN"                 -- see "HALT" in oosockets.cpp
+    r = self~nMore(r[2])
+  end
+  if r[1] == "OK" then do
+    -- TLSOptions~pin, as a TLSSocket's
+    if options~pinned(self~nPeerCertificates) then return
+    self~nClose; closed = .true
+    raise syntax 48.4 array("certificate is not one of those pinned" where, "", 0, "", "TLS")
+  end
+  self~nClose; closed = .true
+  if r[1] == "TIMEOUT" then
+    raise syntax 48.4 array("timed out" where, "ETIMEDOUT", 0, "", "TLS")
+  raise syntax 48.4 array(r[2] where, r[3], r[4], r[5], r[6])
+halted:
+  raise propagate
+
+::method uninit
+  self~nFree
+
+/** send(data): data as one datagram, encrypted, to the peer. On a client
+    a DTLSServerSocket accepted, the first send (or receive) waits for its
+    handshake to end, at most receiveTimeout; a failed handshake is a
+    SYNTAX condition, 48.4, there. */
+::method send unguarded
+  expose receiveTimeout
+  signal on halt name halted
+  use strict arg data
+  self~checkOpen
+  timeout = receiveTimeout
+  if timeout == .nil then timeout = -1
+  data = data~string
+  r = self~nSend(data, timeout)
+  loop while r[1] == "AGAIN"                 -- see "HALT" in oosockets.cpp
+    r = self~nSend(data, r[2])
+  end
+  if r[1] == "OK" then return
+  if r[1] == "TIMEOUT" then
+    self~raiseError(.array~of("ERROR", "handshake failed: timed out", "ETIMEDOUT", 0, "", "TLS"))
+  self~raiseError(r)
+  return
+halted:
+  raise propagate
+
+/** receive: waits for the next datagram and returns it as a .Datagram.
+    With a receiveTimeout that expires, returns .nil. */
+::method receive unguarded
+  signal on halt name halted
+  return self~take(.false)
+halted:
+  raise propagate
+
+/** peek: as receive, but the datagram stays: the next receive (or peek)
+    returns it again. Waits as receive does; .nil when receiveTimeout
+    expires. On a client a DTLSServerSocket accepted, the first peek makes
+    the handshake, as the first receive does; once the peer has closed the
+    connection, peek raises what receive raises. */
+::method peek unguarded
+  signal on halt name halted
+  return self~take(.true)
+halted:
+  raise propagate
+
+-- receive and peek (peek .true): nReceive or nPeek, which wait in slices.
+::method take private unguarded
+  expose receiveTimeout
+  signal on halt name halted
+  use arg peek
+  self~checkOpen
+  timeout = receiveTimeout
+  if timeout == .nil then timeout = -1
+  self~enterRead(.false)                     -- see ReadGate
+  do
+    if peek then r = self~nPeek(timeout)
+    else r = self~nReceive(timeout)
+    loop while r[1] == "AGAIN"               -- see "HALT" in oosockets.cpp
+      if peek then r = self~nPeek(r[2])
+      else r = self~nReceive(r[2])
+    end
+  finally
+    self~leaveRead
+  end
+  select
+    when r[1] == "OK" then return .Datagram~new(r[2], r[3], r[4], self~localAddress)
+    when r[1] == "TIMEOUT" then return .nil
+    otherwise self~raiseError(r)
+  end
+  return
+halted:
+  raise propagate
+
+/** close: tells the peer (close_notify) and closes. */
+::method close unguarded
+  expose closed
+  self~keepPeer                 -- peerCertificate still answers once closed
+  closed = .true
+  self~nClose
+  return "READY:"
+
+/** Seconds receive may wait; .nil, the default: as long as it takes. */
+::attribute receiveTimeout get unguarded
+::attribute receiveTimeout set unguarded
+  expose receiveTimeout
+  use strict arg value
+  receiveTimeout = checkTimeout(value, "DTLSSocket~receiveTimeout=", "value")
+
+/** The size in bytes of the system's buffer for the datagrams that arrive
+    and are not received yet (SO_RCVBUF), and for what is sent (SO_SNDBUF):
+    as UDPSocket's. Only on a DTLSSocket made with new: an accepted one
+    shares its DTLSServerSocket's socket, and its sizes are set there (a
+    SYNTAX condition, 88.938, says so). 0 on a closed DTLSSocket. */
+::attribute receiveBufferSize get unguarded
+  self~optionsHere("receiveBufferSize")
+  r = self~nBufferSize("R", -1)
+  if r[1] == "OK" then return r[2]
+  return 0
+::attribute receiveBufferSize set unguarded
+  use strict arg value
+  self~optionsHere("receiveBufferSize=")
+  bytes = checkBufferSize(value, "DTLSSocket~receiveBufferSize=")
+  self~checkOpen
+  r = self~nBufferSize("R", bytes)
+  if r[1] \== "OK" then self~raiseError(r)
+
+::attribute sendBufferSize get unguarded
+  self~optionsHere("sendBufferSize")
+  r = self~nBufferSize("S", -1)
+  if r[1] == "OK" then return r[2]
+  return 0
+::attribute sendBufferSize set unguarded
+  use strict arg value
+  self~optionsHere("sendBufferSize=")
+  bytes = checkBufferSize(value, "DTLSSocket~sendBufferSize=")
+  self~checkOpen
+  r = self~nBufferSize("S", bytes)
+  if r[1] \== "OK" then self~raiseError(r)
+
+/** .true: a DTLSSocket is always secure. */
+::method secure unguarded
+  return .true
+
+/** The protocol in use ("DTLSv1.2"). On a client a DTLSServerSocket
+    accepted, waits for its handshake to end, as peerCertificate does (at
+    most receiveTimeout; a failed handshake is a SYNTAX condition, 48.4). */
+::method protocol unguarded
+  signal on halt name halted
+  self~handshakeMade
+  return self~nInfo[2]
+halted:
+  raise propagate
+
+/** The cipher suite in use ("ECDHE-RSA-AES256-GCM-SHA384"); as protocol. */
+::method cipher unguarded
+  signal on halt name halted
+  self~handshakeMade
+  return self~nInfo[3]
+halted:
+  raise propagate
+
+/** The application protocol chosen in the handshake (ALPN,
+    TLSOptions~protocols), as a TCPSocket's; "" when none was. As
+    protocol. */
+::method applicationProtocol unguarded
+  signal on halt name halted
+  self~handshakeMade
+  return self~nInfo[4]
+halted:
+  raise propagate
+
+/** The name the client asked for in the handshake (SNI), as a TCPSocket's:
+    on a client a DTLSServerSocket accepted, the one its certificate was
+    chosen for; on a client's, the one it sent (none for an address). As
+    protocol. */
+::method serverName unguarded
+  signal on halt name halted
+  self~handshakeMade
+  return self~nInfo[5]
+halted:
+  raise propagate
+
+/** acceptedIssuers: the authorities the server named when it asked this
+    client for a certificate, an array of names in the form of
+    Certificate's subject; as a TCPSocket's. Empty on a client a
+    DTLSServerSocket accepted. */
+::method acceptedIssuers unguarded
+  return issuerNames(self~nAcceptedIssuers)
+
+/** peerCertificate: the certificate the other end presented in the
+    handshake, a Certificate: the server's, for a client; the client's, for
+    a server that asked for one (TLSOptions~clientCertificate), .nil if it
+    presented none. On a client a DTLSServerSocket accepted, waits for its
+    handshake to end, as its first send would (at most receiveTimeout; a
+    failed handshake is a SYNTAX condition, 48.4). Still there once the
+    socket is closed. */
+::method peerCertificate unguarded
+  signal on halt name halted
+  chain = self~peerChain
+  if chain~items == 0 then return .nil
+  return chain[1]
+halted:
+  raise propagate
+
+/** peerCertificates: an array of the certificates the other end presented,
+    its own first; as a TCPSocket's. */
+::method peerCertificates unguarded
+  signal on halt name halted
+  return self~peerChain~copy
+halted:
+  raise propagate
+
+::method peerChain private unguarded
+  expose peerDers peerChain closed receiveTimeout
+  signal on halt name halted
+  if peerChain \== .nil then return peerChain
+  if peerDers == .nil, \closed then do
+    self~handshakeMade
+    self~keepPeer
+  end
+  if peerDers == .nil then return .array~new
+  peerChain = certificateChain(peerDers)
+  return peerChain
+halted:
+  raise propagate
+
+-- Waits for the handshake of a client a DTLSServerSocket accepted to end,
+-- if it has not yet (for peerCertificate, protocol and cipher), at most
+-- receiveTimeout; a failed handshake is a SYNTAX condition, as a send's.
+::method handshakeMade private unguarded
+  expose closed receiveTimeout
+  signal on halt name halted
+  if closed then return
+  r = self~nPeerCertificates
+  if r[1] \== "PENDING" then return
+  timeout = receiveTimeout
+  if timeout == .nil then timeout = -1
+  r = self~nHandshake(timeout)
+  loop while r[1] == "AGAIN"                 -- see "HALT" in oosockets.cpp
+    r = self~nHandshake(r[2])
+  end
+  if r[1] == "TIMEOUT" then
+    self~raiseError(.array~of("ERROR", "handshake failed: timed out", "ETIMEDOUT", 0, "", "TLS"))
+  if r[1] \== "OK" then self~raiseError(r)
+  return
+halted:
+  raise propagate
+
+::method keepPeer private unguarded
+  expose peerDers closed
+  if closed | peerDers \== .nil then return
+  r = self~nPeerCertificates
+  if r[1] == "OK" then peerDers = r[2]
+
+::method localAddress unguarded
+  r = self~nAddress("L")
+  if r[1] == "OK" then return r[2]
+  return ""
+
+::method localPort unguarded
+  r = self~nAddress("L")
+  if r[1] == "OK" then return r[3]
+  return 0
+
+/** The peer's address and port. */
+::method remoteAddress unguarded
+  r = self~nAddress("R")
+  if r[1] == "OK" then return r[2]
+  return ""
+
+::method remotePort unguarded
+  r = self~nAddress("R")
+  if r[1] == "OK" then return r[3]
+  return 0
+
+/** host:port, as given or as accepted ("[::1]:4433" for IPv6). */
+::method string unguarded
+  expose host port
+  return hostAndPort(host, port)
+
+/** readable([timeout [, mode]]): .true when a datagram is waiting to be
+    received (or the connection has ended), waiting up to timeout seconds
+    (.nil, the default: as long as it takes; 0: no wait). See
+    Network~select. */
+::method readable unguarded
+  signal on halt name halted
+  use strict arg timeout = .nil, mode = "R"
+  return .Network~selectFor(.array~of(self), timeout, mode, "DTLSSocket~readable")~items > 0
+halted:
+  raise propagate
+
+::method readyNow package unguarded
+  expose closed
+  return closed
+
+::method checkOpen private unguarded
+  expose closed host port
+  if closed then
+    raise syntax 48.4 array("the DTLS socket is closed (" || host || ", port" port")", "EBADF", 0, "", "SOCKET")
+
+-- 48.4 for a failure: "TLS error:", also when the socket failed (Rony,
+-- 29/10/2026); additional[5] says which, "SOCKET" or "TLS".
+::method raiseError private unguarded
+  expose host port
+  use arg r
+  self~checkOpen
+  where = "(" || host || ", port" port")"
+  raise syntax 48.4 array(r[2] where, r[3], r[4], r[5], r[6])
+
+-- An accepted DTLSSocket has no options of its own (Rony's R10).
+::method optionsHere private unguarded
+  expose accepted
+  use arg how
+  if accepted then
+    raise syntax 88.938 array(how~strip("T", "="), "an accepted DTLSSocket", "its DTLSServerSocket, whose socket it shares")
+
+/** options (class method): as TCPSocket's, with the values of a new
+    DTLSSocket made with new. */
+::method options class
+  use strict arg
+  all = self~nOptions("UDP", "IPv4")
+  all["SO_ERROR"] = .nil
+  all["SO_LINGER"] = "0 0"
+  all["SO_RCVTIMEO"] = 0
+  all["SO_SNDTIMEO"] = 0
+  all["SO_REUSEADDR"] = 0
+  all["SO_REUSEPORT"] = 0
+  all["SO_TYPE"] = "DGRAM"
+  return all
+
+::method nOptions class private external "LIBRARY oosockets socket_options"
+
+-- option's names that are this class's attributes (OptionsByName).
+::method optionOfMine private unguarded
+  expose receiveTimeout
+  use arg name, set, value
+  select case name
+    when "SO_RCVTIMEO" then return optionMilliseconds("DTLSSocket", name, set, receiveTimeout, "receiveTimeout")
+    when "SO_SNDTIMEO" then return optionMilliseconds("DTLSSocket", name, set, .nil, "")
+    when "SO_REUSEADDR", "SO_REUSEPORT" then return optionReuse("DTLSSocket", name, set, 0)
+    when "SO_LINGER" then return optionNoLinger("DTLSSocket", set)
+    when "SO_RCVBUF" then if set then do
+      self~receiveBufferSize = value
+      return self~receiveBufferSize
+    end
+    when "SO_SNDBUF" then if set then do
+      self~sendBufferSize = value
+      return self~sendBufferSize
+    end
+    otherwise nop
+  end
+  return .nil
+
+::method optionAttribute private unguarded
+  use arg name
+  if name == "SO_RCVBUF" then return "receiveBufferSize"
+  if name == "SO_SNDBUF" then return "sendBufferSize"
+  return ""
+
+::method optionWhere private unguarded
+  expose host port
+  return "(" || host || ", port" port")"
+
+
+/*============================================================================*/
+/* DTLSServerSocket: a UDP port whose clients speak DTLS                      */
+/*============================================================================*/
+
+/* new(port, options [, address]): a DTLS server on a UDP port. options: a
+   TLSOptions with the server's certificate (certificate(file
+   [, password])). accept waits for a client and returns its DTLSSocket;
+   one socket (one port) serves every client, each told apart by its
+   address and port. A client is first sent a cookie it must send back, so
+   that a forged address costs the server nothing; accept returns it then,
+   and its handshake ends on its first receive or send, in the activity
+   that serves it, as TLSServerSocket's (Rony, 29/10/2026). A client that
+   fails the handshake (or never finishes it) makes that receive or send
+   raise a SYNTAX condition, 48.4 ("TLS error: handshake failed: ...");
+   the server goes on.
+
+   srv = .DTLSServerSocket~new(4433, .TLSOptions~new~certificate("server.p12", "secret"))
+   c = srv~accept                           -- a .DTLSSocket
+   d = c~receive
+   c~send(d~data~upper)                     -- the answer, to that client */
+
+::class DTLSServerSocket public inherit OptionsByName ReadGate
+
+::method nListen  private external "LIBRARY oosockets dtls_listen"
+::method nAccept  private unguarded external "LIBRARY oosockets dtls_accept"
+::method nAddress private unguarded external "LIBRARY oosockets dtls_address"
+::method nClose   private unguarded external "LIBRARY oosockets dtls_close"
+::method nFree    private external "LIBRARY oosockets dtls_free"
+::method nOption     private unguarded external "LIBRARY oosockets dtls_option"
+::method nBufferSize private unguarded external "LIBRARY oosockets dtls_buffer_size"
+::method optionWho   private unguarded
+  return "DTLSServerSocket"
+
+::method init
+  expose port closed acceptTimeout
+  signal on halt name halted
+  use strict arg port, options, address = ""
+  port = port~string; address = address~string
+  if \port~dataType("W") then
+    raise syntax 88.903 array("port", port)
+  if port < 0 | port > 65535 then
+    raise syntax 88.907 array("port", 0, 65535, port)
+  settings = serverSettings(options, "DTLSServerSocket~new")
+  port = port + 0
+  closed = .false; acceptTimeout = .nil
+  r = self~nListen(port, address, settings, .Network~lookupLeft)
+  loop while r[1] == "LOOKUP"                -- a name's lookup: see "Lookups" in oosockets.cpp
+    r = self~nListen(port, address, settings, r[2])
+  end
+  if r[1] \== "OK" then do
+    where = "port" port
+    if address \== "" then where = address || "," where
+    if r[1] == "TIMEOUT" then               -- Network~lookupTimeout
+      raise syntax 48.4 array("timed out (" || where || ")", "ETIMEDOUT", 0, "", "SOCKET")
+    raise syntax 48.4 array(r[2] "(" || where || ")", r[3], r[4], r[5], r[6])
+  end
+  if port == 0 then port = self~localPort
+  return
+halted:
+  raise propagate
+
+::method uninit
+  self~nFree
+
+/** accept: waits for a client (one that has sent the cookie back) and
+    returns its .DTLSSocket; its handshake ends on its first receive or
+    send. With an acceptTimeout that expires, returns .nil. */
+::method accept unguarded
+  expose port closed acceptTimeout
+  signal on halt name halted
+  if closed then
+    raise syntax 48.4 array("the DTLS server socket is closed (port" port")", "EBADF", 0, "", "SOCKET")
+  timeout = acceptTimeout
+  if timeout == .nil then timeout = -1
+  self~enterRead                             -- one accept at a time: see ReadGate
+  do
+    r = self~nAccept(timeout)
+    loop while r[1] == "AGAIN"               -- see "HALT" in oosockets.cpp
+      r = self~nAccept(r[2])
+    end
+  finally
+    self~leaveRead
+  end
+  select
+    when r[1] == "OK" then return .DTLSSocket~new(r[2])
+    when r[1] == "TIMEOUT" then return .nil
+    when closed then
+      raise syntax 48.4 array("the DTLS server socket is closed (port" port")", "EBADF", 0, "", "SOCKET")
+    otherwise
+      raise syntax 48.4 array(r[2] "(accepting on port" port")", r[3], r[4], r[5], r[6])
+  end
+  return
+halted:
+  raise propagate
+
+/** close: stops the server; the connections it accepted end with it. */
+::method close unguarded
+  expose closed
+  closed = .true
+  self~nClose
+  return "READY:"
+
+/** readable([timeout]): .true when a client is waiting to be accepted,
+    waiting for one up to timeout seconds (.nil, the default: as long as
+    it takes; 0: no wait). See Network~select. */
+::method readable unguarded
+  signal on halt name halted
+  use strict arg timeout = .nil, mode = "R"
+  return .Network~selectFor(.array~of(self), timeout, mode, "DTLSServerSocket~readable")~items > 0
+halted:
+  raise propagate
+
+::method readyNow package unguarded
+  expose closed
+  return closed
+
+::method localAddress unguarded
+  r = self~nAddress("L")
+  if r[1] == "OK" then return r[2]
+  return ""
+
+::method localPort unguarded
+  r = self~nAddress("L")
+  if r[1] == "OK" then return r[3]
+  return 0
+
+/** localAddresses: an Array of the addresses the server receives on,
+    localAddress's first: one, unless the server was made with a name that
+    has several ("localhost": ::1 and 127.0.0.1). Empty once closed. */
+::method localAddresses unguarded
+  use strict arg
+  r = self~nAddress("A")
+  if r[1] == "OK" then return r[2]
+  return .array~new
+
+/** Seconds accept may wait; .nil, the default: as long as it takes. */
+::attribute acceptTimeout get unguarded
+::attribute acceptTimeout set unguarded
+  expose acceptTimeout
+  use strict arg value
+  acceptTimeout = checkTimeout(value, "DTLSServerSocket~acceptTimeout=", "value")
+
+/** The size in bytes of the system's buffers of the server's socket, for
+    the datagrams that arrive and are not read yet (SO_RCVBUF), and for what
+    is sent (SO_SNDBUF). One socket serves every client: the sizes, as
+    option's settings, hold for all its connections. On a busy server the
+    receiving buffer is what decides how many datagrams can wait before the
+    system drops what comes. 0 on a closed server. */
+::attribute receiveBufferSize get unguarded
+  r = self~nBufferSize("R", -1)
+  if r[1] == "OK" then return r[2]
+  return 0
+::attribute receiveBufferSize set unguarded
+  use strict arg value
+  self~bufferSize("R", checkBufferSize(value, "DTLSServerSocket~receiveBufferSize="))
+
+::attribute sendBufferSize get unguarded
+  r = self~nBufferSize("S", -1)
+  if r[1] == "OK" then return r[2]
+  return 0
+::attribute sendBufferSize set unguarded
+  use strict arg value
+  self~bufferSize("S", checkBufferSize(value, "DTLSServerSocket~sendBufferSize="))
+
+::method bufferSize private unguarded
+  expose port closed
+  use arg which, bytes
+  if closed then
+    raise syntax 48.4 array("the DTLS server socket is closed (port" port")", "EBADF", 0, "", "SOCKET")
+  r = self~nBufferSize(which, bytes)
+  if r[1] \== "OK" then
+    raise syntax 48.4 array(r[2] "(port" port")", r[3], r[4], r[5], r[6])
+
+/** options (class method): as TCPSocket's, with the values of a new
+    DTLSServerSocket made without an address. */
+::method options class
+  use strict arg
+  all = self~nOptions("UDP", "IPv6")
+  all["SO_ERROR"] = .nil
+  all["SO_LINGER"] = "0 0"
+  all["SO_RCVTIMEO"] = 0
+  all["SO_SNDTIMEO"] = 0
+  all["SO_REUSEADDR"] = 0
+  all["SO_REUSEPORT"] = 0
+  all["SO_TYPE"] = "DGRAM"
+  return all
+
+::method nOptions class private external "LIBRARY oosockets socket_options"
+
+-- option's names that are this class's attributes (OptionsByName).
+::method optionOfMine private unguarded
+  expose acceptTimeout
+  use arg name, set, value
+  select case name
+    when "SO_RCVTIMEO" then return optionMilliseconds("DTLSServerSocket", name, set, acceptTimeout, "acceptTimeout")
+    when "SO_SNDTIMEO" then return optionMilliseconds("DTLSServerSocket", name, set, .nil, "")
+    when "SO_REUSEADDR", "SO_REUSEPORT" then return optionReuse("DTLSServerSocket", name, set, 0)
+    when "SO_LINGER" then return optionNoLinger("DTLSServerSocket", set)
+    when "SO_RCVBUF" then if set then do
+      self~receiveBufferSize = value
+      return self~receiveBufferSize
+    end
+    when "SO_SNDBUF" then if set then do
+      self~sendBufferSize = value
+      return self~sendBufferSize
+    end
+    otherwise nop
+  end
+  return .nil
+
+::method optionAttribute private unguarded
+  use arg name
+  if name == "SO_RCVBUF" then return "receiveBufferSize"
+  if name == "SO_SNDBUF" then return "sendBufferSize"
+  return ""
+
+::method optionWhere private unguarded
+  expose port
+  return "(port" port")"
+
+::method string unguarded
+  expose port
+  return "a DTLSServerSocket on port" port
+
+
+/*============================================================================*/
+/* Network: lookups, this machine's interfaces, and waiting on several        */
+/* sockets of any of the classes                                              */
+/*============================================================================*/
+
+/* Only class methods. A failure is SYNTAX 48.3 ("Socket error: ...").
+   All of them unguarded: a lookup, or a select, that waits in one activity
+   must not make another activity wait (nor a socket's method, which asks
+   for lookupTimeout).                                                      */
+::class Network public
+
+::method nResolve  class private unguarded external "LIBRARY oosockets socket_resolve"
+::method nHostName class private unguarded external "LIBRARY oosockets socket_hostname"
+::method nCanonicalName class private unguarded external "LIBRARY oosockets socket_canonname"
+::method nInterfaces class private unguarded external "LIBRARY oosockets socket_interfaces"
+::method nLocalAddresses class private unguarded external "LIBRARY oosockets socket_local_addresses"
+::method nLocalHostName class private unguarded external "LIBRARY oosockets socket_local_host_name"
+
+-- The class's own state: the limit of the lookups without a timeout of
+-- their own, and the name servers lookup asks, .nil the system's.
+::method activate class
+  expose limit servers
+  limit = .nil; servers = .nil
+
+/** lookupTimeout (P21): the seconds a lookup of a name may take when it has
+    no timeout of its own; .nil, the default: as long as the system's
+    resolver takes. It is the limit of resolve, hostName, canonicalName and
+    lookup called without a timeout, of the lookup of a TCPSocket's or a
+    DTLSSocket's host made without a connectTimeout (with one, that covers
+    the lookup), and of the names every other method takes: a server's or a
+    UDP socket's address, UDPSocket's send and connect, a multicast group.
+    When it runs out: 48.3 (48.4 from a TLS or DTLS class) "timed out". */
+::attribute lookupTimeout get class unguarded
+  expose limit
+  return limit
+
+::attribute lookupTimeout set class unguarded
+  expose limit
+  use strict arg value
+  limit = checkTimeout(value, "Network~lookupTimeout=", "value")
+
+-- lookupTimeout for the native methods: the seconds, -1 for none.
+::method lookupLeft class package unguarded
+  expose limit
+  if limit == .nil then return -1
+  return limit
+
+/** resolve(host [, timeout]): the addresses of a host, as strings, IPv6
+    and IPv4. A name that does not resolve is a SYNTAX condition, 48.3.
+    timeout (P21): the seconds the lookup may take (.nil, the default:
+    lookupTimeout's, and without it as long as the system's resolver
+    takes); when they run out, 48.3 "timed out". A HALT ends the wait at
+    once, as any other of the package's. */
+::method resolve class unguarded
+  signal on halt name halted
+  use strict arg host, timeout = .nil
+  host = host~string
+  left = lookupTimeout(timeout, "Network~resolve")
+  r = self~nResolve(host, left)
+  loop while r[1] == "LOOKUP"                -- see "Lookups" in oosockets.cpp
+    r = self~nResolve(host, r[2])
+  end
+  if r[1] == "OK" then return r[2]
+  self~raiseLookup(r, host)
+halted:
+  raise propagate
+
+/** hostName(address [, timeout]) (P10): the name of an address, by a
+    reverse lookup (8.8.8.8: dns.google); the address itself if it has
+    none, as Java's getCanonicalHostName. Not an IP address: 88.917. A
+    lookup that fails otherwise: 48.3, as resolve; timeout as resolve's. */
+::method hostName class unguarded
+  signal on halt name halted
+  use strict arg address, timeout = .nil
+  address = address~string
+  if address == "" then raise syntax 88.908 array("address")
+  left = lookupTimeout(timeout, "Network~hostName")
+  r = self~nHostName(address, left)
+  loop while r[1] == "LOOKUP"                -- see "Lookups" in oosockets.cpp
+    r = self~nHostName(address, r[2])
+  end
+  if r[1] == "OK" then return r[2]
+  if r[1] == "BADADDRESS" then
+    raise syntax 88.917 array("address", "must be an IPv4 or IPv6 address; found" address)
+  self~raiseLookup(r, address)
+halted:
+  raise propagate
+
+/** canonicalName(host [, timeout]) (P10): the host's canonical name, as
+    the system's resolver gives it (the name a CNAME points to; for a name
+    in the hosts file, the first name of its line). A name that does not
+    resolve: 48.3, as resolve; timeout as resolve's. */
+::method canonicalName class unguarded
+  signal on halt name halted
+  use strict arg host, timeout = .nil
+  host = host~string
+  if host == "" then raise syntax 88.908 array("host")
+  left = lookupTimeout(timeout, "Network~canonicalName")
+  r = self~nCanonicalName(host, left)
+  loop while r[1] == "LOOKUP"                -- see "Lookups" in oosockets.cpp
+    r = self~nCanonicalName(host, r[2])
+  end
+  if r[1] == "OK" then return r[2]
+  self~raiseLookup(r, host)
+halted:
+  raise propagate
+
+::method nDnsSetup class private unguarded external "LIBRARY oosockets network_dns_setup"
+
+/** nameServers: an Array of the name servers lookup asks, in the order it
+    asks them, each "address", or "address port" when the port is not 53:
+    those set here or, when none are, the system's (Unix: /etc/resolv.conf;
+    Windows: those of the interfaces that are up). Set to an Array (any
+    collection) of such items, lookup asks those instead, as dig @server
+    does: the server of a VPN, 1.1.1.1; set to .nil, the system's again.
+    Only lookup uses them: resolve, hostName and canonicalName ask the
+    system's resolver. */
+::attribute nameServers get class unguarded
+  expose servers
+  use strict arg
+  if servers \== .nil then return servers~copy
+  return self~dnsSetup("the name servers")[1]
+
+::attribute nameServers set class unguarded
+  expose servers
+  use strict arg value
+  if value == .nil then do
+    servers = .nil
+    return
+  end
+  if \value~isA(.Collection) then
+    raise syntax 88.917 array("nameServers", "must be .nil or an Array of name servers; found" value)
+  list = .array~new
+  items = value~makeArray
+  if items~items == 0 then
+    raise syntax 88.917 array("nameServers", "must not be an empty collection")
+  do i = 1 to items~items
+    item = items[i]
+    if \item~isA(.String) then
+      raise syntax 88.917 array("nameServers", "item" i 'must be "address" or "address port"; found' item)
+    parse var item address port rest
+    good = rest == "" & (ipv4Bytes(address) \== .nil | ipv6Bytes(address) \== .nil)
+    if good, port \== "" then do
+      good = port~verify("0123456789") == 0 & port~length <= 5
+      if good then good = port >= 1 & port <= 65535
+    end
+    if \good then
+      raise syntax 88.917 array("nameServers", "item" i 'must be "address" or "address port"; found' item)
+    if port == "" | port == 53 then list~append(address)
+    else list~append(address (port + 0))
+  end
+  servers = list
+
+-- Where lookup asks, and how: .array~of(servers, seconds for each try,
+-- rounds, the question's id). The servers: nameServers', if set; else the
+-- tests' (OOSOCKETS_TEST_DNS: "timeout rounds address port [address
+-- port]...", whose timeout and rounds count for nameServers' too);
+-- Windows' (from the system); or resolv.conf's, with its options.
+::method dnsSetup class private unguarded
+  expose servers
+  use arg name
+  r = self~nDnsSetup
+  if r[1] \== "OK" then self~raiseLookup(r, name)
+  id = r[2]~d2c(2)
+  per = 5; rounds = 2
+  found = .nil
+  test = value("OOSOCKETS_TEST_DNS", , "ENVIRONMENT")
+  if test \== "" then do
+    parse var test per rounds test
+    found = .array~new
+    loop while test \== ""
+      parse var test host port test
+      found~append(host port)
+    end
+  end
+  else if r[3]~items > 0 then found = r[3]
+  else do
+    conf = resolvConf()
+    found = conf[1]; per = conf[2]; rounds = conf[3]
+  end
+  if servers \== .nil then found = servers~copy
+  return .array~of(found, per, rounds, id)
+
+/** lookup(name, type [, timeout]) (P21): the DNS records of name of a type,
+    "A", "AAAA", "CNAME", "MX", "NS", "PTR", "SRV" or "TXT", as an Array of
+    .DNSRecord in the order of the answer; empty when the name has none of
+    that type. The type may also be its number, 1 to 65535 (not 41, 251,
+    252 or 255, which are not records to ask for): one of the eight is as
+    its name, and any other ("SOA" is 6, "CAA" 257) gives records whose
+    type is "TYPE" and the number and whose data is RFC 3597's generic
+    form, "\# 4 C0000201", with the bytes in rdata. For "PTR" the name may
+    be an address (192.0.2.1 asks for 1.2.0.192.in-addr.arpa). The name
+    servers are nameServers', asked one after the other, over UDP (TCP when
+    the answer does not fit), as often and for as long as resolv.conf's
+    options say (5 seconds and 2 rounds by default). A name that does not
+    exist: 48.3 "name not found"; when every server fails, the last one's
+    error; timeout as resolve's. */
+::method lookup class unguarded
+  signal on halt name halted
+  use strict arg name, type, timeout = .nil
+  name = name~string
+  type = type~string~upper
+  if name == "" then raise syntax 88.908 array("name")
+  code = dnsTypes()[type]
+  if code == .nil then do
+    if type == "" | type~verify("0123456789") > 0 then
+      raise syntax 88.916 array("type", '"A", "AAAA", "CNAME", "MX", "NS", "PTR", "SRV", "TXT" or the number of a type', type)
+    if type~length > 5 then raise syntax 88.907 array("type", 1, 65535, type)
+    if type < 1 | type > 65535 then raise syntax 88.907 array("type", 1, 65535, type)
+    code = type + 0
+    if code == 41 | code == 251 | code == 252 | code == 255 then
+      raise syntax 88.917 array("type", "must not be 41 (OPT), 251 (IXFR), 252 (AXFR) or 255 (ANY); found" type)
+    type = dnsTypeName(code)
+  end
+  left = lookupTimeout(timeout, "Network~lookup")
+  qname = name
+  if type == "PTR" then do
+    reverse = reverseName(name)
+    if reverse \== .nil then qname = reverse
+  end
+  encoded = dnsEncode(qname)
+  if encoded == .nil then
+    raise syntax 88.917 array("name", "must be a domain name; found" name)
+  setup = self~dnsSetup(name)
+  servers = setup[1]; per = setup[2]; rounds = setup[3]; id = setup[4]
+  started = .DateTime~new
+  last = .nil                                -- the last server's failure
+  edns = .true
+  do round = 1 to rounds
+    do s = 1 to servers~items
+      parse value servers[s] with host port .
+      if port == "" then port = 53
+      wait = per
+      if left >= 0 then do
+        rest = left - (.DateTime~new - started)~totalSeconds
+        if rest <= 0 then leave round
+        wait = min(per, rest)
+      end
+      a = dnsAsk(host, port, dnsQuery(id, encoded, code, edns), code, wait)
+      if a[1] == "FORMERR", edns then do     -- a server that does not know EDNS
+        edns = .false
+        a = dnsAsk(host, port, dnsQuery(id, encoded, code, edns), code, wait)
+      end
+      select
+        when a[1] == "OK" then return a[2]
+        when a[1] == "NXDOMAIN" then
+          raise syntax 48.3 array("name not found ("name")", "NXDOMAIN", 3, "", "DNS")
+        otherwise last = a
+      end
+    end
+  end
+  if left >= 0, (.DateTime~new - started)~totalSeconds >= left then last = .nil
+  if last == .nil then last = .array~of("TIMEOUT")
+  if last[1] == "TIMEOUT" then
+    raise syntax 48.3 array("timed out ("name")", "ETIMEDOUT", 0, "", "DNS")
+  if last[1] == "ERROR" then                -- the socket's own, which says the server
+    raise syntax 48.3 array(last[2], last[3], last[4], last[5], last[6])
+  raise syntax 48.3 array(dnsErrorText(last[1]) "("name")", last[1], last[2], "", "DNS")
+halted:
+  raise propagate
+
+/** localHostName (P11): this machine's name, as the system has it
+    (gethostname). */
+::method localHostName class unguarded
+  use strict arg
+  r = self~nLocalHostName
+  if r[1] == "OK" then return r[2]
+  self~raiseLookup(r, "this machine's name")
+
+/** localAddresses (P11): an Array of the addresses of this machine's
+    interfaces that are up, IPv4 and IPv6, those of loopback interfaces
+    last; an IPv6 link-local address with its zone ("fe80::1%eth0"). */
+::method localAddresses class unguarded
+  use strict arg
+  r = self~nLocalAddresses
+  if r[1] == "OK" then return r[2]
+  self~raiseLookup(r, "this machine's addresses")
+
+/** interfaces (P11): an Array of this machine's network interfaces, in
+    the system's order, each a .NetworkInterface. */
+::method interfaces class unguarded
+  use strict arg
+  r = self~nInterfaces
+  if r[1] \== "OK" then self~raiseLookup(r, "this machine's interfaces")
+  list = .array~new
+  do i over r[2]
+    list~append(.NetworkInterface~new(i[1], i[2], i[6], i[3], i[4], i[5]))
+  end
+  return list
+
+-- A lookup's error, as resolve raises it; "TIMEOUT": its timeout ran out.
+::method raiseLookup class private unguarded
+  use arg r, what
+  if r[1] == "TIMEOUT" then
+    raise syntax 48.3 array("timed out ("what")", "ETIMEDOUT", 0, "", "SOCKET")
+  raise syntax 48.3 array(r[2] "("what")", r[3], r[4], r[5], r[6])
+
+::method nPoll class private unguarded external "LIBRARY oosockets sockets_poll"
+
+/** select(sockets [, timeout [, mode]]): waits until one of the sockets
+    is ready, and returns a new array with those that are, in the order
+    given; an empty one when the timeout (seconds; .nil, the default: as
+    long as it takes; 0: no wait) expires. sockets is an array or another
+    collection of sockets of any of the package's classes. mode:
+      "R" (default)  it can be read without waiting: a TCPSocket has data, or
+                     its connection has ended, failed or been closed; a
+                     server socket has a client to accept; a UDP or DTLS
+                     socket has a datagram to receive;
+      "L"            as "R", but a TCPSocket needs a whole line (or its end);
+      "W"            a connected socket takes more data without waiting.
+    The collection itself is not changed. */
+::method select class unguarded
+  signal on halt name halted
+  use strict arg sockets, timeout = .nil, mode = "R"
+  return self~selectFor(sockets, timeout, mode, "Network~select")
+halted:
+  raise propagate
+
+-- select, for who (select itself, or a socket's readable).
+::method selectFor class package unguarded
+  signal on halt name halted
+  use arg sockets, timeout, mode, who
+  if \sockets~isA(.Collection) then
+    raise syntax 88.917 array("sockets", "must be an array or another collection; found" sockets)
+  list = sockets~makeArray
+  timeout = checkTimeout(timeout, who, "timeout")
+  mode = mode~string~upper
+  if \.array~of("R", "L", "W")~hasItem(mode) then
+    raise syntax 88.916 array("mode", '"R", "L", "W"', mode)
+  kinds = ""
+  do i = 1 to list~items
+    o = list[i]
+    select
+      when o~isA(.TCPSocket) | o~isA(.TCPServerSocket) | o~isA(.UDPSocket) then kinds ||= "S"
+      when o~isA(.DTLSSocket) | o~isA(.DTLSServerSocket) then kinds ||= "D"
+      otherwise
+        raise syntax 88.917 array("sockets", "item" i "must be a socket; found" o)
+    end
+  end
+  reading = mode \== "W"
+  nativeMode = mode
+  if mode == "L" then nativeMode = "R"
+  left = timeout
+  if left == .nil then left = -1
+  -- A TCPSocket is ready by what its own buffer has. First, without
+  -- waiting, what was kept to send goes out (it may be the request whose
+  -- reply is waited for) and what has arrived comes in, TLS's too.
+  -- A socket that a read in another activity is waiting on (an accept, a
+  -- receive) is left to that read: it is not ready, and select does not
+  -- wait for it (ReadGate).
+  if reading then
+    do o over list
+      if o~isA(.TCPSocket) then if \o~readBusy then o~fillNow(.true)
+    end
+  loop
+    -- Those ready by what oosockets.cls itself knows, and then the
+    -- system's word on all of them: without waiting if some are ready
+    -- already, so that the answer has every socket that is ready now.
+    some = .false
+    do o over list while \some
+      some = o~readyNow(mode)
+    end
+    wait = left
+    if some then wait = 0
+    asked = list; askedKinds = kinds; at = .nil
+    if reading then do
+      -- not asked of the system: it would say "ready" for what is the
+      -- other read's (accept's, receive's), time and again
+      asked = .array~new; askedKinds = ""; at = .array~new
+      do i = 1 to list~items
+        if list[i]~readBusy then iterate
+        asked~append(list[i]); askedKinds ||= kinds~subchar(i); at~append(i)
+      end
+    end
+    r = self~nPoll(asked, askedKinds, nativeMode, wait)
+    flagged = .array~new(list~items)
+    select
+      when r[1] == "TIMEOUT" then if \some then return .array~new
+      when r[1] == "AGAIN" then left = r[2]
+      when r[1] == "OK" then do
+        if \some then left = r[3]
+        -- Ready at the system. A TCPSocket that is read takes it in, and
+        -- its buffer says whether that made it ready (a part of a line,
+        -- or of a TLS record, does not); the others are ready.
+        do i over r[2]
+          o = asked[i]
+          if reading, o~isA(.TCPSocket) then do
+            if \o~readBusy then o~fillNow(.false)
+          end
+          else if at == .nil then flagged[i] = .true
+          else flagged[at[i]] = .true
+        end
+      end
+      otherwise
+        raise syntax 48.3 array(r[2] "(" || who || ")", r[3], r[4], r[5], r[6])
+    end
+    ready = .array~new
+    do i = 1 to list~items
+      if flagged[i] == .true then ready~append(list[i])
+      else if list[i]~readyNow(mode) then ready~append(list[i])
+    end
+    if ready~items > 0 then return ready
+  end
+  return
+halted:
+  raise propagate
+
+
+/*============================================================================*/
+/* NetworkInterface: one of this machine's interfaces (Network~interfaces)    */
+/*============================================================================*/
+
+/* name (on Windows the friendly name, "Ethernet"), index, addresses (an
+   Array of strings), up, loopback, multicast (.true or .false). The name,
+   the index and each address are what MulticastSocket's joinGroup and
+   networkInterface take; string is the name. Made by Network~interfaces. */
+::class NetworkInterface public
+::attribute name get
+::attribute index get
+::attribute addresses get
+::attribute up get
+::attribute loopback get
+::attribute multicast get
+
+::method init
+  expose name index addresses up loopback multicast
+  use strict arg name, index, addresses, up, loopback, multicast
+
+::method string
+  expose name
+  return name
+
+
+/*============================================================================*/
+/* Datagram: what UDPSocket~receive returns                                   */
+/*============================================================================*/
+
+::class Datagram public
+
+/** new(data, address, port [, localAddress]) */
+::method init
+  expose data address port localAddress
+  use strict arg data, address, port, localAddress = ""
+
+/** The bytes received. */
+::attribute data get
+/** Who sent them: an address (IPv4 as "127.0.0.1", IPv6 as "::1") and a port. */
+::attribute address get
+::attribute port get
+/** Where they came to: one of the localAddresses of the socket that
+    received them; of a socket on every address, the machine's address they
+    were sent to, as the system says (P26: a group's, for a group's
+    datagram), or where it does not say, "::" or "0.0.0.0", as its
+    localAddress. "" for a Datagram a program made without it. */
+::attribute localAddress get
+
+/** The data, so that say d shows it. */
+::method string
+  expose data
+  return data
+
+::method makeString
+  expose data
+  return data
+
+
+/*============================================================================*/
+/* DNSRecord: one record of an answer of the DNS (Network~lookup)             */
+/*============================================================================*/
+
+/* name, type ("MX"), ttl (seconds), data (the record as a zone file writes
+   it, "10 mail.example.com"), and the type's own values, .nil for the
+   others: address (A, AAAA); host (CNAME, NS, PTR: the name; MX: the mail
+   server; SRV: the target); preference (MX); priority, weight, port (SRV);
+   strings (TXT: an Array of its strings) and text (TXT: those strings
+   joined, as SPF and DKIM read them); rdata, the record's data, its bytes
+   (a name in them in full, not compressed, whatever way it came).
+   A type asked for by its number, not one of the eight: type is "TYPE" and
+   the number ("TYPE257"), data RFC 3597's generic form ("\# 4 C0000201":
+   the length and the bytes in hexadecimal), and the bytes are rdata.
+   Names are written without the final dot; the root is "."; a dot or a
+   backslash that is part of a label is written "\." and "\\", and a byte
+   that is not a visible ASCII character as "\DDD", its decimal value (as
+   zone files do; lookup takes a name written so). string is data. Made by
+   Network~lookup. */
+::class DNSRecord public
+
+::method init
+  expose name type ttl data address host preference priority weight port strings text rdata
+  use strict arg name, type, ttl, data, values
+  rdata = values~rdata
+  address = values~address; host = values~host; preference = values~preference
+  priority = values~priority; weight = values~weight; port = values~port
+  strings = values~strings; text = values~text
+
+::attribute name get
+::attribute type get
+::attribute ttl get
+::attribute data get
+::attribute address get
+::attribute host get
+::attribute preference get
+::attribute priority get
+::attribute weight get
+::attribute port get
+::attribute strings get
+::attribute text get
+::attribute rdata get
+
+::method string
+  expose data
+  return data
+
+::method makeString
+  expose data
+  return data
+
+
+/*============================================================================*/
+/* DNS (Network~lookup): the question, the exchange, the answer               */
+/*============================================================================*/
+
+-- The types lookup asks for, and their numbers.
+::routine dnsTypes
+  t = .stringTable~new
+  t["A"] = 1; t["NS"] = 2; t["CNAME"] = 5; t["PTR"] = 12
+  t["MX"] = 15; t["TXT"] = 16; t["AAAA"] = 28; t["SRV"] = 33
+  return t
+
+-- The name of a type number: dnsTypes', or RFC 3597's "TYPE" and the number.
+::routine dnsTypeName
+  use arg code
+  t = dnsTypes()
+  name = t~index(code)
+  if name == .nil then return "TYPE"code
+  return name
+
+-- What a name server's answer code means.
+::routine dnsErrorText
+  use arg code
+  select case code
+    when "FORMERR" then return "the name server did not understand the question"
+    when "SERVFAIL" then return "the name server failed"
+    when "NOTIMP" then return "the name server does not answer this question"
+    when "REFUSED" then return "the name server refused the question"
+    when "BADANSWER" then return "the name server's answer could not be read"
+    otherwise return "the name server answered with error" code
+  end
+
+-- A name as the DNS writes it: each label after its length, then a zero
+-- byte. .nil if it cannot be one (an empty label, a label of more than 63
+-- bytes, more than 255 in all). "." is the root, and a name may end with
+-- the root's dot. In a label, "\." is a dot, "\\" a backslash and "\DDD" the
+-- byte of that decimal value, as zone files write them (and dnsName).
+::routine dnsEncode
+  use arg name
+  out = ""
+  if name \== "." then do
+    label = ""
+    ended = .false                       -- by the root's dot
+    i = 1
+    n = name~length
+    loop while i <= n
+      c = name~subchar(i)
+      select
+        when c == "." then do
+          if label == "" | label~length > 63 then return .nil
+          out ||= label~length~d2c || label
+          label = ""
+          ended = i == n
+        end
+        when c == "\" then do
+          d = name~substr(i + 1, 3)
+          if d~length == 3, d~verify("0123456789") == 0 then do
+            if d > 255 then return .nil
+            label ||= d~d2c
+            i += 3
+          end
+          else do
+            if i == n then return .nil
+            label ||= name~subchar(i + 1)
+            i += 1
+          end
+        end
+        otherwise label ||= c
+      end
+      i += 1
+    end
+    if \ended then do
+      if label == "" | label~length > 63 then return .nil
+      out ||= label~length~d2c || label
+    end
+  end
+  out ||= "00"x
+  if out~length > 255 then return .nil
+  return out
+
+-- A label as text: see dnsEncode.
+::routine dnsLabel
+  use arg label
+  if label~verify("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_") == 0 then return label
+  out = ""
+  do i = 1 to label~length
+    c = label~subchar(i)
+    select
+      when c == "." | c == "\" then out ||= "\"c
+      when c <<= " " | c >>= "7f"x then out ||= "\"c~c2d~right(3, "0")
+      otherwise out ||= c
+    end
+  end
+  return out
+
+-- The question: a header (id, recursion desired, one question, and one
+-- additional record if edns), the name, the type, class IN; with edns an
+-- OPT record that says answers of up to 1232 bytes fit (the size DNS Flag
+-- Day 2020 agreed on).
+::routine dnsQuery
+  use arg id, encoded, code, edns
+  q = id || "0100"x || "0001"x || "0000"x || "0000"x
+  if edns then q ||= "0001"x
+  else q ||= "0000"x
+  q ||= encoded || code~d2c(2) || "0001"x
+  if edns then q ||= "00"x || "0029"x || "04D0"x || "00000000"x || "0000"x
+  return q
+
+-- Asks one server: "OK" and the records; "NXDOMAIN"; "TIMEOUT"; "ERROR"
+-- and a socket's 48.3 additional (5 items); or an answer code's name
+-- ("SERVFAIL"...) and its number; "BADANSWER" for an answer that is not one.
+::routine dnsAsk
+  signal on halt name halted          -- to the caller: see "Lookups" in oosockets.cpp
+  use arg host, port, query, code, wait
+  reply = dnsUdp(host, port, query, wait)
+  if reply~isA(.array) then return reply
+  if reply~subchar(3)~bitAnd("02"x) == "02"x then do   -- truncated: by TCP
+    reply = dnsTcp(host, port, query, wait)
+    if reply~isA(.array) then return reply
+    if \dnsMatches(reply, query) then return .array~of("BADANSWER", 0)
+  end
+  rcode = reply~subchar(4)~c2d // 16
+  select
+    when rcode == 0 then do
+      records = dnsRecords(reply, code)
+      if records == .nil then return .array~of("BADANSWER", 0)
+      return .array~of("OK", records)
+    end
+    when rcode == 3 then return .array~of("NXDOMAIN")
+    otherwise
+      names = .array~of("FORMERR", "SERVFAIL", "NXDOMAIN", "NOTIMP", "REFUSED")
+      if rcode <= 5 then return .array~of(names[rcode], rcode)
+      return .array~of("RCODE" rcode, rcode)
+  end
+halted:
+  raise propagate
+
+-- Is reply the answer to query? The same id, an answer (QR), and the same
+-- question (names compared without regard to case).
+::routine dnsMatches
+  use arg reply, query
+  if reply~length < 12 then return .false
+  if reply~left(2) \== query~left(2) then return .false
+  if reply~subchar(3)~bitAnd("80"x) \== "80"x then return .false
+  if reply~substr(5, 2) \== "0001"x then return .false
+  qlen = dnsEncodedLength(query, 13) + 4
+  if reply~length < 12 + qlen then return .false
+  return reply~substr(13, qlen)~caselessEquals(query~substr(13, qlen))
+
+-- The length of an uncompressed name at pos (the question's own).
+::routine dnsEncodedLength
+  use arg msg, pos
+  start = pos
+  loop while pos <= msg~length
+    n = msg~subchar(pos)~c2d
+    if n == 0 then return pos - start + 1
+    pos += n + 1
+  end
+  return 0
+
+-- One exchange over UDP: the answer, .nil when wait runs out first, or
+-- .array~of("ERROR", ...) when the socket fails (connection refused: no
+-- server there; no IPv6 on this machine). A socket on the server's own
+-- family, connected to it, so that only its datagrams are received;
+-- datagrams that are not the answer are dropped.
+::routine dnsUdp
+  signal on halt name halted          -- to the caller: see "Lookups" in oosockets.cpp
+  use arg host, port, query, wait
+  u = .nil
+  do
+    if host~pos(":") > 0 then u = .UDPSocket~new(0, "::")
+    else u = .UDPSocket~new(0, "0.0.0.0")
+    u~connect(host, port)
+    u~send(query)
+    started = .DateTime~new
+    loop
+      rest = wait - (.DateTime~new - started)~totalSeconds
+      if rest <= 0 then return .array~of("TIMEOUT")
+      u~receiveTimeout = rest
+      d = u~receive
+      if d == .nil then return .array~of("TIMEOUT")
+      if dnsMatches(d~data, query) then return d~data
+    end
+  catch c = syntax
+    if c~code \== 48.3 then raise propagate
+    a = .array~of("ERROR"); a~appendAll(c~additional)
+    return a
+  finally
+    if u \== .nil then u~close
+  end
+halted:
+  raise propagate
+
+-- The same over TCP (RFC 1035 4.2.2: each message after its length, two
+-- bytes), for an answer that did not fit in a datagram.
+::routine dnsTcp
+  signal on halt name halted          -- to the caller: see "Lookups" in oosockets.cpp
+  use arg host, port, query, wait
+  s = .nil
+  do
+    s = .TCPSocket~new(host, port, wait)
+    s~readTimeout = wait; s~writeTimeout = wait
+    s~charOut(query~length~d2c(2) || query)
+    n = s~charIn(, 2)
+    if n~length < 2 then return .array~of("TIMEOUT")
+    reply = s~charIn(, n~c2d)
+    if reply~length < n~c2d then return .array~of("TIMEOUT")
+    return reply
+  catch c = syntax
+    if c~code \== 48.3 then raise propagate
+    if c~additional[2] == "ETIMEDOUT" then return .array~of("TIMEOUT")
+    a = .array~of("ERROR"); a~appendAll(c~additional)
+    return a
+  finally
+    if s \== .nil then s~close
+  end
+halted:
+  raise propagate
+
+-- A name at pos of msg, following pointers (compression): .array~of(name,
+-- where what follows it begins), or .nil if it is not one.
+::routine dnsName
+  use arg msg, pos
+  labels = .array~new
+  next = 0; jumps = 0; size = 0
+  loop
+    if pos > msg~length then return .nil
+    n = msg~subchar(pos)~c2d
+    select
+      when n == 0 then do
+        if next == 0 then next = pos + 1
+        leave
+      end
+      when n >= 192 then do
+        if pos + 1 > msg~length then return .nil
+        if next == 0 then next = pos + 2
+        jumps += 1
+        if jumps > 127 then return .nil
+        pos = msg~substr(pos, 2)~c2d - 49152 + 1
+      end
+      when n >= 64 then return .nil
+      otherwise
+        if pos + n > msg~length then return .nil
+        labels~append(dnsLabel(msg~substr(pos + 1, n)))
+        size += n + 1
+        if size > 255 then return .nil
+        pos += n + 1
+    end
+  end
+  if labels~items == 0 then return .array~of(".", next)
+  return .array~of(labels~makeString("L", "."), next)
+
+-- The records of the answer of type code (class IN), as .DNSRecord; .nil
+-- if the answer cannot be read.
+::routine dnsRecords
+  use arg msg, code
+  numeric digits 12                          -- a TTL has 32 bits
+  if msg~length < 12 then return .nil
+  questions = msg~substr(5, 2)~c2d
+  answers = msg~substr(7, 2)~c2d
+  pos = 13
+  do questions
+    n = dnsName(msg, pos)
+    if n == .nil then return .nil
+    pos = n[2] + 4
+  end
+  records = .array~new
+  do answers
+    n = dnsName(msg, pos)
+    if n == .nil then return .nil
+    pos = n[2]
+    if pos + 9 > msg~length then return .nil
+    type = msg~substr(pos, 2)~c2d
+    class = msg~substr(pos + 2, 2)~c2d
+    ttl = msg~substr(pos + 4, 4)~c2d
+    size = msg~substr(pos + 8, 2)~c2d
+    at = pos + 10
+    if at + size - 1 > msg~length then return .nil
+    if type == code, class == 1 then do
+      record = dnsRecord(n[1], type, ttl, msg, at, size)
+      if record == .nil then return .nil
+      records~append(record)
+    end
+    pos = at + size
+  end
+  return records
+
+-- One record's data (at, size bytes of msg), as a .DNSRecord; .nil if it
+-- is not one of its type. rdata is the record's own bytes: a name in them
+-- is written out in full, whatever way the server compressed it (a pointer
+-- means nothing outside its answer; RFC 3597, 4; Rony, 8/12/2026).
+::routine dnsRecord
+  use arg name, code, ttl, msg, at, size
+  v = .directory~new
+  rdata = msg~substr(at, size)
+  v~rdata = rdata
+  type = dnsTypeName(code)
+  select case type
+    when "A" then do
+      if size \== 4 then return .nil
+      v~address = rdata~subchar(1)~c2d"."rdata~subchar(2)~c2d"."rdata~subchar(3)~c2d"."rdata~subchar(4)~c2d
+      data = v~address
+    end
+    when "AAAA" then do
+      if size \== 16 then return .nil
+      v~address = ipv6Text(rdata)
+      data = v~address
+    end
+    when "CNAME", "NS", "PTR" then do
+      n = dnsName(msg, at)
+      if n == .nil then return .nil
+      if n[2] > at + size then return .nil
+      v~host = n[1]
+      data = v~host
+      v~rdata = dnsEncode(v~host)
+      if v~rdata == .nil then return .nil
+    end
+    when "MX" then do
+      if size < 3 then return .nil
+      v~preference = rdata~left(2)~c2d
+      n = dnsName(msg, at + 2)
+      if n == .nil then return .nil
+      if n[2] > at + size then return .nil
+      v~host = n[1]
+      data = v~preference v~host
+      full = dnsEncode(v~host)
+      if full == .nil then return .nil
+      v~rdata = rdata~left(2) || full
+    end
+    when "SRV" then do
+      if size < 7 then return .nil
+      v~priority = rdata~substr(1, 2)~c2d
+      v~weight = rdata~substr(3, 2)~c2d
+      v~port = rdata~substr(5, 2)~c2d
+      n = dnsName(msg, at + 6)
+      if n == .nil then return .nil
+      if n[2] > at + size then return .nil
+      v~host = n[1]
+      data = v~priority v~weight v~port v~host
+      full = dnsEncode(v~host)
+      if full == .nil then return .nil
+      v~rdata = rdata~left(6) || full
+    end
+    when "TXT" then do
+      v~strings = .array~new
+      v~text = ""
+      data = ""
+      p = 1
+      loop while p <= size
+        n = rdata~subchar(p)~c2d
+        if p + n > size then return .nil
+        piece = rdata~substr(p + 1, n)
+        v~strings~append(piece)
+        v~text ||= piece
+        data ||= " "'"'piece~changeStr("\", "\\")~changeStr('"', '\"')'"'
+        p += n + 1
+      end
+      data = data~strip("L")
+    end
+    otherwise                                -- RFC 3597, 5: the generic form
+      data = "\#" size
+      if size > 0 then data = data rdata~c2x
+  end
+  return .DNSRecord~new(name, type, ttl, data, v)
+
+-- 16 bytes of an IPv6 address as text (RFC 5952: lower case, no leading
+-- zeros, the longest run of two or more zero groups as "::").
+::routine ipv6Text
+  use arg bytes
+  groups = .array~new
+  do i = 1 to 15 by 2
+    groups~append(bytes~substr(i, 2)~c2x~strip("L", "0")~lower)
+  end
+  best = 0; bestLen = 0; i = 1
+  loop while i <= 8
+    if groups[i] == "" then do
+      j = i
+      loop while j <= 8
+        if groups[j] \== "" then leave
+        j += 1
+      end
+      if j - i > bestLen then do
+        best = i; bestLen = j - i
+      end
+      i = j
+    end
+    else i += 1
+  end
+  do i = 1 to 8
+    if groups[i] == "" then groups[i] = "0"
+  end
+  if bestLen < 2 then return groups~makeString("L", ":")
+  head = ""; tail = ""
+  do i = 1 to best - 1
+    head ||= groups[i]":"
+  end
+  do i = best + bestLen to 8
+    tail ||= ":"groups[i]
+  end
+  return head~strip("T", ":") || "::" || tail~strip("L", ":")
+
+-- The name a reverse lookup asks for: 192.0.2.1 is 1.2.0.192.in-addr.arpa,
+-- an IPv6 address its 32 nibbles backwards in ip6.arpa; .nil for what is
+-- not an address.
+::routine reverseName
+  use arg text
+  v4 = ipv4Bytes(text)
+  if v4 \== .nil then
+    return v4~subchar(4)~c2d"."v4~subchar(3)~c2d"."v4~subchar(2)~c2d"."v4~subchar(1)~c2d".in-addr.arpa"
+  v6 = ipv6Bytes(text)
+  if v6 == .nil then return .nil
+  hex = v6~c2x~lower~reverse
+  out = ""
+  do i = 1 to 32
+    out ||= hex~subchar(i)"."
+  end
+  return out"ip6.arpa"
+
+-- An IPv4 address's 4 bytes, or .nil.
+::routine ipv4Bytes
+  use arg text
+  if text~countStr(".") \== 3 then return .nil
+  out = ""
+  rest = text
+  do 4
+    parse var rest part "." rest
+    if part == "" | part~length > 3 | part~verify("0123456789") > 0 then return .nil
+    if part > 255 then return .nil
+    out ||= part~d2c
+  end
+  return out
+
+-- An IPv6 address's 16 bytes, or .nil; a zone ("%eth0") is dropped, and
+-- the last 32 bits may be written as IPv4 ("::ffff:192.0.2.1").
+::routine ipv6Bytes
+  use arg text
+  if text~pos(":") == 0 then return .nil
+  if text~pos("%") > 0 then text = text~left(text~pos("%") - 1)
+  if text~countStr("::") > 1 then return .nil
+  tail4 = ""
+  last = text~substr(text~lastPos(":") + 1)
+  if last~pos(".") > 0 then do
+    tail4 = ipv4Bytes(last)
+    if tail4 == .nil then return .nil
+    text = text~left(text~lastPos(":"))
+    if text~right(2) \== "::" then text = text~left(text~length - 1)   -- "a:b:1.2.3.4": the colon before it
+  end
+  want = 8 - tail4~length / 2
+  if text~pos("::") > 0 then do
+    parse var text front "::" back
+    f = hexGroups(front); b = hexGroups(back)
+    if f == .nil | b == .nil then return .nil
+    if f~items + b~items > want - 1 then return .nil
+    groups = f
+    do want - f~items - b~items
+      groups~append("0")
+    end
+    groups~appendAll(b)
+  end
+  else do
+    groups = hexGroups(text)
+    if groups == .nil then return .nil
+    if groups~items \== want then return .nil
+  end
+  out = ""
+  do g over groups
+    out ||= g~x2c~right(2, "00"x)
+  end
+  return out || tail4
+
+-- "a:b:c" as an Array of its groups (1 to 4 hexadecimal digits each); an
+-- empty string is none; .nil if any is not a group.
+::routine hexGroups
+  use arg text
+  groups = .array~new
+  if text == "" then return groups
+  rest = text || ":"
+  loop while rest \== ""
+    parse var rest g ":" rest
+    if g == "" | g~length > 4 | \g~dataType("X") then return .nil
+    groups~append(g)
+  end
+  return groups
+
+-- resolv.conf's name servers, timeout and attempts (5 and 2 if not said);
+-- without any name server, this machine (127.0.0.1 and ::1), as the C
+-- library does.
+::routine resolvConf
+  servers = .array~new; per = 5; rounds = 2
+  f = .stream~new("/etc/resolv.conf")
+  if f~open("READ SHARED") == "READY:" then do
+    do while f~lines > 0
+      line = f~lineIn~translate(" ", "09"x)
+      parse var line word rest
+      select
+        when word == "nameserver" then if rest~word(1) \== "" then servers~append(rest~word(1))
+        when word == "options" then do i = 1 to rest~words
+          parse value rest~word(i) with option ":" n
+          if \n~dataType("W") then iterate
+          if option == "timeout", n >= 1 then per = min(n, 30)
+          if option == "attempts", n >= 1 then rounds = min(n, 5)
+        end
+        otherwise nop
+      end
+    end
+    f~close
+  end
+  if servers~items == 0 then servers = .array~of("127.0.0.1", "::1")
+  return .array~of(servers, per, rounds)
+
+
+/*============================================================================*/
+/* Helpers                                                                    */
+/*============================================================================*/
+
+-- The names a certificate is for that a client can ask for (SNI: DNS
+-- names, not addresses), from Certificate's names, lowercase.
+::routine dnsNames
+  use arg all
+  names = .array~new
+  do n over all
+    n = n~string
+    if n~pos("@") > 0 | n~pos(":") > 0 | n~pos("/") > 0 then iterate
+    if n~verify("0123456789.") == 0 then iterate    -- an IPv4 address
+    names~append(n~lower)
+  end
+  return names
+
+-- certificate's names: a string or an array of them, each a DNS name,
+-- "*." and a name for any one label before it; lowercase, without a dot
+-- at the end.
+::routine sniNames
+  use arg value, what
+  if value~isA(.Array) then items = value~allItems
+  else items = .array~of(value)
+  names = .array~new
+  do item over items
+    n = item~string~lower~strip("T", ".")
+    ok = n \== "" & n~length <= 253
+    if ok then do
+      rest = n
+      if rest~left(2) == "*." then rest = rest~substr(3)
+      ok = rest \== "" & rest~verify("abcdefghijklmnopqrstuvwxyz0123456789-.") == 0 & rest~pos("..") == 0 & rest~left(1) \== "."
+    end
+    if \ok then
+      raise syntax 88.917 array(what, "must be DNS names (a leading ""*."" for any one label); found" '"'item~string'"')
+    names~append(n)
+  end
+  if names~items == 0 then
+    raise syntax 88.917 array(what, "must have at least one name")
+  return names
+
+-- What a server's options, a TLSOptions that must have its certificate,
+-- say (TLSOptions~settings). A server cannot pin: said, not ignored.
+::routine serverSettings
+  use arg options, who
+  if \options~isA(.TLSOptions) then
+    raise syntax 88.914 array("options", "TLSOptions")
+  if options~identity == .nil then
+    raise syntax 88.917 array("options", "must have the server's certificate (TLSOptions~certificate)")
+  if options~pins~items > 0 then
+    raise syntax 88.938 array("TLSOptions~pin", who, "TLSOptions~trust with the clients' certificates")
+  -- A server that asks its clients for a certificate says whose it takes:
+  -- the system's trusted certificates are another set on every system, and
+  -- the public authorities' (Rony, 7/12/2026).
+  if options~clientCertificate \== "none", options~trusted~items == 0 then
+    raise syntax 88.938 array('TLSOptions~clientCertificate "'options~clientCertificate'"', "the system's trusted certificates", "TLSOptions~trust with the clients' certificates or their CA")
+  return options~settings
+
+-- The names a server sent with its request for a client's certificate (r:
+-- "OK" and an array of names, each as DER), as Certificate's subject is
+-- written; what is not a name is left out.
+::routine issuerNames
+  use arg r
+  names = .array~new
+  if r[1] \== "OK" then return names
+  do d over r[2]
+    item = derItem(d, 1)
+    if item == .nil then iterate
+    if item~next \== d~length + 1 then iterate
+    text = distinguishedName(d, item)
+    if text \== .nil then names~append(text)
+  end
+  return names
+
+-- The certificates of ders (an array of DER strings, the peer's own first)
+-- as Certificates, in the order of the chain: each followed by the one
+-- that issued it, as far as they go; what is left, as it came.
+::routine certificateChain
+  use arg ders
+  chain = .array~new
+  rest = .array~new
+  do der over ders
+    rest~append(.Certificate~new(der))
+  end
+  if rest~items == 0 then return chain
+  chain~append(rest~delete(1))
+  loop while rest~items > 0
+    last = chain~lastItem
+    next = 0
+    do i = 1 to rest~items while next == 0
+      if rest[i]~subject == last~issuer then next = i
+    end
+    if next == 0 then leave
+    chain~append(rest~delete(next))
+  end
+  do c over rest
+    chain~append(c)
+  end
+  return chain
+
+-- A port: a whole number 0..65535, or a service name ("domain").
+::routine checkPort
+  use arg port, who
+  port = port~string
+  if port == "" then raise syntax 88.908 array("port")
+  if \port~dataType("W") then return port
+  if port < 0 | port > 65535 then
+    raise syntax 88.907 array("port", 0, 65535, port)
+  return port + 0
+
+-- A lookup's timeout for the native methods: the seconds, -1 for none.
+-- value: .nil, or a non-negative number of seconds; .nil is
+-- Network~lookupTimeout's, the limit of the lookups without one of their own.
+::routine lookupTimeout
+  use arg value, who
+  value = checkTimeout(value, who, "timeout")
+  if value == .nil then return .Network~lookupLeft
+  return value
+
+-- The names of option that are TCP's and IP's, not a Unix domain socket's
+-- (P16).
+::routine unixOutside
+  return "TCP_NODELAY TCP_KEEPIDLE TCP_KEEPINTVL TCP_KEEPCNT SO_KEEPALIVE SO_OOBINLINE" -
+         "IP_TOS IP_TTL IPV6_TCLASS IPV6_UNICAST_HOPS IPV6_V6ONLY SO_BROADCAST SO_DONTROUTE SO_USELOOPBACK"
+
+-- A Unix domain socket's path (P16): a string, not empty.
+::routine checkPath
+  use arg path
+  if \path~isA(.String) then raise syntax 88.914 array("path", "String")
+  if path == "" then raise syntax 88.908 array("path")
+  if path~pos("00"x) > 0 then raise syntax 88.917 array("path", "must not contain a null byte")
+  return path
+
+::routine checkTimeout
+  use arg value, who, what
+  if value == .nil then return .nil
+  if \value~dataType("N") then
+    raise syntax 88.917 array(argumentName(who, what), "must be .nil or a number of seconds; found" value)
+  if value < 0 then
+    raise syntax 88.925 array(argumentName(who, what), value)
+  return value
+
+-- The name of the argument a check is about, for 88.9xx: what, or, when
+-- what is "value", the attribute who sets ("TCPSocket~readTimeout=":
+-- readTimeout).
+::routine argumentName
+  use arg who, what
+  if what \== "value" then return what
+  return who~substr(who~pos("~") + 1)~strip("T", "=")
+
+-- A buffer size: a positive whole number of bytes.
+::routine checkBufferSize
+  use arg value, who
+  if value~isA(.String), value~dataType("W"), value > 0, value <= 2147483647 then return value + 0
+  raise syntax 88.905 array(argumentName(who, "value"), value)
+
+-- "host:port", "[::1]:port" for IPv6.
+::routine hostAndPort
+  use arg host, port
+  if host~pos(":") > 0 then return "[" || host || "]:" || port
+  return host":"port
+
+-- The SYNTAX condition of a failure of this object: every error a TLS
+-- class raises is 48.4, "TLS error: ...", also when the socket underneath
+-- failed; the plain classes 48.3, "Socket error: ..." (Rony, 29/10/2026;
+-- ooRexx's own messages, not 48.900: bug #2203). additional[5] says where
+-- it failed, "SOCKET" or "TLS".
+::routine errorCode
+  use arg o
+  if o~isA(.TLSSocket) | o~isA(.TLSServerSocket) then return 48.4
+  if o~isA(.DTLSSocket) | o~isA(.DTLSServerSocket) then return 48.4
+  return 48.3

@@ -7741,7 +7741,11 @@ read-only attribute.</para>
 <indexterm><primary>Network class</primary>
 <secondary>lookupTimeout attribute</secondary></indexterm>
 <indexterm><primary>Network class</primary>
+<secondary>nameServerAttempts attribute</secondary></indexterm>
+<indexterm><primary>Network class</primary>
 <secondary>nameServers attribute</secondary></indexterm>
+<indexterm><primary>Network class</primary>
+<secondary>nameServerTimeout attribute</secondary></indexterm>
 <indexterm><primary>Network class</primary>
 <secondary>resolve method</secondary></indexterm>
 <indexterm><primary>Network class</primary>
@@ -7776,7 +7780,9 @@ xrefstyle="select:title"/>).</para>
    <member><xref linkend="mthNetworkLocalHostName" xrefstyle="select:title"/></member>
    <member><xref linkend="mthNetworkLookup" xrefstyle="select:title"/></member>
    <member><xref linkend="mthNetworkLookupTimeout" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthNetworkNameServerAttempts" xrefstyle="select:title"/></member>
    <member><xref linkend="mthNetworkNameServers" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthNetworkNameServerTimeout" xrefstyle="select:title"/></member>
    <member><xref linkend="mthNetworkResolve" xrefstyle="select:title"/></member>
    <member><xref linkend="mthNetworkSelect" xrefstyle="select:title"/></member>
   </simplelist>
@@ -7981,7 +7987,9 @@ default the system&apos;s: on Unix those of
 <filename>/etc/resolv.conf</filename> (this machine, if it has none), on
 Windows those of the interfaces that are up.  They are asked one after
 the other, in rounds, until one answers: each is waited for, and the
-rounds made, as the <literal>timeout</literal> and
+rounds made, as <link linkend="mthNetworkNameServerTimeout">nameServerTimeout</link>
+and <link linkend="mthNetworkNameServerAttempts">nameServerAttempts</link>
+say: by default, as the <literal>timeout</literal> and
 <literal>attempts</literal> options of
 <filename>/etc/resolv.conf</filename> say (5 seconds and 2 rounds when
 they say nothing, and on Windows).  A server that answers with an error
@@ -8151,6 +8159,41 @@ end
 </section>
 
 
+<!-- nameServerAttempts attribute -->
+<section id="mthNetworkNameServerAttempts"><title>&added53; nameServerAttempts (Class Attribute)</title>
+<indexterm><primary>nameServerAttempts attribute</primary>
+<secondary>of Network class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/socket_nameServerAttempts.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>The rounds that <link linkend="mthNetworkLookup">lookup</link> makes
+of its <link linkend="mthNetworkNameServers">name servers</link> before it
+gives up: in each round it asks each server once, waiting for each as
+long as <link linkend="mthNetworkNameServerTimeout">nameServerTimeout</link>
+says.  It is what the <literal>attempts</literal> option of
+<filename>/etc/resolv.conf</filename> sets for the system&apos;s
+resolver.</para>
+
+<variablelist>
+  <varlistentry><term><emphasis role="bold">nameServerAttempts get:</emphasis></term>
+  <listitem><para>Returns the rounds, a whole number: those that were set
+  or, when none were, the system&apos;s (on Unix-like systems,
+  <filename>/etc/resolv.conf</filename>&apos;s <literal>attempts</literal>,
+  from 1 to 5; 2 without it).</para></listitem></varlistentry>
+  <varlistentry><term><emphasis role="bold">nameServerAttempts set:</emphasis></term>
+  <listitem><para>Sets them, to a whole number from 1 to 100, for every
+  lookup begun from then on, in every activity; or to
+  <literal>.nil</literal>, for the system&apos;s again.  Anything else
+  raises a <literal>SYNTAX</literal> condition (<literal>88.905</literal>
+  or <literal>88.907</literal>).</para></listitem></varlistentry>
+</variablelist>
+</section>
+
+
 <!-- nameServers attribute -->
 <section id="mthNetworkNameServers"><title>&added53; nameServers (Class Attribute)</title>
 <indexterm><primary>nameServers attribute</primary>
@@ -8196,6 +8239,50 @@ say .Network~nameServers~toString(, ", ")      -- e.g. 192.168.1.1
 .Network~nameServers = .array~of("1.1.1.1", "2606:4700:4700::1111")
 say .Network~lookup("example.com", "TXT")[1]~text
 .Network~nameServers = .nil                    -- the system's again
+
+::requires "oosockets.cls"
+</programlisting>
+</section>
+
+
+<!-- nameServerTimeout attribute -->
+<section id="mthNetworkNameServerTimeout"><title>&added53; nameServerTimeout (Class Attribute)</title>
+<indexterm><primary>nameServerTimeout attribute</primary>
+<secondary>of Network class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/socket_nameServerTimeout.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>The seconds that <link linkend="mthNetworkLookup">lookup</link>
+waits for a name server&apos;s answer, each time it asks one, before it
+asks the next (see
+<link linkend="mthNetworkNameServerAttempts">nameServerAttempts</link>).
+It is what the <literal>timeout</literal> option of
+<filename>/etc/resolv.conf</filename> sets for the system&apos;s resolver.
+The timeout of a lookup, or <link linkend="mthNetworkLookupTimeout">lookupTimeout</link>,
+still limits the whole lookup.</para>
+
+<variablelist>
+  <varlistentry><term><emphasis role="bold">nameServerTimeout get:</emphasis></term>
+  <listitem><para>Returns the seconds: those that were set or, when none
+  were, the system&apos;s (on Unix-like systems,
+  <filename>/etc/resolv.conf</filename>&apos;s <literal>timeout</literal>,
+  from 1 to 30; 5 without it).</para></listitem></varlistentry>
+  <varlistentry><term><emphasis role="bold">nameServerTimeout set:</emphasis></term>
+  <listitem><para>Sets them, to a number of seconds above 0 (fractions
+  too), for every lookup begun from then on, in every activity; or to
+  <literal>.nil</literal>, for the system&apos;s again.  Anything else
+  raises a <literal>SYNTAX</literal> condition (<literal>88.917</literal>
+  or <literal>88.925</literal>).</para></listitem></varlistentry>
+</variablelist>
+
+<programlisting language="rexx">
+.Network~nameServerTimeout = 1       -- a second for each server
+.Network~nameServerAttempts = 3      -- three rounds
+say .Network~lookup("example.com", "A")[1]~address
 
 ::requires "oosockets.cls"
 </programlisting>

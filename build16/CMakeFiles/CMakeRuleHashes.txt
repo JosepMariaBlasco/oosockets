@@ -1,0 +1,2 @@
+# Hashes of file build rules.
+defabdb3e92da91b5ff8987b7034808f CMakeFiles/oosockets_cls
