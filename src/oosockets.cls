@@ -617,9 +617,12 @@ halted:
     reading the end of the stream. "READY:". Harmless on a closed socket. */
 ::method abort unguarded
   expose closed st desc
-  self~nAbort
+  -- The state first: a read or a write waiting in another activity fails
+  -- once the socket goes (nAbort), and says so (ERROR:); set after it, the
+  -- state could come last and hide that (Windows, bugs chain, 10/12/2026).
   closed = .true
   st = "UNKNOWN"; desc = "UNKNOWN:"
+  self~nAbort
   self~dropKept                 -- a write under way drops it itself as it fails
   return "READY:"
 
