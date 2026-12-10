@@ -63,8 +63,14 @@ socket_lookup
 socket_lookupTimeout
          ::= 'lookupTimeout' ( '=' seconds )?
 
+socket_nameServerAttempts
+         ::= 'nameServerAttempts' ( '=' rounds )?
+
 socket_nameServers
          ::= 'nameServers' ( '=' servers )?
+
+socket_nameServerTimeout
+         ::= 'nameServerTimeout' ( '=' seconds )?
 
 socket_localHostName
          ::= 'localHostName'

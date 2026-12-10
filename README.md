@@ -153,8 +153,10 @@ client~close; srv~close
   interfaces'), asked by ooSockets itself over UDP, and TCP when the
   answer does not fit; `.Network~nameServers` returns them, and set to an
   Array of addresses (`"1.1.1.1"`, `"127.0.0.1 5353"`) makes `lookup` ask
-  those instead (`.nil`: the system's again). A name that does not exist:
-  48.3 `name not found`.
+  those instead (`.nil`: the system's again). `.Network~nameServerTimeout`
+  (the seconds each server is waited for) and `nameServerAttempts` (the
+  rounds) are resolv.conf's `timeout` and `attempts` unless set (`.nil`:
+  those again). A name that does not exist: 48.3 `name not found`.
 - `rxsock`, `socket.cls` and `streamsocket.cls` are untouched, and have no
   class name in common with `oosockets.cls` (theirs are `Socket`,
   `InetAddress`, `HostInfo` and `StreamSocket`): a program can require both.

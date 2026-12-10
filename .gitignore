@@ -3,3 +3,4 @@ build32/
 build-platform/
 tests/framework/
 .oorexx/
+build*/

@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="397" height="69">
+         <defs>
+            <style type="text/css">
+               @namespace "http://www.w3.org/2000/svg";
+               .line                 {fill: none; stroke: #1F1F1F;}
+               .bold-line            {stroke: #0A0A0A; shape-rendering: crispEdges; stroke-width:
+               2; }
+               .thin-line            {stroke: #0F0F0F; shape-rendering: crispEdges}
+               .filled               {fill: #1F1F1F; stroke: none;}
+               text.terminal         {font-family: Verdana, Sans-serif;
+               font-size: 12px;
+               fill: #0A0A0A;
+               font-weight: bold;
+               }
+               text.nonterminal      {font-family: Verdana, Sans-serif; font-style: italic;
+               font-size: 12px;
+               fill: #0D0D0D;
+               }
+               text.regexp           {font-family: Verdana, Sans-serif;
+               font-size: 12px;
+               fill: #0F0F0F;
+               }
+               rect, circle, polygon {fill: #1F1F1F; stroke: #1F1F1F;}
+               rect.terminal         {fill: #CCCCCC; stroke: #1F1F1F;}
+               rect.nonterminal      {fill: #E3E3E3; stroke: #1F1F1F;}
+               rect.text             {fill: none; stroke: none;}
+               polygon.regexp        {fill: #EFEFEF; stroke: #1F1F1F;}
+
+            </style>
+         </defs>
+         <polygon points="9 17 1 13 1 21"/>
+         <polygon points="17 17 9 13 9 21"/>
+         <rect x="31" y="3" width="156" height="32" rx="10"/>
+         <rect x="29" y="1" width="156" height="32" class="terminal" rx="10"/>
+         <text class="terminal" x="39" y="21">nameServerTimeout</text>
+         <rect x="227" y="35" width="30" height="32" rx="10"/>
+         <rect x="225" y="33" width="30" height="32" class="terminal" rx="10"/>
+         <text class="terminal" x="235" y="53">=</text>
+         <a xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#seconds" xlink:title="seconds">
+            <rect x="277" y="35" width="72" height="32"/>
+            <rect x="275" y="33" width="72" height="32" class="nonterminal"/>
+            <text class="nonterminal" x="285" y="53">seconds</text></a>
+         <polygon points="387 17 395 13 395 21"/>
+         <polygon points="387 17 379 13 379 21"/>
+         <path class="line" d="M17 17 h2 M19 17 h10 M185 17 h10 M195 17 h20 M215 17 h162
+            M195 17 q10 0 10 10 v12 q0 10 10 10 M215 49 h10 M255 49 h10 M265 49 h10 M347 49 h10
+            M357 49 q10 0 10 -10 v-12 q0 -10 10 -10 M377 17 h3"/>
+</svg>
