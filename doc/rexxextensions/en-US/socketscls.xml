@@ -8278,9 +8278,9 @@ still limits the whole lookup.</para>
   <varlistentry><term><emphasis role="bold">nameServerTimeout set:</emphasis></term>
   <listitem><para>Sets them, to a number of seconds above 0 (fractions
   too), for every lookup begun from then on, in every activity; or to
-  <literal>.nil</literal>, for the system&apos;s again.  Anything else
-  raises a <literal>SYNTAX</literal> condition (<literal>88.917</literal>
-  or <literal>88.925</literal>).</para></listitem></varlistentry>
+  <literal>.nil</literal>, for the system&apos;s again.  Anything else,
+  0 and below included, raises a <literal>SYNTAX</literal> condition
+  (<literal>88.917</literal>).</para></listitem></varlistentry>
 </variablelist>
 
 <programlisting language="rexx">

@@ -549,8 +549,12 @@ return testResult
     end
     self~assertNotSame(.nil, c, "attempts" bad)
   end
-  self~assertSame(88.917, self~setFails("nameServerTimeout", 0)~code)
-  self~assertSame(88.925, self~setFails("nameServerTimeout", -1)~code)
+  -- 0 and below: the same rule, the same message (Rony, 10/12/2026)
+  do bad over .array~of(0, -1, -0.5)
+    c = self~setFails("nameServerTimeout", bad)
+    self~assertSame(88.917, c~code, bad)
+    self~assertSame("nameServerTimeout must be .nil or a number of seconds above 0; found" bad, c~additional~makeString("L", " "), bad)
+  end
   self~assertSame(88.907, self~setFails("nameServerAttempts", 101)~code)
   self~assertSame(88.905, self~setFails("nameServerAttempts", 1.5)~code)
 
