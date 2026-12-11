@@ -369,6 +369,134 @@ return testResult
   if outcome == "" then outcome = "all connected"
   say "  (a queue of one, 8 clients:" made~items "connected, then" outcome")"
 
+/* ---- P16's rest: abstract names, pairs, the peer's credentials ----------- */
+
+-- Linux's abstract names: the path with a NUL byte first. No file is made,
+-- and messages show the name with "@" for the NUL. Elsewhere 48.3.
+::method test_abstract_names
+  if \unixHere("test_abstract_names") then return
+  name = "00"x || "oos-abstract-" || random(1, 99999)
+  if \linux() then do
+    do make over "UnixSocket", "UnixServerSocket"
+      c = .nil
+      do
+        if make == "UnixSocket" then x = oo:UnixSocket~new(name)
+        else x = oo:UnixServerSocket~new(name)
+      catch c = syntax
+      end
+      self~assertNotSame(.nil, c, make)
+      self~assertSame(48.3, c~code)
+      self~assertSame("abstract names are not supported on this system (@" || name~substr(2) || ")", c~additional[1])
+      self~assertSame("EOPNOTSUPP", c~additional[2])
+    end
+    return
+  end
+  srv = oo:UnixServerSocket~new(name)
+  c = .nil; s = .nil
+  do
+    self~assertSame(name, srv~path)
+    c = oo:UnixSocket~new(name, 5)
+    s = srv~accept
+    self~assertSame(name, c~path)
+    self~assertSame(name, c~remoteAddress)
+    self~assertSame("@" || name~substr(2), c~string)
+    c~lineOut("abstract")
+    self~assertSame("abstract", s~lineIn)
+    -- in use: refused, replace or not (there is no file to replace)
+    x = .nil
+    do
+      y = oo:UnixServerSocket~new(name, .true)
+      y~close
+    catch x = syntax
+    end
+    self~assertNotSame(.nil, x, "a second server on the name")
+    self~assertSame(48.3, x~code)
+    self~assertSame("EADDRINUSE", x~additional[2])
+    self~assertTrue(x~additional[1]~endsWith("(@" || name~substr(2) || ")"), x~additional[1])
+  finally
+    if c \== .nil then c~close
+    if s \== .nil then s~close
+    srv~close
+  end
+  -- closed: nobody has the name, and nothing is left behind
+  r = .nil
+  do
+    x = oo:UnixSocket~new(name, 5)
+  catch r = syntax
+  end
+  self~assertNotSame(.nil, r, "connected to a closed server")
+  self~assertSame("ECONNREFUSED", r~additional[2])
+
+-- A NUL byte anywhere but first, or a NUL alone: the program's mistake.
+::method test_a_null_byte_elsewhere
+  if \unixHere("test_a_null_byte_elsewhere") then return
+  do make over "oo:UnixSocket", "oo:UnixServerSocket"
+    self~assertSyntax(88.917, make || "~new('a' || '00'x || 'b')")
+    self~assertSyntax(88.917, make || "~new('00'x)")
+  end
+
+-- pair: two UnixSockets connected to each other, without a path; on
+-- Windows made from a connection (Winsock has no socketpair).
+::method test_a_pair
+  if \unixHere("test_a_pair") then return
+  p = oo:UnixSocket~pair
+  do
+    self~assertSame(2, p~items)
+    self~assertTrue(p[1]~isA(oo:UnixSocket))
+    self~assertSame("", p[1]~path)
+    self~assertSame("", p[2]~remoteAddress)
+    p[1]~lineOut("one way")
+    self~assertSame("one way", p[2]~lineIn)
+    p[2]~charOut("other")
+    self~assertSame("other", p[1]~charIn(, 5))
+    p[2]~close
+    p[1]~readTimeout = 5
+    self~assertSame("", p[1]~lineIn)          -- the end
+    self~assertSame("NOTREADY", p[1]~state)
+  finally
+    p[1]~close
+    p[2]~close
+  end
+
+-- The peer's credentials: its process and its user, at either end (here
+-- both ends are this program).
+::method test_the_peers_credentials
+  if \unixHere("test_the_peers_credentials") then return
+  p = socketPath("creds")
+  srv = oo:UnixServerSocket~new(p)
+  c = .nil; s = .nil; pair = .nil
+  do
+    c = oo:UnixSocket~new(p, 5)
+    s = srv~accept
+    pid = SysQueryProcess("PID")
+    self~assertSame(pid, s~peerProcess)
+    self~assertSame(pid, c~peerProcess)
+    id = s~peerUserId
+    if windows() then self~assertTrue(id~left(4) == "S-1-", id)
+    else self~assertTrue(id~verify("0123456789") == 0, id)
+    self~assertSame(id, c~peerUserId)
+    user = s~peerUser
+    self~assertTrue(user \== "", "no user")
+    self~assertSame(user, c~peerUser)
+    pair = oo:UnixSocket~pair
+    self~assertSame(pid, pair[1]~peerProcess)
+    self~assertSame(id, pair[2]~peerUserId)
+    -- closed: 48.3
+    c~close
+    r = .nil
+    do
+      x = c~peerProcess
+    catch r = syntax
+    end
+    self~assertNotSame(.nil, r, "a closed socket answered")
+    self~assertSame(48.3, r~code)
+  finally
+    if c \== .nil then c~close
+    if s \== .nil then s~close
+    if pair \== .nil then do; pair[1]~close; pair[2]~close; end
+    srv~close
+  end
+
 -- A path in the temporary directory, for this test: removed first, if a
 -- run before left it.
 ::routine socketPath
@@ -382,6 +510,14 @@ return testResult
   p = dir || sep || "oos-" || what || "-" || .context~package~name~length || ".sock"
   call sysFileDelete p
   return p
+
+::routine linux
+  parse source system .
+  return system~upper == "LINUX"
+
+::routine windows
+  parse source system .
+  return system~upper~left(7) == "WINDOWS"
 
 -- Whether this system has Unix domain sockets; if not, the test says so.
 ::routine unixHere

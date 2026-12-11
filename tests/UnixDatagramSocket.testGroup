@@ -1,0 +1,392 @@
+#!/usr/bin/env rexx
+/* UnixDatagramSocket (P16's rest): datagrams over Unix domain sockets, on a
+   path of the file system, an abstract name (Linux) or none. Windows' Unix
+   domain sockets have no datagrams: there one test checks the error, and
+   the others say so and check nothing.                                  */
+
+  parse source . . fileSpec
+  group = .TestGroup~new(fileSpec)
+  group~add(.UnixDatagramSocket.testGroup)
+  if group~isAutomatedTest then return group
+  testResult = group~suite~execute~~print
+return testResult
+
+::requires 'ooTest.frm'
+::requires 'oosockets.cls' namespace oo
+::requires 'peer.cls'
+
+::class "UnixDatagramSocket.testGroup" subclass ooTestCase public
+
+-- Windows: a SYNTAX condition, 48.3, that says what the system lacks.
+::method test_not_on_windows
+  if \windows() then return
+  do make over "new", "pair"
+    c = .nil
+    do
+      if make == "new" then x = oo:UnixDatagramSocket~new
+      else x = oo:UnixDatagramSocket~pair
+    catch c = syntax
+    end
+    self~assertNotSame(.nil, c, make)
+    self~assertSame(48.3, c~code)
+    self~assertTrue(c~additional[1]~startsWith("Unix datagram sockets are not supported on this system"),
+                    c~additional[1])
+  end
+
+-- A datagram each way between two paths: who sent it, and where it came.
+::method test_send_and_receive
+  if \dgramHere("test_send_and_receive") then return
+  pa = socketPath("a"); pb = socketPath("b")
+  a = oo:UnixDatagramSocket~new(pa)
+  b = .nil
+  do
+    b = oo:UnixDatagramSocket~new(pb)
+    self~assertTrue(a~isA(oo:UDPSocket))
+    self~assertSame(pa, a~path)
+    self~assertSame(pa, a~localAddress)
+    self~assertSame(0, a~localPort)
+    a~send("ping", pb)
+    d = b~receive
+    self~assertSame("ping", d~data)
+    self~assertSame(pa, d~address)
+    self~assertSame(0, d~port)
+    self~assertSame(pb, d~localAddress)
+    b~send("pong", d~address)
+    self~assertSame("pong", a~receive~data)
+    a~send("", pb)                             -- an empty datagram is one too
+    self~assertSame("", b~receive~data)
+    self~assertSame("a UnixDatagramSocket on" pa, a~string)
+  finally
+    a~close
+    if b \== .nil then b~close
+  end
+
+-- Bigger than UDP's 64 KiB, where the system takes it (Linux); what each
+-- system takes is said.
+::method test_big_datagrams
+  if \dgramHere("test_big_datagrams") then return
+  pa = socketPath("bigA"); pb = socketPath("bigB")
+  a = oo:UnixDatagramSocket~new(pa)
+  b = .nil
+  do
+    b = oo:UnixDatagramSocket~new(pb)
+    b~receiveTimeout = 5
+    took = 0
+    do size over 2048, 8192, 65536, 150000
+      data = copies("0123456789", size % 10 + 1)~left(size)
+      c = .nil
+      do
+        a~send(data, pb)
+      catch c = syntax
+      end
+      if c \== .nil then do
+        self~assertSame("EMSGSIZE", c~additional[2], size c~additional[1])
+        leave
+      end
+      d = b~receive
+      self~assertNotSame(.nil, d, size)
+      self~assertSame(data, d~data, size)    -- nothing cut off
+      took = size
+    end
+    say "  (Unix datagrams here: up to" took "bytes of 2048, 8192, 65536, 150000)"
+    if linux() then self~assertSame(150000, took)
+    else self~assertTrue(took >= 2048, took)
+  finally
+    a~close
+    if b \== .nil then b~close
+  end
+
+-- connect: send(data) goes there, and the peer is known; disconnect: a
+-- path again.
+::method test_connect_and_disconnect
+  if \dgramHere("test_connect_and_disconnect") then return
+  pa = socketPath("cA"); pb = socketPath("cB")
+  a = oo:UnixDatagramSocket~new(pa)
+  b = .nil
+  do
+    b = oo:UnixDatagramSocket~new(pb)
+    a~connect(pb)
+    self~assertTrue(a~connected)
+    self~assertSame(pb, a~remoteAddress)
+    self~assertSame(0, a~remotePort)
+    a~send("connected")
+    self~assertSame("connected", b~receive~data)
+    self~assertSyntax(88.938, "x~send('x', '" || pb || "')", a)
+    a~disconnect
+    self~assertFalse(a~connected)
+    self~assertSame("", a~remoteAddress)
+    a~send("again", pb)
+    self~assertSame("again", b~receive~data)
+    self~assertSyntax(93.901, "x~send('x')", a)
+  finally
+    a~close
+    if b \== .nil then b~close
+  end
+
+-- pair: two connected to each other, without a path.
+::method test_a_pair
+  if \dgramHere("test_a_pair") then return
+  p = oo:UnixDatagramSocket~pair
+  do
+    self~assertSame(2, p~items)
+    self~assertTrue(p[1]~isA(oo:UnixDatagramSocket))
+    self~assertTrue(p[1]~connected)
+    self~assertSame("", p[1]~path)
+    self~assertSame("a UnixDatagramSocket without a path", p[1]~string)
+    p[1]~send("one")
+    p[2]~send("two")
+    self~assertSame("one", p[2]~receive~data)
+    self~assertSame("two", p[1]~receive~data)
+  finally
+    p[1]~close
+    p[2]~close
+  end
+
+-- Linux's abstract names; elsewhere 48.3.
+::method test_abstract_names
+  if \dgramHere("test_abstract_names") then return
+  name = "00"x || "oos-dgram-" || random(1, 99999)
+  if \linux() then do
+    c = .nil
+    do
+      x = oo:UnixDatagramSocket~new(name)
+    catch c = syntax
+    end
+    self~assertNotSame(.nil, c)
+    self~assertSame("EOPNOTSUPP", c~additional[2])
+    self~assertSame("abstract names are not supported on this system (@" || name~substr(2) || ")", c~additional[1])
+    return
+  end
+  a = oo:UnixDatagramSocket~new(name)
+  b = .nil
+  do
+    b = oo:UnixDatagramSocket~new(socketPath("abs"))
+    self~assertSame(name, a~path)
+    self~assertSame("a UnixDatagramSocket on @" || name~substr(2), a~string)
+    b~send("to the name", name)
+    d = a~receive
+    self~assertSame("to the name", d~data)
+    a~send("back", d~address)
+    self~assertSame("back", b~receive~data)
+  finally
+    a~close
+    if b \== .nil then b~close
+  end
+
+-- Its file goes with close; a socket's file left there is taken over with
+-- replace; anything else is left alone.
+::method test_the_file
+  if \dgramHere("test_the_file") then return
+  p = socketPath("file")
+  a = oo:UnixDatagramSocket~new(p)
+  self~assertTrue(SysFileExists(p))
+  a~close
+  self~assertFalse(SysFileExists(p))
+  -- left there by a socket that was not closed (detach keeps it)
+  a = oo:UnixDatagramSocket~new(p)
+  h = a~detach
+  c = .nil
+  do
+    x = oo:UnixDatagramSocket~new(p)
+  catch c = syntax
+  end
+  self~assertNotSame(.nil, c)
+  self~assertSame("EADDRINUSE", c~additional[2])
+  b = oo:UnixDatagramSocket~new(p, .true)
+  b~close
+  b = oo:UnixDatagramSocket~adopt(h)           -- closes the handle
+  b~close
+  call sysFileDelete p
+  -- not a socket's
+  call lineout p, "a file"
+  call lineout p
+  c = .nil
+  do
+    x = oo:UnixDatagramSocket~new(p, .true)
+  catch c = syntax
+  end
+  self~assertNotSame(.nil, c)
+  self~assertSame("EEXIST", c~additional[2])
+  self~assertTrue(SysFileExists(p))
+  call sysFileDelete p
+
+-- Nobody there: "no such file"; a closed socket says so.
+::method test_errors
+  if \dgramHere("test_errors") then return
+  a = oo:UnixDatagramSocket~new
+  nobody = socketPath("nobody")
+  c = .nil
+  do
+    a~send("x", nobody)
+  catch c = syntax
+  end
+  self~assertNotSame(.nil, c)
+  self~assertSame(48.3, c~code)
+  self~assertSame("no such file (" || nobody || ")", c~additional[1])
+  self~assertSame("ENOENT", c~additional[2])
+  a~close
+  c = .nil
+  do
+    a~send("x", nobody)
+  catch c = syntax
+  end
+  self~assertNotSame(.nil, c)
+  self~assertSame("the Unix datagram socket is closed (a Unix domain datagram socket without a path)", c~additional[1])
+  self~assertSyntax(88.908, "x = oo:UnixDatagramSocket~new; x~send('x', '')")
+  self~assertSyntax(88.927, "x = oo:UnixDatagramSocket~new('" || socketPath("bad") || "', 'yes')")
+
+-- receiveTimeout, peek, available: as a UDPSocket's.
+::method test_timeout_peek_available
+  if \dgramHere("test_timeout_peek_available") then return
+  p = socketPath("peek")
+  a = oo:UnixDatagramSocket~new(p)
+  b = .nil
+  do
+    a~receiveTimeout = 0.2
+    self~assertSame(.nil, a~receive)
+    self~assertSame(0, a~available)
+    b = oo:UnixDatagramSocket~new
+    b~send("abcde", p)
+    self~assertSame(5, a~available)
+    self~assertSame("abcde", a~peek~data)
+    self~assertSame("abcde", a~receive~data)
+    self~assertTrue(a~readable(0) == .false)
+  finally
+    a~close
+    if b \== .nil then b~close
+  end
+
+-- A datagram is not lost: a send to a receiver whose queue is full waits
+-- until it has room. 2,000 datagrams (more than any queue here takes), read
+-- after a while, all in order.
+::method test_a_full_queue_waits
+  if \dgramHere("test_a_full_queue_waits") then return
+  p = socketPath("full")
+  a = oo:UnixDatagramSocket~new(p)
+  b = .nil
+  do
+    b = oo:UnixDatagramSocket~new
+    msg = .DgramSender~new~start("send", b, p, 2000)
+    call SysSleep 0.5
+    a~receiveTimeout = 10
+    do i = 1 to 2000
+      d = a~receive
+      self~assertNotSame(.nil, d, "datagram" i "lost")
+      if d == .nil then leave
+      self~assertSame("datagram" i, d~data)
+    end
+    self~assertSame(2000, msg~result)
+  finally
+    a~close
+    if b \== .nil then b~close
+  end
+
+-- Without a path: it sends; the receiver sees no address.
+::method test_without_a_path
+  if \dgramHere("test_without_a_path") then return
+  p = socketPath("nopath")
+  a = oo:UnixDatagramSocket~new(p)
+  b = .nil
+  do
+    b = oo:UnixDatagramSocket~new
+    self~assertSame("", b~path)
+    self~assertSame("a UnixDatagramSocket without a path", b~string)
+    b~send("anonymous", p)
+    d = a~receive
+    self~assertSame("anonymous", d~data)
+    self~assertSame("", d~address)
+  finally
+    a~close
+    if b \== .nil then b~close
+  end
+
+-- IP's options and broadcast are not a UnixDatagramSocket's.
+::method test_options
+  if \dgramHere("test_options") then return
+  all = oo:UnixDatagramSocket~options
+  self~assertSame("DGRAM", all["SO_TYPE"])
+  self~assertSame(.nil, all["IP_TTL"])
+  self~assertSame(.nil, all["SO_BROADCAST"])
+  self~assertTrue(all["SO_RCVBUF"]~dataType("W"), all["SO_RCVBUF"])
+  a = oo:UnixDatagramSocket~new
+  do
+    self~assertSame(.nil, a~broadcast)
+    self~assertSyntax(88.938, "x~broadcast = .true", a)
+    self~assertSyntax(88.938, "x~option('IP_TTL', 5)", a)
+    self~assertSame("DGRAM", a~option("SO_TYPE"))
+    self~assertTrue(a~receiveBufferSize > 0)
+  finally
+    a~close
+  end
+
+-- handle, detach, adopt (P13).
+::method test_adopt_and_detach
+  if \dgramHere("test_adopt_and_detach") then return
+  p = oo:UnixDatagramSocket~pair
+  b = .nil
+  do
+    h = p[1]~detach
+    b = oo:UnixDatagramSocket~adopt(h)
+    self~assertTrue(b~connected)
+    b~send("adopted")
+    self~assertSame("adopted", p[2]~receive~data)
+    c = .nil
+    do
+      x = oo:UDPSocket~adopt(p[2]~handle)
+    catch c = syntax
+    end
+    self~assertNotSame(.nil, c, "a UDPSocket took a Unix domain socket")
+    self~assertSame(88.917, c~code)
+  finally
+    p[2]~close
+    if b \== .nil then b~close
+  end
+
+::method assertSyntax private
+  use arg code, expression, x = .nil
+  c = .nil
+  do
+    interpret expression
+  catch c = syntax
+  end
+  self~assertNotSame(.nil, c, expression)
+  if c \== .nil then self~assertSame(code, c~code, expression c~message)
+
+-- Sends n datagrams to path from its own activity: the number sent.
+::class DgramSender
+::method send
+  use arg socket, path, n
+  do i = 1 to n
+    socket~send("datagram" i, path)
+  end
+  return n
+
+::routine socketPath
+  use arg what
+  dir = value("TMPDIR", , "ENVIRONMENT")
+  if dir == "" then dir = value("TEMP", , "ENVIRONMENT")
+  if dir == "" then dir = "/tmp"
+  sep = "/"
+  if dir~pos("\") > 0 then sep = "\"
+  if dir~right(1) == sep then dir = dir~left(dir~length - 1)
+  p = dir || sep || "oosd-" || what || "-" || .context~package~name~length || ".sock"
+  call sysFileDelete p
+  return p
+
+::routine linux
+  parse source system .
+  return system~upper == "LINUX"
+
+::routine windows
+  parse source system .
+  return system~upper~left(7) == "WINDOWS"
+
+-- Whether this system has Unix domain datagram sockets; if not, the test
+-- says so.
+::routine dgramHere
+  use arg test
+  if windows() then do
+    say "  (no Unix datagram sockets on Windows:" test "checked nothing)"
+    return .false
+  end
+  return .true
