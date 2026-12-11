@@ -4489,7 +4489,11 @@ program it starts (see <link linkend="mthTCPSocketHandle">handle</link> and
 are the null string.  On Windows, which has no
 <literal>socketpair</literal>, the pair is made from a connection over a
 path in the temporary directory, removed as soon as the two ends are
-connected.</para>
+connected; the end accepted must have this process at its other end and
+receive a random token sent from the other, or another process may have
+connected first, and the pair is made again on another path (eight times
+at most, then a <literal>SYNTAX</literal> condition, <literal>48.3</literal>,
+<literal>Socket error: connection refused</literal>).</para>
 
 <para><emphasis role="bold">Returns:</emphasis> an
 <classname>Array</classname> of two <classname>UnixSocket</classname>s.</para>
@@ -4564,7 +4568,12 @@ process&apos;s token.  On Windows, a process of another user may not let
 its token be read (an elevated one, for one that is not): then a
 <literal>SYNTAX</literal> condition (<literal>48.3</literal>,
 <literal>Socket error: the peer&apos;s user is not known: Access is
-denied.</literal>).</para>
+denied.</literal>).  On Windows the process must also still be running,
+since its id may be given to another one once it has ended: otherwise a
+<literal>SYNTAX</literal> condition (<literal>48.3</literal>,
+<literal>Socket error: the peer&apos;s process has ended</literal>).  On
+Unix the system keeps the user from the connection, and it is answered
+after the process has ended too.</para>
 
 <para><emphasis role="bold">Returns:</emphasis> a string.</para>
 </section>
