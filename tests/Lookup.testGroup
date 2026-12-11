@@ -322,6 +322,25 @@ return testResult
     peer~close
   end
 
+-- The 50 milliseconds are counted from IPv4's answer, and the connect sees
+-- that answer when it comes, not after a slice of waiting for IPv6's
+-- (Rony, 11/12/2026: it took 0.151 s).
+::method test_the_resolution_delay_is_counted_from_ipv4s_answer
+  srv = oo:TCPServerSocket~new(0, "127.0.0.1")
+  s = .nil
+  do
+    self~delayIPv6(3079)
+    started = time("E")
+    s = oo:TCPSocket~new("localhost", srv~localPort, 30)
+    took = time("E") - started
+    self~assertSame("127.0.0.1", s~remoteAddress)
+    self~assertTrue(took < 0.09, "it took" took "s")
+    self~assertTrue(took >= 0.045, "it did not wait for IPv6:" took "s")
+  finally
+    if s \== .nil then s~close
+    srv~close
+  end
+
 -- IPv6's addresses that come within the resolution delay are tried first;
 -- those that come after it join the attempts. "localhost" with a server on
 -- ::1 and another on 127.0.0.1, on the same port: which one a connection
