@@ -15138,6 +15138,13 @@ RexxMethod1(RexxArrayObject, unix_pair, CSTRING, kind)
         {
             e = lastError();
         }
+        // The tests (OOSOCKETS_TEST_PAIR_DELAY, ms): a first try that waits
+        // here, so that another process can connect first.
+        int pairDelay = tries == 0 && e == 0 ? testMs("OOSOCKETS_TEST_PAIR_DELAY") : 0;
+        if (pairDelay > 0)
+        {
+            Sleep((DWORD)pairDelay);
+        }
         if (e == 0)
         {
             fds[0] = socket(AF_UNIX, SOCK_STREAM, 0);

@@ -545,6 +545,71 @@ return testResult
     call sysFileDelete script
   end
 
+-- Windows' pair is a connection over a path of its own, and another process
+-- may connect to it first (CPython's CVE-2024-3219): the end accepted must
+-- be its own, else the pair is made again (Rony, 11/12/2026). Here a child
+-- connects while the first try waits (OOSOCKETS_TEST_PAIR_DELAY), and the
+-- pair still talks only to itself.
+::method test_a_pair_is_not_taken_by_another_process
+  if \windows() then return
+  if \unixHere("test_a_pair_is_not_taken_by_another_process") then return
+  dir = value("TMP", , "ENVIRONMENT")
+  if dir == "" then dir = value("TEMP", , "ENVIRONMENT")
+  if dir~right(1) == "\" then dir = dir~left(dir~length - 1)
+  base = socketPath("taker")~changeStr(".sock", "")
+  script = base".rex"; ready = base".ready"; out = base".out"
+  call sysFileDelete ready; call sysFileDelete out
+  pid = SysQueryProcess("PID")
+  call lineOut script, "pattern = '"dir"\oosockets-"pid"-*.sock'"
+  call lineOut script, "call lineOut '"ready"', 'ready'; call lineOut '"ready"'"
+  call lineOut script, "do 4000"
+  call lineOut script, "  call SysFileTree pattern, 'f.', 'FO'"
+  call lineOut script, "  if f.0 > 0 then do"
+  call lineOut script, "    s = .nil"
+  call lineOut script, "    do; s = .UnixSocket~new(f.1, 2); catch c = syntax; end"
+  call lineOut script, "    if s \== .nil then do"
+  call lineOut script, "      call lineOut '"out"', 'connected'; call lineOut '"out"'"
+  call lineOut script, "      s~close"
+  call lineOut script, "      exit"
+  call lineOut script, "    end"
+  call lineOut script, "  end"
+  call lineOut script, "  call SysSleep 0.005"
+  call lineOut script, "end"
+  call lineOut script, "call lineOut '"out"', 'never'; call lineOut '"out"'"
+  call lineOut script, "::requires 'oosockets.cls'"
+  call lineOut script
+  pair = .nil
+  do
+    address system 'start "" /b rexx "'script'"'
+    do 1000 while \SysFileExists(ready)
+      call SysSleep 0.01
+    end
+    self~assertTrue(SysFileExists(ready), "the child did not start")
+    call value "OOSOCKETS_TEST_PAIR_DELAY", 500, "ENVIRONMENT"
+    pair = oo:UnixSocket~pair
+    call value "OOSOCKETS_TEST_PAIR_DELAY", "", "ENVIRONMENT"
+    do 1000 while \SysFileExists(out)
+      call SysSleep 0.01
+    end
+    said = .nil
+    if SysFileExists(out) then do
+      said = lineIn(out); call lineOut out
+    end
+    self~assertSame("connected", said, "the child did not connect to the pair's path")
+    self~assertSame(pid, pair[1]~peerProcess)
+    self~assertSame(pid, pair[2]~peerProcess)
+    pair[1]~writeTimeout = 5; pair[2]~readTimeout = 5
+    pair[1]~lineOut("ours")
+    self~assertSame("ours", pair[2]~lineIn)
+    pair[2]~writeTimeout = 5; pair[1]~readTimeout = 5
+    pair[2]~lineOut("back")
+    self~assertSame("back", pair[1]~lineIn)
+  finally
+    call value "OOSOCKETS_TEST_PAIR_DELAY", "", "ENVIRONMENT"
+    if pair \== .nil then do; pair[1]~close; pair[2]~close; end
+    call sysFileDelete script; call sysFileDelete ready; call sysFileDelete out
+  end
+
 -- A path in the temporary directory, for this test: removed first, if a
 -- run before left it.
 ::routine socketPath
