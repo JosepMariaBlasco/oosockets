@@ -395,6 +395,7 @@ return testResult
   c = .nil; s = .nil
   do
     self~assertSame(name, srv~path)
+    self~assertSame("a UnixServerSocket on @" || name~substr(2), srv~string)
     c = oo:UnixSocket~new(name, 5)
     s = srv~accept
     self~assertSame(name, c~path)

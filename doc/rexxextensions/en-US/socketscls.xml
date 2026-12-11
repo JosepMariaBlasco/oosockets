@@ -4798,6 +4798,8 @@ system: <literal>.nil</literal> for TCP&apos;s and IP&apos;s own.</para>
 <indexterm><primary>UnixDatagramSocket class</primary>
 <secondary>send method</secondary></indexterm>
 <indexterm><primary>UnixDatagramSocket class</primary>
+<secondary>sendTimeout attribute</secondary></indexterm>
+<indexterm><primary>UnixDatagramSocket class</primary>
 <secondary>string method</secondary></indexterm>
 
 <para>A datagram socket on a path of the file system, for programs on one
@@ -4819,7 +4821,9 @@ work as there.  The differences:</para>
  whose queue is full waits until it has room (Linux answers
  <literal>EAGAIN</literal>, macOS and the BSDs
  <literal>ENOBUFS</literal>; ooSockets tries again, and
- <literal>HALT</literal> ends the wait).</para></listitem>
+ <literal>HALT</literal> ends the wait), for
+ <link linkend="mthUnixDatagramSocketSendTimeout">sendTimeout</link>
+ seconds at most.</para></listitem>
  <listitem><para>A datagram may be bigger than UDP&apos;s 64 KiB where the
  system takes it, and is received whole.  How big a datagram each system
  takes by default (measured): Linux as much as the sender&apos;s buffer
@@ -4834,9 +4838,13 @@ work as there.  The differences:</para>
  as a <xref linkend="clsUnixServerSocket" xrefstyle="select:title"/>&apos;s;
  on Linux it may be an abstract name, a null byte first (see
  <xref linkend="clsUnixSocket" xrefstyle="select:title"/>).</para></listitem>
- <listitem><para>A socket made without a path can send, but nobody can
- answer it: its datagrams come with the null string as their address.  Two
- sockets that only talk to each other need no path:
+ <listitem><para>A socket made without a path is put on a name of the
+ system&apos;s choice, so that its datagrams can be answered: on Linux an
+ abstract name (a null byte and five hexadecimal digits, shown as
+ <literal>@</literal> and the digits), elsewhere a file in the temporary
+ directory (<literal>TMPDIR</literal>, or <literal>/tmp</literal>), removed
+ by <methodname>close</methodname>.  <methodname>path</methodname> gives
+ it.  Two sockets that only talk to each other need no name at all:
  <xref linkend="mthUnixDatagramSocketPair" xrefstyle="select:title"/>.</para></listitem>
  <listitem><para><methodname>broadcast</methodname> and the names of IP and
  TCP in <link linkend="mthUDPSocketOption">option</link> are not a
@@ -4959,7 +4967,8 @@ nothing at the path, <literal>Socket error: no such file
 
 <para>Returns a new datagram socket on <emphasis role="italic">path</emphasis>,
 a new file of the file system that <methodname>close</methodname>
-removes; without a path, on none.  A file already at the path is treated
+removes; without a path, on a name of the system&apos;s choice (see
+above).  A file already at the path is treated
 as by <xref linkend="mthUnixServerSocketNew" xrefstyle="select:title"/>:
 a socket&apos;s, <literal>EADDRINUSE</literal> unless
 <emphasis role="italic">replace</emphasis> is <literal>.true</literal>;
@@ -4969,8 +4978,9 @@ anything else, <literal>EEXIST</literal>, and left as it is.</para>
 <variablelist>
  <varlistentry><term><emphasis role="italic">path</emphasis></term>
  <listitem><para>The path of the file to make, or on Linux an abstract
- name.  If omitted, the socket has none: it can send, but cannot be
- answered.</para></listitem></varlistentry>
+ name.  If omitted, a name of the system&apos;s choice: on Linux an
+ abstract name, elsewhere a file in the temporary directory, which
+ <methodname>close</methodname> removes.</para></listitem></varlistentry>
  <varlistentry><term><emphasis role="italic">replace</emphasis></term>
  <listitem><para>As for <methodname>UnixServerSocket~new</methodname>:
  <literal>.true</literal> takes over a socket&apos;s file at the path;
@@ -5038,7 +5048,9 @@ other sends.</para>
 </mediaobject>
 
 <para>Returns the path the socket is on, as it was given (an abstract name
-with its null byte first); the null string for a socket without one.  It
+with its null byte first), or the name the system chose for a socket made
+without one; the null string for one of a
+<link linkend="mthUnixDatagramSocketPair">pair</link>.  It
 is also <methodname>localAddress</methodname>.  This is a read-only
 attribute.</para>
 </section>
@@ -5059,12 +5071,41 @@ attribute.</para>
 socket on <emphasis role="italic">path</emphasis>; on a connected socket,
 or one of a pair, with the data alone (a path there is
 <literal>88.938</literal>, as for a <classname>UDPSocket</classname>).
-When the receiver&apos;s queue is full, waits until it has room.  With
+When the receiver&apos;s queue is full, waits until it has room, for
+<link linkend="mthUnixDatagramSocketSendTimeout">sendTimeout</link>
+seconds at most.  With
 nothing at the path, <literal>Socket error: no such file
 (/tmp/myapp.dgram).</literal>; with a socket&apos;s file that nobody has
 any more, <literal>connection refused</literal>.</para>
 
 <para><emphasis role="bold">Returns:</emphasis> nothing.</para>
+</section>
+
+
+<!-- sendTimeout attribute -->
+<section id="mthUnixDatagramSocketSendTimeout"><title>&added53; sendTimeout (Attribute)</title>
+<indexterm><primary>sendTimeout attribute</primary>
+<secondary>of UnixDatagramSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/unixDatagramSocket_sendTimeout.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<variablelist>
+  <varlistentry><term><emphasis role="bold">sendTimeout get:</emphasis></term>
+  <listitem><para>Returns the seconds <methodname>send</methodname> may
+  wait while the receiver&apos;s queue is full, or <literal>.nil</literal>
+  (the default), as long as it takes.  When they are over,
+  <methodname>send</methodname> raises <literal>Socket error: timed
+  out</literal> (<literal>ETIMEDOUT</literal>), and the datagram is not
+  sent.  It is also the option <literal>SO_SNDTIMEO</literal>, in
+  milliseconds, read only.</para></listitem></varlistentry>
+  <varlistentry><term><emphasis role="bold">sendTimeout set:</emphasis></term>
+  <listitem><para>Sets it, to a non-negative number of seconds (fractions
+  are allowed; 0, not at all) or to <literal>.nil</literal>.</para></listitem></varlistentry>
+</variablelist>
 </section>
 
 
@@ -5079,8 +5120,9 @@ any more, <literal>connection refused</literal>.</para>
 </imageobject>
 </mediaobject>
 
-<para>Returns <literal>a UnixDatagramSocket on /tmp/myapp.dgram</literal>,
-or <literal>a UnixDatagramSocket without a path</literal>.</para>
+<para>Returns <literal>a UnixDatagramSocket on /tmp/myapp.dgram</literal>
+(an abstract name with <literal>@</literal> for its null byte), or, for one
+of a pair, <literal>a UnixDatagramSocket without a path</literal>.</para>
 </section>
 
 </section>

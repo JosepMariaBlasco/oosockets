@@ -245,7 +245,7 @@ return testResult
   catch c = syntax
   end
   self~assertNotSame(.nil, c)
-  self~assertSame("the Unix datagram socket is closed (a Unix domain datagram socket without a path)", c~additional[1])
+  self~assertSame("the Unix datagram socket is closed (" || shown(a~path) || ")", c~additional[1])
   self~assertSyntax(88.908, "x = oo:UnixDatagramSocket~new; x~send('x', '')")
   self~assertSyntax(88.927, "x = oo:UnixDatagramSocket~new('" || socketPath("bad") || "', 'yes')")
 
@@ -295,7 +295,61 @@ return testResult
     if b \== .nil then b~close
   end
 
--- Without a path: it sends; the receiver sees no address.
+-- sendTimeout (Rony, 11/12/2026): a send to a receiver that does not read
+-- waits that long at most, then 48.3 "timed out"; .nil, as long as it takes.
+::method test_send_timeout
+  if \dgramHere("test_send_timeout") then return
+  p = socketPath("sendtimeout")
+  a = oo:UnixDatagramSocket~new(p)
+  b = .nil
+  do
+    b = oo:UnixDatagramSocket~new
+    self~assertSame(.nil, b~sendTimeout)
+    self~assertSame(0, b~option("SO_SNDTIMEO"))
+    b~sendTimeout = 0.3
+    self~assertSame(0.3, b~sendTimeout)
+    self~assertSame(300, b~option("SO_SNDTIMEO"))
+    x = .nil
+    do
+      b~option("SO_SNDTIMEO", 100)
+    catch x = syntax
+    end
+    self~assertSame(88.937, x~code)
+    x = .nil
+    do
+      b~sendTimeout = -1
+    catch x = syntax
+    end
+    self~assertSame(88.925, x~code)
+    c = .nil; sent = 0
+    do 100000 until c \== .nil
+      started = time("E")
+      do
+        b~send("datagram" sent + 1, p)
+        sent += 1
+      catch c = syntax
+        took = time("E") - started
+      end
+    end
+    self~assertNotSame(.nil, c, sent "datagrams sent, none timed out")
+    self~assertSame(48.3, c~code)
+    self~assertSame("ETIMEDOUT", c~additional[2])
+    self~assertSame("timed out (" || p || ")", c~additional[1])
+    self~assertTrue(took >= 0.25 & took < 3, "the send took" took "s")
+    -- what was sent is all there, in order
+    a~receiveTimeout = 5
+    do i = 1 to sent
+      self~assertSame("datagram" i, a~receive~data)
+    end
+  finally
+    a~close
+    if b \== .nil then b~close
+  end
+
+-- Without a path: on a name of the system's choice, so that it can be
+-- answered (Rony, 11/12/2026): Linux's autobind, an abstract name of five
+-- hexadecimal digits; elsewhere a file in the temporary directory, removed
+-- by close.
 ::method test_without_a_path
   if \dgramHere("test_without_a_path") then return
   p = socketPath("nopath")
@@ -303,12 +357,28 @@ return testResult
   b = .nil
   do
     b = oo:UnixDatagramSocket~new
-    self~assertSame("", b~path)
-    self~assertSame("a UnixDatagramSocket without a path", b~string)
+    name = b~path
+    self~assertNotSame("", name)
+    self~assertSame("a UnixDatagramSocket on" shown(name), b~string)
+    if linux() then do
+      self~assertSame("00"x, name~left(1))
+      self~assertSame(6, name~length)
+      self~assertTrue(name~substr(2)~dataType("X"), shown(name))
+    end
+    else do
+      self~assertTrue(name~pos("oosockets-") > 0, name)
+      self~assertTrue(SysFileExists(name), name "is not there")
+    end
     b~send("anonymous", p)
+    a~receiveTimeout = 5
     d = a~receive
     self~assertSame("anonymous", d~data)
-    self~assertSame("", d~address)
+    self~assertSame(name, d~address)
+    a~send("answered", d~address)
+    b~receiveTimeout = 5
+    self~assertSame("answered", b~receive~data)
+    b~close
+    if \linux() then self~assertFalse(SysFileExists(name), name "is still there")
   finally
     a~close
     if b \== .nil then b~close
@@ -386,6 +456,12 @@ return testResult
   p = dir || sep || "oosd-" || what || "-" || .context~package~name~length || ".sock"
   call sysFileDelete p
   return p
+
+-- A name as messages show it: an abstract name's NUL as "@".
+::routine shown
+  use arg name
+  if name~left(1) == "00"x then return "@" || name~substr(2)
+  return name
 
 ::routine linux
   parse source system .

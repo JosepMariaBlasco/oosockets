@@ -432,6 +432,9 @@ unixDatagramSocket_path
 unixDatagramSocket_pair
          ::= 'pair'
 
+unixDatagramSocket_sendTimeout
+         ::= 'sendTimeout' ( '=' seconds )?
+
 unixDatagramSocket_string
          ::= 'string'
 

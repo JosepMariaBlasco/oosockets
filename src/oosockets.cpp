@@ -15160,6 +15160,66 @@ static RexxArrayObject unixBindable(RexxMethodContext *context, const char *path
     return NULLOBJECT;
 }
 
+// A Unix datagram socket without a path given: bound to a name of the
+// system's choice (see unix_dgram_open). "OK" and a Pointer, or an error
+// (the socket closed).
+static RexxArrayObject unixAutoName(RexxMethodContext *context, sock_t fd)
+{
+#ifdef UNIX_ABSTRACT
+    struct sockaddr_un un;
+    memset(&un, 0, sizeof(un));
+    un.sun_family = AF_UNIX;
+    if (bind(fd, (struct sockaddr *)&un, (socklen_type)sizeof(sa_family_t)) != 0)   // autobind
+    {
+        int err = lastError();
+        closesock(fd);
+        return errorResult(context, err);
+    }
+    return statusResult(context, "OK", context->NewPointer(unixEnd(fd, true, false)));
+#elif defined(_WIN32)
+    closesock(fd);                     // no Unix datagrams on Windows: not reached
+    return errorResult(context, WSAESOCKTNOSUPPORT);
+#else
+    const char *tmp = getenv("TMPDIR");
+    std::string dir = tmp != nullptr && tmp[0] != '\0' ? tmp : "/tmp";
+    if (dir[dir.size() - 1] != '/')
+    {
+        dir += '/';
+    }
+    std::random_device rd;
+    int err = 0;
+    for (int tries = 0; tries < 16; tries++)
+    {
+        char name[64];
+        snprintf(name, sizeof(name), "oosockets-%ld-%08x.sock", (long)getpid(), (unsigned)rd());
+        std::string path = dir + name;
+        UnixAddr a;
+        socklen_type len = 0;
+        if (!unixAddress(path, false, a, len))
+        {
+            closesock(fd);
+            return unixTooLong(context, false);
+        }
+        if (bind(fd, (struct sockaddr *)&a, len) == 0)
+        {
+            Sock *s = unixEnd(fd, true, false);
+            if (unixFileId(path, s->unixDev, s->unixIno))
+            {
+                s->unixPath = path;
+            }
+            return statusResult(context, "OK", context->NewPointer(s));
+        }
+        err = lastError();
+        if (err != EADDRINUSE)
+        {
+            break;
+        }
+    }
+    closesock(fd);
+    return errorResult(context, err);
+#endif
+}
+
 // nUnixOpen(path, abstract, replace): a UnixDatagramSocket's socket, bound
 // to path (or the abstract name), or to nothing if path is "": "OK" and a
 // Pointer, for UDPSocket's init to adopt; or an error. Its file is removed
@@ -15184,6 +15244,14 @@ RexxMethod3(RexxArrayObject, unix_dgram_open, CSTRING, path, logical_t, abstract
     if (bad != NULLOBJECT)
     {
         return bad;
+    }
+    if (!bound)
+    {
+        // No path: a name of the system's choice, so that what it sends can
+        // be answered on every system (Rony, 11/12/2026): Linux's autobind
+        // (an abstract name, five hexadecimal digits), elsewhere a path in
+        // the temporary directory, removed when it is closed.
+        return unixAutoName(context, fd);
     }
     bad = unixBindable(context, path, abstract != 0, replace != 0);
     if (bad != NULLOBJECT)
