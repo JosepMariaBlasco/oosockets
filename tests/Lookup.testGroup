@@ -326,15 +326,16 @@ return testResult
 -- that answer when it comes, not after a slice of waiting for IPv6's
 -- (Rony, 11/12/2026: it took 0.151 s, a slice of 100 ms on top). The best of
 -- five connects, each with a lookup delay of its own so that no answer is
--- an earlier one's: under 0.09 s, or 0.13 s where the system's timers are
+-- an earlier one's: under 0.09 s, or 0.14 s where the system's timers are
 -- late (probes/resolution-delay on the CI's machines: a wait of 50 ms took
--- 0.051 to 0.158 s on macOS, and Windows counts in steps of 15.6 ms); a
--- slice on top would still be over 0.15 s.
+-- 0.051 to 0.158 s on macOS, and Windows counts in steps of 15.6 ms; 0.13 s
+-- failed once on macOS ARM with 0.131 s); a slice on top would still be
+-- over 0.15 s.
 ::method test_the_resolution_delay_is_counted_from_ipv4s_answer
   parse source system .
   system = system~upper
   most = 0.09
-  if system~left(3) == "MAC" | system~left(7) == "WINDOWS" | system == "DARWIN" then most = 0.13
+  if system~left(3) == "MAC" | system~left(7) == "WINDOWS" | system == "DARWIN" then most = 0.14
   srv = oo:TCPServerSocket~new(0, "127.0.0.1")
   s = .nil
   do

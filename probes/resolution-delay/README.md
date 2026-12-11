@@ -27,5 +27,5 @@ The connect costs the delay and what the system's timers add: on the CI's
 macOS machines a wait of 50 ms takes up to three times as long, and
 Windows counts in steps of 15.6 ms. Hence the bounds of
 `test_the_resolution_delay_is_counted_from_ipv4s_answer` (Lookup.testGroup):
-the best of five connects under 0.09 s, 0.13 s on macOS and Windows; a
+the best of five connects under 0.09 s, 0.14 s on macOS and Windows (0.13 s until 11/12/2026: 0.131 s once on macOS ARM); a
 slice on top, the fault fixed, would be over 0.15 s.
