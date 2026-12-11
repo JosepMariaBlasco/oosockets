@@ -3190,6 +3190,86 @@ static SECURITY_STATUS schClientCredentials(Sch *c, DWORD enabled, bool legacyOn
 // What the peer's certificate is to be checked with: the system, or the
 // certificates trusted explicitly (only those, as anchors and as the
 // peer's own certificate itself), and the host name (a server's).
+#ifdef OOSOCKETS_REVOCATION_PROBE
+// The revocation probe (branch revocation-probe, never main): what Schannel
+// does with OCSP stapling. probes/revocation/.
+#ifndef CERT_OCSP_RESPONSE_PROP_ID
+  #define CERT_OCSP_RESPONSE_PROP_ID 70
+#endif
+static void probeChain(HCERTCHAINENGINE engine, PCCERT_CONTEXT leaf, DWORD flags, const char *what)
+{
+    CERT_CHAIN_PARA para;
+    memset(&para, 0, sizeof(para));
+    para.cbSize = sizeof(para);
+    PCCERT_CHAIN_CONTEXT ctx = nullptr;
+    if (!CertGetCertificateChain(engine, leaf, nullptr, leaf->hCertStore, &para, flags, nullptr, &ctx))
+    {
+        fprintf(stderr, "probe:   chain (%s): CertGetCertificateChain failed, %08lx\n", what, GetLastError());
+        return;
+    }
+    DWORD result = 0;
+    bool info = false;
+    if (ctx->cChain > 0 && ctx->rgpChain[0]->cElement > 0 && ctx->rgpChain[0]->rgpElement[0]->pRevocationInfo != nullptr)
+    {
+        info = true;
+        result = ctx->rgpChain[0]->rgpElement[0]->pRevocationInfo->dwRevocationResult;
+    }
+    DWORD e = ctx->TrustStatus.dwErrorStatus;
+    fprintf(stderr, "probe:   chain (%s): dwErrorStatus %08lx%s%s%s%s, revocation result %s%08lx\n", what, e,
+            (e & CERT_TRUST_IS_REVOKED) ? " REVOKED" : "",
+            (e & CERT_TRUST_REVOCATION_STATUS_UNKNOWN) ? " STATUS_UNKNOWN" : "",
+            (e & CERT_TRUST_IS_OFFLINE_REVOCATION) ? " OFFLINE" : "",
+            (e & CERT_TRUST_IS_UNTRUSTED_ROOT) ? " UNTRUSTED_ROOT" : "",
+            info ? "" : "(no info) ", result);
+    CertFreeCertificateChain(ctx);
+}
+
+static void probeLeaf(PCCERT_CONTEXT leaf, const char *when)
+{
+    DWORD n = 0;
+    BOOL has = CertGetCertificateContextProperty(leaf, CERT_OCSP_RESPONSE_PROP_ID, nullptr, &n);
+    fprintf(stderr, "probe: client, %s: CERT_OCSP_RESPONSE_PROP_ID %s (%lu bytes)\n", when,
+            has ? "present" : "absent", has ? n : 0UL);
+    const char *caFile = getenv("OOSOCKETS_PROBE_CA");
+    if (caFile == nullptr || *caFile == '\0')
+    {
+        return;
+    }
+    std::string der, why;
+    if (!readFile(caFile, der, why))
+    {
+        fprintf(stderr, "probe:   cannot read %s: %s\n", caFile, why.c_str());
+        return;
+    }
+    PCCERT_CONTEXT ca = CertCreateCertificateContext(X509_ASN_ENCODING, (const BYTE *)der.data(), (DWORD)der.size());
+    HCERTSTORE roots = CertOpenStore(CERT_STORE_PROV_MEMORY, 0, 0, 0, nullptr);
+    if (ca == nullptr || roots == nullptr)
+    {
+        fprintf(stderr, "probe:   cannot use %s\n", caFile);
+        return;
+    }
+    CertAddCertificateContextToStore(roots, ca, CERT_STORE_ADD_ALWAYS, nullptr);
+    CERT_CHAIN_ENGINE_CONFIG config;
+    memset(&config, 0, sizeof(config));
+    config.cbSize = sizeof(config);
+    config.hExclusiveRoot = roots;
+    HCERTCHAINENGINE engine = nullptr;
+    if (CertCreateCertificateChainEngine(&config, &engine))
+    {
+        probeChain(engine, leaf, CERT_CHAIN_REVOCATION_CHECK_END_CERT | CERT_CHAIN_REVOCATION_CHECK_CACHE_ONLY,
+                   "end certificate, cache only");
+        probeChain(engine, leaf, CERT_CHAIN_REVOCATION_CHECK_END_CERT, "end certificate, online");
+        CertFreeCertificateChainEngine(engine);
+    }
+    else
+    {
+        fprintf(stderr, "probe:   CertCreateCertificateChainEngine failed, %08lx\n", GetLastError());
+    }
+    CertFreeCertificateContext(ca);
+    CertCloseStore(roots, 0);
+}
+#endif
+
 static bool schTrust(PeerCheck *s, Sch *c, PCCERT_CONTEXT leaf)
 {
     if (c->trusted.empty())
@@ -3614,6 +3694,9 @@ static SchWant schHandshake(Sock *s, Sch *c, SchOutcome &o)
             {
                 c->checked = true;
                 c->checkedDer.assign((const char *)leaf->pbCertEncoded, leaf->cbCertEncoded);
+#ifdef OOSOCKETS_REVOCATION_PROBE
+                probeLeaf(leaf, st == SEC_E_OK ? "at the check (handshake done)" : "at the check (handshake going on)");
+#endif
                 bool ok = schTrust(s, c, leaf);
                 CertFreeCertificateContext(leaf);
                 if (!ok)
@@ -3672,6 +3755,17 @@ static SchWant schHandshake(Sock *s, Sch *c, SchOutcome &o)
         {
             QueryContextAttributesW(&c->ctx, SECPKG_ATTR_STREAM_SIZES, &c->sizes);
             c->identity.reset();              // the client's key is not needed any more
+#ifdef OOSOCKETS_REVOCATION_PROBE
+            if (!c->server)
+            {
+                PCCERT_CONTEXT end = nullptr;
+                if (QueryContextAttributesW(&c->ctx, SECPKG_ATTR_REMOTE_CERT_CONTEXT, &end) == SEC_E_OK && end != nullptr)
+                {
+                    probeLeaf(end, "at the end of the handshake");
+                    CertFreeCertificateContext(end);
+                }
+            }
+#endif
             schPeerCertificates(c, s->peerDers);
             s->issuerNames = c->issuers;
             s->peerKept = true;
@@ -4947,6 +5041,26 @@ static bool schServerCredFor(RexxMethodContext *context, const TlsSettings &t, c
     // without a real authority's certificate (a client's own, trusted as it
     // is) fails every TLS 1.3 handshake. So Schannel names what Windows
     // does on its own: nothing, or the machine's roots.
+#ifdef OOSOCKETS_REVOCATION_PROBE
+    const char *staple = getenv("OOSOCKETS_PROBE_STAPLE");
+    if (staple != nullptr && *staple != '\0')
+    {
+        std::string resp, whyNot;
+        if (!readFile(staple, resp, whyNot))
+        {
+            fprintf(stderr, "probe: server: cannot read %s: %s\n", staple, whyNot.c_str());
+        }
+        else
+        {
+            CRYPT_DATA_BLOB b;
+            b.cbData = (DWORD)resp.size();
+            b.pbData = (BYTE *)resp.data();
+            BOOL ok = CertSetCertificateContextProperty(id.cert, CERT_OCSP_RESPONSE_PROP_ID, 0, &b);
+            fprintf(stderr, "probe: server: CERT_OCSP_RESPONSE_PROP_ID set (%lu bytes): %s %08lx\n",
+                    (unsigned long)b.cbData, ok ? "ok" : "failed", ok ? 0UL : GetLastError());
+        }
+    }
+#endif
     SECURITY_STATUS st = schCredentials(SECPKG_CRED_INBOUND, flags, enabled, id.cert, out);
     if (st != SEC_E_OK)
     {

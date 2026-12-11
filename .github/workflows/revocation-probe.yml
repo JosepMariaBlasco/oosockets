@@ -1,0 +1,37 @@
+name: Revocation probe
+
+# What Schannel does with OCSP stapling, for step 7 (revocation):
+# probes/revocation/. Branch revocation-probe only (the library is built
+# with OOSOCKETS_REVOCATION_PROBE). By hand, or when the probe changes.
+on:
+  workflow_dispatch:
+  push:
+    branches: [revocation-probe]
+    paths:
+      - probes/revocation/**
+      - src/**
+      - .github/workflows/revocation-probe.yml
+
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install ooRexx
+        uses: ./.github/actions/oorexx
+        with:
+          build: windows.x86_64
+      - name: Build
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DOOREXX_HOME="$OOREXX_HOME"
+          cmake --build build --config Release
+      - name: Probe
+        run: probes/revocation/run.sh "$PWD/build/Release"
