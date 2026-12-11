@@ -46,8 +46,8 @@ for v in -tls1_2 -tls1_3; do
       good|revoked) extra=(-status_file "$work/$status.ocsp") ;;
       aia) extra=(-status) ; responder ;;
     esac
-    sleep 8 | openssl s_server -accept $port -naccept 1 $v -cert "$work/$cert.pem" -key "$work/$cert.pem" \
-        "${extra[@]}" -status_verbose > "$work/s_server.log" 2>&1 &
+    openssl s_server -accept $port -naccept 1 $v -cert "$work/$cert.pem" -key "$work/$cert.pem" \
+        "${extra[@]}" -status_verbose < /dev/null > "$work/s_server.log" 2>&1 &
     spid=$!
     sleep 2
     rexx "$(cygpath -w "$here/client.rex")" $port "$w/ca.pem" 2>&1
@@ -58,7 +58,7 @@ for v in -tls1_2 -tls1_3; do
     else
       echo "  s_server: the client did not ask for the status"
     fi
-    grep -i -E "error|alert|unable|fail" "$work/s_server.log" | head -3 | sed 's/^/  s_server log: /'
+    grep -v -E "^ |^-----|^[A-Za-z0-9+/=]{40,}$" "$work/s_server.log" | head -8 | sed 's/^/  s_server log: /'
     if [ "$status" = aia ]; then kill $rpid 2> /dev/null; wait $rpid 2> /dev/null; fi
   done
 done
@@ -78,25 +78,19 @@ for v in -tls1_2 -tls1_3; do
   for case in good:good none:good aia:aia; do
     staple="${case%%:*}"; cert="${case##*:}"
     port=$((port + 1))
-    echo "--- $v, certificate $cert, given to staple: $staple"
+    echo "--- $v, certificate $cert, given to staple: $staple; one server, three clients"
     if [ "$staple" = good ]; then export OOSOCKETS_PROBE_STAPLE="$w/good.ocsp"; else unset OOSOCKETS_PROBE_STAPLE; fi
     [ "$staple" = aia ] && responder
-    rexx "$(cygpath -w "$here/server.rex")" $port "$w/$cert.pem" 2>&1 &
+    rexx "$(cygpath -w "$here/server.rex")" $port "$w/$cert.pem" 3 2>&1 &
     xpid=$!
     sleep 2
-    sclient $port $v
+    echo "  client 1, at once"; sclient $port $v
+    sleep 3
+    echo "  client 2, 3 s later"; sclient $port $v
+    sleep 10
+    echo "  client 3, 10 s later"; sclient $port $v
     wait $xpid 2> /dev/null
     if [ "$staple" = aia ]; then
-      # a second server and client on the same certificate, a few seconds
-      # later: Windows may fetch the response in the background
-      sleep 5
-      port=$((port + 1))
-      echo "--- $v, certificate aia again, 5 seconds later"
-      rexx "$(cygpath -w "$here/server.rex")" $port "$w/$cert.pem" 2>&1 &
-      xpid=$!
-      sleep 2
-      sclient $port $v
-      wait $xpid 2> /dev/null
       n=$(grep -c 'OCSP Request Data' "$work/responder.log" 2> /dev/null); echo "  responder: ${n:-0} requests logged"
       kill $rpid 2> /dev/null; wait $rpid 2> /dev/null
     fi
