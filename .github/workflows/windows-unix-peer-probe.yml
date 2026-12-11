@@ -1,0 +1,38 @@
+name: Windows Unix peer probe
+
+# Three questions of Rony's mail of 11/12/2026 about P16's rest, on Windows:
+# probes/windows-unix-peer/. Branch rony/windows-unix-peer only (the
+# library is built with OOSOCKETS_PAIR_PROBE). By hand, or when the probe
+# changes.
+on:
+  workflow_dispatch:
+  push:
+    branches: [rony/windows-unix-peer]
+    paths:
+      - probes/windows-unix-peer/**
+      - src/**
+      - .github/workflows/windows-unix-peer-probe.yml
+
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install ooRexx
+        uses: ./.github/actions/oorexx
+        with:
+          build: windows.x86_64
+      - name: Build
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DOOREXX_HOME="$OOREXX_HOME"
+          cmake --build build --config Release
+      - name: Probe
+        run: probes/windows-unix-peer/run.sh "$PWD/build/Release"

@@ -15036,6 +15036,23 @@ RexxMethod1(RexxArrayObject, unix_pair, CSTRING, kind)
     {
         e = lastError();
     }
+#ifdef OOSOCKETS_PAIR_PROBE
+    // Probe only (branch rony/windows-unix-peer, probes/windows-unix-peer):
+    // how long the listener waits for our own connect, and, with
+    // OOSOCKETS_PROBE_PAIR_DELAY, a wider window, so that another process
+    // can try to connect first. Never in main.
+    LARGE_INTEGER probeFreq, probeT0, probeT1;
+    QueryPerformanceFrequency(&probeFreq);
+    QueryPerformanceCounter(&probeT0);
+    fprintf(stderr, "probe: listening on %s\n", path.c_str());
+    {
+        int probeDelay = testMs("OOSOCKETS_PROBE_PAIR_DELAY");
+        if (probeDelay > 0)
+        {
+            Sleep((DWORD)probeDelay);
+        }
+    }
+#endif
     if (e == 0)
     {
         fds[0] = socket(AF_UNIX, SOCK_STREAM, 0);
@@ -15044,6 +15061,12 @@ RexxMethod1(RexxArrayObject, unix_pair, CSTRING, kind)
             e = lastError();
         }
     }
+#ifdef OOSOCKETS_PAIR_PROBE
+    QueryPerformanceCounter(&probeT1);
+    fprintf(stderr, "probe: from listen to our own connect %.1f microseconds; our connect: %s (%d)\n",
+            (double)(probeT1.QuadPart - probeT0.QuadPart) * 1e6 / (double)probeFreq.QuadPart,
+            e == 0 ? "connected" : "failed", e);
+#endif
     if (e == 0)
     {
         fds[1] = accept(listener, nullptr, nullptr);
@@ -15052,6 +15075,18 @@ RexxMethod1(RexxArrayObject, unix_pair, CSTRING, kind)
             e = lastError();
         }
     }
+#ifdef OOSOCKETS_PAIR_PROBE
+    if (e == 0)
+    {
+        DWORD probePid = 0, probeBytes = 0;
+        int probeRc = WSAIoctl(fds[1], SIO_AF_UNIX_GETPEERPID, nullptr, 0, &probePid, sizeof(probePid), &probeBytes,
+                               nullptr, nullptr);
+        fprintf(stderr, "probe: accepted a connection from process %lu (rc %d); this process %lu: %s\n",
+                (unsigned long)probePid, probeRc, (unsigned long)GetCurrentProcessId(),
+                probePid == GetCurrentProcessId() ? "our own" : "ANOTHER PROCESS");
+    }
+    fflush(stderr);
+#endif
     closesock(listener);
     DeleteFileA(path.c_str());
     if (e != 0)
