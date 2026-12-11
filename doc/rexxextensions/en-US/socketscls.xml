@@ -158,6 +158,12 @@ strings it is given, and converts nothing.</para>
    connection.</para></listitem>
  </varlistentry>
  <varlistentry>
+  <term><xref linkend="clsUnixDatagramSocket" xrefstyle="select:title"/></term>
+  <listitem><para>A <classname>UDPSocket</classname> on a path of the file
+   system: datagrams between programs on one machine (not on
+   Windows).</para></listitem>
+ </varlistentry>
+ <varlistentry>
   <term><xref linkend="clsTLSOptions" xrefstyle="select:title"/></term>
   <listitem><para>The settings of TLS and DTLS: the certificates trusted
    explicitly, this end&apos;s own certificate, whether a server asks its
@@ -2407,8 +2413,9 @@ has this class method, and answers for a new socket of its own kind: see
 <classname>MulticastSocket</classname>),
 <link linkend="mthDTLSSocketOptionsClass">DTLSSocket</link> and
 <link linkend="mthDTLSServerSocketOptionsClass">DTLSServerSocket</link>,
-<link linkend="mthUnixSocketOptionsClass">UnixSocket</link> and
-<link linkend="mthUnixServerSocketOptionsClass">UnixServerSocket</link>;
+<link linkend="mthUnixSocketOptionsClass">UnixSocket</link>,
+<link linkend="mthUnixServerSocketOptionsClass">UnixServerSocket</link> and
+<link linkend="mthUnixDatagramSocketOptionsClass">UnixDatagramSocket</link>;
 <classname>TLSSocket</classname> and <classname>TLSServerSocket</classname>
 answer as <classname>TCPSocket</classname> and
 <classname>TCPServerSocket</classname>.</para>
@@ -4206,7 +4213,16 @@ port 9999</literal>.</para>
 <indexterm><primary>UnixSocket class</primary>
 <secondary>options method</secondary></indexterm>
 <indexterm><primary>UnixSocket class</primary>
+<secondary>pair method</secondary></indexterm>
+<indexterm><primary>UnixSocket class</primary>
 <secondary>path attribute</secondary></indexterm>
+<indexterm><primary>UnixSocket class</primary>
+<secondary>peerProcess method</secondary></indexterm>
+<indexterm><primary>UnixSocket class</primary>
+<secondary>peerUser method</secondary></indexterm>
+<indexterm><primary>UnixSocket class</primary>
+<secondary>peerUserId method</secondary></indexterm>
+<indexterm><primary>abstract name</primary></indexterm>
 
 <para>A connected Unix domain socket: a stream between two programs on
 the same machine, which meet at a path of the file system instead of an
@@ -4255,9 +4271,40 @@ path, the other end&apos;s address is the empty string (a client&apos;s
 end has no path), and the ports are 0.  Failures name the path:
 <literal>Socket error: connection refused (/tmp/myapp.sock).</literal></para>
 
-<para>Only what every one of these systems has is offered, as in
-Java: streams, on paths.  Not datagrams (Windows has none), not
-Linux&apos;s abstract names, not <literal>socketpair</literal>.</para>
+<para>All the systems have streams on paths.  Beyond those, what not
+every system has is offered too, and where a system lacks it, it says so
+with a <literal>SYNTAX</literal> condition (<literal>48.3</literal>):</para>
+
+<itemizedlist>
+ <listitem><para><emphasis role="bold">Abstract names</emphasis> (Linux
+ only): a path whose first character is a null byte
+ (<literal>&quot;00&quot;x || &quot;myapp&quot;</literal>) is a name in a
+ namespace of its own, not a file: nothing is made in the file system,
+ nothing is left behind when the server ends, and the file system&apos;s
+ permissions do not apply (any program of the machine can connect).
+ Messages show the name with <literal>@</literal> for the null byte, as
+ Linux&apos;s own tools do: <literal>Socket error: connection refused
+ (@myapp).</literal>  On the other systems,
+ <literal>Socket error: abstract names are not supported on this system
+ (@myapp).</literal> (<literal>EOPNOTSUPP</literal>).  A null byte
+ anywhere else in a path is the program&apos;s mistake
+ (<literal>88.917</literal>).</para></listitem>
+ <listitem><para><emphasis role="bold">Pairs</emphasis>:
+ <xref linkend="mthUnixSocketPair" xrefstyle="select:title"/> makes two
+ <classname>UnixSocket</classname>s connected to each other, without a
+ path (<literal>socketpair</literal>).  Windows has no
+ <literal>socketpair</literal>; there the pair is made from a
+ connection.</para></listitem>
+ <listitem><para><emphasis role="bold">The peer&apos;s credentials</emphasis>:
+ <xref linkend="mthUnixSocketPeerProcess" xrefstyle="select:title"/>,
+ <xref linkend="mthUnixSocketPeerUser" xrefstyle="select:title"/> and
+ <xref linkend="mthUnixSocketPeerUserId" xrefstyle="select:title"/> say
+ which process, and which user, is at the other end, as the system
+ tells it, so that a server can decide what a client may do.</para></listitem>
+ <listitem><para><emphasis role="bold">Datagrams</emphasis>: a
+ <xref linkend="clsUnixDatagramSocket" xrefstyle="select:title"/>.
+ Windows has none.</para></listitem>
+</itemizedlist>
 
 <programlisting language="rexx">
 srv = .UnixServerSocket~new("/tmp/myapp.sock")
@@ -4291,7 +4338,11 @@ srv~close                                  -- and the file is removed
    <member><xref linkend="mthUnixSocketAdopt" xrefstyle="select:title"/></member>
    <member><xref linkend="mthUnixSocketNew" xrefstyle="select:title"/></member>
    <member><xref linkend="mthUnixSocketOptionsClass" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthUnixSocketPair" xrefstyle="select:title"/></member>
    <member><xref linkend="mthUnixSocketPath" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthUnixSocketPeerProcess" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthUnixSocketPeerUser" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthUnixSocketPeerUserId" xrefstyle="select:title"/></member>
   </simplelist>
  </entry></row>
 </tbody>
@@ -4353,7 +4404,10 @@ it, and a program meets the same on all of them.</para>
 <variablelist>
  <varlistentry><term><emphasis role="italic">path</emphasis></term>
  <listitem><para>The server&apos;s path, as it made it: absolute, or
- relative to the current directory.</para></listitem></varlistentry>
+ relative to the current directory; or, on Linux, its abstract name, a
+ null byte first (see <xref linkend="clsUnixSocket" xrefstyle="select:title"/>).
+ Connecting to an abstract name that no server has is
+ <literal>connection refused</literal>.</para></listitem></varlistentry>
  <varlistentry><term><emphasis role="italic">connectTimeout</emphasis></term>
  <listitem><para>The seconds the connection may take (fractions allowed).
  If omitted, as long as it takes.  When it expires, a
@@ -4407,8 +4461,134 @@ names, the system&apos;s values for a new Unix domain socket.</para>
 </mediaobject>
 
 <para>Returns the server&apos;s path: the one a client connected to, or,
-of a connection accepted, the one its server listens on.  This is a
-read-only attribute.</para>
+of a connection accepted, the one its server listens on; an abstract name
+as it was given, with its null byte first; the null string for one of a
+<link linkend="mthUnixSocketPair">pair</link>.  This is a read-only
+attribute.</para>
+</section>
+
+
+<!-- pair class method -->
+<section id="mthUnixSocketPair"><title>&added53; pair (Class Method)</title>
+<indexterm><primary>pair method</primary>
+<secondary>of UnixSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/unixSocket_pair.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns an <classname>Array</classname> of two new
+<classname>UnixSocket</classname>s connected to each other, without a
+path: what one writes, the other reads.  For a program that talks to
+itself, an end in each of two activities, or that hands one end to a
+program it starts (see <link linkend="mthTCPSocketHandle">handle</link> and
+<link linkend="mthTCPSocketDetach">detach</link>).  Their
+<methodname>path</methodname> and <methodname>remoteAddress</methodname>
+are the null string.  On Windows, which has no
+<literal>socketpair</literal>, the pair is made from a connection over a
+path in the temporary directory, removed as soon as the two ends are
+connected.</para>
+
+<para><emphasis role="bold">Returns:</emphasis> an
+<classname>Array</classname> of two <classname>UnixSocket</classname>s.</para>
+
+<para><emphasis role="bold">Example:</emphasis></para>
+<programlisting language="rexx">
+p = .UnixSocket~pair
+p[1]~lineOut("over the pair")
+say p[2]~lineIn                            -- over the pair
+p[1]~close; p[2]~close
+
+::requires "oosockets.cls"
+</programlisting>
+</section>
+
+
+<!-- peerProcess method -->
+<section id="mthUnixSocketPeerProcess"><title>&added53; peerProcess</title>
+<indexterm><primary>peerProcess method</primary>
+<secondary>of UnixSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/unixSocket_peerProcess.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns the id of the process at the other end, a whole number, as
+the system tells it: that of the process that made the connection (or
+the pair), when it was made.  A system that does not tell it (FreeBSD
+before 13) raises a <literal>SYNTAX</literal> condition
+(<literal>48.3</literal>, <literal>Socket error: the peer&apos;s process is
+not known on this system</literal>); so does a closed socket
+(<literal>socket is closed</literal>).  Underneath:
+<literal>SO_PEERCRED</literal> on Linux and OpenBSD,
+<literal>LOCAL_PEERPID</literal> on macOS,
+<literal>LOCAL_PEERCRED</literal> on FreeBSD,
+<literal>LOCAL_PEEREID</literal> on NetBSD,
+<literal>getpeerucred</literal> on Solaris and illumos,
+<literal>SIO_AF_UNIX_GETPEERPID</literal> on Windows.</para>
+
+<para><emphasis role="bold">Returns:</emphasis> a whole number.</para>
+
+<para><emphasis role="bold">Example:</emphasis></para>
+<programlisting language="rexx">
+s = srv~accept
+if s~peerUser \== "backup" then do         -- only that account may
+  s~lineOut("refused"); s~close
+end
+else say "a client: process" s~peerProcess
+</programlisting>
+</section>
+
+
+<!-- peerUser method -->
+<section id="mthUnixSocketPeerUser"><title>&added53; peerUser</title>
+<indexterm><primary>peerUser method</primary>
+<secondary>of UnixSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/unixSocket_peerUser.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns the name of the user of the process at the other end: on
+Unix the account&apos;s name (<literal>josep</literal>), or, where the
+system has no account of that id, the id itself, as
+<literal>ls -l</literal> shows it; on Windows the account&apos;s name with
+its domain (<literal>DESKTOP-1\josep</literal>), read from the
+process&apos;s token.  On Windows, a process of another user may not let
+its token be read (an elevated one, for one that is not): then a
+<literal>SYNTAX</literal> condition (<literal>48.3</literal>,
+<literal>Socket error: the peer&apos;s user is not known: Access is
+denied.</literal>).</para>
+
+<para><emphasis role="bold">Returns:</emphasis> a string.</para>
+</section>
+
+
+<!-- peerUserId method -->
+<section id="mthUnixSocketPeerUserId"><title>&added53; peerUserId</title>
+<indexterm><primary>peerUserId method</primary>
+<secondary>of UnixSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/unixSocket_peerUserId.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns the id of the user of the process at the other end: on Unix
+its user id (<literal>uid</literal>), a whole number (the effective one);
+on Windows its security identifier, as text
+(<literal>S-1-5-21-...</literal>).  The conditions are those of
+<xref linkend="mthUnixSocketPeerUser" xrefstyle="select:title"/>.</para>
+
+<para><emphasis role="bold">Returns:</emphasis> a whole number on Unix, a
+string on Windows.</para>
 </section>
 
 </section>
@@ -4521,7 +4701,10 @@ than the system takes is <literal>ENAMETOOLONG</literal>, as for
  <varlistentry><term><emphasis role="italic">path</emphasis></term>
  <listitem><para>The path of the file to make: absolute, or relative to
  the current directory.  The directory must exist, and the program must be
- allowed to make files in it.</para></listitem></varlistentry>
+ allowed to make files in it.  On Linux, an abstract name instead, a null
+ byte first (see <xref linkend="clsUnixSocket" xrefstyle="select:title"/>):
+ no file is made, and a name in use is <literal>EADDRINUSE</literal>,
+ whatever <emphasis role="italic">replace</emphasis> says.</para></listitem></varlistentry>
  <varlistentry><term><emphasis role="italic">replace</emphasis></term>
  <listitem><para><literal>.true</literal>: a socket&apos;s file at the
  path, left by a server that is gone, or of one that is still there, is
@@ -4592,6 +4775,314 @@ system: <literal>.nil</literal> for TCP&apos;s and IP&apos;s own.</para>
 
 </section>
 <!-- End of UnixServerSocket class -->
+
+<!-- ================================================================== -->
+<!--  UnixDatagramSocket Class                                          -->
+<!-- ================================================================== -->
+<section id="clsUnixDatagramSocket"><title>&added53; UnixDatagramSocket Class</title>
+<indexterm><primary>UnixDatagramSocket class</primary></indexterm>
+<indexterm><primary>UnixDatagramSocket class</primary>
+<secondary>adopt method</secondary></indexterm>
+<indexterm><primary>UnixDatagramSocket class</primary>
+<secondary>broadcast attribute</secondary></indexterm>
+<indexterm><primary>UnixDatagramSocket class</primary>
+<secondary>connect method</secondary></indexterm>
+<indexterm><primary>UnixDatagramSocket class</primary>
+<secondary>new method</secondary></indexterm>
+<indexterm><primary>UnixDatagramSocket class</primary>
+<secondary>options method</secondary></indexterm>
+<indexterm><primary>UnixDatagramSocket class</primary>
+<secondary>pair method</secondary></indexterm>
+<indexterm><primary>UnixDatagramSocket class</primary>
+<secondary>path attribute</secondary></indexterm>
+<indexterm><primary>UnixDatagramSocket class</primary>
+<secondary>send method</secondary></indexterm>
+<indexterm><primary>UnixDatagramSocket class</primary>
+<secondary>string method</secondary></indexterm>
+
+<para>A datagram socket on a path of the file system, for programs on one
+machine: a <xref linkend="clsUDPSocket" xrefstyle="select:title"/> with a
+path in place of a host and a port.  Everything else is a
+<classname>UDPSocket</classname>&apos;s: <methodname>receive</methodname>
+and <methodname>peek</methodname> return a
+<xref linkend="clsDatagram" xrefstyle="select:title"/> (its
+<methodname>address</methodname> the sender&apos;s path, its
+<methodname>port</methodname> 0, its <methodname>localAddress</methodname>
+this socket&apos;s path), <methodname>receiveTimeout</methodname>,
+<methodname>available</methodname>, <methodname>readable</methodname>,
+<methodname>select</methodname>, <methodname>disconnect</methodname>,
+<methodname>handle</methodname> and <methodname>detach</methodname>
+work as there.  The differences:</para>
+
+<itemizedlist>
+ <listitem><para>A datagram is not lost on the way.  A send to a socket
+ whose queue is full waits until it has room (Linux answers
+ <literal>EAGAIN</literal>, macOS and the BSDs
+ <literal>ENOBUFS</literal>; ooSockets tries again, and
+ <literal>HALT</literal> ends the wait).</para></listitem>
+ <listitem><para>A datagram may be bigger than UDP&apos;s 64 KiB where the
+ system takes it, and is received whole: Linux takes as much as the
+ sender&apos;s buffer (<methodname>sendBufferSize</methodname>, about
+ 208 KiB by default); macOS and the BSDs take less, about 2 KiB by
+ default (<literal>net.local.dgram.maxdgram</literal>).  Bigger than the
+ system takes: <literal>Socket error: message too long</literal>
+ (<literal>EMSGSIZE</literal>).</para></listitem>
+ <listitem><para>The path is a file, made by
+ <methodname>new</methodname> and removed by <methodname>close</methodname>,
+ as a <xref linkend="clsUnixServerSocket" xrefstyle="select:title"/>&apos;s;
+ on Linux it may be an abstract name, a null byte first (see
+ <xref linkend="clsUnixSocket" xrefstyle="select:title"/>).</para></listitem>
+ <listitem><para>A socket made without a path can send, but nobody can
+ answer it: its datagrams come with the null string as their address.  Two
+ sockets that only talk to each other need no path:
+ <xref linkend="mthUnixDatagramSocketPair" xrefstyle="select:title"/>.</para></listitem>
+ <listitem><para><methodname>broadcast</methodname> and the names of IP and
+ TCP in <link linkend="mthUDPSocketOption">option</link> are not a
+ <classname>UnixDatagramSocket</classname>&apos;s: they read
+ <literal>.nil</literal>, and setting them is <literal>88.938</literal>,
+ as for a <classname>UnixSocket</classname>.</para></listitem>
+</itemizedlist>
+
+<para>Linux, macOS, the BSDs, Solaris and illumos have them.
+Windows&apos; Unix domain sockets have no datagrams:
+<methodname>new</methodname> and <methodname>pair</methodname> raise a
+<literal>SYNTAX</literal> condition there (<literal>48.3</literal>,
+<literal>Socket error: Unix datagram sockets are not supported on this
+system</literal>).  Every failure is <literal>48.3</literal>, and names
+the path: <literal>Socket error: no such file
+(/tmp/myapp.dgram).</literal></para>
+
+<programlisting language="rexx">
+srv = .UnixDatagramSocket~new("/tmp/myapp.dgram")
+-- in another program:
+c = .UnixDatagramSocket~new("/tmp/client.dgram")
+c~send("ping", "/tmp/myapp.dgram")
+-- in the server:
+d = srv~receive
+say d~data "from" d~address                -- ping from /tmp/client.dgram
+srv~send("pong", d~address)
+srv~close                                  -- and the file is removed
+
+::requires "oosockets.cls"
+</programlisting>
+
+<table id="ooRexxUnixDatagramSocketClass" frame="all" pgwide="1">
+<title>UnixDatagramSocket Class</title>
+<tgroup cols="1">
+<tbody>
+ <row><entry align="center"><emphasis role="bold">Object</emphasis></entry>
+ </row>
+ <row><entry>Methods inherited from the Object class</entry>
+ </row>
+ <row><entry align="center"><emphasis role="bold">UDPSocket</emphasis></entry>
+ </row>
+ <row><entry>Methods inherited from the <link linkend="clsUDPSocket">UDPSocket class</link></entry>
+ </row>
+ <row><entry align="center"><emphasis role="bold">UnixDatagramSocket</emphasis></entry>
+ </row>
+ <row><entry>
+  <simplelist columns="3">
+   <member><xref linkend="mthUnixDatagramSocketAdopt" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthUnixDatagramSocketConnect" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthUnixDatagramSocketNew" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthUnixDatagramSocketOptionsClass" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthUnixDatagramSocketPair" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthUnixDatagramSocketPath" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthUnixDatagramSocketSend" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthUnixDatagramSocketString" xrefstyle="select:title"/></member>
+  </simplelist>
+ </entry></row>
+</tbody>
+</tgroup>
+</table>
+
+
+<!-- adopt class method -->
+<section id="mthUnixDatagramSocketAdopt"><title>&added53; adopt (Class Method)</title>
+<indexterm><primary>adopt method</primary>
+<secondary>of UnixDatagramSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/socket_adopt.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns a new <classname>UnixDatagramSocket</classname> for a Unix
+domain datagram socket that the program got from elsewhere (see
+<link linkend="mthUDPSocketAdopt">UDPSocket~adopt</link>): connected, if
+the socket is.  Its <methodname>path</methodname> is the one it is bound
+to, if any.  A socket of another kind is <literal>88.917</literal>
+(<literal>Argument handle must be a Unix domain datagram socket; found
+...</literal>).</para>
+
+<para><emphasis role="bold">Returns:</emphasis> a <classname>UnixDatagramSocket</classname>.</para>
+</section>
+
+
+<!-- connect method -->
+<section id="mthUnixDatagramSocketConnect"><title>&added53; connect</title>
+<indexterm><primary>connect method</primary>
+<secondary>of UnixDatagramSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/unixDatagramSocket_connect.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>From now on, <methodname>send</methodname> takes the data alone and
+sends it to the socket on <emphasis role="italic">path</emphasis>, and
+only that socket&apos;s datagrams are received, as
+<link linkend="mthUDPSocketConnect">UDPSocket~connect</link>.
+<methodname>remoteAddress</methodname> is the path;
+<link linkend="mthUDPSocketDisconnect">disconnect</link> undoes it.  With
+nothing at the path, <literal>Socket error: no such file
+(/tmp/myapp.dgram).</literal></para>
+
+<para><emphasis role="bold">Returns:</emphasis> nothing.</para>
+</section>
+
+
+<!-- new method -->
+<section id="mthUnixDatagramSocketNew"><title>&added53; new (Class Method)</title>
+<indexterm><primary>new method</primary>
+<secondary>of UnixDatagramSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/unixDatagramSocket_new.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns a new datagram socket on <emphasis role="italic">path</emphasis>,
+a new file of the file system that <methodname>close</methodname>
+removes; without a path, on none.  A file already at the path is treated
+as by <xref linkend="mthUnixServerSocketNew" xrefstyle="select:title"/>:
+a socket&apos;s, <literal>EADDRINUSE</literal> unless
+<emphasis role="italic">replace</emphasis> is <literal>.true</literal>;
+anything else, <literal>EEXIST</literal>, and left as it is.</para>
+
+<para><emphasis role="bold">Arguments:</emphasis></para>
+<variablelist>
+ <varlistentry><term><emphasis role="italic">path</emphasis></term>
+ <listitem><para>The path of the file to make, or on Linux an abstract
+ name.  If omitted, the socket has none: it can send, but cannot be
+ answered.</para></listitem></varlistentry>
+ <varlistentry><term><emphasis role="italic">replace</emphasis></term>
+ <listitem><para>As for <methodname>UnixServerSocket~new</methodname>:
+ <literal>.true</literal> takes over a socket&apos;s file at the path;
+ <literal>.false</literal>, the default, does not.</para></listitem></varlistentry>
+</variablelist>
+
+<para><emphasis role="bold">Returns:</emphasis> a new
+<classname>UnixDatagramSocket</classname>.</para>
+</section>
+
+
+<!-- options class method -->
+<section id="mthUnixDatagramSocketOptionsClass"><title>&added53; options (Class Method)</title>
+<indexterm><primary>options method</primary>
+<secondary>of UnixDatagramSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/socket_options.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>As <link linkend="mthUnixSocketOptionsClass">UnixSocket~options</link>,
+with the values of a new <classname>UnixDatagramSocket</classname>:
+<literal>SO_TYPE</literal> <literal>DGRAM</literal>, and
+<literal>.nil</literal> for the names of TCP and IP
+(<literal>SO_BROADCAST</literal> among them).</para>
+
+<para><emphasis role="bold">Returns:</emphasis> a
+<classname>StringTable</classname>; a new one at every call.</para>
+</section>
+
+
+<!-- pair class method -->
+<section id="mthUnixDatagramSocketPair"><title>&added53; pair (Class Method)</title>
+<indexterm><primary>pair method</primary>
+<secondary>of UnixDatagramSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/unixDatagramSocket_pair.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns an <classname>Array</classname> of two new
+<classname>UnixDatagramSocket</classname>s connected to each other, without
+a path (<literal>socketpair</literal>): each
+<methodname>send</methodname>s with the data alone, and receives what the
+other sends.</para>
+
+<para><emphasis role="bold">Returns:</emphasis> an
+<classname>Array</classname> of two <classname>UnixDatagramSocket</classname>s.</para>
+</section>
+
+
+<!-- path attribute -->
+<section id="mthUnixDatagramSocketPath"><title>&added53; path</title>
+<indexterm><primary>path attribute</primary>
+<secondary>of UnixDatagramSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/unixDatagramSocket_path.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns the path the socket is on, as it was given (an abstract name
+with its null byte first); the null string for a socket without one.  It
+is also <methodname>localAddress</methodname>.  This is a read-only
+attribute.</para>
+</section>
+
+
+<!-- send method -->
+<section id="mthUnixDatagramSocketSend"><title>&added53; send</title>
+<indexterm><primary>send method</primary>
+<secondary>of UnixDatagramSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/unixDatagramSocket_send.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Sends <emphasis role="italic">data</emphasis> as one datagram to the
+socket on <emphasis role="italic">path</emphasis>; on a connected socket,
+or one of a pair, with the data alone (a path there is
+<literal>88.938</literal>, as for a <classname>UDPSocket</classname>).
+When the receiver&apos;s queue is full, waits until it has room.  With
+nothing at the path, <literal>Socket error: no such file
+(/tmp/myapp.dgram).</literal>; with a socket&apos;s file that nobody has
+any more, <literal>connection refused</literal>.</para>
+
+<para><emphasis role="bold">Returns:</emphasis> nothing.</para>
+</section>
+
+
+<!-- string method -->
+<section id="mthUnixDatagramSocketString"><title>&added53; string</title>
+<indexterm><primary>string method</primary>
+<secondary>of UnixDatagramSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/unixDatagramSocket_string.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns <literal>a UnixDatagramSocket on /tmp/myapp.dgram</literal>,
+or <literal>a UnixDatagramSocket without a path</literal>.</para>
+</section>
+
+</section>
+<!-- End of UnixDatagramSocket class -->
 
 <!-- ================================================================== -->
 <!--  TLSOptions Class                                                -->

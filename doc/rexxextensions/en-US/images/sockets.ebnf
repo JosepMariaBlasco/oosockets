@@ -318,6 +318,18 @@ unixSocket_new
 unixSocket_path
          ::= 'path'
 
+unixSocket_pair
+         ::= 'pair'
+
+unixSocket_peerProcess
+         ::= 'peerProcess'
+
+unixSocket_peerUser
+         ::= 'peerUser'
+
+unixSocket_peerUserId
+         ::= 'peerUserId'
+
 unixServerSocket_new
          ::= 'new(' path ( ',' replace? ( ',' backlog )? )? ')'
 
@@ -400,6 +412,28 @@ certificate_string
 
 certificate_subject
          ::= 'subject'
+
+/* ======================================================================== */
+/* UnixDatagramSocket class                                                 */
+/* ======================================================================== */
+
+unixDatagramSocket_new
+         ::= 'new' ( '(' path ( ',' replace )? ')' )?
+
+unixDatagramSocket_send
+         ::= 'send(' data ( ',' path )? ')'
+
+unixDatagramSocket_connect
+         ::= 'connect(' path ')'
+
+unixDatagramSocket_path
+         ::= 'path'
+
+unixDatagramSocket_pair
+         ::= 'pair'
+
+unixDatagramSocket_string
+         ::= 'string'
 
 /* ======================================================================== */
 /* UDPSocket class                                                          */
