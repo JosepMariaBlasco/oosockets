@@ -6117,6 +6117,14 @@ condition (<literal>Socket error: connection refused</literal>); a socket
 that is not connected is never told.  <link
 linkend="mthUDPSocketDisconnect">disconnect</link> undoes it.</para>
 
+<para>A socket is never connected to itself: if the peer is the
+socket&apos;s own address and port (which happens when nobody is listening
+on that port and the system has given it to this socket),
+<methodname>connect</methodname> raises <literal>Socket error: connection
+refused</literal>, and the socket is then not connected to any peer, as
+<classname>TCPSocket</classname> and <classname>DTLSSocket</classname>
+do.</para>
+
 <para>A socket made with a name that has several addresses reaches the
 peer from its first address of the peer&apos;s family (IPv4 if the host
 has both); nothing is received on its other addresses until
