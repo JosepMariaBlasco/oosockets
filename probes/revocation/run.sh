@@ -29,6 +29,10 @@ responder() {      # a local OCSP responder for the aia certificate
       -CA "$work/ca.pem" -nmin 5 -text > "$work/responder.log" 2>&1 &
   rpid=$!
   sleep 2
+  [ -n "${checked:-}" ] && return
+  checked=1      # once: does the responder answer?
+  openssl ocsp -url http://127.0.0.1:8888 -issuer "$work/ca.pem" -cert "$work/aia.crt" -CAfile "$work/ca.pem" 2>&1 \
+    | grep -E "aia.crt|Response verify" | sed 's/^/  responder check: /'
 }
 
 echo "=================== 1. Schannel's client, openssl s_server"
@@ -54,14 +58,21 @@ for v in -tls1_2 -tls1_3; do
     else
       echo "  s_server: the client did not ask for the status"
     fi
+    grep -i -E "error|alert|unable|fail" "$work/s_server.log" | head -3 | sed 's/^/  s_server log: /'
     if [ "$status" = aia ]; then kill $rpid 2> /dev/null; wait $rpid 2> /dev/null; fi
   done
 done
 
-echo "=================== 2. Schannel's server, openssl s_client -status"
+for root in untrusted machine; do
+if [ $root = machine ]; then
+  certutil -addstore Root "$(cygpath -w "$work/ca.pem")" > /dev/null && echo "(the CA added to the machine's Root store)"
+fi
+echo "=================== 2. Schannel's server, openssl s_client -status; the CA: $root"
 sclient() {        # $1 port, $2 version: what s_client says of the status
-  (sleep 3) | openssl s_client -connect 127.0.0.1:$1 $2 -status -CAfile "$work/ca.pem" 2>&1 \
-    | grep -E "^OCSP response:|OCSP Response Status|Cert Status|no response sent" | sed 's/^ */  s_client: /' | head -3
+  (sleep 3) | openssl s_client -connect 127.0.0.1:$1 $2 -status -CAfile "$work/ca.pem" > "$work/s_client.log" 2>&1
+  grep -E "^OCSP response:|OCSP Response Status|Cert Status|no response sent|no OCSP response" "$work/s_client.log" \
+    | sed 's/^ */  s_client: /' | head -3
+  grep -E "^Protocol|Protocol version|error|alert" "$work/s_client.log" | head -3 | sed 's/^ */  s_client log: /'
 }
 for v in -tls1_2 -tls1_3; do
   for case in good:good none:good aia:aia; do
@@ -90,5 +101,6 @@ for v in -tls1_2 -tls1_3; do
       kill $rpid 2> /dev/null; wait $rpid 2> /dev/null
     fi
   done
+done
 done
 unset OOSOCKETS_PROBE_STAPLE
