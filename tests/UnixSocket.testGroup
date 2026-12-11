@@ -509,7 +509,8 @@ return testResult
   srv = oo:UnixServerSocket~new(p)
   s = .nil
   do
-    call lineOut script, "parse arg path"
+    -- Windows' rexx passes the argument as written, quotes and all
+    call lineOut script, "parse arg path; path = path~strip~strip('B', '""')"
     call lineOut script, "s = .UnixSocket~new(path, 5)"
     call lineOut script, "s~lineOut('bye')"
     call lineOut script, "say SysQueryProcess('PID')"
