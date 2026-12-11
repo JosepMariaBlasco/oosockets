@@ -13209,6 +13209,16 @@ RexxMethod6(RexxArrayObject, dtls_connect, CSTRING, host, CSTRING, port, RexxArr
             closesock(fd);
             fd = BAD_SOCKET;
         }
+        else if (connectedToItself(fd))
+        {
+            // The system gave the socket the very port it connects to, free
+            // since nobody is there: its ClientHello would come back to it
+            // ("handshake failed: unexpected message", seen in the CI on
+            // Linux, 11/12/2026). Nobody's, as TCP's: connection refused.
+            err = refusedError();
+            closesock(fd);
+            fd = BAD_SOCKET;
+        }
     }
     peerLen = pick->len;
     memcpy(&peer, &pick->addr, pick->len);
