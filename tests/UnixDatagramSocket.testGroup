@@ -91,7 +91,7 @@ return testResult
           catch syntax
             ok = .false
           end
-          if ok then do; call b~receive; lo = mid; end
+          if ok then do; x = b~receive; lo = mid; end
           else hi = mid
         end
         say "  (Unix datagrams here: at most" lo "bytes)"
