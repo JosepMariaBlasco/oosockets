@@ -517,9 +517,9 @@ return testResult
     call lineOut script, "::requires 'oosockets.cls'"
     call lineOut script
     cmd = 'rexx "' || script || '" "' || p || '"'
-    out = .array~new
-    address system cmd with output using (out)
-    self~assertSame(0, rc, "the child:" cmd)
+    out = .array~new; err = .array~new
+    address system cmd with output using (out) error using (err)
+    self~assertSame(0, rc, "the child:" cmd":" err~makeString("L", " | "))
     s = srv~accept
     self~assertSame("bye", s~lineIn)
     if windows() then do
@@ -533,7 +533,7 @@ return testResult
       self~assertTrue(r~additional[1]~startsWith("the peer's process has ended"), r~additional[1])
     end
     else do
-      self~assertSame(out[1], s~peerProcess)
+      -- the process may no longer be told (macOS's LOCAL_PEERPID): the user is
       me = oo:UnixSocket~pair
       self~assertSame(me[1]~peerUser, s~peerUser)
       me[1]~close; me[2]~close
