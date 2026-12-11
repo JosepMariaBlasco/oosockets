@@ -21,7 +21,7 @@ work="$(mktemp -d)"
 bash "$here/make-pki.sh" "$work"
 w="$(cygpath -m "$work")"
 export OOSOCKETS_PROBE_CA="$w/ca.der"
-cmd /c ver
+cmd //c ver | grep -i version
 port=46100
 
 responder() {      # a local OCSP responder for the aia certificate
@@ -86,7 +86,7 @@ for v in -tls1_2 -tls1_3; do
       sleep 2
       sclient $port $v
       wait $xpid 2> /dev/null
-      echo "  responder: $(grep -c 'OCSP Request Data' "$work/responder.log" 2> /dev/null || echo 0) requests logged"
+      n=$(grep -c 'OCSP Request Data' "$work/responder.log" 2> /dev/null); echo "  responder: ${n:-0} requests logged"
       kill $rpid 2> /dev/null; wait $rpid 2> /dev/null
     fi
   done

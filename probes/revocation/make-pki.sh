@@ -4,6 +4,7 @@
 # address, http://127.0.0.1:8888), PEM with the key; index.txt; OCSP
 # responses good.ocsp and revoked.ocsp (DER, signed by the CA); ca.der.
 set -euo pipefail
+export MSYS2_ARG_CONV_EXCL="*"     # Git Bash: "/CN=..." is not a path
 mkdir -p "$1"; cd "$1"
 cat > ca.cnf <<'C'
 [req]
