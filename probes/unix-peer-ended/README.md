@@ -17,4 +17,31 @@ Server 2022). `run.sh`:
 
 ## Results
 
-(to come)
+Run [48883889105](https://github.com/JosepMariaBlasco/oosockets/actions/runs/48883889105),
+ooRexx r13978.
+
+**A. A peer that has ended: three systems, three answers.** While the peer
+runs, all three systems answer all three methods. After it has ended (our
+connection still open):
+
+| | `peerProcess` | `peerUser` | `peerUserId` |
+|---|---|---|---|
+| Ubuntu 24.04 | 6628 | `runner` | 1001 |
+| macOS 15 (ARM) | 48.3 "the peer's process is not known on this system" | `runner` | 501 |
+| Windows Server 2022 | 2476 | 48.3 "the peer's process has ended" | 48.3 "the peer's process has ended" |
+
+`probes/windows-unix-peer` (branch `rony/windows-unix-peer`, before this
+delivery) measured that on Windows an ended peer's process stays known
+while our connection is open (its id was not given again in 3,000 new
+processes) and that `peerUser` then still named the right user.
+
+**B. The Windows pair's check works.** With the window widened to 500 ms,
+the attacker connected first, got nothing, and all three pairs had this
+process at both ends and talked to each other. 300 pairs as they are: all
+made, none with an end of another process (the attacker saw 4 listeners,
+each already gone).
+
+**C. Datagrams.** A socket without a path: Linux `@cd694` (autobind),
+macOS `$TMPDIR/oosockets-1682-a7724142.sock`; answered on both; macOS's
+file is removed by `close`. `sendTimeout` 1 (`SO_SNDTIMEO` 1000): Linux
+sent 278 datagrams, macOS 32, then 48.3 "timed out" after 1.00 s.
