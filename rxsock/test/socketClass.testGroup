@@ -283,6 +283,46 @@ return testResult
    self~assertSame(1, SockGetHostByName('localhost', 'h.!'))
    self~assertSame(h.!name, info~name)
 
+::method test_hostinfo_threads
+   -- gethostbyname()/gethostbyaddr() return static storage that any thread
+   -- overwrites; native routines run without the kernel lock, so several
+   -- threads resolving at once used to crash (SIGSEGV) or mix up results
+   calls = .array~of(.array~of('SockGetHostByName', 'localhost'), -
+                     .array~of('SockGetHostByName', '127.0.0.1'), -
+                     .array~of('SockGetHostByAddr', '127.0.0.1'))
+   expected = .array~new
+   do c over calls
+      expected~append(resolve(c))
+   end
+   threads = 8
+   results = .Queue~new
+   do t = 1 to threads
+      .resolver~new~start('run', t, 3000, calls, expected, results)
+   end
+   mismatches = 0
+   do threads
+      do while results~isEmpty
+         call SysSleep 0.01
+      end
+      mismatches += results~pull
+   end
+   self~assertSame(0, mismatches)
+
+::method test_hostid_is_local
+   -- SockGetHostId() answers an address of this host (or 0.0.0.0): a socket
+   -- can be bound to it.  On Unix it skipped the last interface, and with no
+   -- other non-loopback address it answered an uninitialised one
+   id = SockGetHostId()
+   self~assertTrue(id~matchChar(1, '0123456789') & id~countStr('.') == 3, id)
+   s = SockSocket('AF_INET', 'SOCK_DGRAM', 0)
+   self~assertTrue(s >= 0)
+   addr.!family = 'AF_INET'
+   addr.!port = 0
+   addr.!addr = id
+   rc = SockBind(s, 'addr.!')
+   call SockClose s
+   self~assertSame(0, rc, id)
+
 ::method test_select_time_limit
    -- nothing is ready: 0, and the arrays are empty
    pair = connectedPair(self)
@@ -374,6 +414,29 @@ return testResult
    self~assertNotSame(.nil, accepted)
    listener~close
    return .array~of(client, accepted)
+
+
+-- resolves from another activity (test_hostinfo_threads)
+
+::class resolver
+::method run
+   use strict arg t, loops, calls, expected, results
+   mismatches = 0
+   do i = 1 to loops
+      n = (i + t) // calls~items + 1
+      if resolve(calls[n]) \== expected[n] then
+         mismatches += 1
+   end
+   results~queue(mismatches)
+
+-- rc, name, first address and number of aliases, as one string
+::routine resolve
+   use strict arg which
+   if which[1] == 'SockGetHostByName' then
+      rc = SockGetHostByName(which[2], 'h.!')
+   else
+      rc = SockGetHostByAddr(which[2], 'h.!')
+   return rc'/'h.['!NAME']'/'h.['!ADDR']'/'h.['!ALIAS.0']
 
 
 -- receives in another activity
