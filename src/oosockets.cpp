@@ -150,6 +150,7 @@
   #include <sys/stat.h>
   #include <pwd.h>                         // getpwuid_r: the peer's user (P16's rest)
   #if defined(__APPLE__) || defined(__FreeBSD__) || defined(__DragonFly__)
+    #include <sys/param.h>                 // __FreeBSD_version
     #include <sys/ucred.h>                 // xucred, LOCAL_PEERCRED
   #endif
   #if defined(__sun)
@@ -432,6 +433,13 @@ struct Sock : PeerCheck
     bool unixTargetAbstract = false;   // ... an abstract name (Linux), without its NUL
     bool unixWaiting = false;          // its connect is under way (EINPROGRESS)
     bool unixDgram = false;            // a UnixDatagramSocket's (P16's rest)
+    // One end of a pair (UnixSocket~pair): the process and user that made
+    // it, the peer's credentials where the system does not tell them
+    // (NetBSD's LOCAL_PEEREID: EINVAL for a socketpair). As Linux tells
+    // them: the maker's, also after an end was handed to another process.
+    bool pairMade = false;
+    long long pairPid = -1;
+    unsigned long long pairUid = 0;
     Sock(sock_t f) : fd(f) { }
 };
 
@@ -15069,7 +15077,15 @@ RexxMethod1(RexxArrayObject, unix_pair, CSTRING, kind)
     {
         prepareSocket(fd);
         setBlocking(fd, false);
-        context->ArrayAppend(r, context->NewPointer(unixEnd(fd, dgram, dgram)));
+        Sock *end = unixEnd(fd, dgram, dgram);
+        end->pairMade = true;
+#ifdef _WIN32
+        end->pairPid = (long long)GetCurrentProcessId();
+#else
+        end->pairPid = (long long)getpid();
+        end->pairUid = (unsigned long long)geteuid();
+#endif
+        context->ArrayAppend(r, context->NewPointer(end));
     }
     return r;
 }
@@ -15424,8 +15440,8 @@ static int peerCredentials(sock_t fd, PeerCred &c, bool wantName)
     }
     c.hasUid = true;
     c.uid = (unsigned long long)x.cr_uid;
-  #ifdef cr_pid
-    c.pid = (long long)x.cr_pid;
+  #if defined(__FreeBSD_version) && __FreeBSD_version >= 1300000
+    c.pid = (long long)x.cr_pid;       // a member of a union since FreeBSD 13
   #endif
 #elif defined(__NetBSD__)
     struct unpcbid u;
@@ -15490,6 +15506,30 @@ RexxMethod2(RexxArrayObject, unix_peer, CSELF, cself, CSTRING, what)
     }
     PeerCred c;
     int e = peerCredentials(s->fd, c, what[0] == 'U');
+#ifndef _WIN32
+    if (s->pairMade && (e != 0 || c.pid < 0 || !c.hasUid))
+    {
+        // the system does not say for a pair: its maker
+        e = 0;
+        c.pid = s->pairPid;
+        c.hasUid = true;
+        c.uid = s->pairUid;
+        if (what[0] == 'U')
+        {
+            struct passwd pw, *found = nullptr;
+            std::vector<char> buf(16384);
+            if (getpwuid_r((uid_t)c.uid, &pw, buf.data(), buf.size(), &found) == 0 && found != nullptr &&
+                found->pw_name != nullptr)
+            {
+                c.name = found->pw_name;
+            }
+            else
+            {
+                c.name = std::to_string(c.uid);
+            }
+        }
+    }
+#endif
     if (e != 0)
     {
         return errorResult(context, e);

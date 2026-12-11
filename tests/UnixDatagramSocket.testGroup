@@ -29,8 +29,8 @@ return testResult
     end
     self~assertNotSame(.nil, c, make)
     self~assertSame(48.3, c~code)
-    self~assertTrue(c~additional[1]~startsWith("Unix datagram sockets are not supported on this system"),
-                    c~additional[1])
+    text = c~additional[1]
+    self~assertTrue(text~startsWith("Unix datagram sockets are not supported on this system"), text)
   end
 
 -- A datagram each way between two paths: who sent it, and where it came.
@@ -81,6 +81,20 @@ return testResult
       end
       if c \== .nil then do
         self~assertSame("EMSGSIZE", c~additional[2], size c~additional[1])
+        -- the system's exact limit, between took and size, for the chapter
+        lo = took; hi = size
+        do while hi - lo > 1
+          mid = (lo + hi) % 2
+          ok = .true
+          do
+            a~send(copies("x", mid), pb)
+          catch
+            ok = .false
+          end
+          if ok then do; call b~receive; lo = mid; end
+          else hi = mid
+        end
+        say "  (Unix datagrams here: at most" lo "bytes)"
         leave
       end
       d = b~receive
@@ -88,7 +102,7 @@ return testResult
       self~assertSame(data, d~data, size)    -- nothing cut off
       took = size
     end
-    say "  (Unix datagrams here: up to" took "bytes of 2048, 8192, 65536, 150000)"
+    if took == 150000 then say "  (Unix datagrams here: 150000 bytes and more)"
     if linux() then self~assertSame(150000, took)
     else self~assertTrue(took >= 2048, took)
   finally
