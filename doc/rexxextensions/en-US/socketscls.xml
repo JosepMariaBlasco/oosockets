@@ -4821,11 +4821,13 @@ work as there.  The differences:</para>
  <literal>ENOBUFS</literal>; ooSockets tries again, and
  <literal>HALT</literal> ends the wait).</para></listitem>
  <listitem><para>A datagram may be bigger than UDP&apos;s 64 KiB where the
- system takes it, and is received whole: Linux takes as much as the
- sender&apos;s buffer (<methodname>sendBufferSize</methodname>, about
- 208 KiB by default); macOS and the BSDs take less, about 2 KiB by
- default (<literal>net.local.dgram.maxdgram</literal>).  Bigger than the
- system takes: <literal>Socket error: message too long</literal>
+ system takes it, and is received whole.  How big a datagram each system
+ takes by default (measured): Linux as much as the sender&apos;s buffer
+ (<methodname>sendBufferSize</methodname>, about 208 KiB), Solaris and
+ illumos 65,536 bytes, FreeBSD 8,192, NetBSD 2,560 and macOS 2,048 (on the
+ BSDs and macOS, <literal>net.local.dgram.maxdgram</literal>, which only
+ the administrator can raise).  Bigger than the system takes:
+ <literal>Socket error: message too long</literal>
  (<literal>EMSGSIZE</literal>).</para></listitem>
  <listitem><para>The path is a file, made by
  <methodname>new</methodname> and removed by <methodname>close</methodname>,
