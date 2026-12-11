@@ -28,8 +28,9 @@ public static class W {
   public static extern bool CloseHandle(IntPtr h);
 }
 "@
-$me = (whoami)
-$il = ((whoami /groups) | Select-String 'Mandatory Label') -replace '\s{2,}', ' '
+$wh = "$env:SystemRoot\System32\whoami.exe"
+$me = (& $wh)
+$il = ((& $wh /groups) | Select-String 'Mandatory Label') -replace '\s{2,}', ' '
 "wts.ps1 as $me ($il), process $TargetPid"
 $h = [W]::OpenProcess(0x1000, $false, $TargetPid)          # PROCESS_QUERY_LIMITED_INFORMATION
 if ($h -eq [IntPtr]::Zero) {
