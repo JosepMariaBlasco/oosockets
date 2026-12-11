@@ -46,7 +46,7 @@ for v in -tls1_2 -tls1_3; do
       good|revoked) extra=(-status_file "$work/$status.ocsp") ;;
       aia) extra=(-status) ; responder ;;
     esac
-    openssl s_server -accept $port -naccept 1 $v -cert "$work/$cert.pem" -key "$work/$cert.pem" \
+    openssl s_server -www -accept $port -naccept 1 $v -cert "$work/$cert.pem" -key "$work/$cert.pem" \
         "${extra[@]}" -status_verbose < /dev/null > "$work/s_server.log" 2>&1 &
     spid=$!
     sleep 2
