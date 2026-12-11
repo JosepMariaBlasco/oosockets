@@ -18,9 +18,12 @@ many milliseconds between them. Never in `main`.
 2. **A peer that has ended.** `peerProcess`, `peerUser` and `peerUserId`
    ask Windows for the peer's process id (`SIO_AF_UNIX_GETPEERPID`) and
    open that process when asked. What do they say once the peer has ended,
-   and once its id has gone to another process: (a) not hunted; (b)
-   processes of the same user started until one gets the id (`hunt.ps1`);
-   (c) the same with processes of another user, `oosprobe`.
+   and can its id go to another process meanwhile? (a) control: how soon
+   Windows gives the id of an ended process to a new one, nobody connected
+   to it (`hunt.ps1 -Control`); (b) the peer ended, our connection open,
+   not hunted; (c) the same, processes of the same user started until one
+   gets its id (`hunt.ps1`); (d) our connection closed first, then hunted;
+   (e) as (c), with processes of another user, `oosprobe`.
 3. **An elevated peer.** A server of the standard user `oosprobe`, an
    elevated client: `peerUser` (ooSockets says "Access is denied"), and
    what `oosprobe` can learn of the client's user otherwise

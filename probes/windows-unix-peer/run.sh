@@ -24,7 +24,8 @@ psf() { powershell -NoProfile -ExecutionPolicy Bypass -File "$(cygpath -w "$here
 show() { for f in "$@"; do [ -s "$f" ] && sed 's/\r$//' "$f"; done; return 0; }
 
 cmd /c ver | grep -i version
-echo "runner: $(whoami.exe), $(whoami.exe /groups | grep -i 'mandatory label' | sed 's/  */ /g' | cut -c1-60)"
+winwhoami=/c/Windows/System32/whoami.exe
+echo "runner: $($winwhoami | tr -d '\r'), $($winwhoami /groups | grep -i 'mandatory label' | sed 's/  */ /g' | cut -c1-70)"
 
 echo
 echo "=================== 1. UnixSocket~pair and another process of the same user"
@@ -52,7 +53,7 @@ show "$work/attacker2.txt" | sed 's/^/  /'
 echo
 echo "=================== the standard user oosprobe, and a folder both users may use"
 export OOSPROBE_PASS='Oos-Probe-2026!x'
-net user oosprobe "$OOSPROBE_PASS" /add > /dev/null && echo "net user oosprobe /add: done"
+powershell -NoProfile -Command "New-LocalUser -Name oosprobe -Password (ConvertTo-SecureString \$env:OOSPROBE_PASS -AsPlainText -Force) -PasswordNeverExpires | Out-Null; Add-LocalGroupMember -Group Users -Member oosprobe; 'New-LocalUser oosprobe, in Users: ' + (((Get-LocalGroupMember Users).Name -match 'oosprobe') -join ' ')"
 powershell -NoProfile -Command "Set-Service seclogon -StartupType Manual; Start-Service seclogon; 'seclogon: ' + (Get-Service seclogon).Status"
 mkdir -p /c/oosprobe/probe /c/oosprobe/lib
 cp "$here"/* /c/oosprobe/probe/
@@ -69,15 +70,19 @@ asuser whoami 'C:\Windows\System32\whoami.exe' /groups
 
 echo
 echo "=================== 2. the peer's credentials after the peer has ended"
-for phase in ended same other; do
+echo "--- 2a. control: how soon Windows gives the id of a process that ended again, nobody connected to it"
+psf hunt.ps1 -Control -Go 'C:\oosprobe\control.go' | sed 's/^/  /'
+for phase in ended same closed other; do
+  close=""
   case $phase in
-    ended) echo "--- 2a. the peer has ended; its id not taken again (as far as we know)" ;;
-    same)  echo "--- 2b. the peer has ended; processes of the same user started until one gets its id" ;;
-    other) echo "--- 2c. the peer has ended; processes of oosprobe started until one gets its id" ;;
+    ended)  echo "--- 2b. the peer has ended; our connection open; its id not hunted" ;;
+    same)   echo "--- 2c. the peer has ended; our connection open; processes of the same user started until one gets its id" ;;
+    closed) echo "--- 2d. the peer has ended; our connection closed first; processes of the same user hunt its id"; close=close ;;
+    other)  echo "--- 2e. the peer has ended; our connection open; processes of oosprobe hunt its id" ;;
   esac
   sock="C:\\oosprobe\\$phase.sock"; pidf="C:\\oosprobe\\$phase.pid"; go="C:\\oosprobe\\$phase.go"
   rm -f "/c/oosprobe/$phase.pid" "/c/oosprobe/$phase.go"
-  rx server.rex "$sock" 1 "$pidf" "$go" > "$work/server-$phase.txt" 2>&1 &
+  rx server.rex "$sock" 1 "$pidf" "$go" $close > "$work/server-$phase.txt" 2>&1 &
   spid=$!
   rx client.rex "$sock" 3 | sed 's/^/  /'
   for i in $(seq 1 100); do [ -s "/c/oosprobe/$phase.pid" ] && break; sleep 0.1; done
@@ -85,7 +90,7 @@ for phase in ended same other; do
   echo "  the peer's process id: $target; still there? $(tasklist /FI "PID eq $target" /NH | tr -d '\r' | grep -v '^$' | head -1)"
   case $phase in
     ended) echo "not hunted" > "/c/oosprobe/$phase.go" ;;
-    same)  psf hunt.ps1 -TargetPid "$target" -Go "$go" | sed 's/^/  /' ;;
+    same|closed) psf hunt.ps1 -TargetPid "$target" -Go "$go" | sed 's/^/  /' ;;
     other) asuser hunt-other powershell.exe -NoProfile -ExecutionPolicy Bypass -File 'C:\oosprobe\probe\hunt.ps1' -TargetPid "$target" -Go "$go"
            [ -s "/c/oosprobe/$phase.go" ] || echo "hunt as oosprobe did not run" > "/c/oosprobe/$phase.go" ;;
   esac
