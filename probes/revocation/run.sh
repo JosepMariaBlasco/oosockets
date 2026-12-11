@@ -35,7 +35,8 @@ responder() {      # a local OCSP responder for the aia certificate
     | grep -E "aia.crt|Response verify" | sed 's/^/  responder check: /'
 }
 
-echo "=================== 1. Schannel's client, openssl s_server"
+part1() {
+echo "=================== 1. Schannel's client, openssl s_server; $mode"
 for v in -tls1_2 -tls1_3; do
   for case in good:good none:good revoked:revoked aia:aia; do
     status="${case%%:*}"; cert="${case##*:}"
@@ -63,6 +64,19 @@ for v in -tls1_2 -tls1_3; do
   done
 done
 
+}
+
+# The client's credentials as ooSockets makes them (SCH_CRED_MANUAL_CRED_VALIDATION, 0x8), then
+# with SCH_CRED_REVOCATION_CHECK_END_CERT (0x100), then that without 0x8 (Schannel validates:
+# the CA in the machine's Root store).
+mode="as built"; part1
+export OOSOCKETS_PROBE_CLIENT_SET=100
+mode="+ REVOCATION_CHECK_END_CERT"; part1
+certutil -addstore Root "$(cygpath -w "$work/ca.pem")" > /dev/null && echo "(the CA added to the machine's Root store)"
+export OOSOCKETS_PROBE_CLIENT_CLEAR=8
+mode="+ REVOCATION_CHECK_END_CERT - MANUAL_CRED_VALIDATION, the CA in the machine's Root store"; part1
+unset OOSOCKETS_PROBE_CLIENT_SET OOSOCKETS_PROBE_CLIENT_CLEAR
+[ "${PART2:-}" = 1 ] || exit 0
 for root in untrusted machine; do
 if [ $root = machine ]; then
   certutil -addstore Root "$(cygpath -w "$work/ca.pem")" > /dev/null && echo "(the CA added to the machine's Root store)"

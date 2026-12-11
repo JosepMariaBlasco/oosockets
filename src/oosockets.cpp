@@ -5114,6 +5114,15 @@ static SECURITY_STATUS schClientCredentials(Sch *c, DWORD enabled, bool legacyOn
                                             std::string &why)
 {
     DWORD flags = SCH_USE_STRONG_CRYPTO | SCH_CRED_NO_DEFAULT_CREDS | SCH_CRED_MANUAL_CRED_VALIDATION;
+#ifdef OOSOCKETS_REVOCATION_PROBE
+    {
+        const char *set = getenv("OOSOCKETS_PROBE_CLIENT_SET");
+        const char *clear = getenv("OOSOCKETS_PROBE_CLIENT_CLEAR");
+        if (set != nullptr && *set != '\0') flags |= (DWORD)strtoul(set, nullptr, 16);
+        if (clear != nullptr && *clear != '\0') flags &= ~(DWORD)strtoul(clear, nullptr, 16);
+        fprintf(stderr, "probe: client credentials' flags %08lx\n", (unsigned long)flags);
+    }
+#endif
     if (t.ids.size() > 1)
     {
         // several (P20 (e)): chosen when the server asks (schClientChoose)
@@ -5186,6 +5195,15 @@ static bool schClientChoose(Sch *c, std::string &why)
         return false;
     }
     DWORD flags = SCH_USE_STRONG_CRYPTO | SCH_CRED_NO_DEFAULT_CREDS | SCH_CRED_MANUAL_CRED_VALIDATION;
+#ifdef OOSOCKETS_REVOCATION_PROBE
+    {
+        const char *set = getenv("OOSOCKETS_PROBE_CLIENT_SET");
+        const char *clear = getenv("OOSOCKETS_PROBE_CLIENT_CLEAR");
+        if (set != nullptr && *set != '\0') flags |= (DWORD)strtoul(set, nullptr, 16);
+        if (clear != nullptr && *clear != '\0') flags &= ~(DWORD)strtoul(clear, nullptr, 16);
+        fprintf(stderr, "probe: client credentials' flags %08lx\n", (unsigned long)flags);
+    }
+#endif
     std::shared_ptr<SchCred> cred;
     SECURITY_STATUS st = schCredentials(SECPKG_CRED_OUTBOUND, flags, c->credEnabled, id->cert, cred, c->credLegacy);
     if (st != SEC_E_OK)
