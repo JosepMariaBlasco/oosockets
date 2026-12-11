@@ -358,6 +358,32 @@ return testResult
     srv~close
   end
 
+-- An IPv4 answer kept from an earlier connect (a second: LOOKUP_KEEP_MS)
+-- still waits for IPv6's: the delay counts from when this connect asked, not
+-- from that answer, which would have used it up (Rony, 11/12/2026,
+-- shared4.rex: 0.000 s). The second connect asks IPv4's question again (the
+-- same delay) and IPv6's anew (another IPv6 delay).
+::method test_a_kept_ipv4_answer_still_waits_for_ipv6
+  srv = oo:TCPServerSocket~new(0, "127.0.0.1")
+  s = .nil
+  do
+    self~delay(23)
+    s = oo:TCPSocket~new("localhost", srv~localPort, 30)
+    s~close
+    s = .nil
+    call SysSleep 0.2
+    self~delayIPv6(3089)
+    started = time("E")
+    s = oo:TCPSocket~new("localhost", srv~localPort, 30)
+    took = time("E") - started
+    self~assertSame("127.0.0.1", s~remoteAddress)
+    self~assertTrue(took >= 0.045, "it did not wait for IPv6:" took "s")
+    self~assertTrue(took < 2, "it waited for IPv6's answer:" took "s")
+  finally
+    if s \== .nil then s~close
+    srv~close
+  end
+
 -- IPv6's addresses that come within the resolution delay are tried first;
 -- those that come after it join the attempts. "localhost" with a server on
 -- ::1 and another on 127.0.0.1, on the same port: which one a connection

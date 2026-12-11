@@ -350,13 +350,49 @@ return testResult
     gone~close
     c = .UDPSocket~new(0, "127.0.0.1")
     c~receiveTimeout = 5
-    c~connect("127.0.0.1", port)
-    c~send("anyone?")
-    self~expectSyntax(.array~of(48.3, "connection refused (127.0.0.1, port" port")"))
-    c~receive
+    -- the refusal comes at connect if the system gave c the closed port
+    -- (c would be connected to itself), else at receive (Rony, 11/12/2026)
+    co = .nil
+    do
+      c~connect("127.0.0.1", port)
+      c~send("anyone?")
+      c~receive
+    catch co = syntax
+    end
+    if co == .nil then self~fail("no condition: connected to" port", c's port" c~localPort)
+    self~assertSame(48.3, co~code)
+    self~assertSame("connection refused (127.0.0.1, port" port")", co~additional[1])
   finally
     if c \== .nil then c~close
     gone~close
+  end
+
+-- A socket connected to its own address and port would receive its own
+-- datagrams: refused, as TCPSocket's and DTLSSocket's (Rony, 11/12/2026),
+-- and the socket is left as it was, not connected.
+::method test_connecting_to_itself_is_refused
+  c = .UDPSocket~new(0, "127.0.0.1")
+  other = .nil
+  do
+    port = c~localPort
+    co = .nil
+    do
+      c~connect("127.0.0.1", port)
+    catch co = syntax
+    end
+    if co == .nil then self~fail("connected to itself")
+    self~assertSame(48.3, co~code)
+    self~assertSame("connection refused (127.0.0.1, port" port")", co~additional[1])
+    self~assertSame("ECONNREFUSED", co~additional[2])
+    self~assertFalse(c~connected)
+    self~assertSame(port, c~localPort)
+    other = .UDPSocket~new(0, "127.0.0.1")
+    other~receiveTimeout = 5
+    c~send("still here", "127.0.0.1", other~localPort)
+    self~assertSame("still here", other~receive~data)
+  finally
+    c~close
+    if other \== .nil then other~close
   end
 
 /* ---- peek (P6) ----------------------------------------------------------- */
