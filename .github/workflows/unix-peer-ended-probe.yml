@@ -1,0 +1,46 @@
+name: Unix peer ended probe
+
+# Josep Maria's delivery of 11/12/2026 (main e3d7801) checked on three
+# systems: probes/unix-peer-ended/. Branch rony/unix-peer-ended only; no
+# change to the library. By hand, or when the probe changes.
+on:
+  workflow_dispatch:
+  push:
+    branches: [rony/unix-peer-ended]
+    paths:
+      - probes/unix-peer-ended/**
+      - .github/workflows/unix-peer-ended-probe.yml
+
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            build: ubuntu2404.x86_64
+            lib: build
+          - os: macos-15
+            build: macos.arm64.x86_64
+            lib: build
+          - os: windows-2022
+            build: windows.x86_64
+            lib: build/Release
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install ooRexx
+        uses: ./.github/actions/oorexx
+        with:
+          build: ${{ matrix.build }}
+      - name: Build
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DOOREXX_HOME="$OOREXX_HOME"
+          cmake --build build --config Release
+          ls ${{ matrix.lib }}
+      - name: Probe
+        run: probes/unix-peer-ended/run.sh "$PWD/${{ matrix.lib }}"
