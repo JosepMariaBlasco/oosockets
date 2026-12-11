@@ -498,6 +498,52 @@ return testResult
     srv~close
   end
 
+-- A peer that has ended: on Unix the system kept its credentials from the
+-- connection, and they still answer; Windows reads the user from the process
+-- when asked, and a process that has ended (its id may go to another one)
+-- is 48.3 "the peer's process has ended" (Rony, 11/12/2026).
+::method test_a_peer_that_has_ended
+  if \unixHere("test_a_peer_that_has_ended") then return
+  p = socketPath("ended")
+  script = socketPath("ended-child")~changeStr(".sock", ".rex")
+  srv = oo:UnixServerSocket~new(p)
+  s = .nil
+  do
+    call lineOut script, "parse arg path"
+    call lineOut script, "s = .UnixSocket~new(path, 5)"
+    call lineOut script, "s~lineOut('bye')"
+    call lineOut script, "say SysQueryProcess('PID')"
+    call lineOut script, "s~close"
+    call lineOut script, "::requires 'oosockets.cls'"
+    call lineOut script
+    cmd = 'rexx "' || script || '" "' || p || '"'
+    out = .array~new
+    address system cmd with output using (out)
+    self~assertSame(0, rc, "the child:" cmd)
+    s = srv~accept
+    self~assertSame("bye", s~lineIn)
+    if windows() then do
+      r = .nil
+      do
+        x = s~peerUser
+      catch r = syntax
+      end
+      self~assertNotSame(.nil, r, "the user of a process that has ended:" x)
+      self~assertSame(48.3, r~code)
+      self~assertTrue(r~additional[1]~startsWith("the peer's process has ended"), r~additional[1])
+    end
+    else do
+      self~assertSame(out[1], s~peerProcess)
+      me = oo:UnixSocket~pair
+      self~assertSame(me[1]~peerUser, s~peerUser)
+      me[1]~close; me[2]~close
+    end
+  finally
+    if s \== .nil then s~close
+    srv~close
+    call sysFileDelete script
+  end
+
 -- A path in the temporary directory, for this test: removed first, if a
 -- run before left it.
 ::routine socketPath

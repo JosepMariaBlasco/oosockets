@@ -443,7 +443,19 @@ struct Sock : PeerCheck
     bool pairMade = false;
     long long pairPid = -1;
     unsigned long long pairUid = 0;
+#ifdef _WIN32
+    // When it was made (FILETIME's 100 ns): a UnixSocket's peer process must
+    // have been created before, or its id has gone to another (unix_peer).
+    unsigned long long madeAt = 0;
+    Sock(sock_t f) : fd(f)
+    {
+        FILETIME now;
+        GetSystemTimeAsFileTime(&now);
+        madeAt = ((unsigned long long)now.dwHighDateTime << 32) | now.dwLowDateTime;
+    }
+#else
     Sock(sock_t f) : fd(f) { }
+#endif
 };
 
 // NetBSD: a socket bound to every address also gets the datagrams of the
@@ -15038,6 +15050,43 @@ static Sock *unixEnd(sock_t fd, bool dgram, bool connected)
     return s;
 }
 
+#ifdef _WIN32
+// Whether the end Windows' pair accepted (b) is the one it connected (a):
+// b's peer is this process (SIO_AF_UNIX_GETPEERPID), and 16 random bytes
+// written on a arrive on b. a and b are blocking here.
+static bool pairIsOurs(sock_t a, sock_t b, std::random_device &rd)
+{
+    ULONG pid = 0;
+    DWORD bytes = 0;
+    if (WSAIoctl(b, SIO_AF_UNIX_GETPEERPID, nullptr, 0, &pid, sizeof(pid), &bytes, nullptr, nullptr) != 0
+        || pid != (ULONG)GetCurrentProcessId())
+    {
+        return false;
+    }
+    unsigned token[4] = {(unsigned)rd(), (unsigned)rd(), (unsigned)rd(), (unsigned)rd()};
+    if (send(a, (const char *)token, (int)sizeof(token), 0) != (int)sizeof(token))
+    {
+        return false;
+    }
+    DWORD ms = 5000;                   // ours is already there: never long
+    setsockopt(b, SOL_SOCKET, SO_RCVTIMEO, (const char *)&ms, sizeof(ms));
+    unsigned got[4] = {0, 0, 0, 0};
+    int have = 0;
+    while (have < (int)sizeof(got))
+    {
+        int r = recv(b, (char *)got + have, (int)sizeof(got) - have, 0);
+        if (r <= 0)
+        {
+            return false;
+        }
+        have += r;
+    }
+    ms = 0;
+    setsockopt(b, SOL_SOCKET, SO_RCVTIMEO, (const char *)&ms, sizeof(ms));
+    return memcmp(token, got, sizeof(token)) == 0;
+}
+#endif
+
 // nPair(kind): "OK" and two Pointers, for the class's init to adopt; or an
 // error. kind "STREAM" (UnixSocket) or "DGRAM" (UnixDatagramSocket).
 RexxMethod1(RexxArrayObject, unix_pair, CSTRING, kind)
@@ -15055,57 +15104,81 @@ RexxMethod1(RexxArrayObject, unix_pair, CSTRING, kind)
     {
         return errorResult(context, (int)GetLastError());
     }
+    // A connection over a path of our own, made and removed at once. Another
+    // process that reaches the path between listen and our connect could be
+    // the one accepted (CPython's CVE-2024-3219): the accepted end must be
+    // ours, by its peer's process id and a random token sent across, else
+    // both are closed and it is tried again on another path (Rony,
+    // 11/12/2026).
     std::random_device rd;
-    char name[64];
-    snprintf(name, sizeof(name), "oosockets-%lu-%08x%08x.sock", (unsigned long)GetCurrentProcessId(),
-             (unsigned)rd(), (unsigned)rd());
-    std::string path = std::string(dir, n) + name;
-    UnixAddr a;
-    socklen_type len = 0;
-    if (!unixAddress(path, false, a, len))
-    {
-        return unixTooLong(context, false);
-    }
-    sock_t listener;
-    RexxArrayObject bad = unixSocket(context, listener);
-    if (bad != NULLOBJECT)
-    {
-        return bad;
-    }
-    setBlocking(listener, true);
     int e = 0;
-    if (bind(listener, (struct sockaddr *)&a, len) != 0 || listen(listener, 1) != 0)
+    bool made = false;
+    for (int tries = 0; tries < 8 && !made; tries++)
     {
-        e = lastError();
-    }
-    if (e == 0)
-    {
-        fds[0] = socket(AF_UNIX, SOCK_STREAM, 0);
-        if (fds[0] == BAD_SOCKET || connect(fds[0], (struct sockaddr *)&a, len) != 0)
+        char name[64];
+        snprintf(name, sizeof(name), "oosockets-%lu-%08x%08x.sock", (unsigned long)GetCurrentProcessId(),
+                 (unsigned)rd(), (unsigned)rd());
+        std::string path = std::string(dir, n) + name;
+        UnixAddr a;
+        socklen_type len = 0;
+        if (!unixAddress(path, false, a, len))
+        {
+            return unixTooLong(context, false);
+        }
+        sock_t listener;
+        RexxArrayObject bad = unixSocket(context, listener);
+        if (bad != NULLOBJECT)
+        {
+            return bad;
+        }
+        setBlocking(listener, true);
+        e = 0;
+        fds[0] = fds[1] = BAD_SOCKET;
+        if (bind(listener, (struct sockaddr *)&a, len) != 0 || listen(listener, 1) != 0)
         {
             e = lastError();
         }
-    }
-    if (e == 0)
-    {
-        fds[1] = accept(listener, nullptr, nullptr);
-        if (fds[1] == BAD_SOCKET)
+        if (e == 0)
         {
-            e = lastError();
-        }
-    }
-    closesock(listener);
-    DeleteFileA(path.c_str());
-    if (e != 0)
-    {
-        for (sock_t fd : fds)
-        {
-            if (fd != BAD_SOCKET)
+            fds[0] = socket(AF_UNIX, SOCK_STREAM, 0);
+            if (fds[0] == BAD_SOCKET || connect(fds[0], (struct sockaddr *)&a, len) != 0)
             {
-                closesock(fd);
+                e = lastError();
             }
         }
-        return errorResult(context, e);
+        if (e == 0)
+        {
+            fds[1] = accept(listener, nullptr, nullptr);
+            if (fds[1] == BAD_SOCKET)
+            {
+                e = lastError();
+            }
+        }
+        closesock(listener);
+        DeleteFileA(path.c_str());
+        if (e == 0)
+        {
+            made = pairIsOurs(fds[0], fds[1], rd);
+        }
+        if (!made)
+        {
+            for (sock_t &fd : fds)
+            {
+                if (fd != BAD_SOCKET)
+                {
+                    closesock(fd);
+                    fd = BAD_SOCKET;
+                }
+            }
+            if (e != 0)
+            {
+                break;                 // an error of the system: not tried again
+            }
+        }
+    }
+    if (!made)
+    {
+        return errorResult(context, e != 0 ? e : WSAECONNREFUSED);
     }
 #else
     if (socketpair(AF_UNIX, dgram ? SOCK_DGRAM : SOCK_STREAM, 0, fds) != 0)
@@ -15439,6 +15512,7 @@ struct PeerCred
     std::string sid;                   // Windows
     std::string name;
     int userErr = 0;                   // Windows: why the user is not known
+    bool ended = false;                // Windows: the peer's process has ended
 };
 
 static RexxArrayObject peerNotHere(RexxMethodContext *context, const char *what)
@@ -15452,8 +15526,9 @@ static RexxArrayObject peerNotHere(RexxMethodContext *context, const char *what)
                       "", "SOCKET");
 }
 
-// 0, or the system's error. The user's name only if wantName.
-static int peerCredentials(sock_t fd, PeerCred &c, bool wantName)
+// 0, or the system's error. The user's name only if wantName. since
+// (Windows): when the socket was made; 0, not checked.
+static int peerCredentials(sock_t fd, PeerCred &c, bool wantName, unsigned long long since = 0)
 {
 #if defined(_WIN32)
     DWORD pid = 0, bytes = 0;
@@ -15462,7 +15537,34 @@ static int peerCredentials(sock_t fd, PeerCred &c, bool wantName)
         return lastError();
     }
     c.pid = (long long)pid;
+    // Windows tells the process, not its user: the user is that process's,
+    // read now. It must still be the same process: running, and made before
+    // the socket (else the id has gone to another process: Rony, 11/12/2026).
     HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    if (process == nullptr && GetLastError() == ERROR_INVALID_PARAMETER)
+    {
+        c.ended = true;                // no process of that id
+        return 0;
+    }
+    if (process != nullptr)
+    {
+        DWORD code = 0;
+        FILETIME created, exited, kernel, user;
+        if (GetExitCodeProcess(process, &code) && code != STILL_ACTIVE)
+        {
+            c.ended = true;
+        }
+        else if (since != 0 && GetProcessTimes(process, &created, &exited, &kernel, &user))
+        {
+            unsigned long long at = ((unsigned long long)created.dwHighDateTime << 32) | created.dwLowDateTime;
+            c.ended = at > since;
+        }
+        if (c.ended)
+        {
+            CloseHandle(process);
+            return 0;
+        }
+    }
     HANDLE token = nullptr;
     if (process == nullptr || !OpenProcessToken(process, TOKEN_QUERY, &token))
     {
@@ -15615,7 +15717,11 @@ RexxMethod2(RexxArrayObject, unix_peer, CSELF, cself, CSTRING, what)
         return closedResult(context);
     }
     PeerCred c;
+#ifdef _WIN32
+    int e = peerCredentials(s->fd, c, what[0] == 'U', s->madeAt);
+#else
     int e = peerCredentials(s->fd, c, what[0] == 'U');
+#endif
 #ifndef _WIN32
     if (s->pairMade && (e != 0 || c.pid < 0 || !c.hasUid))
     {
@@ -15656,6 +15762,11 @@ RexxMethod2(RexxArrayObject, unix_peer, CSELF, cself, CSTRING, what)
     else
     {
 #ifdef _WIN32
+        if (c.ended)
+        {
+            return errorArray(context, "the peer's process has ended", "ESRCH", ERROR_INVALID_PARAMETER,
+                              "", "SOCKET");
+        }
         if (c.sid.empty())
         {
             int err = c.userErr != 0 ? c.userErr : ERROR_ACCESS_DENIED;
