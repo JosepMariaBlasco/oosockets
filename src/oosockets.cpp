@@ -443,6 +443,12 @@ struct Sock : PeerCheck
     bool pairMade = false;
     long long pairPid = -1;
     unsigned long long pairUid = 0;
+#ifdef __APPLE__
+    // A UnixSocket's peer process, read when the connection was made (connect,
+    // accept, adopt): macOS forgets it once the peer has gone, while the
+    // other systems keep it (Rony, 11/12/2026).
+    long long peerPid = -1;
+#endif
 #ifdef _WIN32
     // When it was made (FILETIME's 100 ns): a UnixSocket's peer process must
     // have been created before, or its id has gone to another (unix_peer).
@@ -457,6 +463,22 @@ struct Sock : PeerCheck
     Sock(sock_t f) : fd(f) { }
 #endif
 };
+
+// A connected Unix domain stream socket's peer process, kept now where the
+// system forgets it later (macOS: see peerPid). Not one of AF_UNIX: nothing.
+static void rememberPeer(Sock *s)
+{
+#ifdef __APPLE__
+    pid_t pid = 0;
+    socklen_t len = sizeof(pid);
+    if (getsockopt(s->fd, SOL_LOCAL, LOCAL_PEERPID, &pid, &len) == 0 && pid > 0)
+    {
+        s->peerPid = (long long)pid;
+    }
+#else
+    (void)s;
+#endif
+}
 
 // NetBSD: a socket bound to every address also gets the datagrams of the
 // groups that other sockets on its port joined, and a socket of IPv6 that
@@ -8729,6 +8751,7 @@ RexxMethod2(RexxArrayObject, server_accept, CSELF, cself, double, timeout)
                 setsockopt(fd, SOL_SOCKET, SO_SNDBUF, (const char *)&size, sizeof(size));
             }
             Sock *c = new Sock(fd);
+            rememberPeer(c);           // a UnixServerSocket's client (macOS)
             SSL_CTX *ctx;
             {
                 std::lock_guard<std::mutex> guard(s->mu);
@@ -11583,6 +11606,10 @@ RexxMethod2(RexxArrayObject, sock_adopt_handle, CSTRING, handle, CSTRING, kind)
     {
         s->unixDgram = true;
         s->connected = k.connected;
+    }
+    if (want == "UNIX")
+    {
+        rememberPeer(s);
     }
     RexxArrayObject r = statusResult(context, "OK", context->NewPointer(s));
     context->ArrayAppendString(r, k.peer.c_str(), k.peer.size());
@@ -14763,6 +14790,7 @@ static RexxArrayObject unixDone(RexxMethodContext *context, Sock *s)
 {
     s->unixWaiting = false;
     s->unixTarget.clear();
+    rememberPeer(s);
     return statusResult(context, "OK", context->NewPointer(s));
 }
 
@@ -15519,7 +15547,7 @@ struct PeerCred
     std::string sid;                   // Windows
     std::string name;
     int userErr = 0;                   // Windows: why the user is not known
-    bool ended = false;                // Windows: the peer's process has ended
+    bool ended = false;                // Windows: no process of that id, or another one
 };
 
 static RexxArrayObject peerNotHere(RexxMethodContext *context, const char *what)
@@ -15545,8 +15573,12 @@ static int peerCredentials(sock_t fd, PeerCred &c, bool wantName, unsigned long 
     }
     c.pid = (long long)pid;
     // Windows tells the process, not its user: the user is that process's,
-    // read now. It must still be the same process: running, and made before
-    // the socket (else the id has gone to another process: Rony, 11/12/2026).
+    // read now. It must still be the same process: made before the socket
+    // (else the id has gone to another process). One that has ended is
+    // still the peer: Windows keeps it, and its token, while our connection
+    // is open, and does not give its id again (measured: Rony,
+    // probes/windows-unix-peer, 11/12/2026). Only no process of that id at
+    // all is "has ended".
     HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
     if (process == nullptr && GetLastError() == ERROR_INVALID_PARAMETER)
     {
@@ -15555,13 +15587,8 @@ static int peerCredentials(sock_t fd, PeerCred &c, bool wantName, unsigned long 
     }
     if (process != nullptr)
     {
-        DWORD code = 0;
         FILETIME created, exited, kernel, user;
-        if (GetExitCodeProcess(process, &code) && code != STILL_ACTIVE)
-        {
-            c.ended = true;
-        }
-        else if (since != 0 && GetProcessTimes(process, &created, &exited, &kernel, &user))
+        if (since != 0 && GetProcessTimes(process, &created, &exited, &kernel, &user))
         {
             unsigned long long at = ((unsigned long long)created.dwHighDateTime << 32) | created.dwLowDateTime;
             c.ended = at > since;
@@ -15728,6 +15755,12 @@ RexxMethod2(RexxArrayObject, unix_peer, CSELF, cself, CSTRING, what)
     int e = peerCredentials(s->fd, c, what[0] == 'U', s->madeAt);
 #else
     int e = peerCredentials(s->fd, c, what[0] == 'U');
+#endif
+#ifdef __APPLE__
+    if (s->peerPid >= 0)
+    {
+        c.pid = s->peerPid;            // as it was when the connection was made
+    }
 #endif
 #ifndef _WIN32
     if (s->pairMade && (e != 0 || c.pid < 0 || !c.hasUid))

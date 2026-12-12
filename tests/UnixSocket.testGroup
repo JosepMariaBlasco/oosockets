@@ -498,16 +498,17 @@ return testResult
     srv~close
   end
 
--- A peer that has ended: on Unix the system kept its credentials from the
--- connection, and they still answer; Windows reads the user from the process
--- when asked, and a process that has ended (its id may go to another one)
--- is 48.3 "the peer's process has ended" (Rony, 11/12/2026).
+-- A peer that has ended answers all three methods, as it did while it ran,
+-- on every system: Linux and the BSDs keep its credentials from the
+-- connection; macOS forgets its process, so it is read when the connection
+-- is made; Windows keeps the ended process (and its token) while the
+-- connection is open (Rony, 11/12/2026).
 ::method test_a_peer_that_has_ended
   if \unixHere("test_a_peer_that_has_ended") then return
   p = socketPath("ended")
   script = socketPath("ended-child")~changeStr(".sock", ".rex")
   srv = oo:UnixServerSocket~new(p)
-  s = .nil
+  s = .nil; me = .nil
   do
     -- Windows' rexx passes the argument as written, quotes and all
     call lineOut script, "parse arg path; path = path~strip~strip('B', '""')"
@@ -521,25 +522,27 @@ return testResult
     out = .array~new; err = .array~new
     address system cmd with output using (out) error using (err)
     self~assertSame(0, rc, "the child:" cmd":" err~makeString("L", " | "))
+    self~assertTrue(out~items >= 1, "the child said nothing:" err~makeString("L", " | "))
+    child = out[out~last]~strip
     s = srv~accept
     self~assertSame("bye", s~lineIn)
-    if windows() then do
+    me = oo:UnixSocket~pair                  -- this process's user, as the system names it
+    do what over .array~of("peerProcess", "peerUser", "peerUserId")
       r = .nil
       do
-        x = s~peerUser
+        x = s~send(what)
       catch r = syntax
       end
-      self~assertNotSame(.nil, r, "the user of a process that has ended:" x)
-      self~assertSame(48.3, r~code)
-      self~assertTrue(r~additional[1]~startsWith("the peer's process has ended"), r~additional[1])
-    end
-    else do
-      -- the process may no longer be told (macOS's LOCAL_PEERPID): the user is
-      me = oo:UnixSocket~pair
-      self~assertSame(me[1]~peerUser, s~peerUser)
-      me[1]~close; me[2]~close
+      if r \== .nil then
+        self~fail(what "of a peer that has ended:" r~code r~additional[1])
+      select
+        when what == "peerProcess" then self~assertEquals(child, x, what)
+        when what == "peerUser" then self~assertSame(me[1]~peerUser, x, what)
+        otherwise self~assertSame(me[1]~peerUserId, x, what)
+      end
     end
   finally
+    if me \== .nil then do; me[1]~close; me[2]~close; end
     if s \== .nil then s~close
     srv~close
     call sysFileDelete script
