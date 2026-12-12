@@ -1,0 +1,25 @@
+name: macOS revocation probe
+
+# Rony's point of 11/12/2026: can macOS's own revocation check be switched
+# off without losing its fetching of missing intermediates?
+# probes/macos-revocation/.  On the branch macos-revocation-probe only.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - probes/macos-revocation/**
+      - .github/workflows/macos-revocation-probe.yml
+
+jobs:
+  macos:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel, macos-14]
+    steps:
+      - uses: actions/checkout@v4
+      - run: sw_vers; which openssl; openssl version
+      - run: sh probes/macos-revocation/run.sh
