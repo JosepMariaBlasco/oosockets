@@ -21,7 +21,25 @@ Server 2022). `run.sh`:
 
 ### Main `2059ae5` (12/12/2026)
 
-(to come)
+Run [48977433504](https://github.com/JosepMariaBlasco/oosockets/actions/runs/48977433504),
+ooRexx r13984.
+
+**A. A peer that has ended: the same on all three systems now.** After it
+has ended (our connection open), Ubuntu, macOS and Windows all answer
+`peerProcess` (the peer's id), `peerUser` and `peerUserId`, as while it ran.
+
+**A2. A peer that ended before its connection was accepted:**
+
+| | `peerProcess` | `peerUser` | `peerUserId` |
+|---|---|---|---|
+| Ubuntu 24.04 | 2564 | `runner` | 1001 |
+| macOS 15 (ARM) | 48.3 "the peer's process has ended" | `runner` | 501 |
+| Windows Server 2022 | 2028 | `runnervm7itno\runneradmin` | its SID |
+
+macOS tells a peer's process only while the peer is there, and here it was
+never asked then: the one case the chapter names. **B** and **C** as on
+11/12/2026 (the pair's check holds; datagrams without a path answered;
+`sendTimeout` 1 s).
 
 ### Main `e3d7801` (11/12/2026)
 
