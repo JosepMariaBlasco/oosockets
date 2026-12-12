@@ -4,6 +4,7 @@
 # $1: the directory with the library and oosockets.cls.
 #  A. A peer that has ended: what peerProcess, peerUser and peerUserId say
 #     while it runs and after it has ended, on each system.
+#  A2. A peer that ended before its connection was accepted.
 #  B. Windows: the pair's check (CVE-2024-3219): an attacker watching the
 #     temporary directory, with the window widened to 500 ms
 #     (OOSOCKETS_TEST_PAIR_DELAY), and 300 pairs as they are.
@@ -39,6 +40,17 @@ sleep 1
 echo "the peer has ended" > "$work/ended.go"
 wait $spid
 sed 's/\r$//; s/^/  /' "$work/server.txt"
+
+echo
+echo "=================== A2. a peer that ended before its connection was accepted"
+sock2="$(wp "$work/late.sock")"; go2="$(wp "$work/late.go")"
+rx late.rex "$sock2" "$go2" > "$work/late.txt" 2>&1 &
+spid=$!
+rx client.rex "$sock2" 0 | sed 's/^/  /'
+sleep 1
+echo "the peer has ended" > "$work/late.go"
+wait $spid
+sed 's/\r$//; s/^/  /' "$work/late.txt"
 
 if [ $win = 1 ]; then
   echo

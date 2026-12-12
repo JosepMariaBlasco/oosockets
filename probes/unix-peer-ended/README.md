@@ -7,6 +7,8 @@ Server 2022). `run.sh`:
 - **A.** A peer that has ended (`server.rex`, `client.rex`): what
   `peerProcess`, `peerUser` and `peerUserId` say while it runs and after it
   has ended, on each system.
+- **A2.** (from 12/12/2026, main `2059ae5`) A peer that ended before its
+  connection was accepted (`late.rex`).
 - **B.** Windows: the pair's new check (CVE-2024-3219). An attacker
   (`attacker.rex`) watches the temporary directory; the window widened to
   500 ms with `OOSOCKETS_TEST_PAIR_DELAY`, then 300 pairs as they are
@@ -16,6 +18,12 @@ Server 2022). `run.sh`:
   `sendTimeout` against a receiver that never reads (`dgram.rex`).
 
 ## Results
+
+### Main `2059ae5` (12/12/2026)
+
+(to come)
+
+### Main `e3d7801` (11/12/2026)
 
 Run [48883889105](https://github.com/JosepMariaBlasco/oosockets/actions/runs/48883889105),
 ooRexx r13978.
