@@ -1,0 +1,111 @@
+name: Unix datagram size probe
+
+# P16 (e), Rony's 11/12/2026: does a sender's SO_SNDBUF decide how big a
+# Unix-domain datagram may be (without root), and what does a datagram bigger
+# than the receiver's buffer do (ENOBUFS for ever?).  probes/unix-dgram-size/.
+# In the VMs the probe runs as root and again as nobody.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - probes/unix-dgram-size/**
+      - .github/workflows/unix-dgram-size-probe.yml
+
+jobs:
+  hosted:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15, macos-15-intel]
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          uname -a; id
+          sysctl net.local 2>/dev/null || true
+          sysctl kern.ipc.maxsockbuf net.core.wmem_max net.core.rmem_max 2>/dev/null || true
+          cc -Wall -o probe probes/unix-dgram-size/probe.c
+          ./probe
+
+  freebsd:
+    name: freebsd 14.3
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: vmactions/freebsd-vm@v1
+        timeout-minutes: 20
+        with:
+          release: "14.3"
+          usesh: true
+          run: |
+            uname -a
+            sysctl net.local kern.ipc.maxsockbuf || true
+            cc -Wall -o /tmp/probe probes/unix-dgram-size/probe.c
+            echo "### as root"; /tmp/probe
+            echo "### as nobody"; su -m nobody -c /tmp/probe
+
+  netbsd:
+    name: netbsd
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: vmactions/netbsd-vm@v1
+        timeout-minutes: 20
+        with:
+          usesh: true
+          run: |
+            uname -a
+            sysctl net.local kern.sbmax || true
+            cc -Wall -o /tmp/probe probes/unix-dgram-size/probe.c
+            echo "### as root"; /tmp/probe
+            echo "### as nobody"; su -m nobody -c /tmp/probe
+
+  openbsd:
+    name: openbsd
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: vmactions/openbsd-vm@v1
+        timeout-minutes: 20
+        with:
+          usesh: true
+          run: |
+            uname -a
+            sysctl net.unix kern.maxclusters 2>/dev/null || true
+            cc -Wall -o /tmp/probe probes/unix-dgram-size/probe.c
+            echo "### as root"; /tmp/probe
+            echo "### as nobody"; su -s /bin/sh nobody -c /tmp/probe
+
+  openindiana:
+    name: openindiana
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: vmactions/openindiana-vm@v1
+        timeout-minutes: 30
+        with:
+          usesh: true
+          prepare: pkg install -q --accept gcc-13 || true
+          run: |
+            uname -a
+            gcc -Wall -o /tmp/probe probes/unix-dgram-size/probe.c -lsocket -lnsl
+            echo "### as root"; /tmp/probe
+            echo "### as nobody"; su nobody -c /tmp/probe || true
+
+  solaris:
+    name: solaris 11.4
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: vmactions/solaris-vm@v1
+        timeout-minutes: 30
+        with:
+          release: "11.4-gcc"
+          usesh: true
+          run: |
+            uname -a
+            gcc -Wall -o /tmp/probe probes/unix-dgram-size/probe.c -lsocket -lnsl
+            echo "### as root"; /tmp/probe
+            echo "### as nobody"; su nobody -c /tmp/probe || true
