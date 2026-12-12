@@ -15793,6 +15793,14 @@ RexxMethod2(RexxArrayObject, unix_peer, CSELF, cself, CSTRING, what)
     std::string value;
     if (what[0] == 'P')
     {
+#ifdef __APPLE__
+        if (c.pid < 0)
+        {
+            // macOS tells it only while the peer is there: it ended before
+            // the connection was accepted (or adopted) here
+            return errorArray(context, "the peer's process has ended", "ESRCH", ESRCH, "", "SOCKET");
+        }
+#endif
         if (c.pid < 0)
         {
             return peerNotHere(context, "process");

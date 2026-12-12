@@ -4527,7 +4527,11 @@ the pair), when it was made.  A system that does not tell it (FreeBSD
 before 13) raises a <literal>SYNTAX</literal> condition
 (<literal>48.3</literal>, <literal>Socket error: the peer&apos;s process is
 not known on this system</literal>); so does a closed socket
-(<literal>socket is closed</literal>).  Underneath:
+(<literal>socket is closed</literal>).  It is answered after the peer has
+ended too, except on macOS for a peer that ended before its connection was
+accepted (or adopted): macOS tells the process only while it is there, and
+this one was never told (<literal>48.3</literal>, <literal>Socket error:
+the peer&apos;s process has ended</literal>).  Underneath:
 <literal>SO_PEERCRED</literal> on Linux and OpenBSD,
 <literal>LOCAL_PEERPID</literal> on macOS (read when the connection is
 made, since macOS forgets it once the peer has gone),

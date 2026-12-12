@@ -502,44 +502,61 @@ return testResult
 -- on every system: Linux and the BSDs keep its credentials from the
 -- connection; macOS forgets its process, so it is read when the connection
 -- is made; Windows keeps the ended process (and its token) while the
--- connection is open (Rony, 11/12/2026).
+-- connection is open (Rony, 11/12/2026). First a peer accepted while it
+-- runs; then one that ended before it was accepted, whose process macOS no
+-- longer tells: 48.3 "the peer's process has ended" there.
 ::method test_a_peer_that_has_ended
   if \unixHere("test_a_peer_that_has_ended") then return
   p = socketPath("ended")
   script = socketPath("ended-child")~changeStr(".sock", ".rex")
   srv = oo:UnixServerSocket~new(p)
+  srv~acceptTimeout = 30
   s = .nil; me = .nil
   do
     -- Windows' rexx passes the argument as written, quotes and all
-    call lineOut script, "parse arg path; path = path~strip~strip('B', '""')"
+    call lineOut script, "parse arg path wait; path = path~strip~strip('B', '""')"
     call lineOut script, "s = .UnixSocket~new(path, 5)"
+    call lineOut script, "s~readTimeout = 30"
     call lineOut script, "s~lineOut('bye')"
+    call lineOut script, "if wait == 'wait' then x = s~lineIn  -- accepted"
     call lineOut script, "say SysQueryProcess('PID')"
     call lineOut script, "s~close"
     call lineOut script, "::requires 'oosockets.cls'"
     call lineOut script
-    cmd = 'rexx "' || script || '" "' || p || '"'
-    out = .array~new; err = .array~new
-    address system cmd with output using (out) error using (err)
-    self~assertSame(0, rc, "the child:" cmd":" err~makeString("L", " | "))
-    self~assertTrue(out~items >= 1, "the child said nothing:" err~makeString("L", " | "))
-    child = out[out~last]~strip
-    s = srv~accept
-    self~assertSame("bye", s~lineIn)
     me = oo:UnixSocket~pair                  -- this process's user, as the system names it
-    do what over .array~of("peerProcess", "peerUser", "peerUserId")
-      r = .nil
-      do
-        x = s~send(what)
-      catch r = syntax
+    do accepted over .array~of(.true, .false)
+      if accepted then do
+        m = .message~new(self, "acceptAndAnswer", "I", srv)~~start
+        child = self~endedChild(script, p, "wait")
+        s = m~result
       end
-      if r \== .nil then
-        self~fail(what "of a peer that has ended:" r~code r~additional[1])
-      select
-        when what == "peerProcess" then self~assertEquals(child, x, what)
-        when what == "peerUser" then self~assertSame(me[1]~peerUser, x, what)
-        otherwise self~assertSame(me[1]~peerUserId, x, what)
+      else do
+        child = self~endedChild(script, p, "")
+        s = srv~accept
+        self~assertNotSame(.nil, s, "nobody to accept")
       end
+      self~assertSame("bye", s~lineIn)
+      do what over .array~of("peerProcess", "peerUser", "peerUserId")
+        r = .nil
+        do
+          x = s~send(what)
+        catch r = syntax
+        end
+        if \accepted, what == "peerProcess", macOS() then do
+          self~assertNotSame(.nil, r, "macOS cannot tell an ended peer's process:" x)
+          self~assertSame(48.3, r~code)
+          self~assertTrue(r~additional[1]~startsWith("the peer's process has ended"), r~additional[1])
+          iterate
+        end
+        if r \== .nil then
+          self~fail(what "of a peer that has ended (accepted:" accepted"):" r~code r~additional[1])
+        select
+          when what == "peerProcess" then self~assertEquals(child, x, what "(accepted:" accepted")")
+          when what == "peerUser" then self~assertSame(me[1]~peerUser, x, what "(accepted:" accepted")")
+          otherwise self~assertSame(me[1]~peerUserId, x, what "(accepted:" accepted")")
+        end
+      end
+      s~close; s = .nil
     end
   finally
     if me \== .nil then do; me[1]~close; me[2]~close; end
@@ -547,6 +564,24 @@ return testResult
     srv~close
     call sysFileDelete script
   end
+
+-- test_a_peer_that_has_ended's child: runs it, and returns its process id
+::method endedChild private
+  use arg script, path, wait
+  cmd = 'rexx "' || script || '" "' || path || '"' wait
+  out = .array~new; err = .array~new
+  address system cmd with output using (out) error using (err)
+  self~assertSame(0, rc, "the child:" cmd":" err~makeString("L", " | "))
+  self~assertTrue(out~items >= 1, "the child said nothing:" err~makeString("L", " | "))
+  return out[out~last]~strip
+
+-- test_a_peer_that_has_ended's server, in its own activity: accepts while
+-- the child waits, then lets it end
+::method acceptAndAnswer unguarded
+  use arg srv
+  c = srv~accept
+  if c \== .nil then c~lineOut("go")
+  return c
 
 -- Windows' pair is a connection over a path of its own, and another process
 -- may connect to it first (CPython's CVE-2024-3219): the end accepted must
@@ -634,6 +669,10 @@ return testResult
 ::routine windows
   parse source system .
   return system~upper~left(7) == "WINDOWS"
+
+::routine macOS
+  parse source system .
+  return system~upper == "DARWIN" | system~upper~left(3) == "MAC"
 
 -- Whether this system has Unix domain sockets; if not, the test says so.
 ::routine unixHere
