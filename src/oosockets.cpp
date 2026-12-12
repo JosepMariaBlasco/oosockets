@@ -308,6 +308,11 @@ struct Dest
     bool known = false;
     struct sockaddr_storage addr;
     unsigned ifindex = 0;
+    // A UnixDatagramSocket's datagram: its sender, as the system told it
+    // with the datagram (dgramCreds); -1 and false: not told.
+    long long senderPid = -1;
+    bool senderHasUid = false;
+    unsigned long long senderUid = 0;
     Dest() { memset(&addr, 0, sizeof(addr)); }
 };
 
@@ -436,6 +441,7 @@ struct Sock : PeerCheck
     bool unixTargetAbstract = false;   // ... an abstract name (Linux), without its NUL
     bool unixWaiting = false;          // its connect is under way (EINPROGRESS)
     bool unixDgram = false;            // a UnixDatagramSocket's (P16's rest)
+    bool dgramCreds = false;           // ... that asked the system for each datagram's sender (b)
     // One end of a pair (UnixSocket~pair): the process and user that made
     // it, the peer's credentials where the system does not tell them
     // (NetBSD's LOCAL_PEEREID: EINVAL for a socketpair). As Linux tells
@@ -10198,6 +10204,126 @@ RexxMethod5(RexxArrayObject, udp_send, CSELF, cself, RexxStringObject, data, CST
     }
 }
 
+// Each datagram's sender (P16's (b), Rony 11/12/2026), where the system
+// tells it with the datagram: Linux (SO_PASSCRED, SCM_CREDENTIALS: the
+// sender's real user id), FreeBSD (LOCAL_CREDS_PERSISTENT, SCM_CREDS2),
+// NetBSD (LOCAL_CREDS, SCM_CREDS), Solaris and illumos (SO_RECVUCRED,
+// SCM_UCRED); the BSDs and Solaris tell the effective user id. macOS,
+// OpenBSD and Windows have no way: DGRAM_SENDER undefined.
+#if defined(__linux__) && defined(SO_PASSCRED)
+  #define DGRAM_SENDER 1
+#elif defined(__FreeBSD__) && defined(LOCAL_CREDS_PERSISTENT) && defined(SCM_CREDS2)
+  #define DGRAM_SENDER 1
+#elif defined(__NetBSD__) && defined(LOCAL_CREDS) && defined(SCM_CREDS)
+  #define DGRAM_SENDER 1
+#elif defined(__sun) && defined(SO_RECVUCRED) && defined(SCM_UCRED)
+  #define DGRAM_SENDER 1
+#endif
+
+// Asks the system to tell each datagram's sender on a UnixDatagramSocket's
+// fd: true if it will.
+static bool askForSenders(sock_t fd)
+{
+#ifdef DGRAM_SENDER
+    int on = 1;
+  #if defined(__linux__)
+    return setsockopt(fd, SOL_SOCKET, SO_PASSCRED, &on, sizeof(on)) == 0;
+  #elif defined(__FreeBSD__)
+    return setsockopt(fd, 0, LOCAL_CREDS_PERSISTENT, &on, sizeof(on)) == 0;
+  #elif defined(__NetBSD__)
+    return setsockopt(fd, 0, LOCAL_CREDS, &on, sizeof(on)) == 0;
+  #else
+    return setsockopt(fd, SOL_SOCKET, SO_RECVUCRED, &on, sizeof(on)) == 0;
+  #endif
+#else
+    (void)fd;
+    return false;
+#endif
+}
+
+// One datagram from a UnixDatagramSocket's fd that asked for its senders
+// (askForSenders), as recvfrom, and its sender in dest.
+static long receiveWithSender(sock_t fd, std::vector<char> &buf, int flags, struct sockaddr_storage &from,
+                              socklen_type &fromLen, Dest &dest)
+{
+#ifdef DGRAM_SENDER
+    struct iovec iov;
+    iov.iov_base = buf.data();
+    iov.iov_len = buf.size();
+    union
+    {
+        struct cmsghdr align;
+        char bytes[4096];              // NetBSD's sockcred has every group in it
+    } control;
+    struct msghdr m;
+    memset(&m, 0, sizeof(m));
+    m.msg_name = &from;
+    m.msg_namelen = fromLen;
+    m.msg_iov = &iov;
+    m.msg_iovlen = 1;
+    m.msg_control = control.bytes;
+    m.msg_controllen = sizeof(control.bytes);
+    long n = (long)recvmsg(fd, &m, flags);
+    if (n < 0)
+    {
+        return n;
+    }
+    fromLen = m.msg_namelen;
+    for (struct cmsghdr *c = CMSG_FIRSTHDR(&m); c != nullptr; c = CMSG_NXTHDR(&m, c))
+    {
+        if (c->cmsg_level != SOL_SOCKET)
+        {
+            continue;
+        }
+  #if defined(__linux__)
+        if (c->cmsg_type == SCM_CREDENTIALS && c->cmsg_len >= CMSG_LEN(sizeof(struct ucred)))
+        {
+            struct ucred u;
+            memcpy(&u, CMSG_DATA(c), sizeof(u));
+            dest.senderPid = u.pid > 0 ? (long long)u.pid : -1;   // 0: not in our pid namespace
+            dest.senderHasUid = true;
+            dest.senderUid = (unsigned long long)u.uid;
+        }
+  #elif defined(__FreeBSD__)
+        if (c->cmsg_type == SCM_CREDS2 && c->cmsg_len >= CMSG_LEN(sizeof(struct sockcred2)))
+        {
+            struct sockcred2 u;
+            memcpy(&u, CMSG_DATA(c), sizeof(u));
+            dest.senderPid = u.sc_pid > 0 ? (long long)u.sc_pid : -1;
+            dest.senderHasUid = true;
+            dest.senderUid = (unsigned long long)u.sc_euid;
+        }
+  #elif defined(__NetBSD__)
+        if (c->cmsg_type == SCM_CREDS && c->cmsg_len >= CMSG_LEN(sizeof(struct sockcred)))
+        {
+            struct sockcred u;
+            memcpy(&u, CMSG_DATA(c), sizeof(u));
+            dest.senderPid = u.sc_pid > 0 ? (long long)u.sc_pid : -1;
+            dest.senderHasUid = true;
+            dest.senderUid = (unsigned long long)u.sc_euid;
+        }
+  #else
+        if (c->cmsg_type == SCM_UCRED)
+        {
+            const ucred_t *u = (const ucred_t *)CMSG_DATA(c);
+            pid_t pid = ucred_getpid(u);
+            uid_t uid = ucred_geteuid(u);
+            dest.senderPid = pid > 0 ? (long long)pid : -1;
+            if (uid != (uid_t)-1)
+            {
+                dest.senderHasUid = true;
+                dest.senderUid = (unsigned long long)uid;
+            }
+        }
+  #endif
+    }
+    return n;
+#else
+    (void)dest;
+    return (long)recvfrom(fd, buf.data(), (int)buf.size(), flags, (struct sockaddr *)&from, &fromLen);
+#endif
+}
+
 // One datagram from fd, as recvfrom, and where it was sent to when the
 // socket asks (wantDest, filter); dropped: see notJoined.
 static long receiveOne(Sock *s, sock_t fd, std::vector<char> &buf, struct sockaddr_storage &from,
@@ -10205,6 +10331,10 @@ static long receiveOne(Sock *s, sock_t fd, std::vector<char> &buf, struct sockad
 {
     dropped = false;
     dest = Dest();
+    if (s->dgramCreds)
+    {
+        return receiveWithSender(fd, buf, flags, from, fromLen, dest);
+    }
     if (!s->wantDest && !s->filter)
     {
         return (long)recvfrom(fd, buf.data(), (int)buf.size(), flags, (struct sockaddr *)&from, &fromLen);
@@ -10381,12 +10511,26 @@ static RexxArrayObject udpReceive(RexxMethodContext *context, Sock *s, double ti
             {
                 addressText((struct sockaddr *)&me, local, localPort);
             }
-            RexxArrayObject r = context->NewArray(5);
+            RexxArrayObject r = context->NewArray(8);
             context->ArrayAppendString(r, "OK", 2);
             context->ArrayAppend(r, context->NewString(buf.data(), (size_t)n));
             context->ArrayAppendString(r, host.c_str(), host.size());
             context->ArrayAppend(r, context->WholeNumber(port));
             context->ArrayAppendString(r, local.c_str(), local.size());
+            if (s->unixDgram)
+            {
+                // A UnixDatagramSocket's: the sender's process and user id
+                // ("": not told), and 0, or why the system tells neither.
+                std::string pid = dest.senderPid >= 0 ? std::to_string(dest.senderPid) : "";
+                std::string uid = dest.senderHasUid ? std::to_string(dest.senderUid) : "";
+                context->ArrayAppendString(r, pid.c_str(), pid.size());
+                context->ArrayAppendString(r, uid.c_str(), uid.size());
+#ifdef _WIN32
+                context->ArrayAppend(r, context->WholeNumber(s->dgramCreds ? 0 : WSAEOPNOTSUPP));
+#else
+                context->ArrayAppend(r, context->WholeNumber(s->dgramCreds ? 0 : EOPNOTSUPP));
+#endif
+            }
             return r;
         }
         if (interrupted(e))
@@ -11606,6 +11750,7 @@ RexxMethod2(RexxArrayObject, sock_adopt_handle, CSTRING, handle, CSTRING, kind)
     {
         s->unixDgram = true;
         s->connected = k.connected;
+        s->dgramCreds = askForSenders(s->fd);
     }
     if (want == "UNIX")
     {
@@ -15075,6 +15220,10 @@ static Sock *unixEnd(sock_t fd, bool dgram, bool connected)
     Sock *s = new Sock(fd);
     s->unixDgram = dgram;
     s->connected = connected;
+    if (dgram)
+    {
+        s->dgramCreds = askForSenders(fd);
+    }
     return s;
 }
 
@@ -15763,6 +15912,27 @@ RexxMethod2(RexxArrayObject, unix_peer, CSELF, cself, CSTRING, what)
     }
 #endif
 #ifndef _WIN32
+    if (s->unixDgram && !s->pairMade)
+    {
+        // A datagram socket's peer: only an end of a pair has one that the
+        // system may tell (Linux: SO_PEERCRED, the pair's maker). connect
+        // gives none: Linux answers pid 0 and uid -1, the others an error.
+        if (e != 0 || c.pid <= 0)
+        {
+            c.pid = -1;
+        }
+        if (e != 0 || (c.hasUid && c.uid == (unsigned long long)(uid_t)-1))
+        {
+            c.hasUid = false;
+        }
+        e = 0;
+        if (c.pid < 0 && !c.hasUid)
+        {
+            return errorArray(context, std::string("the peer's ") + (what[0] == 'P' ? "process" : "user") +
+                              " is not known: a datagram socket's peer is known only for a pair",
+                              "EOPNOTSUPP", EOPNOTSUPP, "", "SOCKET");
+        }
+    }
     if (s->pairMade && (e != 0 || c.pid < 0 || !c.hasUid))
     {
         // the system does not say for a pair: its maker
@@ -15833,6 +16003,29 @@ RexxMethod2(RexxArrayObject, unix_peer, CSELF, cself, CSTRING, what)
     return statusResult(context, "OK", context->String(value.c_str(), value.size()));
 }
 
+// nUserName(uid) (Datagram, class): the name of the user of that id, or the
+// id where the system has no name for it (as peerUser).
+RexxMethod1(RexxStringObject, unix_user_name, CSTRING, uid)
+{
+    std::string name = uid;
+#ifndef _WIN32
+    char *end = nullptr;
+    errno = 0;
+    unsigned long long id = strtoull(uid, &end, 10);
+    if (errno == 0 && end != uid && *end == '\0')
+    {
+        struct passwd pw, *found = nullptr;
+        std::vector<char> buf(16384);
+        if (getpwuid_r((uid_t)id, &pw, buf.data(), buf.size(), &found) == 0 && found != nullptr &&
+            found->pw_name != nullptr)
+        {
+            name = found->pw_name;
+        }
+    }
+#endif
+    return context->String(name.c_str(), name.size());
+}
+
 // nAdopt(pointer): a TCPServerSocket's CSELF that nUnixListen made.
 RexxMethod1(RexxObjectPtr, server_adopt, POINTER, p)
 {
@@ -15869,6 +16062,7 @@ static RexxMethodEntry oosockets_methods[] =
     REXX_METHOD(unix_drop,       unix_drop),
     REXX_METHOD(unix_listen,     unix_listen),
     REXX_METHOD(unix_peer,       unix_peer),
+    REXX_METHOD(unix_user_name,  unix_user_name),
     REXX_METHOD(unix_pair,       unix_pair),
     REXX_METHOD(unix_dgram_open, unix_dgram_open),
     REXX_METHOD(unix_dgram_send, unix_dgram_send),

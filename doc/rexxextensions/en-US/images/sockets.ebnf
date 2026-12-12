@@ -438,6 +438,15 @@ unixDatagramSocket_sendTimeout
 unixDatagramSocket_string
          ::= 'string'
 
+unixDatagramSocket_peerProcess
+         ::= 'peerProcess'
+
+unixDatagramSocket_peerUser
+         ::= 'peerUser'
+
+unixDatagramSocket_peerUserId
+         ::= 'peerUserId'
+
 /* ======================================================================== */
 /* UDPSocket class                                                          */
 /* ======================================================================== */
@@ -676,6 +685,15 @@ datagram_localAddress
 
 datagram_makeString
          ::= 'makeString'
+
+datagram_peerProcess
+         ::= 'peerProcess'
+
+datagram_peerUser
+         ::= 'peerUser'
+
+datagram_peerUserId
+         ::= 'peerUserId'
 
 datagram_port
          ::= 'port'

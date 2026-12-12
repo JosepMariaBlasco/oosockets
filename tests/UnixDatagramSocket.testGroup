@@ -156,6 +156,92 @@ return testResult
     p[2]~close
   end
 
+-- Each datagram's sender (P16's (b)): the process and user that sent it,
+-- as the system tells them with the datagram (Linux, FreeBSD, NetBSD,
+-- Solaris, illumos); macOS and OpenBSD tell none: 48.3. The datagram comes
+-- from a child process, so that its process is not this one; peek tells
+-- the same as receive.
+::method test_a_datagram_tells_its_sender
+  if \dgramHere("test_a_datagram_tells_its_sender") then return
+  p = socketPath("sender")
+  script = socketPath("sender-child")~changeStr(".sock", ".rex")
+  a = oo:UnixDatagramSocket~new(p)
+  a~receiveTimeout = 30
+  me = .nil
+  do
+    call lineOut script, "parse arg path; path = path~strip~strip('B', '""')"
+    call lineOut script, "s = .UnixDatagramSocket~new"
+    call lineOut script, "s~send('from the child', path)"
+    call lineOut script, "say SysQueryProcess('PID')"
+    call lineOut script, "s~close"
+    call lineOut script, "::requires 'oosockets.cls'"
+    call lineOut script
+    cmd = 'rexx "' || script || '" "' || p || '"'
+    out = .array~new; err = .array~new
+    address system cmd with output using (out) error using (err)
+    self~assertSame(0, rc, "the child:" cmd":" err~makeString("L", " | "))
+    child = out[out~last]~strip
+    me = oo:UnixSocket~pair                  -- this process's user, as the system names it
+    d = a~peek
+    self~assertSame("from the child", d~data)
+    e = a~receive
+    do x over .array~of(d, e)
+      if \tellsSenders() then do
+        do what over .array~of("peerProcess", "peerUser", "peerUserId")
+          self~assertSyntax(48.3, "x~" || what, x)
+        end
+        iterate
+      end
+      self~assertEquals(child, x~peerProcess, "the child's process")
+      self~assertNotEquals(SysQueryProcess("PID"), x~peerProcess)
+      self~assertSame(me[1]~peerUserId, x~peerUserId)
+      self~assertSame(me[1]~peerUser, x~peerUser)
+    end
+    -- one this process sends: its own
+    a~send("to myself", p)
+    d = a~receive
+    if tellsSenders() then
+      self~assertEquals(SysQueryProcess("PID"), d~peerProcess)
+  finally
+    if me \== .nil then do; me[1]~close; me[2]~close; end
+    a~close
+    call sysFileDelete script
+  end
+
+-- The peer of a UnixDatagramSocket: an end of a pair's is this process (as
+-- UnixSocket's); one connected to a path has a peer no system tells
+-- (48.3); one not connected has none (88.938), nor has a Datagram of IP.
+::method test_the_peer
+  if \dgramHere("test_the_peer") then return
+  p = oo:UnixDatagramSocket~pair
+  me = oo:UnixSocket~pair
+  path = socketPath("peer")
+  a = oo:UnixDatagramSocket~new(path)
+  b = oo:UnixDatagramSocket~new
+  do
+    self~assertEquals(SysQueryProcess("PID"), p[1]~peerProcess)
+    self~assertEquals(SysQueryProcess("PID"), p[2]~peerProcess)
+    self~assertSame(me[1]~peerUserId, p[1]~peerUserId)
+    self~assertSame(me[1]~peerUser, p[2]~peerUser)
+    b~connect(path)
+    self~assertSyntax(48.3, "x~peerProcess", b)
+    self~assertSyntax(48.3, "x~peerUser", b)
+    self~assertSyntax(48.3, "x~peerUserId", b)
+    self~assertSyntax(88.938, "x~peerProcess", a)
+    self~assertSyntax(88.938, "x~peerUserId", .Datagram~new("data", "127.0.0.1", 9))
+    b~disconnect
+    self~assertSyntax(88.938, "x~peerUser", b)
+    p[1]~close
+    self~assertSyntax(48.3, "x~peerProcess", p[1])
+  finally
+    p[1]~close
+    p[2]~close
+    me[1]~close
+    me[2]~close
+    a~close
+    b~close
+  end
+
 -- Linux's abstract names; elsewhere 48.3.
 ::method test_abstract_names
   if \dgramHere("test_abstract_names") then return
@@ -427,7 +513,7 @@ return testResult
   end
 
 ::method assertSyntax private
-  use arg code, expression, x = .nil
+  use arg code, expression, x = .nil         -- the expression may use x
   c = .nil
   do
     interpret expression
@@ -470,6 +556,13 @@ return testResult
 ::routine windows
   parse source system .
   return system~upper~left(7) == "WINDOWS"
+
+-- Whether this system tells each datagram's sender (P16's (b)): not macOS
+-- nor OpenBSD.
+::routine tellsSenders
+  parse source system .
+  system = system~upper
+  return system \== "DARWIN" & system~left(3) \== "MAC" & system \== "OPENBSD"
 
 -- Whether this system has Unix domain datagram sockets; if not, the test
 -- says so.

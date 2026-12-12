@@ -4812,6 +4812,12 @@ system: <literal>.nil</literal> for TCP&apos;s and IP&apos;s own.</para>
 <indexterm><primary>UnixDatagramSocket class</primary>
 <secondary>path attribute</secondary></indexterm>
 <indexterm><primary>UnixDatagramSocket class</primary>
+<secondary>peerProcess method</secondary></indexterm>
+<indexterm><primary>UnixDatagramSocket class</primary>
+<secondary>peerUser method</secondary></indexterm>
+<indexterm><primary>UnixDatagramSocket class</primary>
+<secondary>peerUserId method</secondary></indexterm>
+<indexterm><primary>UnixDatagramSocket class</primary>
 <secondary>send method</secondary></indexterm>
 <indexterm><primary>UnixDatagramSocket class</primary>
 <secondary>sendTimeout attribute</secondary></indexterm>
@@ -4862,6 +4868,14 @@ work as there.  The differences:</para>
  by <methodname>close</methodname>.  <methodname>path</methodname> gives
  it.  Two sockets that only talk to each other need no name at all:
  <xref linkend="mthUnixDatagramSocketPair" xrefstyle="select:title"/>.</para></listitem>
+ <listitem><para>Each <xref linkend="clsDatagram" xrefstyle="select:title"/>
+ received tells the process and the user that sent it
+ (<link linkend="mthDatagramPeerProcess">peerProcess</link>,
+ <methodname>peerUser</methodname>, <methodname>peerUserId</methodname>),
+ where the system tells them: not on macOS nor OpenBSD.  The socket&apos;s
+ own <methodname>peerProcess</methodname>, <methodname>peerUser</methodname>
+ and <methodname>peerUserId</methodname> are its peer&apos;s, which only a
+ pair has.</para></listitem>
  <listitem><para><methodname>broadcast</methodname> and the names of IP and
  TCP in <link linkend="mthUDPSocketOption">option</link> are not a
  <classname>UnixDatagramSocket</classname>&apos;s: they read
@@ -4914,7 +4928,11 @@ srv~close                                  -- and the file is removed
    <member><xref linkend="mthUnixDatagramSocketOptionsClass" xrefstyle="select:title"/></member>
    <member><xref linkend="mthUnixDatagramSocketPair" xrefstyle="select:title"/></member>
    <member><xref linkend="mthUnixDatagramSocketPath" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthUnixDatagramSocketPeerProcess" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthUnixDatagramSocketPeerUser" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthUnixDatagramSocketPeerUserId" xrefstyle="select:title"/></member>
    <member><xref linkend="mthUnixDatagramSocketSend" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthUnixDatagramSocketSendTimeout" xrefstyle="select:title"/></member>
    <member><xref linkend="mthUnixDatagramSocketString" xrefstyle="select:title"/></member>
   </simplelist>
  </entry></row>
@@ -5069,6 +5087,76 @@ without one; the null string for one of a
 <link linkend="mthUnixDatagramSocketPair">pair</link>.  It
 is also <methodname>localAddress</methodname>.  This is a read-only
 attribute.</para>
+</section>
+
+
+<!-- peerProcess method -->
+<section id="mthUnixDatagramSocketPeerProcess"><title>&added53; peerProcess</title>
+<indexterm><primary>peerProcess method</primary>
+<secondary>of UnixDatagramSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/unixDatagramSocket_peerProcess.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns the id of the process at the other end of a
+<xref linkend="mthUnixDatagramSocketPair" xrefstyle="select:title"/>, a
+whole number, as a <classname>UnixSocket</classname>&apos;s
+<xref linkend="mthUnixSocketPeerProcess" xrefstyle="select:title"/>: that of
+the process that made the pair (Linux: <literal>SO_PEERCRED</literal>;
+elsewhere ooSockets keeps it), also after an end has been handed to
+another program.  An end adopted is answered where the system tells it
+(Linux).  A socket <link linkend="mthUnixDatagramSocketConnect">connected</link>
+to a path has a peer that no system tells: a <literal>SYNTAX</literal>
+condition (<literal>48.3</literal>, <literal>Socket error: the peer&apos;s
+process is not known: a datagram socket&apos;s peer is known only for a
+pair</literal>); the sender of each datagram is the
+<classname>Datagram</classname>&apos;s
+<xref linkend="mthDatagramPeerProcess" xrefstyle="select:title"/>.  A
+socket not connected has no peer: <literal>88.938</literal>.</para>
+
+<para><emphasis role="bold">Returns:</emphasis> a whole number.</para>
+</section>
+
+
+<!-- peerUser method -->
+<section id="mthUnixDatagramSocketPeerUser"><title>&added53; peerUser</title>
+<indexterm><primary>peerUser method</primary>
+<secondary>of UnixDatagramSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/unixDatagramSocket_peerUser.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns the name of the user of the peer&apos;s process, as
+<xref linkend="mthUnixDatagramSocketPeerProcess" xrefstyle="select:title"/>
+and with its conditions; where the system has no name for its id, the
+id.</para>
+
+<para><emphasis role="bold">Returns:</emphasis> a string.</para>
+</section>
+
+
+<!-- peerUserId method -->
+<section id="mthUnixDatagramSocketPeerUserId"><title>&added53; peerUserId</title>
+<indexterm><primary>peerUserId method</primary>
+<secondary>of UnixDatagramSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/unixDatagramSocket_peerUserId.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns the id of the user of the peer&apos;s process, a whole
+number, as <xref linkend="mthUnixDatagramSocketPeerProcess"
+xrefstyle="select:title"/> and with its conditions.</para>
+
+<para><emphasis role="bold">Returns:</emphasis> a whole number.</para>
 </section>
 
 
@@ -8498,6 +8586,12 @@ port 4433</literal>.</para>
 <indexterm><primary>Datagram class</primary>
 <secondary>new method</secondary></indexterm>
 <indexterm><primary>Datagram class</primary>
+<secondary>peerProcess method</secondary></indexterm>
+<indexterm><primary>Datagram class</primary>
+<secondary>peerUser method</secondary></indexterm>
+<indexterm><primary>Datagram class</primary>
+<secondary>peerUserId method</secondary></indexterm>
+<indexterm><primary>Datagram class</primary>
 <secondary>port attribute</secondary></indexterm>
 <indexterm><primary>Datagram class</primary>
 <secondary>string method</secondary></indexterm>
@@ -8505,8 +8599,10 @@ port 4433</literal>.</para>
 <para>A datagram received by <xref linkend="mthUDPSocketReceive"
 xrefstyle="select:title"/> or <xref linkend="mthDTLSSocketReceive"
 xrefstyle="select:title"/>: its data, the address and the port of its
-sender, and the address it came to.  Its string value is its
-data, so that <literal>say d</literal>
+sender, and the address it came to; one a
+<xref linkend="clsUnixDatagramSocket" xrefstyle="select:title"/> received
+also tells the process and the user that sent it, where the system tells
+them.  Its string value is its data, so that <literal>say d</literal>
 shows what was received.</para>
 
 <table id="ooRexxDatagramClass" frame="all" pgwide="1">
@@ -8526,6 +8622,9 @@ shows what was received.</para>
    <member><xref linkend="mthDatagramLocalAddress" xrefstyle="select:title"/></member>
    <member><xref linkend="mthDatagramMakeString" xrefstyle="select:title"/></member>
    <member><xref linkend="mthDatagramNew" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthDatagramPeerProcess" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthDatagramPeerUser" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthDatagramPeerUserId" xrefstyle="select:title"/></member>
    <member><xref linkend="mthDatagramPort" xrefstyle="select:title"/></member>
    <member><xref linkend="mthDatagramString" xrefstyle="select:title"/></member>
   </simplelist>
@@ -8646,6 +8745,92 @@ normally make them: <methodname>receive</methodname> does.</para>
  <listitem><para>The address the datagram came to.  If omitted, the empty
  string.</para></listitem></varlistentry>
 </variablelist>
+</section>
+
+
+<!-- peerProcess method -->
+<section id="mthDatagramPeerProcess"><title>&added53; peerProcess</title>
+<indexterm><primary>peerProcess method</primary>
+<secondary>of Datagram class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/datagram_peerProcess.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns the id of the process that sent the datagram, a whole
+number, as the system told it with the datagram: Linux
+(<literal>SO_PASSCRED</literal>, <literal>SCM_CREDENTIALS</literal>),
+FreeBSD (<literal>LOCAL_CREDS_PERSISTENT</literal>), NetBSD
+(<literal>LOCAL_CREDS</literal>), Solaris and illumos
+(<literal>SO_RECVUCRED</literal>).  A
+<xref linkend="clsUnixDatagramSocket" xrefstyle="select:title"/> asks for it
+when it is made (or adopted), so that every datagram it receives, and
+peeks, tells it.  macOS and OpenBSD tell no datagram&apos;s sender: a
+<literal>SYNTAX</literal> condition (<literal>48.3</literal>,
+<literal>Socket error: this system does not tell a datagram&apos;s
+sender</literal>); so does a datagram that came without it (one that
+waited before an adopted socket asked: <literal>the sender&apos;s process
+did not come with this datagram</literal>).  A datagram of IP, or one a
+program made with <methodname>new</methodname>, has no such sender:
+<literal>88.938</literal>.  For the peer of a pair, see the
+<classname>UnixDatagramSocket</classname>&apos;s own
+<xref linkend="mthUnixDatagramSocketPeerProcess" xrefstyle="select:title"/>.</para>
+
+<para><emphasis role="bold">Returns:</emphasis> a whole number.</para>
+
+<para><emphasis role="bold">Example:</emphasis></para>
+<programlisting language="rexx">
+d = srv~receive
+if d~peerUser \== "backup" then iterate     -- only that account may
+say d~data "from process" d~peerProcess
+</programlisting>
+</section>
+
+
+<!-- peerUser method -->
+<section id="mthDatagramPeerUser"><title>&added53; peerUser</title>
+<indexterm><primary>peerUser method</primary>
+<secondary>of Datagram class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/datagram_peerUser.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns the name of the user of the process that sent the datagram
+(<literal>josep</literal>), as for
+<xref linkend="mthDatagramPeerProcess" xrefstyle="select:title"/>; where the
+system has no name for its id, the id.  The same conditions as
+<methodname>peerProcess</methodname>.</para>
+
+<para><emphasis role="bold">Returns:</emphasis> a string.</para>
+</section>
+
+
+<!-- peerUserId method -->
+<section id="mthDatagramPeerUserId"><title>&added53; peerUserId</title>
+<indexterm><primary>peerUserId method</primary>
+<secondary>of Datagram class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/datagram_peerUserId.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns the id of the user of the process that sent the datagram, a
+whole number, as for <xref linkend="mthDatagramPeerProcess"
+xrefstyle="select:title"/>: on Linux the real user id (what
+<literal>SCM_CREDENTIALS</literal> tells), on the BSDs, Solaris and illumos
+the effective one, as a <classname>UnixSocket</classname>&apos;s
+<methodname>peerUserId</methodname> is everywhere.  They differ only for a
+program that runs as another user (<literal>setuid</literal>).  The same
+conditions as <methodname>peerProcess</methodname>.</para>
+
+<para><emphasis role="bold">Returns:</emphasis> a whole number.</para>
 </section>
 
 
