@@ -5061,7 +5061,52 @@ static bool schServerCredFor(RexxMethodContext *context, const TlsSettings &t, c
         }
     }
 #endif
+#ifdef OOSOCKETS_REVOCATION_PROBE
+    // Part 3: the certificate from the machine's MY store (as IIS and
+    // HTTP.sys use it), found by its SHA-1 thumbprint, instead of ours.
+    PCCERT_CONTEXT probeCert = id.cert;
+    const char *thumb = getenv("OOSOCKETS_PROBE_MYSTORE");
+    if (thumb != nullptr && *thumb != '\0')
+    {
+        BYTE hash[20];
+        for (int i = 0; i < 20; i++)
+        {
+            unsigned v = 0;
+            sscanf(thumb + 2 * i, "%2x", &v);
+            hash[i] = (BYTE)v;
+        }
+        CRYPT_HASH_BLOB hb;
+        hb.cbData = 20;
+        hb.pbData = hash;
+        HCERTSTORE my = CertOpenStore(CERT_STORE_PROV_SYSTEM_W, 0, 0,
+                                      CERT_SYSTEM_STORE_LOCAL_MACHINE | CERT_STORE_OPEN_EXISTING_FLAG, L"MY");
+        PCCERT_CONTEXT found = my == nullptr ? nullptr
+            : CertFindCertificateInStore(my, X509_ASN_ENCODING, 0, CERT_FIND_SHA1_HASH, &hb, nullptr);
+        fprintf(stderr, "probe: server: MY store %s, certificate %s %08lx\n", my ? "open" : "not open",
+                found ? "found" : "not found", found ? 0UL : GetLastError());
+        if (found != nullptr)
+        {
+            probeCert = found;
+            const char *st2 = getenv("OOSOCKETS_PROBE_STAPLE");
+            if (st2 != nullptr && *st2 != '\0')
+            {
+                std::string resp, whyNot;
+                if (readFile(st2, resp, whyNot))
+                {
+                    CRYPT_DATA_BLOB b;
+                    b.cbData = (DWORD)resp.size();
+                    b.pbData = (BYTE *)resp.data();
+                    BOOL ok = CertSetCertificateContextProperty(found, CERT_OCSP_RESPONSE_PROP_ID, 0, &b);
+                    fprintf(stderr, "probe: server: on the MY store's certificate, CERT_OCSP_RESPONSE_PROP_ID set: %s %08lx\n",
+                            ok ? "ok" : "failed", ok ? 0UL : GetLastError());
+                }
+            }
+        }
+    }
+    SECURITY_STATUS st = schCredentials(SECPKG_CRED_INBOUND, flags, enabled, probeCert, out);
+#else
     SECURITY_STATUS st = schCredentials(SECPKG_CRED_INBOUND, flags, enabled, id.cert, out);
+#endif
     if (st != SEC_E_OK)
     {
         why = "Schannel cannot use it: " + secText(st);

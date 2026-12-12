@@ -69,6 +69,7 @@ done
 # The client's credentials as ooSockets makes them (SCH_CRED_MANUAL_CRED_VALIDATION, 0x8), then
 # with SCH_CRED_REVOCATION_CHECK_END_CERT (0x100), then that without 0x8 (Schannel validates:
 # the CA in the machine's Root store).
+if [ "${ONLY3:-}" != 1 ]; then
 mode="as built"; part1
 export OOSOCKETS_PROBE_CLIENT_SET=100
 mode="+ REVOCATION_CHECK_END_CERT"; part1
@@ -76,6 +77,46 @@ certutil -addstore Root "$(cygpath -w "$work/ca.pem")" > /dev/null && echo "(the
 export OOSOCKETS_PROBE_CLIENT_CLEAR=8
 mode="+ REVOCATION_CHECK_END_CERT - MANUAL_CRED_VALIDATION, the CA in the machine's Root store"; part1
 unset OOSOCKETS_PROBE_CLIENT_SET OOSOCKETS_PROBE_CLIENT_CLEAR
+fi
+part3() {
+# 3. Schannel's server with its certificate in the machine's MY store (as IIS
+# and HTTP.sys use it), the CA in the machine's Root store: does it staple a
+# response set on the store's certificate, or one Windows fetched itself?
+certutil -addstore Root "$(cygpath -w "$work/ca.pem")" > /dev/null && echo "(the CA added to the machine's Root store)"
+for case in good:good aia:aia; do
+  staple="${case%%:*}"; cert="${case##*:}"
+  openssl pkcs12 -export -in "$work/$cert.crt" -inkey "$work/$cert.key" -out "$work/$cert.p12" -passout pass:probe
+  certutil -f -p probe -importpfx My "$(cygpath -w "$work/$cert.p12")" > /dev/null && echo "($cert imported into LocalMachine\\My)"
+  export OOSOCKETS_PROBE_MYSTORE=$(openssl x509 -in "$work/$cert.crt" -noout -fingerprint -sha1 | cut -d= -f2 | tr -d :)
+  for v in -tls1_2 -tls1_3; do
+    port=$((port + 1))
+    echo "=================== 3. MY store, $v, certificate $cert, staple: $staple; one server, three clients"
+    if [ "$staple" = good ]; then export OOSOCKETS_PROBE_STAPLE="$w/good.ocsp"; else unset OOSOCKETS_PROBE_STAPLE; fi
+    [ "$staple" = aia ] && responder
+    rexx "$(cygpath -w "$here/server.rex")" $port "$w/$cert.pem" 3 2>&1 &
+    xpid=$!
+    sleep 2
+    echo "  client 1, at once"; sclient $port $v
+    sleep 3
+    echo "  client 2, 3 s later"; sclient $port $v
+    sleep 10
+    echo "  client 3, 10 s later"; sclient $port $v
+    wait $xpid 2> /dev/null
+    if [ "$staple" = aia ]; then
+      n=$(grep -c 'OCSP Request Data' "$work/responder.log" 2> /dev/null); echo "  responder: ${n:-0} requests logged"
+      kill $rpid 2> /dev/null; wait $rpid 2> /dev/null
+    fi
+  done
+done
+unset OOSOCKETS_PROBE_MYSTORE OOSOCKETS_PROBE_STAPLE
+}
+sclient() {        # $1 port, $2 version: what s_client says of the status
+  (sleep 3) | openssl s_client -connect 127.0.0.1:$1 $2 -status -CAfile "$work/ca.pem" > "$work/s_client.log" 2>&1
+  grep -E "^OCSP response:|OCSP Response Status|Cert Status|no response sent|no OCSP response" "$work/s_client.log" \
+    | sed 's/^ */  s_client: /' | head -3
+  grep -E "^Protocol|Protocol version|error|alert" "$work/s_client.log" | head -3 | sed 's/^ */  s_client log: /'
+}
+if [ "${ONLY3:-}" = 1 ]; then part3; exit 0; fi
 [ "${PART2:-}" = 1 ] || exit 0
 for root in untrusted machine; do
 if [ $root = machine ]; then

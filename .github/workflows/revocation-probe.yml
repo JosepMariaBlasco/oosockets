@@ -34,4 +34,6 @@ jobs:
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DOOREXX_HOME="$OOREXX_HOME"
           cmake --build build --config Release
       - name: Probe
+        env:
+          ONLY3: "1"      # part 3 only: the server's certificate in the machine's MY store
         run: probes/revocation/run.sh "$PWD/build/Release"
