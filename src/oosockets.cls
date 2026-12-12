@@ -3939,9 +3939,9 @@ halted:
   if to \== "" then where = unixWhere(to)
   else where = self~optionWhere
   if r[1] == "TIMEOUT" then do
-    -- ENOBUFS to the end: on macOS, NetBSD and OpenBSD a full queue, or a
-    -- datagram bigger than the receiver's whole buffer (P16's (e)); they
-    -- cannot be told apart.
+    -- ENOBUFS to the end: on macOS and the BSDs a full queue, or a datagram
+    -- bigger than the receiver's whole buffer (P16's (e)); they cannot be
+    -- told apart.
     if r[2] == "ENOBUFS" then
       raise syntax 48.3 array("timed out: the receiver's queue stayed full, or the datagram of" r[3] -
         "bytes is bigger than its buffer" where, "ETIMEDOUT", 0, "", "SOCKET")

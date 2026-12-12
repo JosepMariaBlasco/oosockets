@@ -424,7 +424,7 @@ return testResult
     self~assertNotSame(.nil, c, sent "datagrams sent, none timed out")
     self~assertSame(48.3, c~code)
     self~assertSame("ETIMEDOUT", c~additional[2])
-    if receiverLimits() then         -- ENOBUFS: a full queue, or too big for it (P16's (e))
+    if enobufsEither() then          -- ENOBUFS: a full queue, or too big for it (P16's (e))
       self~assertSame("timed out: the receiver's queue stayed full, or the datagram of" -
         ("datagram" sent + 1)~length "bytes is bigger than its buffer (" || p || ")", c~additional[1])
     else
@@ -476,8 +476,9 @@ return testResult
 -- OpenBSD the receiver's buffer is as large as the system takes, and the
 -- sender's never within 4,096 bytes of it: the largest datagram the sender
 -- takes goes at once, and one byte more is "message too long" at once,
--- never a wait. Linux: up to 4,000,000 bytes; above what the system takes in
--- one piece (4,263,616 measured), "message too long" at once too.
+-- never a wait. Linux: 4,000,000 bytes (it takes 4,263,616 on x86_64, more
+-- on 64-bit ARM); 20,000,000, above any send buffer, "message too long" at
+-- once too.
 ::method test_the_largest_datagram_goes_at_once
   if \dgramHere("test_the_largest_datagram_goes_at_once") then return
   if fixedLimit() > 0 then do
@@ -503,7 +504,7 @@ return testResult
     self~assertSame(size, d~data~length)
     say "  (the largest datagram here:" size "bytes)"
     if receiverLimits() then tooMuch = size + 1
-    else tooMuch = 6000000
+    else tooMuch = 20000000
     c = .nil
     started = time("E")
     do
@@ -519,10 +520,10 @@ return testResult
     if a \== .nil then a~close
   end
 
--- P16's (e): a receiver whose buffer the program made small, on macOS,
--- NetBSD and OpenBSD: a datagram bigger than it waits until sendTimeout,
--- and the text names both causes (they cannot be told apart there).
--- Elsewhere the datagram goes (Linux, Solaris) or is too long (FreeBSD).
+-- P16's (e): a receiver whose buffer the program made small, on macOS and
+-- the BSDs: a datagram bigger than it waits until sendTimeout, and the text
+-- names both causes (they cannot be told apart there). Linux and Solaris
+-- deliver it.
 ::method test_a_receiver_with_a_small_buffer
   if \dgramHere("test_a_receiver_with_a_small_buffer") then return
   pb = socketPath("smallB")
@@ -538,17 +539,17 @@ return testResult
       a~send(data, pb)
     catch c = syntax
     end
-    if receiverLimits() then do
+    if enobufsEither() then do
       self~assertNotSame(.nil, c, "8192 bytes to a receiver of 4096")
       self~assertSame("ETIMEDOUT", c~additional[2], c~message)
       self~assertSame("timed out: the receiver's queue stayed full, or the datagram of 8192 bytes" -
         "is bigger than its buffer (" || pb || ")", c~additional[1])
     end
-    else if c == .nil then do
+    else do
+      if c \== .nil then self~fail("8192 bytes to a receiver of 4096:" c~message)
       b~receiveTimeout = 5
       self~assertSame(data, b~receive~data)
     end
-    else self~assertSame("EMSGSIZE", c~additional[2], c~message)
   finally
     b~close
     if a \== .nil then a~close
@@ -685,6 +686,11 @@ return testResult
   parse source system .
   system = system~upper
   return system == "DARWIN" | system~left(3) == "MAC" | system == "NETBSD" | system == "OPENBSD"
+
+-- macOS and the BSDs: ENOBUFS is a full queue, or a datagram bigger than
+-- the receiver's whole buffer (P16's (e)).
+::routine enobufsEither
+  return receiverLimits() | fixedLimit() == 8192
 
 -- A system whose Unix datagrams have a limit no buffer changes: FreeBSD
 -- 8,192, Solaris and illumos 65,536; elsewhere 0.

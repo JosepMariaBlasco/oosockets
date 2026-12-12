@@ -4860,7 +4860,8 @@ work as there.  The differences:</para>
  socket buffer&apos;s size is a limit, not memory set aside.  So between
  two ooSockets programs a datagram that the sender takes always fits an
  empty receiver.  The largest datagram (measured): Linux 4,263,616 bytes
- (beyond, the system cannot take it in one piece); macOS, NetBSD and
+ on x86_64, more on 64-bit ARM (beyond, the system cannot take it in one
+ piece); macOS, NetBSD and
  OpenBSD the largest buffer the system takes less 4,096 bytes (macOS
  <literal>kern.ipc.maxsockbuf</literal>, 6 or 8 MiB; OpenBSD 2 MiB; NetBSD
  209,715 bytes); Solaris and illumos 65,536 and FreeBSD 8,192, which no
@@ -5230,7 +5231,7 @@ any more, <literal>connection refused</literal>.</para>
   (the default), as long as it takes.  When they are over,
   <methodname>send</methodname> raises <literal>Socket error: timed
   out</literal> (<literal>ETIMEDOUT</literal>), and the datagram is not
-  sent.  On macOS, NetBSD and OpenBSD the system says the same
+  sent.  On macOS and the BSDs the system says the same
   (<literal>ENOBUFS</literal>) for a full queue and for a datagram bigger
   than the receiver&apos;s whole buffer, which waits until
   <methodname>sendTimeout</methodname>: there the text names both

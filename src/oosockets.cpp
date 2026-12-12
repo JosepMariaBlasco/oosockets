@@ -10217,6 +10217,12 @@ RexxMethod5(RexxArrayObject, udp_send, CSELF, cself, RexxStringObject, data, CST
 #if !defined(_WIN32) && (defined(__APPLE__) || defined(__NetBSD__) || defined(__OpenBSD__))
   #define UNIX_DGRAM_RECEIVER_LIMITS 1
 #endif
+// Where ENOBUFS is both a full queue and a datagram bigger than the
+// receiver's whole buffer: those three, and FreeBSD (a receiver whose
+// buffer a program made smaller than 8,192 bytes).
+#if defined(UNIX_DGRAM_RECEIVER_LIMITS) || (!defined(_WIN32) && defined(__FreeBSD__))
+  #define UNIX_DGRAM_ENOBUFS_EITHER 1
+#endif
 static const int UNIX_DGRAM_MARGIN = 4096;
 
 #ifdef UNIX_DGRAM_RECEIVER_LIMITS
@@ -10307,7 +10313,7 @@ static bool unixWidenSend(sock_t fd, size_t size)
         {
             largest = rcvLargest;
         }
-        closesocket(probe);
+        closesock(probe);
     }
     // The send buffer never above largest - UNIX_DGRAM_MARGIN: there a
     // sender takes a datagram as large as its buffer, and a receiver at its
@@ -10503,7 +10509,7 @@ static void unixDatagramRoom(sock_t fd, std::vector<char> &buf)
     {
         want = (size_t)n;
     }
-#else
+#elif !defined(_WIN32)
     // What waits (FIONREAD: every datagram queued, or the next one), which
     // the next datagram does not exceed; else the socket's buffer. Not the
     // buffer alone: on macOS and the BSDs it is made as large as the system
@@ -10531,6 +10537,8 @@ static void unixDatagramRoom(sock_t fd, std::vector<char> &buf)
             want = (size_t)rcv;
         }
     }
+#else
+    (void)fd;                          // Windows: no Unix datagrams
 #endif
     if (buf.size() < want)
     {
@@ -15753,8 +15761,9 @@ RexxMethod5(RexxArrayObject, unix_dgram_send, CSELF, cself, RexxStringObject, da
         }
   #ifdef __linux__
         // Linux's full queue is EAGAIN; its ENOBUFS is a datagram larger
-        // than the system can take in one piece (above 4,263,616 bytes,
-        // measured), which waiting does not change.
+        // than the system can take in one piece (above 4,263,616 bytes on
+        // x86_64, measured; more on 64-bit ARM), which waiting does not
+        // change.
         if (e == ENOBUFS)
         {
             return errorResult(context, EMSGSIZE);
@@ -15768,15 +15777,15 @@ RexxMethod5(RexxArrayObject, unix_dgram_send, CSELF, cself, RexxStringObject, da
 #endif
         {
             // The receiver's queue is full: it empties as the receiver reads.
-            // (On macOS, NetBSD and OpenBSD ENOBUFS may also be a datagram
-            // bigger than the receiver's whole buffer: the timeout says both.)
+            // (On macOS and the BSDs ENOBUFS may also be a datagram bigger
+            // than the receiver's whole buffer: the timeout says both.)
             if (s->closing)
             {
                 return closedResult(context);
             }
             if (hasDeadline && Clock::now() >= deadline)
             {
-#ifdef UNIX_DGRAM_RECEIVER_LIMITS
+#ifdef UNIX_DGRAM_ENOBUFS_EITHER
                 if (e == ENOBUFS)
                 {
                     return statusResult(context, "TIMEOUT", context->String("ENOBUFS"));
