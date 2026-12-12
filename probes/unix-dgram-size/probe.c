@@ -278,6 +278,52 @@ static void full_queue(int kind)
     finish(kind, s, r);
 }
 
+/* Rony's addition (12/12/2026): the receiver raises its SO_RCVBUF to the
+ * largest the system takes. With it, is there still a datagram the sender
+ * can send (not EMSGSIZE) that the receiver never takes (ENOBUFS on an empty
+ * queue)? For the sender's SO_SNDBUF at its largest, and at the receiver's
+ * size: the largest that goes, and the largest the sender takes at all. */
+static long largestTaken(int fd, int opt)
+{
+    long lo = 0, hi = 1L << 30;
+    while (lo < hi) {
+        long mid = (lo + hi + 1) / 2;
+        if (setint(fd, opt, (int)mid) == 0) lo = mid; else hi = mid - 1;
+    }
+    setint(fd, opt, (int)lo);
+    return lo;
+}
+
+static void band(int kind)
+{
+    for (int same = 0; same < 2; same++) {
+        int s, r;
+        if (make(kind, &s, &r) != 0) { printf("  make failed\n"); return; }
+        largestTaken(r, SO_RCVBUF);
+        if (same) setint(s, SO_SNDBUF, getint(r, SO_RCVBUF));
+        else largestTaken(s, SO_SNDBUF);
+        nonblock(s, 1);
+        long lo = 0, hi = MAXSIZE;              /* largest that goes */
+        while (lo < hi) {
+            long mid = (lo + hi + 1) / 2;
+            if (trysend(s, (int)mid) == 0) { lo = mid; drain(r); } else hi = mid - 1;
+        }
+        long ok = lo;
+        lo = 0; hi = MAXSIZE;                   /* largest that is not EMSGSIZE */
+        int seen = 0;
+        while (lo < hi) {
+            long mid = (lo + hi + 1) / 2;
+            int e = trysend(s, (int)mid);
+            if (e == 0) drain(r);
+            if (e != EMSGSIZE) { lo = mid; if (e) seen = e; } else hi = mid - 1;
+        }
+        printf("  receiver's SO_RCVBUF %d, sender's SO_SNDBUF %d (%s): largest that goes %ld; largest not EMSGSIZE %ld%s%s\n",
+               getint(r, SO_RCVBUF), getint(s, SO_SNDBUF), same ? "the receiver's" : "its largest", ok, lo,
+               lo > ok ? "; between them: " : " (no band)", lo > ok ? ename(seen ? seen : ENOBUFS) : "");
+        finish(kind, s, r);
+    }
+}
+
 int main(void)
 {
     buf = malloc(MAXSIZE);
@@ -302,6 +348,8 @@ int main(void)
         largest_datagram(kind);
         printf(" full:\n");
         full_queue(kind);
+        printf(" band (the receiver at its largest):\n");
+        band(kind);
     }
     return 0;
 }
