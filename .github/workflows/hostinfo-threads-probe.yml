@@ -1,0 +1,62 @@
+name: Hostinfo threads probe
+
+# Bug #2222's test_hostinfo_threads failed on macOS ARM with the fix
+# (main r13970): 1 or 2 of 24,000 answers differed. This prints them,
+# in one thread and in 8 (probes/hostinfo-threads).
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - probes/hostinfo-threads/**
+      - .github/workflows/hostinfo-threads-probe.yml
+
+jobs:
+  revisions:
+    name: ooRexx revisions
+    runs-on: ubuntu-24.04
+    outputs:
+      main: ${{ steps.r.outputs.main }}
+      test: ${{ steps.r.outputs.test }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: r
+        run: |
+          . scripts/oorexx-version.sh
+          echo "main=$OOREXX_REV" >> "$GITHUB_OUTPUT"
+          echo "test=$OOREXX_TEST_REV" >> "$GITHUB_OUTPUT"
+          echo "ooRexx: main/trunk r$OOREXX_REV" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  probe:
+    name: ${{ matrix.os }}
+    needs: revisions
+    env:
+      OOREXX_REV: ${{ needs.revisions.outputs.main }}
+      OOREXX_TEST_REV: ${{ needs.revisions.outputs.test }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            build: ubuntu2404.x86_64
+          - os: macos-15
+            build: macos.arm64.x86_64
+          - os: macos-15-intel
+            build: macos.arm64.x86_64
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install ooRexx
+        uses: ./.github/actions/oorexx
+        with:
+          build: ${{ matrix.build }}
+      - name: Probe
+        timeout-minutes: 25
+        run: |
+          rexx -v | head -1
+          for i in 1 2 3 4 5; do
+            echo "===== run $i"
+            rexx probes/hostinfo-threads/probe.rex 8 3000
+          done
+          echo "===== 16 threads"
+          rexx probes/hostinfo-threads/probe.rex 16 3000
