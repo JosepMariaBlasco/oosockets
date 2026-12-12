@@ -55,3 +55,34 @@ same.)
    pair; Solaris delivered. So a send that waits on ENOBUFS does what it
    must for a full queue, and waits for ever only for a datagram bigger than
    the receiver's whole buffer.
+
+## The receiver at its largest (Rony, 12/12/2026)
+
+Rony proposed that a UnixDatagramSocket on macOS, NetBSD and OpenBSD make
+its receive buffer as large as the system takes, so that ENOBUFS means only
+a full queue. `band()` measures what is left: the receiver's SO_RCVBUF at
+its largest (as it reads back), the sender's at its largest or at the
+receiver's size; the largest datagram that goes, and the largest the sender
+takes at all (not EMSGSIZE). Run 48992981164.
+
+| System | Receiver's buffer | Largest that goes (pair / path) | Largest the sender takes | Between them |
+|---|---|---|---|---|
+| macOS 15 ARM | 6,291,456 | 6,291,440 / 6,291,350 | 6,291,456 | ENOBUFS |
+| macOS 15 Intel | 8,388,608 | 8,388,592 / 8,388,502 | 8,388,608 | ENOBUFS |
+| NetBSD | 209,715 | 209,713 / 209,609 | 209,715 | ENOBUFS |
+| OpenBSD | 2,097,152 | 2,097,136 / 2,097,046 | 2,097,152 | ENOBUFS |
+| Linux | 8,388,608 (read back) | 4,263,616 | 8,388,576 | ENOBUFS |
+| FreeBSD, Solaris | (any) | 8,192 / 65,536 | the same | none |
+
+So on macOS, NetBSD and OpenBSD a sender takes a datagram as large as its
+buffer, and a receiver at its largest takes up to 106 bytes less than its
+size (the sender's address): with both at their largest, a band at the top
+waits for ever. ooSockets therefore never makes the send buffer larger than
+the largest less 4,096 bytes. On Linux the band is not the receiver's: above
+4,263,616 bytes the system cannot take a datagram in one piece (ENOBUFS,
+which is never a full queue there: that is EAGAIN), so ooSockets says
+"message too long" at once.
+
+macOS takes `SO_SNDBUF` and `SO_RCVBUF` up to 512 MiB without an error,
+and keeps `kern.ipc.maxsockbuf` (6 or 8 MiB on these machines): the largest
+is what reads back.
