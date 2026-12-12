@@ -59,6 +59,19 @@ ooSockets' name, as ooSockets makes it): **never staples**, against
   the machine's Root store, it asks (2 requests per server) but still
   staples nothing, to any of the three clients.
 
-Not tried: a certificate in the machine's `MY` store (what IIS and
-HTTP.sys use). So a Schannel server that is given a response cannot staple
-it as ooSockets makes its credentials: `OOSOCKETS_TLS=openssl` does.
+**Part 3 (12/12/2026, run 48987473092, WS 2022 and 2025 alike): the
+certificate in the machine's `MY` store**, as IIS and HTTP.sys use it
+(imported with `certutil -importpfx My`, the CA in the machine's Root store,
+the credentials made with the store's certificate context, found by its
+thumbprint; `ONLY3=1`): still **never staples**, to three clients of one
+server, at once, 3 s and 10 s later, TLS 1.2 and 1.3:
+
+- a response set as `CERT_OCSP_RESPONSE_PROP_ID` on the store's certificate
+  (persisted, `ok`): no response sent;
+- the certificate with an OCSP address: Windows asks the local responder (3
+  requests in TLS 1.2's server, 2 in TLS 1.3's) and staples nothing.
+
+So Schannel's server, as an application can use it, does not staple; only
+HTTP.sys does (in the kernel, for its own bindings), which ooSockets cannot
+use. A Schannel server given a response, or asked to fetch one, is 48.4
+"OCSP stapling needs OpenSSL"; `OOSOCKETS_TLS=openssl` does it.
