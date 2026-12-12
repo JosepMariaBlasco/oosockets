@@ -10204,12 +10204,139 @@ RexxMethod5(RexxArrayObject, udp_send, CSELF, cself, RexxStringObject, data, CST
     }
 }
 
+// What limits a Unix datagram (P16's (e), probes/unix-dgram-size/README.md):
+// the sender's SO_SNDBUF on Linux, macOS, NetBSD and OpenBSD, and on the
+// last three the receiver's SO_RCVBUF too (a datagram bigger than it is
+// ENOBUFS, as a full queue is: the sender cannot tell them apart). So there
+// a UnixDatagramSocket makes its receive buffer as large as the system takes
+// (Rony, 12/12/2026), and a send that the system finds too long
+// (EMSGSIZE) makes the send buffer large enough, once, but never within
+// UNIX_DGRAM_MARGIN of the largest: there a sender takes a datagram as large
+// as its buffer, and a receiver at its largest up to 106 bytes less than its
+// size, a band that would wait for ever.
+#if !defined(_WIN32) && (defined(__APPLE__) || defined(__NetBSD__) || defined(__OpenBSD__))
+  #define UNIX_DGRAM_RECEIVER_LIMITS 1
+#endif
+static const int UNIX_DGRAM_MARGIN = 4096;
+
+#ifdef UNIX_DGRAM_RECEIVER_LIMITS
+// The largest value of opt (SO_SNDBUF, SO_RCVBUF) that the system takes on
+// fd, found by trying (once per process and option), as it reads back:
+// macOS takes up to 512 MiB without an error and keeps 6 or 8 MiB
+// (kern.ipc.maxsockbuf). fd keeps it.
+static int largestBuffer(sock_t fd, int opt)
+{
+    static std::atomic<int> found[2];
+    std::atomic<int> &known = found[opt == SO_RCVBUF ? 1 : 0];
+    int v = known.load();
+    if (v > 0 && setsockopt(fd, SOL_SOCKET, opt, (const char *)&v, sizeof(v)) == 0)
+    {
+        return v;
+    }
+    long lo = 0, hi = 1L << 30;
+    while (lo < hi)
+    {
+        long mid = (lo + hi + 1) / 2;
+        int m = (int)mid;
+        if (setsockopt(fd, SOL_SOCKET, opt, (const char *)&m, sizeof(m)) == 0)
+        {
+            lo = mid;
+        }
+        else
+        {
+            hi = mid - 1;
+        }
+    }
+    v = (int)lo;
+    if (v > 0)
+    {
+        setsockopt(fd, SOL_SOCKET, opt, (const char *)&v, sizeof(v));
+        int back = 0;
+        socklen_type len = sizeof(back);
+        if (getsockopt(fd, SOL_SOCKET, opt, (char *)&back, &len) == 0 && back > 0 && back < v)
+        {
+            v = back;
+        }
+        known.store(v);
+    }
+    return v;
+}
+#endif
+
+// A UnixDatagramSocket's receive buffer, as large as the system takes,
+// where the receiver's buffer limits a datagram.
+static void unixWidenReceive(sock_t fd)
+{
+#ifdef UNIX_DGRAM_RECEIVER_LIMITS
+    largestBuffer(fd, SO_RCVBUF);
+#else
+    (void)fd;
+#endif
+}
+
+// After EMSGSIZE for a datagram of size bytes: makes fd's send buffer large
+// enough for it, if the system takes that; true if it did (send again).
+static bool unixWidenSend(sock_t fd, size_t size)
+{
+#if defined(_WIN32) || defined(__FreeBSD__) || defined(__sun)
+    // Windows has no Unix datagrams; FreeBSD (8,192) and Solaris (65,536)
+    // have a limit no buffer changes.
+    (void)fd; (void)size;
+    return false;
+#else
+    int now = 0;
+    socklen_type len = sizeof(now);
+    if (getsockopt(fd, SOL_SOCKET, SO_SNDBUF, (char *)&now, &len) != 0)
+    {
+        return false;
+    }
+    if (size > (size_t)(INT_MAX - 2 * UNIX_DGRAM_MARGIN))
+    {
+        return false;
+    }
+    int want = (int)size + UNIX_DGRAM_MARGIN;
+  #ifdef UNIX_DGRAM_RECEIVER_LIMITS
+    // A probe socket, so that fd's own buffer is not changed by the search.
+    sock_t probe = socket(AF_UNIX, SOCK_DGRAM, 0);
+    int largest = 0;
+    if (probe != BAD_SOCKET)
+    {
+        largest = largestBuffer(probe, SO_SNDBUF);
+        int rcvLargest = largestBuffer(probe, SO_RCVBUF);
+        if (rcvLargest > 0 && rcvLargest < largest)
+        {
+            largest = rcvLargest;
+        }
+        closesocket(probe);
+    }
+    // The send buffer never above largest - UNIX_DGRAM_MARGIN: there a
+    // sender takes a datagram as large as its buffer, and a receiver at its
+    // largest takes up to 106 bytes less than its size (measured).
+    if (largest <= UNIX_DGRAM_MARGIN || size > (size_t)(largest - UNIX_DGRAM_MARGIN))
+    {
+        return false;                  // no receiver here could take it
+    }
+    if (want > largest - UNIX_DGRAM_MARGIN)
+    {
+        want = largest - UNIX_DGRAM_MARGIN;
+    }
+  #endif
+    if (want <= now)
+    {
+        return false;                  // as large already: the limit is not the buffer
+    }
+    return setsockopt(fd, SOL_SOCKET, SO_SNDBUF, (const char *)&want, sizeof(want)) == 0;
+#endif
+}
+
 // Each datagram's sender (P16's (b), Rony 11/12/2026), where the system
 // tells it with the datagram: Linux (SO_PASSCRED, SCM_CREDENTIALS: the
 // sender's real user id), FreeBSD (LOCAL_CREDS_PERSISTENT, SCM_CREDS2),
 // NetBSD (LOCAL_CREDS, SCM_CREDS), Solaris and illumos (SO_RECVUCRED,
-// SCM_UCRED); the BSDs and Solaris tell the effective user id. macOS,
-// OpenBSD and Windows have no way: DGRAM_SENDER undefined.
+// SCM_UCRED). The real user id everywhere (Rony, 12/12/2026): the only one
+// Linux tells with a datagram; the BSDs and Solaris tell both. A
+// connection's peer is its effective user id. macOS, OpenBSD and Windows
+// have no way: DGRAM_SENDER undefined.
 #if defined(__linux__) && defined(SO_PASSCRED)
   #define DGRAM_SENDER 1
 #elif defined(__FreeBSD__) && defined(LOCAL_CREDS_PERSISTENT) && defined(SCM_CREDS2)
@@ -10291,7 +10418,7 @@ static long receiveWithSender(sock_t fd, std::vector<char> &buf, int flags, stru
             memcpy(&u, CMSG_DATA(c), sizeof(u));
             dest.senderPid = u.sc_pid > 0 ? (long long)u.sc_pid : -1;
             dest.senderHasUid = true;
-            dest.senderUid = (unsigned long long)u.sc_euid;
+            dest.senderUid = (unsigned long long)u.sc_uid;   // the real id
         }
   #elif defined(__NetBSD__)
         if (c->cmsg_type == SCM_CREDS && c->cmsg_len >= CMSG_LEN(sizeof(struct sockcred)))
@@ -10300,14 +10427,14 @@ static long receiveWithSender(sock_t fd, std::vector<char> &buf, int flags, stru
             memcpy(&u, CMSG_DATA(c), sizeof(u));
             dest.senderPid = u.sc_pid > 0 ? (long long)u.sc_pid : -1;
             dest.senderHasUid = true;
-            dest.senderUid = (unsigned long long)u.sc_euid;
+            dest.senderUid = (unsigned long long)u.sc_uid;   // the real id
         }
   #else
         if (c->cmsg_type == SCM_UCRED)
         {
             const ucred_t *u = (const ucred_t *)CMSG_DATA(c);
             pid_t pid = ucred_getpid(u);
-            uid_t uid = ucred_geteuid(u);
+            uid_t uid = ucred_getruid(u);                       // the real id
             dest.senderPid = pid > 0 ? (long long)pid : -1;
             if (uid != (uid_t)-1)
             {
@@ -10363,18 +10490,46 @@ static long receiveOne(Sock *s, sock_t fd, std::vector<char> &buf, struct sockad
 static void unixDatagramRoom(sock_t fd, std::vector<char> &buf)
 {
     size_t want = 65536;
+#ifdef __linux__
     int rcv = 0;
     socklen_type len = sizeof(rcv);
     if (getsockopt(fd, SOL_SOCKET, SO_RCVBUF, (char *)&rcv, &len) == 0 && rcv > 0 && (size_t)rcv > want)
     {
         want = (size_t)rcv;
     }
-#ifdef __linux__
     char c;
     ssize_t n = recv(fd, &c, 1, MSG_PEEK | MSG_TRUNC | MSG_DONTWAIT);
     if (n > 0 && (size_t)n > want)
     {
         want = (size_t)n;
+    }
+#else
+    // What waits (FIONREAD: every datagram queued, or the next one), which
+    // the next datagram does not exceed; else the socket's buffer. Not the
+    // buffer alone: on macOS and the BSDs it is made as large as the system
+    // takes (unixWidenReceive), megabytes for every receive.
+    int queued = -1;
+  #ifdef FIONREAD
+    if (ioctl(fd, FIONREAD, &queued) != 0)
+    {
+        queued = -1;
+    }
+  #endif
+    if (queued >= 0)
+    {
+        if ((size_t)queued > want)
+        {
+            want = (size_t)queued;
+        }
+    }
+    else
+    {
+        int rcv = 0;
+        socklen_type len = sizeof(rcv);
+        if (getsockopt(fd, SOL_SOCKET, SO_RCVBUF, (char *)&rcv, &len) == 0 && rcv > 0 && (size_t)rcv > want)
+        {
+            want = (size_t)rcv;
+        }
     }
 #endif
     if (buf.size() < want)
@@ -11751,6 +11906,7 @@ RexxMethod2(RexxArrayObject, sock_adopt_handle, CSTRING, handle, CSTRING, kind)
         s->unixDgram = true;
         s->connected = k.connected;
         s->dgramCreds = askForSenders(s->fd);
+        unixWidenReceive(s->fd);
     }
     if (want == "UNIX")
     {
@@ -15223,6 +15379,7 @@ static Sock *unixEnd(sock_t fd, bool dgram, bool connected)
     if (dgram)
     {
         s->dgramCreds = askForSenders(fd);
+        unixWidenReceive(fd);
     }
     return s;
 }
@@ -15570,6 +15727,7 @@ RexxMethod5(RexxArrayObject, unix_dgram_send, CSELF, cself, RexxStringObject, da
     bool hasDeadline = timeout >= 0;
     Clock::time_point deadline = deadlineFrom(hasDeadline ? timeout : 0);
     Clock::time_point sliceEnd = Clock::now() + std::chrono::milliseconds(SLICE_MS);
+    bool widened = false;
     for (;;)
     {
         long n = to ? (long)sendto(s->fd, p, (int)size, SEND_FLAGS, (struct sockaddr *)&a, len)
@@ -15583,6 +15741,26 @@ RexxMethod5(RexxArrayObject, unix_dgram_send, CSELF, cself, RexxStringObject, da
         {
             continue;
         }
+#ifndef _WIN32
+        // Too long for the send buffer: a larger one, once (P16's (e)).
+        if (e == EMSGSIZE && !widened)
+        {
+            widened = true;
+            if (unixWidenSend(s->fd, size))
+            {
+                continue;
+            }
+        }
+  #ifdef __linux__
+        // Linux's full queue is EAGAIN; its ENOBUFS is a datagram larger
+        // than the system can take in one piece (above 4,263,616 bytes,
+        // measured), which waiting does not change.
+        if (e == ENOBUFS)
+        {
+            return errorResult(context, EMSGSIZE);
+        }
+  #endif
+#endif
 #ifdef _WIN32
         if (wouldBlock(e) || e == WSAENOBUFS)
 #else
@@ -15590,12 +15768,20 @@ RexxMethod5(RexxArrayObject, unix_dgram_send, CSELF, cself, RexxStringObject, da
 #endif
         {
             // The receiver's queue is full: it empties as the receiver reads.
+            // (On macOS, NetBSD and OpenBSD ENOBUFS may also be a datagram
+            // bigger than the receiver's whole buffer: the timeout says both.)
             if (s->closing)
             {
                 return closedResult(context);
             }
             if (hasDeadline && Clock::now() >= deadline)
             {
+#ifdef UNIX_DGRAM_RECEIVER_LIMITS
+                if (e == ENOBUFS)
+                {
+                    return statusResult(context, "TIMEOUT", context->String("ENOBUFS"));
+                }
+#endif
                 return statusResult(context, "TIMEOUT");
             }
             if (Clock::now() >= sliceEnd)

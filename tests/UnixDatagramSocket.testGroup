@@ -103,8 +103,12 @@ return testResult
       took = size
     end
     if took == 150000 then say "  (Unix datagrams here: 150000 bytes and more)"
-    if linux() then self~assertSame(150000, took)
-    else self~assertTrue(took >= 2048, took)
+    -- the send buffer made larger on EMSGSIZE, and the receiver's as large
+    -- as the system takes (P16's (e)): only FreeBSD (8,192) and Solaris
+    -- (65,536) have a smaller limit
+    limit = fixedLimit()
+    if limit == 0 then self~assertSame(150000, took)
+    else self~assertSame(limit, lo, "this system's limit")
   finally
     a~close
     if b \== .nil then b~close
@@ -420,7 +424,11 @@ return testResult
     self~assertNotSame(.nil, c, sent "datagrams sent, none timed out")
     self~assertSame(48.3, c~code)
     self~assertSame("ETIMEDOUT", c~additional[2])
-    self~assertSame("timed out (" || p || ")", c~additional[1])
+    if receiverLimits() then         -- ENOBUFS: a full queue, or too big for it (P16's (e))
+      self~assertSame("timed out: the receiver's queue stayed full, or the datagram of" -
+        ("datagram" sent + 1)~length "bytes is bigger than its buffer (" || p || ")", c~additional[1])
+    else
+      self~assertSame("timed out (" || p || ")", c~additional[1])
     self~assertTrue(took >= 0.25 & took < 3, "the send took" took "s")
     -- what was sent is all there, in order
     a~receiveTimeout = 5
@@ -430,6 +438,120 @@ return testResult
   finally
     a~close
     if b \== .nil then b~close
+  end
+
+-- P16's (e): what every system takes. 8,192 bytes go everywhere (FreeBSD's
+-- limit); 65,536 everywhere but FreeBSD; above the limit, 48.3 "message too
+-- long" at once, not a wait. sendBufferSize reads what send made it.
+::method test_the_sizes_every_system_takes
+  if \dgramHere("test_the_sizes_every_system_takes") then return
+  p = oo:UnixDatagramSocket~pair
+  do
+    p[2]~receiveTimeout = 5
+    p[1]~sendTimeout = 2
+    data = copies("abcdefgh", 1024)            -- 8,192
+    p[1]~send(data)
+    self~assertSame(data, p[2]~receive~data)
+    data = copies("abcdefgh", 8192)            -- 65,536
+    c = .nil
+    do
+      p[1]~send(data)
+    catch c = syntax
+    end
+    if fixedLimit() == 8192 then do
+      self~assertNotSame(.nil, c, "65536 bytes on FreeBSD")
+      self~assertSame("EMSGSIZE", c~additional[2])
+    end
+    else do
+      if c \== .nil then self~fail("65536 bytes:" c~message)
+      self~assertSame(data, p[2]~receive~data)
+      self~assertTrue(p[1]~sendBufferSize >= 65536 | fixedLimit() == 65536 | linux(), p[1]~sendBufferSize)
+    end
+  finally
+    p[1]~close
+    p[2]~close
+  end
+
+-- P16's (e), Rony 12/12/2026: two ooSockets sockets. On macOS, NetBSD and
+-- OpenBSD the receiver's buffer is as large as the system takes, and the
+-- sender's never within 4,096 bytes of it: the largest datagram the sender
+-- takes goes at once, and one byte more is "message too long" at once,
+-- never a wait. Linux: up to 4,000,000 bytes; above what the system takes in
+-- one piece (4,263,616 measured), "message too long" at once too.
+::method test_the_largest_datagram_goes_at_once
+  if \dgramHere("test_the_largest_datagram_goes_at_once") then return
+  if fixedLimit() > 0 then do
+    say "  (a fixed limit here, test_the_sizes_every_system_takes: nothing more to check)"
+    return
+  end
+  pb = socketPath("largestB")
+  b = oo:UnixDatagramSocket~new(pb)
+  a = .nil
+  do
+    a = oo:UnixDatagramSocket~new
+    b~receiveTimeout = 10
+    a~sendTimeout = 5
+    if receiverLimits() then size = b~receiveBufferSize - 4096
+    else size = 4000000
+    data = copies("x", size)
+    started = time("E")
+    a~send(data, pb)
+    took = time("E") - started
+    self~assertTrue(took < 1, "the largest datagram (" || size "bytes) took" took "s")
+    d = b~receive
+    self~assertNotSame(.nil, d)
+    self~assertSame(size, d~data~length)
+    say "  (the largest datagram here:" size "bytes)"
+    if receiverLimits() then tooMuch = size + 1
+    else tooMuch = 6000000
+    c = .nil
+    started = time("E")
+    do
+      a~send(copies("x", tooMuch), pb)
+    catch c = syntax
+    end
+    took = time("E") - started
+    self~assertNotSame(.nil, c, tooMuch "bytes were sent")
+    self~assertSame("EMSGSIZE", c~additional[2], c~message)
+    self~assertTrue(took < 1, tooMuch "bytes: the error took" took "s")
+  finally
+    b~close
+    if a \== .nil then a~close
+  end
+
+-- P16's (e): a receiver whose buffer the program made small, on macOS,
+-- NetBSD and OpenBSD: a datagram bigger than it waits until sendTimeout,
+-- and the text names both causes (they cannot be told apart there).
+-- Elsewhere the datagram goes (Linux, Solaris) or is too long (FreeBSD).
+::method test_a_receiver_with_a_small_buffer
+  if \dgramHere("test_a_receiver_with_a_small_buffer") then return
+  pb = socketPath("smallB")
+  b = oo:UnixDatagramSocket~new(pb)
+  a = .nil
+  do
+    b~receiveBufferSize = 4096
+    a = oo:UnixDatagramSocket~new
+    a~sendTimeout = 0.5
+    data = copies("y", 8192)
+    c = .nil
+    do
+      a~send(data, pb)
+    catch c = syntax
+    end
+    if receiverLimits() then do
+      self~assertNotSame(.nil, c, "8192 bytes to a receiver of 4096")
+      self~assertSame("ETIMEDOUT", c~additional[2], c~message)
+      self~assertSame("timed out: the receiver's queue stayed full, or the datagram of 8192 bytes" -
+        "is bigger than its buffer (" || pb || ")", c~additional[1])
+    end
+    else if c == .nil then do
+      b~receiveTimeout = 5
+      self~assertSame(data, b~receive~data)
+    end
+    else self~assertSame("EMSGSIZE", c~additional[2], c~message)
+  finally
+    b~close
+    if a \== .nil then a~close
   end
 
 -- Without a path: on a name of the system's choice, so that it can be
@@ -556,6 +678,22 @@ return testResult
 ::routine windows
   parse source system .
   return system~upper~left(7) == "WINDOWS"
+
+-- macOS, NetBSD and OpenBSD: the receiver's buffer limits a datagram, and a
+-- datagram bigger than it is ENOBUFS, as a full queue is (P16's (e)).
+::routine receiverLimits
+  parse source system .
+  system = system~upper
+  return system == "DARWIN" | system~left(3) == "MAC" | system == "NETBSD" | system == "OPENBSD"
+
+-- A system whose Unix datagrams have a limit no buffer changes: FreeBSD
+-- 8,192, Solaris and illumos 65,536; elsewhere 0.
+::routine fixedLimit
+  parse source system .
+  system = system~upper
+  if system~pos("FREEBSD") > 0 then return 8192
+  if system == "SUNOS" then return 65536
+  return 0
 
 -- Whether this system tells each datagram's sender (P16's (b)): not macOS
 -- nor OpenBSD.

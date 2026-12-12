@@ -4840,21 +4840,35 @@ work as there.  The differences:</para>
 
 <itemizedlist>
  <listitem><para>A datagram is not lost on the way.  A send to a socket
- whose queue is full waits until it has room (Linux answers
- <literal>EAGAIN</literal>, macOS and the BSDs
+ whose queue is full waits until it has room (Linux, Solaris and illumos
+ answer <literal>EAGAIN</literal>, macOS and the BSDs
  <literal>ENOBUFS</literal>; ooSockets tries again, and
  <literal>HALT</literal> ends the wait), for
  <link linkend="mthUnixDatagramSocketSendTimeout">sendTimeout</link>
  seconds at most.</para></listitem>
  <listitem><para>A datagram may be bigger than UDP&apos;s 64 KiB where the
- system takes it, and is received whole.  How big a datagram each system
- takes by default (measured): Linux as much as the sender&apos;s buffer
- (<methodname>sendBufferSize</methodname>, about 208 KiB), Solaris and
- illumos 65,536 bytes, FreeBSD 8,192, NetBSD 2,560 and macOS 2,048 (on the
- BSDs and macOS, <literal>net.local.dgram.maxdgram</literal>, which only
- the administrator can raise).  Bigger than the system takes:
- <literal>Socket error: message too long</literal>
- (<literal>EMSGSIZE</literal>).</para></listitem>
+ system takes it, and is received whole.  On Linux, macOS, NetBSD and
+ OpenBSD the sender&apos;s buffer decides how big: when the system finds a
+ datagram too long, <methodname>send</methodname> makes the socket&apos;s
+ <methodname>sendBufferSize</methodname> large enough, if the system takes
+ that, and sends it.  On macOS, NetBSD and OpenBSD the receiver&apos;s
+ buffer must hold the datagram too, so a
+ <classname>UnixDatagramSocket</classname> there makes its
+ <methodname>receiveBufferSize</methodname> as large as the system takes
+ when it is made (also by <methodname>pair</methodname> and
+ <methodname>adopt</methodname>; a program may make it smaller); there a
+ socket buffer&apos;s size is a limit, not memory set aside.  So between
+ two ooSockets programs a datagram that the sender takes always fits an
+ empty receiver.  The largest datagram (measured): Linux 4,263,616 bytes
+ (beyond, the system cannot take it in one piece); macOS, NetBSD and
+ OpenBSD the largest buffer the system takes less 4,096 bytes (macOS
+ <literal>kern.ipc.maxsockbuf</literal>, 6 or 8 MiB; OpenBSD 2 MiB; NetBSD
+ 209,715 bytes); Solaris and illumos 65,536 and FreeBSD 8,192, which no
+ buffer changes (FreeBSD&apos;s is
+ <literal>net.local.dgram.maxdgram</literal>, which only the administrator
+ can raise).  So every system takes 8,192 bytes.  Bigger than the system
+ takes: <literal>Socket error: message too long</literal>
+ (<literal>EMSGSIZE</literal>), at once.</para></listitem>
  <listitem><para>The path is a file, made by
  <methodname>new</methodname> and removed by <methodname>close</methodname>,
  as a <xref linkend="clsUnixServerSocket" xrefstyle="select:title"/>&apos;s;
@@ -4959,6 +4973,13 @@ the socket is.  Its <methodname>path</methodname> is the one it is bound
 to, if any.  A socket of another kind is <literal>88.917</literal>
 (<literal>Argument handle must be a Unix domain datagram socket; found
 ...</literal>).</para>
+
+<para>Adopting the socket changes it as making one does: it asks the
+system to tell each datagram&apos;s sender (see
+<xref linkend="mthDatagramPeerProcess" xrefstyle="select:title"/>), and on
+macOS, NetBSD and OpenBSD makes its receive buffer as large as the system
+takes.  Another program that shares the socket then also gets the senders,
+as control messages with its datagrams.</para>
 
 <para><emphasis role="bold">Returns:</emphasis> a <classname>UnixDatagramSocket</classname>.</para>
 </section>
@@ -5177,7 +5198,12 @@ or one of a pair, with the data alone (a path there is
 <literal>88.938</literal>, as for a <classname>UDPSocket</classname>).
 When the receiver&apos;s queue is full, waits until it has room, for
 <link linkend="mthUnixDatagramSocketSendTimeout">sendTimeout</link>
-seconds at most.  With
+seconds at most.  When the system finds the datagram too long for the
+socket&apos;s send buffer, <methodname>send</methodname> makes
+<methodname>sendBufferSize</methodname> large enough and sends it, where
+the system takes that (see <xref linkend="clsUnixDatagramSocket"
+xrefstyle="select:title"/>); bigger than the system takes,
+<literal>Socket error: message too long</literal>.  With
 nothing at the path, <literal>Socket error: no such file
 (/tmp/myapp.dgram).</literal>; with a socket&apos;s file that nobody has
 any more, <literal>connection refused</literal>.</para>
@@ -5204,7 +5230,15 @@ any more, <literal>connection refused</literal>.</para>
   (the default), as long as it takes.  When they are over,
   <methodname>send</methodname> raises <literal>Socket error: timed
   out</literal> (<literal>ETIMEDOUT</literal>), and the datagram is not
-  sent.  It is also the option <literal>SO_SNDTIMEO</literal>, in
+  sent.  On macOS, NetBSD and OpenBSD the system says the same
+  (<literal>ENOBUFS</literal>) for a full queue and for a datagram bigger
+  than the receiver&apos;s whole buffer, which waits until
+  <methodname>sendTimeout</methodname>: there the text names both
+  (<literal>timed out: the receiver&apos;s queue stayed full, or the
+  datagram of 8192 bytes is bigger than its buffer</literal>).  A receiver
+  made by ooSockets has a buffer as large as the system takes, unless the
+  program made it smaller; one of another program may not.  It is also the
+  option <literal>SO_SNDTIMEO</literal>, in
   milliseconds, read only.</para></listitem></varlistentry>
   <varlistentry><term><emphasis role="bold">sendTimeout set:</emphasis></term>
   <listitem><para>Sets it, to a non-negative number of seconds (fractions
@@ -8823,12 +8857,14 @@ system has no name for its id, the id.  The same conditions as
 
 <para>Returns the id of the user of the process that sent the datagram, a
 whole number, as for <xref linkend="mthDatagramPeerProcess"
-xrefstyle="select:title"/>: on Linux the real user id (what
-<literal>SCM_CREDENTIALS</literal> tells), on the BSDs, Solaris and illumos
-the effective one, as a <classname>UnixSocket</classname>&apos;s
-<methodname>peerUserId</methodname> is everywhere.  They differ only for a
-program that runs as another user (<literal>setuid</literal>).  The same
-conditions as <methodname>peerProcess</methodname>.</para>
+xrefstyle="select:title"/>: the real user id on every system (the only one
+Linux tells with a datagram).  A connection tells its peer&apos;s effective
+user id instead (<classname>UnixSocket</classname>&apos;s and a
+pair&apos;s <methodname>peerUserId</methodname>): a datagram tells its
+sender&apos;s real user, a connection its peer&apos;s effective user.  They
+differ only for a program that runs as another user
+(<literal>setuid</literal>).  The same conditions as
+<methodname>peerProcess</methodname>.</para>
 
 <para><emphasis role="bold">Returns:</emphasis> a whole number.</para>
 </section>
