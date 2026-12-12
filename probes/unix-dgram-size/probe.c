@@ -29,7 +29,7 @@ static char *buf;
 static const int sizes[] = {2048, 2560, 4096, 8192, 16384, 65536, 65537,
                             131072, 212992, 400000, 1000000, 2000000, 4000000};
 #define NSIZES (int)(sizeof sizes / sizeof sizes[0])
-#define MAXSIZE 4000000
+#define MAXSIZE 16000000
 
 static const char *ename(int e)
 {
@@ -202,6 +202,82 @@ static void bigger_than_receiver(int kind)
     }
 }
 
+/* The largest datagram sent, by bisection: with the default buffers, and
+ * with the sender's SO_SNDBUF and the receiver's SO_RCVBUF at their largest. */
+static void largest_datagram(int kind)
+{
+    for (int raise = 0; raise < 2; raise++) {
+        int s, r;
+        if (make(kind, &s, &r) != 0) { printf("  make failed\n"); return; }
+        if (raise) {
+            for (long v = 1L << 30; v >= 1024; v -= v / 8 + 1)
+                if (setint(s, SO_SNDBUF, (int)v) == 0) break;
+            for (long v = 1L << 30; v >= 1024; v -= v / 8 + 1)
+                if (setint(r, SO_RCVBUF, (int)v) == 0) break;
+        }
+        nonblock(s, 1);
+        long lo = 0, hi = MAXSIZE;
+        int lastErr = 0;
+        while (lo < hi) {
+            long mid = (lo + hi + 1) / 2;
+            int e = trysend(s, (int)mid);
+            if (e == 0) { lo = mid; drain(r); nonblock(r, 0); }
+            else { hi = mid - 1; lastErr = e; }
+        }
+        printf("  largest datagram, %s buffers (SO_SNDBUF %d, SO_RCVBUF %d): %ld; one byte more: %s\n",
+               raise ? "largest" : "default", getint(s, SO_SNDBUF), getint(r, SO_RCVBUF), lo,
+               ename(lastErr));
+        finish(kind, s, r);
+    }
+}
+
+/* A full queue, and a datagram bigger than the room left but not than the
+ * receiver's whole buffer: what does each say, non-blocking and blocking? */
+static void full_queue(int kind)
+{
+    int s, r;
+    if (make(kind, &s, &r) != 0) { printf("  make failed\n"); return; }
+    nonblock(s, 1);
+    int n = 0, e;
+    while ((e = trysend(s, 512)) == 0 && n < 100000) n++;
+    printf("  full queue: %d datagrams of 512 queued, then non-blocking %s", n, ename(e));
+    nonblock(s, 0);
+    struct timeval tv = {2, 0}, t0, t1;
+    setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof tv);
+    gettimeofday(&t0, NULL);
+    e = trysend(s, 512);
+    gettimeofday(&t1, NULL);
+    printf("; blocking (SO_SNDTIMEO 2 s) %s after %.2f s\n", ename(e),
+           (t1.tv_sec - t0.tv_sec) + (t1.tv_usec - t0.tv_usec) / 1e6);
+    finish(kind, s, r);
+
+    /* partly full: half of the receiver's buffer used, then a datagram of
+       three quarters of it (fits the empty buffer, not the room left) */
+    if (make(kind, &s, &r) != 0) return;
+    int rcv = getint(r, SO_RCVBUF);
+    setint(s, SO_SNDBUF, rcv * 2 + 4096);
+    nonblock(s, 1);
+    int used = 0;
+    while (used + 512 <= rcv / 2 && trysend(s, 512) == 0) used += 512;
+    int big = rcv * 3 / 4;
+    e = trysend(s, big);
+    printf("  partly full (%d of %d used): %d bytes non-blocking %s", used, rcv, big, ename(e));
+    if (e != 0) {
+        nonblock(s, 0);
+        setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof tv);
+        gettimeofday(&t0, NULL);
+        e = trysend(s, big);
+        gettimeofday(&t1, NULL);
+        printf("; blocking %s after %.2f s", ename(e),
+               (t1.tv_sec - t0.tv_sec) + (t1.tv_usec - t0.tv_usec) / 1e6);
+        drain(r);
+        nonblock(s, 1);
+        printf("; after the receiver read all: %s", ename(trysend(s, big)));
+    }
+    printf("\n");
+    finish(kind, s, r);
+}
+
 int main(void)
 {
     buf = malloc(MAXSIZE);
@@ -222,6 +298,10 @@ int main(void)
         sizes_table(kind);
         printf(" bigger than the receiver's buffer:\n");
         bigger_than_receiver(kind);
+        printf(" largest:\n");
+        largest_datagram(kind);
+        printf(" full:\n");
+        full_queue(kind);
     }
     return 0;
 }
