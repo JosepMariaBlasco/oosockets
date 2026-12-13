@@ -570,18 +570,16 @@ return testResult
   if \staplingHere() then return
   file = tempName("ocsp")
   call copyFile rev("good.ocsp"), file
+  was = value("OOSOCKETS_TLS", , "ENVIRONMENT")
   o = .TLSOptions~new
   srv = .nil
   do
     o~certificate(rev("good.pem"), , , file)
-    was = value("OOSOCKETS_TLS", , "ENVIRONMENT")
+    -- on Windows, OpenSSL's server, also when accept makes its context
+    -- again (the file changed): OOSOCKETS_TLS stays openssl, the client too
     parse source os .
     if os~upper~pos("WINDOWS") > 0 then call value "OOSOCKETS_TLS", "openssl", "ENVIRONMENT"
-    do
-      srv = .TLSServerSocket~new(0, o, "127.0.0.1")
-    finally
-      call value "OOSOCKETS_TLS", was, "ENVIRONMENT"
-    end
+    srv = .TLSServerSocket~new(0, o, "127.0.0.1")
     co = trustRoot()
     co~ocspStapling = "require"
     self~assertSame("CN=ooSockets test intermediate", self~stapledBy(srv, co))
@@ -597,6 +595,7 @@ return testResult
   finally
     if srv \== .nil then srv~close
     call SysFileDelete file
+    call value "OOSOCKETS_TLS", was, "ENVIRONMENT"
   end
 
 -- Connects to a server with the certificate file (in rev/) that staples
