@@ -62,8 +62,26 @@
 #                     it counts all the same (OpenSSL does not use it)
 #   inter-badsig-issuer.pem inter-badsig.crl and inter.pem: refused when
 #                     given, its issuer's certificate being there
+# OCSP (revocation, step 2: stapling; DER, as "openssl ocsp -respout"):
+#   muststaple.pem    a server (as good.pem) that demands stapling (RFC 7633)
+#   responder.pem     inter's responder (id-kp-OCSPSigning)
+#   good.ocsp         good.pem: good, signed by inter (SHA-1 CertID, by name)
+#   good-sha256.ocsp  good.pem: good, signed by responder.pem, which it
+#                     carries (SHA-256 CertID, the responder by its key)
+#   revoked.ocsp      revoked.pem: revoked (keyCompromise, 2026-12-01)
+#   unknown.ocsp      good.pem: unknown
+#   good-expired.ocsp good.pem: good, nextUpdate 2020-01-01
+#   good-nonext.ocsp  good.pem: good, thisUpdate 2026-12-01, no nextUpdate
+#   good-badsig.ocsp  good.pem: good, inter's name, another key
+#   good-notresponder.ocsp good.pem: good, signed by a certificate of
+#                     inter's that is not for OCSP (it carries it)
+#   trylater.ocsp     an answer that is not successful (tryLater)
+#   muststaple.ocsp   muststaple.pem: good
+#   inter-good.ocsp   inter.pem: good, signed by root (TLS 1.3's chain)
+#   inter-revoked.ocsp inter.pem: revoked (cACompromise), signed by root
 import datetime, ipaddress, os, subprocess, sys, tempfile
 from cryptography import x509
+from cryptography.x509 import ocsp
 from cryptography.x509.name import _ASN1Type
 from cryptography.x509.oid import NameOID, ExtendedKeyUsageOID
 from cryptography.hazmat.primitives import hashes, serialization
@@ -89,7 +107,8 @@ def keypem(k):
     return k.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
                            serialization.NoEncryption())
 
-def cert(cn, k, issuer, ikey, ca=False, crlsign_only=False, client=False, cdp=None, serial=None):
+def cert(cn, k, issuer, ikey, ca=False, crlsign_only=False, client=False, cdp=None, serial=None,
+         must_staple=False, ocsp_signing=False):
     b = (x509.CertificateBuilder().subject_name(name(cn)).issuer_name(issuer.subject if issuer else name(cn))
          .public_key(k.public_key()).serial_number(serial or x509.random_serial_number())
          .not_valid_before(NOW - datetime.timedelta(days=1)).not_valid_after(LATER))
@@ -105,9 +124,12 @@ def cert(cn, k, issuer, ikey, ca=False, crlsign_only=False, client=False, cdp=No
                                           key_encipherment=True, data_encipherment=False, key_agreement=False,
                                           key_cert_sign=False, crl_sign=False, encipher_only=False,
                                           decipher_only=False), critical=True)
-        b = b.add_extension(x509.ExtendedKeyUsage([ExtendedKeyUsageOID.CLIENT_AUTH if client
+        b = b.add_extension(x509.ExtendedKeyUsage([ExtendedKeyUsageOID.OCSP_SIGNING if ocsp_signing
+                                                   else ExtendedKeyUsageOID.CLIENT_AUTH if client
                                                    else ExtendedKeyUsageOID.SERVER_AUTH]), critical=False)
-        if not client:
+        if must_staple:
+            b = b.add_extension(x509.TLSFeature([x509.TLSFeatureType.status_request]), critical=False)
+        if not client and not ocsp_signing:
             b = b.add_extension(x509.SubjectAlternativeName([
                 x509.DNSName("localhost"), x509.IPAddress(ipaddress.ip_address("127.0.0.1")),
                 x509.IPAddress(ipaddress.ip_address("::1"))]), critical=False)
@@ -165,6 +187,8 @@ for n, cdp in [("good", [dp(URL + "inter.crl")]), ("revoked", [dp(URL + "inter.c
                ("indirect", [dp(URL + "indirect.crl", crl_issuer=[x509.DirectoryName(crli.subject)])])]:
     k = key()
     leaves[n] = (cert("localhost", k, inter, interk, cdp=cdp), k, inter)
+k = key(); leaves["muststaple"] = (cert("localhost", k, inter, interk, cdp=[dp(URL + "inter.crl")], must_staple=True),
+                                   k, inter)
 k = key(); leaves["under2"] = (cert("localhost", k, inter2, inter2k, cdp=[dp(URL + "inter2.crl")]), k, inter2)
 for n in ("client", "clientgood"):
     k = key()
@@ -231,6 +255,85 @@ write("indirect-names.pem", c_ind2.public_bytes(serialization.Encoding.PEM) + pe
 write("inter-nofresh.crl", crl(inter, interk, base, 1).public_bytes(serialization.Encoding.PEM))
 write("inter-badsig-issuer.pem", open(os.path.join(out, "inter-badsig.crl"), "rb").read() + pem(inter))
 
+# OCSP responses.
+respk = key(); resp = cert("ooSockets test OCSP responder", respk, inter, interk, ocsp_signing=True)
+write("responder.pem", pem(resp))
+notk = key(); notresp = cert("ooSockets test not a responder", notk, inter, interk, client=True)
+impk = key(); impostor = cert("ooSockets test intermediate", impk, root, rootk, ca=True)   # inter's name
+
+def naive(d):
+    return d.astimezone(UTC).replace(tzinfo=None)
+
+def answer(c, issuer, signer, signer_key, status="good", alg=hashes.SHA1(), this=NOW - datetime.timedelta(hours=1),
+           nxt=LATER, by_key=False, carry=None, revoked_at=None, reason=None):
+    st = {"good": ocsp.OCSPCertStatus.GOOD, "revoked": ocsp.OCSPCertStatus.REVOKED,
+          "unknown": ocsp.OCSPCertStatus.UNKNOWN}[status]
+    b = ocsp.OCSPResponseBuilder().add_response(
+        cert=c, issuer=issuer, algorithm=alg, cert_status=st, this_update=naive(this),
+        next_update=naive(nxt) if nxt is not None else None,
+        revocation_time=naive(revoked_at) if revoked_at is not None else None, revocation_reason=reason)
+    b = b.responder_id(ocsp.OCSPResponderEncoding.HASH if by_key else ocsp.OCSPResponderEncoding.NAME, signer)
+    if carry:
+        b = b.certificates(carry)
+    return b.sign(signer_key, hashes.SHA256()).public_bytes(serialization.Encoding.DER)
+
+good = leaves["good"][0]
+write("good.ocsp", answer(good, inter, inter, interk))
+write("good-sha256.ocsp", answer(good, inter, resp, respk, alg=hashes.SHA256(), by_key=True, carry=[resp]))
+write("revoked.ocsp", answer(leaves["revoked"][0], inter, inter, interk, "revoked", revoked_at=DEC1,
+                             reason=R.key_compromise))
+write("unknown.ocsp", answer(good, inter, inter, interk, "unknown"))
+write("good-expired.ocsp", answer(good, inter, inter, interk, this=datetime.datetime(2019, 12, 1, tzinfo=UTC),
+                                  nxt=datetime.datetime(2020, 1, 1, tzinfo=UTC)))
+write("good-nonext.ocsp", answer(good, inter, inter, interk, this=DEC1, nxt=None))
+write("good-badsig.ocsp", answer(good, inter, impostor, impk))
+write("good-notresponder.ocsp", answer(good, inter, notresp, notk, carry=[notresp]))
+write("trylater.ocsp", ocsp.OCSPResponseBuilder.build_unsuccessful(ocsp.OCSPResponseStatus.TRY_LATER)
+      .public_bytes(serialization.Encoding.DER))
+write("muststaple.ocsp", answer(leaves["muststaple"][0], inter, inter, interk))
+write("inter-good.ocsp", answer(inter, root, root, rootk))
+write("inter-revoked.ocsp", answer(inter, root, root, rootk, "revoked", revoked_at=DEC1, reason=R.ca_compromise))
+
+# What OpenSSL says of each response: ooSockets must say the same.
+def ocsp_says(f, leaf, issuer="inter.pem", digest="-sha1"):
+    with tempfile.TemporaryDirectory() as t:
+        ca = os.path.join(t, "ca.pem")
+        with open(ca, "wb") as h:
+            h.write(open(os.path.join(out, "root.pem"), "rb").read())
+        r = subprocess.run(["openssl", "ocsp", "-respin", os.path.join(out, f), "-issuer", os.path.join(out, issuer),
+                            digest, "-cert", os.path.join(out, leaf), "-CAfile", ca, "-verify_other",
+                            os.path.join(out, "inter.pem")], capture_output=True, text=True)
+        text = r.stdout + r.stderr
+        if "Responder Error" in text:
+            return "not successful"
+        verified = "Response verify OK" in text
+        status = "?"
+        for line in text.splitlines():
+            if line.startswith(os.path.join(out, leaf) + ":"):
+                status = line.split(":", 1)[1].strip()
+        times = "times invalid" if "Status times invalid" in text else ""
+        return ("verified " if verified else "not verified ") + status + (" " + times if times else "")
+ocsp_cases = [("good.ocsp", "good.pem", "inter.pem", "verified good"),
+              ("good-sha256.ocsp", "good.pem", "inter.pem", "verified good"),
+              ("revoked.ocsp", "revoked.pem", "inter.pem", "verified revoked"),
+              ("unknown.ocsp", "good.pem", "inter.pem", "verified unknown"),
+              ("good-expired.ocsp", "good.pem", "inter.pem", "verified"),
+              ("good-badsig.ocsp", "good.pem", "inter.pem", "not verified good"),
+              ("good-notresponder.ocsp", "good.pem", "inter.pem", "not verified good"),
+              ("trylater.ocsp", "good.pem", "inter.pem", "not successful"),
+              ("muststaple.ocsp", "muststaple.pem", "inter.pem", "verified good"),
+              ("inter-good.ocsp", "inter.pem", "root.pem", "verified good"),
+              ("inter-revoked.ocsp", "inter.pem", "root.pem", "verified revoked")]
+ocsp_bad = 0
+for f, leafname, issuer, want in ocsp_cases:
+    got = ocsp_says(f, leafname, issuer, "-sha256" if "sha256" in f else "-sha1")
+    if f == "good-expired.ocsp" and "times invalid" not in got:
+        got = "not expired: " + got
+    print("%-24s %-15s OpenSSL: %s" % (f, leafname, got))
+    if not got.startswith(want):
+        ocsp_bad += 1
+        print("   expected", want)
+
 # What OpenSSL says of each case: ooSockets must say the same.
 def verify(leaf, lists, chain="inter.pem", all_=True):
     with tempfile.TemporaryDirectory() as t:
@@ -269,4 +372,4 @@ for leafname, lists, want in cases:
     if got != want:
         bad += 1
         print("   expected", want)
-sys.exit(1 if bad else 0)
+sys.exit(1 if bad or ocsp_bad else 0)

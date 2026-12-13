@@ -20,7 +20,8 @@ real='#include <openssl/ssl.h>
 #include <openssl/pem.h>
 #include <openssl/pkcs12.h>
 #include <openssl/hmac.h>
-#include <openssl/rand.h>'
+#include <openssl/rand.h>
+#include <openssl/ocsp.h>'
 
 { echo "$real"; echo '#define OOSOCKETS_OSSL_CHECK 1'; echo "#include \"$decl\""; } > "$tmp/functions.cpp"
 "$cxx" -std=c++11 -Wall -Wextra -Werror "$@" -fsyntax-only "$tmp/functions.cpp"
