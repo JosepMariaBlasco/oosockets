@@ -138,6 +138,13 @@ return testResult
   -- nor one whose complete list is older than its base
   r = connect("good.pem", "inter.crl", "inter-orphan.crl")
   self~assertSame("hello", r[1])
+  -- a delta given counts with its complete list, though neither the list
+  -- nor the certificate names where deltas are (freshestCRL; Rony,
+  -- 13/12/2026: OpenSSL does not use it, and accepts delta.pem)
+  r = connect("delta.pem", "inter-nofresh.crl", "inter-delta.crl")
+  self~assertRevoked(r, "delta.pem", "CN=localhost", "keyCompromise", .nil, 1)
+  r = connect("held.pem", "inter-nofresh.crl", "inter-delta.crl")
+  self~assertSame("hello", r[1])
 
 -- A partitioned list covers only the certificates whose distribution point
 -- is its own.
@@ -159,11 +166,73 @@ return testResult
   -- without the CRL issuer's certificate, the list cannot be checked
   l = .RevocationList~read(rev("indirect-list.pem"))
   r = connect("indirect.pem", l)
-  self~assertListError(r, "revocation list is not valid: CN=ooSockets test CRL issuer: no certificate of its issuer")
+  self~assertListError(r, "revocation list is not valid: CN=ooSockets test CRL issuer: no certificate of its issuer;" -
+                          "trust CN=ooSockets test CRL issuer's certificate, or put it in the list's file")
+
+-- A list's issuer written otherwise than the certificate's (Rony,
+-- 13/12/2026): the same name, as RFC 5280 7.1 compares names (and OpenSSL):
+-- string type, case, spaces before, inside and after aside.
+::method test_names_compared_as_rfc_5280_says
+  r = connect("revoked.pem", "inter-printable.crl")         -- a PrintableString
+  self~assertRevoked(r, "revoked.pem", "CN=localhost", "keyCompromise", "2026-12-01", 1)
+  r = connect("revoked.pem", "inter-case.crl")              -- "  OOSOCKETS test   Intermediate "
+  self~assertRevoked(r, "revoked.pem", "CN=localhost", "keyCompromise", "2026-12-01", 1)
+  r = connect("good.pem", "inter-case.crl")
+  self~assertSame("hello", r[1])
+  l = .RevocationList~read(rev("inter-case.crl"))
+  self~assertSame("CN=\  OOSOCKETS test   Intermediate\ ", l~issuer)   -- read as written
+  -- an indirect list: its issuer as the certificate's cRLIssuer, the
+  -- entry's certificateIssuer as the certificate's issuer
+  l = .RevocationList~read(rev("indirect-names.pem"))
+  self~assertSame("CN=OOSOCKETS TEST CRL ISSUER", l~issuer)
+  self~assertSame("CN=oosockets test intermediate", l~entry(.Certificate~new(certText("indirect.pem"))~serial)~issuer)
+  if noChainSent() then do
+    say "  (Schannel's server sends no intermediate: the indirect list of test_names_compared_as_rfc_5280_says checked nothing)"
+    return
+  end
+  r = connect("indirect.pem", "indirect-names.pem")
+  self~assertRevoked(r, "indirect.pem", "CN=localhost", "affiliationChanged", "2026-12-01", 1)
 
 ::method test_a_list_whose_signature_does_not_verify
+  if noChainSent() then do                                  -- inter is trusted: refused when given
+    c = .nil
+    do
+      trustRoot()~revocationList(rev("inter-badsig.crl"))
+    catch c = syntax
+    end
+    if c == .nil then self~fail("48.4 expected")
+    else self~assertSame("cannot use" rev("inter-badsig.crl")": the revocation list of CN=ooSockets test intermediate is not valid: its signature does not verify", c~additional[1])
+    return
+  end
   r = connect("good.pem", "inter-badsig.crl")
   self~assertListError(r, "revocation list is not valid: CN=ooSockets test intermediate: its signature does not verify")
+
+-- Refused when given, where its issuer's certificate is already there: in
+-- its file, or trusted (Rony, 13/12/2026).
+::method test_a_bad_signature_seen_when_given
+  c = .nil
+  do
+    .TLSOptions~new~revocationList(rev("inter-badsig-issuer.pem"))
+  catch c = syntax
+  end
+  if c == .nil then self~fail("48.4 expected")
+  else do
+    self~assertSame("48.4", c~code)
+    self~assertSame("cannot use" rev("inter-badsig-issuer.pem")": the revocation list of CN=ooSockets test intermediate is not valid: its signature does not verify", c~additional[1])
+  end
+  opts = .TLSOptions~new~trust(rev("inter.pem"))
+  c = .nil
+  do
+    opts~revocationList(.RevocationList~read(rev("inter-badsig.crl")))
+  catch c = syntax
+  end
+  if c == .nil then self~fail("48.4 expected")
+  else self~assertSame("cannot use the revocation list of CN=ooSockets test intermediate: its signature does not verify", c~additional[1])
+  self~assertSame(0, opts~revocationLists~items)
+  -- a good one, with its issuer's certificate there, is taken; and one whose
+  -- issuer's certificate is not there is left for the handshake
+  self~assertSame(1, opts~revocationList(rev("inter.crl"))~revocationLists~items)
+  self~assertSame(1, .TLSOptions~new~revocationList(rev("inter-badsig.crl"))~revocationLists~items)
 
 -- A list that has expired: at the call, and in a handshake (the test clock
 -- a hundred and one years on).

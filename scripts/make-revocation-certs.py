@@ -46,8 +46,25 @@
 #   inter-badsig.crl  inter's name, signed by another key
 #   inter-new.crl     inter's, number 3: as inter.crl, and good.pem too
 #   lists.pem         root.crl and inter.crl in one file (PEM)
+# Names written otherwise than the certificates write them (Rony's (e),
+# 13/12/2026: RFC 5280 7.1 and OpenSSL compare them in a canonical form,
+# string type, case and spaces aside):
+#   inter-printable.crl  as inter.crl, its issuer a PrintableString (the
+#                     certificates' names are UTF8Strings)
+#   inter-case.crl    as inter.crl, its issuer "  OOSOCKETS test
+#                     Intermediate " (case, and spaces before, inside, after)
+#   indirect-names.pem as indirect-list.pem, the CRL issuer's name a
+#                     PrintableString in upper case, the entry's
+#                     certificateIssuer in lower case; the CRL issuer's
+#                     certificate after it
+# Rony's (c) and (d), 13/12/2026:
+#   inter-nofresh.crl as inter.crl, without freshestCRL: a delta given with
+#                     it counts all the same (OpenSSL does not use it)
+#   inter-badsig-issuer.pem inter-badsig.crl and inter.pem: refused when
+#                     given, its issuer's certificate being there
 import datetime, ipaddress, os, subprocess, sys, tempfile
 from cryptography import x509
+from cryptography.x509.name import _ASN1Type
 from cryptography.x509.oid import NameOID, ExtendedKeyUsageOID
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
@@ -116,8 +133,9 @@ def entry(serial, when, reason=None, invalidity=None, issuer=None):
         b = b.add_extension(x509.CertificateIssuer([x509.DirectoryName(issuer)]), critical=True)
     return b.build()
 
-def crl(issuer_cert, ikey, entries, number, next_update=LATER, delta_of=None, idp=None, last=None, freshest=None):
-    b = (x509.CertificateRevocationListBuilder().issuer_name(issuer_cert.subject)
+def crl(issuer_cert, ikey, entries, number, next_update=LATER, delta_of=None, idp=None, last=None, freshest=None,
+        issuer_name=None):
+    b = (x509.CertificateRevocationListBuilder().issuer_name(issuer_name or issuer_cert.subject)
          .last_update(last or NOW - datetime.timedelta(hours=1)).next_update(next_update)
          .add_extension(x509.CRLNumber(number), critical=False)
          .add_extension(x509.AuthorityKeyIdentifier.from_issuer_public_key(ikey.public_key()), critical=False))
@@ -198,6 +216,21 @@ write("inter-new.crl", crl(inter, interk, base + [entry(s["good"], NOW, R.key_co
 write("lists.pem", crl(root, rootk, [entry(inter2.serial_number, DEC1, R.ca_compromise)], 1)
       .public_bytes(serialization.Encoding.PEM) + c_inter.public_bytes(serialization.Encoding.PEM))
 
+def cn(text, typ):
+    return x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, text, _type=typ)])
+write("inter-printable.crl", crl(inter, interk, base, 8, issuer_name=cn("ooSockets test intermediate",
+                                                                        _ASN1Type.PrintableString))
+      .public_bytes(serialization.Encoding.PEM))
+write("inter-case.crl", crl(inter, interk, base, 9, issuer_name=cn("  OOSOCKETS test   Intermediate ",
+                                                                   _ASN1Type.UTF8String))
+      .public_bytes(serialization.Encoding.PEM))
+c_ind2 = crl(crli, crlik, [entry(s["indirect"], DEC1, R.affiliation_changed,
+                                 issuer=cn("oosockets test intermediate", _ASN1Type.UTF8String))], 2, idp=ind,
+             issuer_name=cn("OOSOCKETS TEST CRL ISSUER", _ASN1Type.PrintableString))
+write("indirect-names.pem", c_ind2.public_bytes(serialization.Encoding.PEM) + pem(crli))
+write("inter-nofresh.crl", crl(inter, interk, base, 1).public_bytes(serialization.Encoding.PEM))
+write("inter-badsig-issuer.pem", open(os.path.join(out, "inter-badsig.crl"), "rb").read() + pem(inter))
+
 # What OpenSSL says of each case: ooSockets must say the same.
 def verify(leaf, lists, chain="inter.pem", all_=True):
     with tempfile.TemporaryDirectory() as t:
@@ -224,7 +257,11 @@ cases = [("good", ["root.crl", "inter.crl"], "OK"), ("revoked", ["root.crl", "in
          ("part", ["root.crl", "inter-part2.crl"], "revoked"),
          ("good", ["root.crl", "inter.crl", "inter-orphan.crl"], "OK"),
          ("indirect", ["root.crl", "indirect-list.pem"], "revoked"),
-         ("under2", ["root.crl", "inter2.crl"], "revoked")]
+         ("under2", ["root.crl", "inter2.crl"], "revoked"),
+         ("revoked", ["root.crl", "inter-printable.crl"], "revoked"),
+         ("revoked", ["root.crl", "inter-case.crl"], "revoked"),
+         ("good", ["root.crl", "inter-case.crl"], "OK"),
+         ("indirect", ["root.crl", "indirect-names.pem"], "revoked")]
 bad = 0
 for leafname, lists, want in cases:
     got = verify(leafname, lists, "inter2.pem" if leafname == "under2" else "inter.pem")

@@ -861,17 +861,23 @@ list with an issuing distribution point that names a distribution point
 (a partitioned list) covers only the certificates whose CRL distribution
 points name it, and of the kind it says (only users&apos;, only
 authorities&apos;).  A delta list adds to a complete list of the same
-issuer and scope whose number is at least its base, if the certificate or
-that list names where the deltas are (its freshest CRL extension); its
-<literal>removeFromCRL</literal> entries take a certificate on hold off
+issuer and scope given too, whose number is at least its base, whether or
+not the certificate or that list names where deltas are (its freshest CRL
+extension: that is how a program finds deltas, and a delta it gives has
+been found); its <literal>removeFromCRL</literal> entries take a certificate on hold off
 the complete list; a delta without its complete list is not used.  An
 indirect list covers the certificates whose distribution points name its
 issuer as their CRL issuer, and an entry belongs to the issuer its
 certificate issuer extension names (or the one before it); its signature
 is checked with a certificate of that issuer found in the chain, among the
 certificates trusted, or in the list&apos;s file, which must chain to the
-same anchor.  Names are compared as their encoding.  A certificate that
-several lists cover is refused if any of them names it.</para>
+same anchor.  Names (issuers, distribution points, CRL issuers) are
+compared as RFC 5280 (section 7.1) says, and as OpenSSL does: the same
+text is the same name whatever kind of string writes it, with no regard to
+the case of its letters or to spaces before, after, or repeated inside
+(<literal>CN=Example CA</literal> and <literal>CN= example  ca</literal>
+are one name).  A certificate that several lists cover is refused if any
+of them names it.</para>
 
 <para>A list of an issuer that is not in the chain is not used.  A list
 that covers a certificate of the chain and cannot be used fails the
@@ -879,9 +885,11 @@ handshake: <literal>revocation list has expired: CN=Example CA, next update
 2026-12-10 12:00:00 UTC</literal> (its next update has gone; a list that
 has already expired when it is given is refused at once), or
 <literal>revocation list is not valid: CN=Example CA: its signature does
-not verify</literal> (also: <literal>no certificate of its issuer</literal>,
-<literal>its issuer&apos;s certificate is not for signing revocation
-lists</literal>).  A certificate that no list covers is not refused.</para>
+not verify</literal> (also: <literal>its issuer&apos;s certificate is not
+for signing revocation lists</literal>, and <literal>no certificate of its
+issuer; trust CN=Example CA&apos;s certificate, or put it in the list&apos;s
+file</literal> for an indirect list whose issuer&apos;s certificate is
+nowhere).  A certificate that no list covers is not refused.</para>
 
 <para>Its entries are read by ooSockets&apos; native code, once, and kept
 sorted: a list of 100,000 entries takes about a tenth of a second to read,
@@ -5848,8 +5856,12 @@ several issuers, or several lists of one.  A file that cannot be used, or
 a list that has already expired, raises a <literal>SYNTAX</literal>
 condition (<literal>48.4</literal>, <literal>TLS error: cannot use ca.crl:
 the revocation list of CN=Example CA expired on 2026-12-10 12:00:00
-UTC.</literal>).  A list&apos;s signature is checked in the handshake,
-with its issuer&apos;s certificate from the chain.</para>
+UTC.</literal>).  So does a list whose issuer&apos;s certificate is already
+there, in the list&apos;s file or among the certificates trusted, and does
+not verify its signature (<literal>TLS error: cannot use ca.crl: the
+revocation list of CN=Example CA is not valid: its signature does not
+verify.</literal>).  Otherwise a list&apos;s signature is checked in the
+handshake, with its issuer&apos;s certificate from the chain.</para>
 
 <para><emphasis role="bold">Arguments:</emphasis></para>
 <variablelist>
