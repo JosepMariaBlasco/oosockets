@@ -126,7 +126,20 @@ jobs:
       - name: Probe (revocation-windows)
         run: |
           export PATH="$PWD/build/Release:$PATH" REXX_PATH="$PWD/build/Release"
-          rexx probes/revocation-windows/probe.rex "$(cygpath -w "$PWD/tests/certs")" 2>&1
+          c="$(cygpath -w "$PWD/tests/certs")"
+          echo "##### 1. nothing in the user's intermediate store"
+          rexx probes/revocation-windows/probe.rex "$c" 2>&1
+          echo "##### 2. the intermediate in CurrentUser\\CA (option B)"
+          certutil -user -addstore CA "$(cygpath -w "$PWD/tests/certs/rev/inter.pem")"
+          rexx probes/revocation-windows/probe.rex "$c" 2>&1
+          echo "##### 3. removed again"
+          certutil -user -delstore CA "ooSockets test intermediate"
+          rexx probes/revocation-windows/probe.rex "$c" 2>&1
+          echo "##### 4. in LocalMachine\\CA instead"
+          certutil -addstore CA "$(cygpath -w "$PWD/tests/certs/rev/inter.pem")"
+          rexx probes/revocation-windows/probe.rex "$c" 2>&1
+          certutil -delstore CA "ooSockets test intermediate"
+          exit 0
 
       - name: ooRexxUnit
         run: scripts/get-oorexxunit.sh
