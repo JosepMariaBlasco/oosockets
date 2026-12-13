@@ -96,6 +96,10 @@ def cert(cn, k, issuer, ikey, ca=False, crlsign_only=False, client=False, cdp=No
                 x509.IPAddress(ipaddress.ip_address("::1"))]), critical=False)
     if cdp is not None:
         b = b.add_extension(x509.CRLDistributionPoints(cdp), critical=False)
+    # the key identifiers, as RFC 5280 wants them (and Windows' chain engine)
+    b = b.add_extension(x509.SubjectKeyIdentifier.from_public_key(k.public_key()), critical=False)
+    b = b.add_extension(x509.AuthorityKeyIdentifier.from_issuer_public_key((ikey if issuer else k).public_key()),
+                        critical=False)
     return b.sign(ikey if issuer else k, hashes.SHA256())
 
 def dp(url, crl_issuer=None):
@@ -115,7 +119,8 @@ def entry(serial, when, reason=None, invalidity=None, issuer=None):
 def crl(issuer_cert, ikey, entries, number, next_update=LATER, delta_of=None, idp=None, last=None, freshest=None):
     b = (x509.CertificateRevocationListBuilder().issuer_name(issuer_cert.subject)
          .last_update(last or NOW - datetime.timedelta(hours=1)).next_update(next_update)
-         .add_extension(x509.CRLNumber(number), critical=False))
+         .add_extension(x509.CRLNumber(number), critical=False)
+         .add_extension(x509.AuthorityKeyIdentifier.from_issuer_public_key(ikey.public_key()), critical=False))
     if freshest is not None:
         b = b.add_extension(x509.FreshestCRL([dp(URL + freshest)]), critical=False)
     if delta_of is not None:

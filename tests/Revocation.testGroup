@@ -342,6 +342,10 @@ return testResult
   serial = cert~serial
   self~assertSame("48.4", c~code)
   a = c~additional
+  if a~items < 10 then do
+    self~fail("expected a revoked certificate; got" a[1])
+    return
+  end
   if date == .nil then date = a[9]~left(10)
   self~assertSame("certificate has been revoked:" subject", serial" serial "("reason"," date") (localhost, port" r[3]")", a[1])
   self~assertSame("CERT_REVOKED", a[2])
