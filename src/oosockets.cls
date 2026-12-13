@@ -2624,7 +2624,9 @@ halted:
     certificate that the server did not send, from the address (caIssuers,
     http:// only) in the certificate that needs it, as macOS and Windows
     do themselves: .true (the default), or .false, never, on any system
-    (also macOS's and Windows' own fetching is switched off then). Within
+    (also macOS's and Windows' own fetching is switched off then; an
+    intermediate Windows has already fetched in the process is still used,
+    since it keeps them). Within
     onlineRevocationTimeout, kept for a day (clearRevocationCache). A
     server never fetches. */
 ::attribute fetchIntermediates get

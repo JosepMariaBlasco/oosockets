@@ -10,9 +10,13 @@
 #   root.pem         the authority the tests trust (CN=ooSockets online root)
 #   inter.pem        its intermediate (CN=ooSockets online intermediate):
 #                    OCSP /ocsp/inter, list /root.crl
-#   fetched.pem      another intermediate of root's (CN=ooSockets online
-#                    fetched intermediate), which no server sends: fetched
-#                    from caIssuers (/fetched.cer, /fetched.p7c); list /root.crl
+#   four more intermediates of root's, which no server sends (list
+#                    /root.crl), one for each test, since Windows' chain
+#                    engine keeps one it has fetched for the process:
+#                    fetched.cer (CN=ooSockets online fetched intermediate),
+#                    fetchedp7.p7c (... fetched as PKCS 7 ..., certs-only
+#                    PKCS #7), unfetched.cer (... not fetched ...); and
+#                    "missing", which is nowhere
 # Servers (localhost, 127.0.0.1, ::1), each with its key, and with inter.pem
 # after them unless said:
 #   ok.pem           OCSP /ocsp/ok (good), list /inter.crl (not on it)
@@ -31,15 +35,15 @@
 #   long8.pem        no source; valid 2026-12-12 to 2026-12-20 (8 days)
 #   aia.pem          issued by fetched; caIssuers /fetched.cer; alone (no
 #                    intermediate after it)
-#   aiap7.pem        as aia.pem, caIssuers /fetched.p7c (certs-only PKCS #7)
-#   aiamissing.pem   as aia.pem, caIssuers /missing.cer (HTTP 404)
+#   aiap7.pem        the same with fetchedp7, /fetchedp7.p7c
+#   aiaoff.pem       the same with unfetched, /unfetched.cer
+#   aiamissing.pem   the same with missing, /missing.cer (HTTP 404)
 # Lists (DER) and responses (DER):
 #   inter.crl        inter's: revoked.pem, crlrevoked.pem
 #   root.crl         root's, empty
 #   ok.ocsp, revoked.ocsp, redirect.ocsp, inter.ocsp (inter, signed by root)
 #   ok.req           the OCSP request for ok.pem as cryptography makes it
 #                    (SHA-1, no nonce): the server checks ooSockets' against it
-#   fetched.cer      fetched.pem, DER; fetched.p7c, the same in PKCS #7
 import datetime, ipaddress, os, sys
 from cryptography import x509
 from cryptography.x509 import ocsp
@@ -107,11 +111,19 @@ def write(f, data):
 rootk = key(); root = cert("ooSockets online root", rootk, None, None, ca=True)
 interk = key(); inter = cert("ooSockets online intermediate", interk, root, rootk, ca=True,
                              ocsp_urls=[URL + "ocsp/inter"], crls=[URL + "root.crl"])
-fetk = key(); fetched = cert("ooSockets online fetched intermediate", fetk, root, rootk, ca=True,
-                             crls=[URL + "root.crl"])
-write("root.pem", pem(root)); write("inter.pem", pem(inter)); write("fetched.pem", pem(fetched))
-write("fetched.cer", der(fetched))
-write("fetched.p7c", pkcs7.serialize_certificates([fetched], serialization.Encoding.DER))
+# The intermediates to be fetched: one for each test, since Windows' chain
+# engine keeps for the process one it has fetched, and uses it again even
+# when told not to fetch (measured, the CI, 13/12/2026).
+fetchers = {}
+for n, cn in [("fetched", "fetched"), ("fetchedp7", "fetched as PKCS 7"), ("unfetched", "not fetched"),
+              ("missing", "missing")]:
+    k = key()
+    fetchers[n] = (cert("ooSockets online " + cn + " intermediate", k, root, rootk, ca=True,
+                        crls=[URL + "root.crl"]), k)
+write("root.pem", pem(root)); write("inter.pem", pem(inter))
+write("fetched.cer", der(fetchers["fetched"][0]))
+write("fetchedp7.p7c", pkcs7.serialize_certificates([fetchers["fetchedp7"][0]], serialization.Encoding.DER))
+write("unfetched.cer", der(fetchers["unfetched"][0]))
 
 D = datetime.datetime
 servers = {
@@ -135,9 +147,10 @@ for n, extra in servers.items():
     c = cert("localhost", k, inter, interk, **extra)
     made[n] = c
     write(n + ".pem", pem(c) + keypem(k) + pem(inter))
-for n, url in [("aia", URL + "fetched.cer"), ("aiap7", URL + "fetched.p7c"), ("aiamissing", URL + "missing.cer")]:
+for n, by, url in [("aia", "fetched", URL + "fetched.cer"), ("aiap7", "fetchedp7", URL + "fetchedp7.p7c"),
+                   ("aiaoff", "unfetched", URL + "unfetched.cer"), ("aiamissing", "missing", URL + "missing.cer")]:
     k = key()
-    c = cert("localhost", k, fetched, fetk, ca_issuers=[url])
+    c = cert("localhost", k, fetchers[by][0], fetchers[by][1], ca_issuers=[url])
     write(n + ".pem", pem(c) + keypem(k))             # alone: the intermediate is to be fetched
 
 def crl(issuer, ikey, revoked):

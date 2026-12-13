@@ -201,7 +201,7 @@ return testResult
   self~assertSame(1, http~hits("/fetched.cer"))
   r = connect("aiap7.pem", "none")
   self~assertSame("hello", r[1])
-  self~assertSame(1, http~hits("/fetched.p7c"))
+  self~assertSame(1, http~hits("/fetchedp7.p7c"))
   r = connect("aia.pem", "none")                            -- kept
   self~assertSame("hello", r[1])
   self~assertSame(1, http~hits("/fetched.cer"))
@@ -211,10 +211,10 @@ return testResult
   if \quiet() then return                     -- see quietServer
   o = trustRoot()
   o~fetchIntermediates = .false
-  r = connectWith("aia.pem", o)
+  r = connectWith("aiaoff.pem", o)
   self~assertTrue(r[1]~isA(.Directory), "expected the handshake to fail, got" r[1])
   if r[1]~isA(.Directory) then self~assertSame("48.4", r[1]~code)
-  self~assertSame(0, http~hits("/fetched.cer"))
+  self~assertSame(0, http~hits("/unfetched.cer"))
 
 ::method test_an_intermediate_that_cannot_be_fetched
   expose http
