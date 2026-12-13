@@ -1,0 +1,495 @@
+#!/usr/bin/env rexx
+/* Revocation lists: RevocationList, TLSOptions~revocationList, problems,
+   and TLSOptions' files read again when they change. The certificates and
+   lists are in tests/certs/rev/ (scripts/make-revocation-certs.py, which
+   checks each case with OpenSSL's own revocation check): a root the client
+   trusts, an intermediate, servers issued by it, and its lists, complete,
+   delta, partitioned, indirect, expired, badly signed.                   */
+
+  parse source . . fileSpec
+  group = .TestGroup~new(fileSpec)
+  if tlsAvailable() then group~add(.Revocation.testGroup)     -- needs OpenSSL 3 or later (peer.cls)
+  if group~isAutomatedTest then return group
+  testResult = group~suite~execute~~print
+return testResult
+
+::requires 'ooTest.frm'
+::requires 'oosockets.cls' namespace oo
+::requires 'peer.cls'
+
+::class "Revocation.testGroup" subclass ooTestCase public
+
+/* ---- RevocationList ----------------------------------------------------- */
+
+::method test_a_list_read
+  l = .RevocationList~read(rev("inter.crl"))
+  self~assertSame("CN=ooSockets test intermediate", l~issuer)
+  self~assertSame("2026-12-12T23:00:00.000000", l~thisUpdate~isoDate)
+  self~assertSame("2126-01-01T00:00:00.000000", l~nextUpdate~isoDate)
+  self~assertSame("01", l~number)
+  self~assertSame(.nil, l~deltaOf)
+  self~assertSame(.nil, l~scope)
+  self~assertSame(4, l~count)
+  self~assertSame("revocation list of CN=ooSockets test intermediate", l~string)
+  serial = .Certificate~new(certText("revoked.pem"))~serial
+  self~assertTrue(l~isRevoked(serial))
+  self~assertTrue(l~isRevoked(serial~lower))                -- any case
+  e = l~entry(serial)
+  self~assertSame(serial, e~serial)
+  self~assertSame("keyCompromise", e~reason)
+  self~assertSame("2026-12-01T10:00:00.000000", e~date~isoDate)
+  self~assertSame(.nil, e~invalidityDate)
+  self~assertSame("CN=ooSockets test intermediate", e~issuer)
+  e = l~entry("0f:ed:cb:a9")                                -- no reason, an invalidity date
+  self~assertSame("unspecified", e~reason)
+  self~assertSame("2026-11-30T08:00:00.000000", e~invalidityDate~isoDate)
+  self~assertFalse(l~isRevoked(.Certificate~new(certText("good.pem"))~serial))
+  self~assertSame(.nil, l~entry("1234"))
+  -- as PEM, and from its own bytes
+  self~assertTrue(l~pem~startsWith("-----BEGIN X509 CRL-----"))
+  self~assertSame(l~der, .RevocationList~new(l~pem)~der)
+  self~assertSame(4, .RevocationList~new(l~der)~count)
+
+::method test_a_delta_and_a_scope
+  d = .RevocationList~read(rev("inter-delta.crl"))
+  self~assertSame("01", d~deltaOf)
+  self~assertSame("02", d~number)
+  held = .Certificate~new(certText("held.pem"))~serial
+  self~assertSame("removeFromCRL", d~entry(held)~reason)
+  self~assertFalse(d~isRevoked(held))                       -- taken off hold
+  p = .RevocationList~read(rev("inter-part2.crl"))~scope
+  self~assertSame("http://crl.ootest.example/inter-part2.crl", p~names~makeString("L", " "))
+  self~assertTrue(p~onlyUserCerts)
+  self~assertFalse(p~onlyCACerts)
+  self~assertFalse(p~indirect)
+  self~assertSame(.nil, p~reasons)
+  i = .RevocationList~read(rev("indirect-list.pem"))        -- the first of the file
+  self~assertTrue(i~scope~indirect)
+  self~assertSame("CN=ooSockets test CRL issuer", i~issuer)
+  e = i~entry(.Certificate~new(certText("indirect.pem"))~serial)
+  self~assertSame("CN=ooSockets test intermediate", e~issuer)   -- another issuer's certificate
+  self~assertSame("affiliationChanged", e~reason)
+
+::method test_not_a_list
+  do data over .array~of("", "hello", .Certificate~new(certText("good.pem"))~der, "-----BEGIN X509 CRL-----" "-----END X509 CRL-----")
+    c = .nil
+    do
+      .RevocationList~new(data)
+    catch c = syntax
+    end
+    self~assertTrue(c \== .nil, "a list of" data~length "bytes")
+    if c \== .nil then
+      self~assertSame("88.917", c~code)
+  end
+  c = .nil
+  do
+    .RevocationList~read(rev("nothing.crl"))
+  catch c = syntax
+  end
+  if c == .nil then self~fail("a file that is not there")
+  self~assertSame("48.4", c~code)
+  self~assertTrue(c~additional[1]~pos("cannot use") == 1, c~additional[1])
+
+::method test_a_serial_that_is_not_hexadecimal
+  l = .RevocationList~read(rev("inter.crl"))
+  c = .nil
+  do
+    l~isRevoked("xyz")
+  catch c = syntax
+  end
+  if c == .nil then self~fail("88.917 expected")
+  self~assertSame("88.917", c~code)
+
+/* ---- the check: a client's ------------------------------------------------ */
+
+::method test_a_good_certificate
+  r = connect("good.pem", "lists.pem")
+  self~assertSame("hello", r[1])
+  self~assertSame("OK", r[2])
+
+::method test_a_revoked_certificate
+  r = connect("revoked.pem", "root.crl", "inter.crl")
+  self~assertRevoked(r, "revoked.pem", "CN=localhost", "keyCompromise", "2026-12-01", 1)
+
+-- An intermediate revoked by the root's list: the second of the chain.
+::method test_a_revoked_intermediate
+  r = connect("under2.pem", "root.crl")
+  cert = .Certificate~new(charIn(rev("inter2.pem"), 1, chars(rev("inter2.pem"))))
+  call stream rev("inter2.pem"), "c", "close"
+  self~assertRevoked(r, cert, "CN=ooSockets test revoked intermediate", "cACompromise", "2026-12-01", 2)
+
+-- certificateHold in the complete list; the delta takes it off hold.
+::method test_on_hold_then_off_by_a_delta
+  r = connect("held.pem", "inter.crl")
+  self~assertRevoked(r, "held.pem", "CN=localhost", "certificateHold", "2026-12-01", 1)
+  r = connect("held.pem", "inter.crl", "inter-delta.crl")
+  self~assertSame("hello", r[1])
+
+::method test_revoked_by_a_delta
+  r = connect("delta.pem", "inter.crl", "inter-delta.crl")
+  self~assertRevoked(r, "delta.pem", "CN=localhost", "keyCompromise", .nil, 1)
+  -- a delta without its complete list is not used (RFC 5280)
+  r = connect("delta.pem", "inter-delta.crl")
+  self~assertSame("hello", r[1])
+  -- nor one whose complete list is older than its base
+  r = connect("good.pem", "inter.crl", "inter-orphan.crl")
+  self~assertSame("hello", r[1])
+
+-- A partitioned list covers only the certificates whose distribution point
+-- is its own.
+::method test_partitioned_lists
+  r = connect("part.pem", "inter-part1.crl")
+  self~assertSame("hello", r[1])
+  r = connect("part.pem", "inter-part2.crl")
+  self~assertRevoked(r, "part.pem", "CN=localhost", "superseded", "2026-12-01", 1)
+
+-- An indirect list, from the CRL issuer the certificate names; its file
+-- has that issuer's certificate.
+::method test_an_indirect_list
+  r = connect("indirect.pem", "indirect-list.pem")
+  self~assertRevoked(r, "indirect.pem", "CN=localhost", "affiliationChanged", "2026-12-01", 1)
+  -- without the CRL issuer's certificate, the list cannot be checked
+  l = .RevocationList~read(rev("indirect-list.pem"))
+  r = connect("indirect.pem", l)
+  self~assertListError(r, "revocation list is not valid: CN=ooSockets test CRL issuer: no certificate of its issuer")
+
+::method test_a_list_whose_signature_does_not_verify
+  r = connect("good.pem", "inter-badsig.crl")
+  self~assertListError(r, "revocation list is not valid: CN=ooSockets test intermediate: its signature does not verify")
+
+-- A list that has expired: at the call, and in a handshake (the test clock
+-- a hundred and one years on).
+::method test_an_expired_list
+  c = .nil
+  do
+    .TLSOptions~new~revocationList(rev("inter-expired.crl"))
+  catch c = syntax
+  end
+  if c == .nil then self~fail("48.4 expected")
+  self~assertSame("48.4", c~code)
+  self~assertSame("cannot use" rev("inter-expired.crl")": the revocation list of CN=ooSockets test intermediate expired on 2020-01-01 00:00:00 UTC", c~additional[1])
+  l = .RevocationList~read(rev("inter-expired.crl"))       -- read: it can be looked at
+  c = .nil
+  do
+    .TLSOptions~new~revocationList(l)
+  catch c = syntax
+  end
+  if c == .nil then self~fail("48.4 expected")
+  self~assertSame("cannot use the revocation list of CN=ooSockets test intermediate: it expired on 2020-01-01 00:00:00 UTC", c~additional[1])
+  call value "OOSOCKETS_TEST_CLOCK", "3200000000", "ENVIRONMENT"   -- 101 years and more
+  do
+    r = connect("good.pem", "inter.crl")
+  finally
+    call value "OOSOCKETS_TEST_CLOCK", "", "ENVIRONMENT"
+  end
+  self~assertListError(r, "revocation list has expired: CN=ooSockets test intermediate, next update 2126-01-01 00:00:00 UTC")
+
+-- A list given as an object (fetched, made in memory).
+::method test_a_list_in_memory
+  l = .RevocationList~new(charIn(rev("inter.crl"), 1, chars(rev("inter.crl"))))
+  call stream rev("inter.crl"), "c", "close"
+  r = connect("revoked.pem", l)
+  self~assertRevoked(r, "revoked.pem", "CN=localhost", "keyCompromise", "2026-12-01", 1)
+  self~assertSame(1, .TLSOptions~new~revocationList(l)~revocationLists~items)
+
+-- DTLS: the same check, the same condition.
+::method test_dtls_with_a_revoked_certificate
+  if \dtlsAvailable() then return
+  srv = .DTLSServerSocket~new(0, serverOptions("rev" || .file~separator || "revoked.pem"), "127.0.0.1")
+  s = .nil
+  c = .nil
+  do
+    msg = .DtlsServer~new~start("receiveOnce", srv)
+    opts = .TLSOptions~new~trust(rev("root.pem"))~revocationList(rev("inter.crl"))
+    do
+      s = .DTLSSocket~new("localhost", srv~localPort, opts, 10)
+    catch c = syntax
+    end
+    if c == .nil then self~fail("expected the handshake to fail")
+    else do
+      serial = .Certificate~new(certText("revoked.pem"))~serial
+      self~assertSame("48.4", c~code)
+      self~assertSame("certificate has been revoked: CN=localhost, serial" serial "(keyCompromise, 2026-12-01) (localhost, port" srv~localPort")", c~additional[1])
+      self~assertSame(10, c~additional~items)
+    end
+    msg~result
+  finally
+    if s \== .nil then s~close
+    srv~close
+  end
+
+/* ---- the check: a server's, of its clients' certificates ------------------ */
+
+::method test_a_server_checks_its_clients
+  opts = serverOptions("server.pem")~trust(rev("root.pem"))~revocationList(rev("inter.crl"))
+  opts~clientCertificate = "require"
+  srv = .TLSServerSocket~new(0, opts, "127.0.0.1")
+  c = .nil
+  do
+    msg = .Client~new~start("attempt", srv~localPort, .TLSOptions~new~trust(certFile("ca.pem"))~certificate(rev("clientgood.pem")))
+    c = srv~accept
+    c~readTimeout = 10
+    c~lineOut(c~lineIn)
+    self~assertSame("hello", msg~result)
+    c~close
+    msg = .Client~new~start("attempt", srv~localPort, .TLSOptions~new~trust(certFile("ca.pem"))~certificate(rev("client.pem")))
+    c = srv~accept
+    c~readTimeout = 10
+    trapped = .false
+    do
+      c~lineIn
+    catch notready
+      trapped = .true
+    end
+    self~assertTrue(trapped, "NOTREADY expected")
+    serial = .Certificate~new(certText("client.pem"))~serial
+    self~assertSame("ERROR:TLS handshake failed: certificate has been revoked: CN=ooSockets test client client, serial" serial "(keyCompromise, 2026-12-01)", c~description)
+    msg~result
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
+
+/* ---- files read again ---------------------------------------------------- */
+
+-- A list's file that changes is read again (once it has been left alone
+-- for a second); one that then cannot be used, or is removed, leaves the
+-- last good one, and problems says so.
+::method test_a_list_read_again
+  file = tempName("crl")
+  call copyFile rev("inter.crl"), file
+  opts = .nil
+  do
+    opts = .TLSOptions~new~trust(rev("root.pem"))~revocationList(file)
+    r = connectWith("good.pem", opts)
+    self~assertSame("hello", r[1])
+    self~assertSame(0, opts~problems~items)
+    call copyFile rev("inter-new.crl"), file                -- good.pem revoked too
+    call SysSleep 1.3
+    r = connectWith("good.pem", opts)
+    self~assertRevoked(r, "good.pem", "CN=localhost", "keyCompromise", .nil, 1)
+    self~assertSame("03", opts~revocationLists[1]~number)
+    call writeFile file, "not a list"
+    call SysSleep 1.3
+    p = opts~problems
+    self~assertSame(1, p~items)
+    self~assertTrue(p[1]~startsWith("cannot use" file": not a revocation list (still using the one read "), p[1])
+    r = connectWith("good.pem", opts)                       -- the last good one
+    self~assertRevoked(r, "good.pem", "CN=localhost", "keyCompromise", .nil, 1)
+    call copyFile rev("inter.crl"), file                    -- good again
+    call SysSleep 1.3
+    self~assertSame(0, opts~problems~items)
+    r = connectWith("good.pem", opts)
+    self~assertSame("hello", r[1])
+    call SysFileDelete file
+    call SysSleep 1.1
+    p = opts~problems
+    self~assertSame(1, p~items)
+    self~assertTrue(p[1]~startsWith("cannot use" file": the file has been removed (still using the one read "), p[1])
+  finally
+    call SysFileDelete file
+  end
+
+-- A server's certificate file that changes: the clients after it get the
+-- new one.
+::method test_a_certificate_read_again
+  file = tempName("pem")
+  call copyFile certFile("server.pem"), file
+  opts = .TLSOptions~new~certificate(file)
+  srv = .TLSServerSocket~new(0, opts, "127.0.0.1")
+  trust = .TLSOptions~new~trust(certFile("ca.pem"))~trust(rev("root.pem"))
+  c = .nil
+  do
+    self~assertSame(.Certificate~new(certText("server.pem", ""))~fingerprint, self~served(srv, trust))
+    call copyFile rev("good.pem"), file
+    call SysSleep 1.3
+    self~assertSame(.Certificate~new(certText("good.pem"))~fingerprint, self~served(srv, trust))
+    call writeFile file, "not a certificate"
+    call SysSleep 1.3
+    self~assertSame(.Certificate~new(certText("good.pem"))~fingerprint, self~served(srv, trust))
+    self~assertSame(1, opts~problems~items)
+  finally
+    srv~close
+    call SysFileDelete file
+  end
+
+-- The fingerprint of the certificate srv's next client gets.
+::method served private
+  use arg srv, trust
+  msg = .Client~new~start("fingerprint", srv~localPort, trust)
+  c = srv~accept
+  do
+    c~readTimeout = 10
+    c~lineOut(c~lineIn)
+  catch notready
+  finally
+    c~close
+  end
+  return msg~result
+
+/* ---- helpers -------------------------------------------------------------- */
+
+-- r (connect's): the client refused the server's chain because a
+-- certificate of it (file in rev/, or a Certificate) has been revoked.
+::method assertRevoked private
+  use arg r, cert, subject, reason, date, place
+  c = r[1]
+  if c~isA(.String) then do
+    self~fail("expected a revoked certificate; got" c)
+    return
+  end
+  if \cert~isA(.Certificate) then cert = .Certificate~new(certText(cert))
+  serial = cert~serial
+  self~assertSame("48.4", c~code)
+  a = c~additional
+  if date == .nil then date = a[9]~left(10)
+  self~assertSame("certificate has been revoked:" subject", serial" serial "("reason"," date") (localhost, port" r[3]")", a[1])
+  self~assertSame("CERT_REVOKED", a[2])
+  self~assertSame("TLS", a[5])
+  self~assertSame(10, a~items)
+  self~assertSame(subject, a[6])
+  self~assertSame(serial, a[7])
+  self~assertSame(reason, a[8])
+  self~assertSame(date, a[9]~left(10))
+  self~assertTrue(a[9]~endsWith("Z"), a[9])
+  self~assertSame(place, a[10])
+  -- the server got the alert
+  self~assertTrue(r[2]~startsWith("ERROR:TLS handshake failed:"), r[2])
+
+-- r (connect's): the client could not use a list.
+::method assertListError private
+  use arg r, text
+  c = r[1]
+  if c~isA(.String) then do
+    self~fail("expected" text"; got" c)
+    return
+  end
+  self~assertSame("48.4", c~code)
+  self~assertSame(text "(localhost, port" r[3]")", c~additional[1])
+  self~assertSame("TLS", c~additional[5])
+
+-- Connects to a server with the certificate file (in rev/), the client
+-- trusting the root and checking against lists (files in rev/, or
+-- RevocationList objects): an array of what the client got ("hello", or
+-- the condition object), the server's side ("OK", or its description),
+-- and the port.
+::routine connect
+  use arg file, ...
+  opts = .TLSOptions~new~trust(rev("root.pem"))
+  do i = 2 to arg()
+    l = arg(i)
+    if l~isA(.String) then l = rev(l)
+    opts~revocationList(l)
+  end
+  return connectWith(file, opts)
+
+::routine connectWith
+  use arg file, opts
+  srv = .TLSServerSocket~new(0, serverOptions("rev" || .file~separator || file), "127.0.0.1")
+  do
+    msg = .Client~new~start("attempt", srv~localPort, opts)
+    c = srv~accept
+    side = "OK"
+    do
+      c~readTimeout = 10
+      c~lineOut(c~lineIn)
+    catch notready
+      side = c~description
+    finally
+      c~close
+    end
+    return .array~of(msg~result, side, srv~localPort)
+  finally
+    srv~close
+  end
+
+-- A file of tests/certs/rev/.
+::routine rev
+  use arg name
+  return certFile("rev" || .file~separator || name)
+
+-- The text of a certificate file of rev/ (or, with a second argument, of certs/).
+::routine certText
+  use arg name, where = "rev"
+  if where == "" then f = certFile(name)
+  else f = rev(name)
+  t = charIn(f, 1, chars(f))
+  call stream f, "c", "close"
+  return t
+
+-- A name for a temporary file.
+::routine tempName
+  use arg ext
+  dir = value("TMPDIR", , "ENVIRONMENT")
+  if dir == "" then dir = value("TEMP", , "ENVIRONMENT")
+  if dir == "" then dir = "/tmp"
+  return dir || .file~separator || "oosockets-rev-" || random(1, 999999) || "." || ext
+
+::routine copyFile
+  use arg from, to
+  call writeFile to, charIn(from, 1, chars(from))
+  call stream from, "c", "close"
+
+::routine writeFile
+  use arg to, data
+  call SysFileDelete to
+  s = .stream~new(to)
+  s~open("write replace")
+  s~charOut(data)
+  s~close
+
+::class DtlsServer
+-- Accepts and receives once (its handshake): the datagram's data, or the
+-- message of the condition.
+::method receiveOnce
+  use arg srv
+  srv~acceptTimeout = 15
+  c = srv~accept
+  if c == .nil then return "no client"
+  do
+    c~receiveTimeout = 10
+    return c~receive~data
+  catch e = syntax
+    return e~message
+  finally
+    c~close
+  end
+
+::class Client
+-- Connects, sends a line and returns the answer; the condition object if
+-- it cannot connect; "failed: " and why if it gets no answer.
+::method attempt
+  use arg port, options
+  do
+    s = .TLSSocket~new("localhost", port, options, 10)
+  catch c = syntax
+    return c
+  end
+  do
+    s~readTimeout = 10
+    s~lineOut("hello")
+    return s~lineIn
+  catch notready
+    return "failed:" s~description
+  finally
+    s~close
+  end
+
+-- Connects and returns the server certificate's fingerprint.
+::method fingerprint
+  use arg port, options
+  do
+    s = .TLSSocket~new("localhost", port, options, 10)
+  catch c = syntax
+    return "failed:" c~additional[1]
+  end
+  do
+    s~readTimeout = 10
+    s~lineOut("hello")
+    s~lineIn
+    return s~peerCertificate~fingerprint
+  catch notready
+    return "failed:" s~description
+  finally
+    s~close
+  end

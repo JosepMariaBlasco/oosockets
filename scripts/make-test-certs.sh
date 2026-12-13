@@ -38,10 +38,18 @@
 #   scripts/make-test-certs.sh clients    only the four for clients (the
 #                                         others are left as they are)
 #   scripts/make-test-certs.sh sni        only sni.pem
+#   scripts/make-test-certs.sh revocation only rev/, the revocation tests'
+#                                         certificates and lists
+#                                         (scripts/make-revocation-certs.py:
+#                                         Python's cryptography)
 set -euo pipefail
 only="${1:-all}"
+if [ "$only" = all ] || [ "$only" = revocation ]; then
+  python3 "$(dirname "$0")/make-revocation-certs.py"
+  [ "$only" = revocation ] && exit 0
+fi
 cd "$(dirname "$0")/../tests"
-if [ "$only" = all ]; then rm -rf certs; mkdir certs; fi
+if [ "$only" = all ]; then mkdir -p certs; find certs -maxdepth 1 -type f -delete; fi
 cd certs
 w=$(mktemp -d); trap 'rm -rf "$w"' EXIT
 days=36500                                        # a hundred years

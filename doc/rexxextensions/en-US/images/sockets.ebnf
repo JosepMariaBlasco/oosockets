@@ -364,14 +364,69 @@ tlsOptions_pin
 tlsOptions_pins
          ::= 'pins'
 
+tlsOptions_problems
+         ::= 'problems'
+
 tlsOptions_protocols
          ::= 'protocols' ( '=' array )?
 
 tlsOptions_trust
          ::= 'trust(' file ( ',' password )? ')'
 
+tlsOptions_revocationList
+         ::= 'revocationList(' source ')'
+
+tlsOptions_revocationLists
+         ::= 'revocationLists'
+
 tlsOptions_trusted
          ::= 'trusted'
+
+/* ======================================================================== */
+/* RevocationList class                                                     */
+/* ======================================================================== */
+
+revocationList_new
+         ::= 'new(' data ')'
+
+revocationList_read
+         ::= 'read(' file ')'
+
+revocationList_count
+         ::= 'count'
+
+revocationList_der
+         ::= 'der'
+
+revocationList_deltaOf
+         ::= 'deltaOf'
+
+revocationList_entry
+         ::= 'entry(' serial ')'
+
+revocationList_isRevoked
+         ::= 'isRevoked(' serial ')'
+
+revocationList_issuer
+         ::= 'issuer'
+
+revocationList_nextUpdate
+         ::= 'nextUpdate'
+
+revocationList_number
+         ::= 'number'
+
+revocationList_pem
+         ::= 'pem'
+
+revocationList_scope
+         ::= 'scope'
+
+revocationList_string
+         ::= 'string'
+
+revocationList_thisUpdate
+         ::= 'thisUpdate'
 
 /* ======================================================================== */
 /* Certificate class                                                        */

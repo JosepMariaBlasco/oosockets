@@ -167,13 +167,19 @@ strings it is given, and converts nothing.</para>
   <term><xref linkend="clsTLSOptions" xrefstyle="select:title"/></term>
   <listitem><para>The settings of TLS and DTLS: the certificates trusted
    explicitly, this end&apos;s own certificate, whether a server asks its
-   clients for one, and the oldest version accepted.</para></listitem>
+   clients for one, the revocation lists the other end&apos;s certificates
+   are checked against, and the oldest version accepted.</para></listitem>
  </varlistentry>
  <varlistentry>
   <term><xref linkend="clsCertificate" xrefstyle="select:title"/></term>
   <listitem><para>A certificate: the one the other end of a TLS or DTLS
    connection presented, as <methodname>peerCertificate</methodname>
    returns it.</para></listitem>
+ </varlistentry>
+ <varlistentry>
+  <term><xref linkend="clsRevocationList" xrefstyle="select:title"/></term>
+  <listitem><para>A certificate revocation list, read: what its issuer has
+   revoked.</para></listitem>
  </varlistentry>
  <varlistentry>
   <term><xref linkend="clsUDPSocket" xrefstyle="select:title"/></term>
@@ -375,7 +381,11 @@ for it; and where it failed, <literal>SOCKET</literal>,
 <link linkend="mthNetworkLookup">lookup</link>, <literal>DNS</literal>.
 The name, the number and the text are the system&apos;s own (for
 <literal>DNS</literal>, the name and number of the DNS&apos;s answer
-code, <literal>NXDOMAIN</literal> and 3).</para>
+code, <literal>NXDOMAIN</literal> and 3).  A certificate refused because a
+revocation list names it (see <xref linkend="socketsRevocation"
+xrefstyle="select:title"/>) adds five items: its subject, its serial
+number, the reason, the date of its revocation and its place in the
+chain.</para>
 
 <programlisting language="rexx">
 signal on syntax
@@ -632,8 +642,10 @@ common reasons read the same on every system: <literal>certificate has
 expired</literal>, <literal>certificate does not match the host
 name</literal>, <literal>certificate is not trusted</literal>.</para>
 
-<para>Revocation is not checked, as by default in Java and .NET.  macOS
-may still refuse a revoked certificate on its own.</para>
+<para>Revocation is checked when the program gives revocation lists (see
+<xref linkend="socketsRevocation" xrefstyle="select:title"/>); otherwise it
+is not, as by default in Java and .NET.  macOS may still refuse a revoked
+certificate on its own, where it decides trust.</para>
 
 <para>A server with a certificate of its own, not issued by an authority
 the system trusts (a test server, a classroom one), is reached by trusting
@@ -794,6 +806,103 @@ insist on it with <xref linkend="mthTLSOptionsPin"
 xrefstyle="select:title"/>: besides the verification, which stays, the
 server&apos;s certificate must have one of the fingerprints pinned.</para>
 </section>
+</section>
+
+<!-- ================================================================== -->
+<!--  Revocation                                                        -->
+<!-- ================================================================== -->
+
+<section id="socketsRevocation"><title>Revocation Lists</title>
+<indexterm><primary>oosockets.cls</primary><secondary>revocation</secondary></indexterm>
+<indexterm><primary>TLS</primary><secondary>revocation lists</secondary></indexterm>
+
+<para>A certificate revoked by its issuer (its key stolen, the server gone)
+is still valid by its dates.  A program that wants revoked certificates
+refused gives the issuers&apos; revocation lists, with
+<xref linkend="mthTLSOptionsRevocationList" xrefstyle="select:title"/>:
+giving a list asks for the check.  ooSockets checks it itself, the same on
+every system and with every TLS (OpenSSL, Schannel): once the other
+end&apos;s certificate has been verified, inside the handshake, every
+certificate of the chain that was built for it, but its anchor, against
+the lists that cover it.  A client checks its server&apos;s chain; a server
+that asks its clients for a certificate (<xref
+linkend="mthTLSOptionsClientCertificate" xrefstyle="select:title"/>) checks
+theirs.  DTLS is checked in the same way.</para>
+
+<programlisting language="rexx">
+opts = .TLSOptions~new~revocationList("ca.crl")~revocationList("intermediate.crl")
+s = .TLSSocket~new("www.example.org", 443, opts)
+
+::requires "oosockets.cls"
+</programlisting>
+
+<para>A revoked certificate fails the handshake with a
+<literal>SYNTAX</literal> condition (<literal>48.4</literal>), as any
+certificate that does not verify, and the message names it:</para>
+
+<programlisting>
+TLS error: certificate has been revoked: CN=www.example.org, serial 0A1B2C (keyCompromise, 2026-12-01) (www.example.org, port 443).
+</programlisting>
+
+<para>The condition&apos;s additional information has, after its usual
+five items, the certificate&apos;s subject, its serial number, the reason
+(<literal>keyCompromise</literal>, <literal>certificateHold</literal>, ...;
+<literal>unspecified</literal> if the list gives none), the date of its
+revocation (<literal>2026-12-01T10:00:00Z</literal>), and its place in the
+chain (1, the other end&apos;s own; 2, the certificate that issued it;
+...).  A server whose client&apos;s certificate is revoked gets
+<literal>NOTREADY</literal> on its first read, with the same text in the
+description (<literal>ERROR:TLS handshake failed: certificate has been
+revoked: ...</literal>).</para>
+
+<para>Which lists cover a certificate is decided as RFC 5280 (section
+6.3.3) says.  A complete list covers its issuer&apos;s certificates.  A
+list with an issuing distribution point that names a distribution point
+(a partitioned list) covers only the certificates whose CRL distribution
+points name it, and of the kind it says (only users&apos;, only
+authorities&apos;).  A delta list adds to a complete list of the same
+issuer and scope whose number is at least its base, if the certificate or
+that list names where the deltas are (its freshest CRL extension); its
+<literal>removeFromCRL</literal> entries take a certificate on hold off
+the complete list; a delta without its complete list is not used.  An
+indirect list covers the certificates whose distribution points name its
+issuer as their CRL issuer, and an entry belongs to the issuer its
+certificate issuer extension names (or the one before it); its signature
+is checked with a certificate of that issuer found in the chain, among the
+certificates trusted, or in the list&apos;s file, which must chain to the
+same anchor.  Names are compared as their encoding.  A certificate that
+several lists cover is refused if any of them names it.</para>
+
+<para>A list of an issuer that is not in the chain is not used.  A list
+that covers a certificate of the chain and cannot be used fails the
+handshake: <literal>revocation list has expired: CN=Example CA, next update
+2026-12-10 12:00:00 UTC</literal> (its next update has gone; a list that
+has already expired when it is given is refused at once), or
+<literal>revocation list is not valid: CN=Example CA: its signature does
+not verify</literal> (also: <literal>no certificate of its issuer</literal>,
+<literal>its issuer&apos;s certificate is not for signing revocation
+lists</literal>).  A certificate that no list covers is not refused.</para>
+
+<para>Its entries are read by ooSockets&apos; native code, once, and kept
+sorted: a list of 100,000 entries takes about a tenth of a second to read,
+and nothing a handshake can notice to look up.  The signature of a list
+is checked by OpenSSL, or by CryptoAPI on Windows, once for each list and
+issuer.</para>
+
+<para>The lists are files, read again when they change (see <xref
+linkend="clsTLSOptions" xrefstyle="select:title"/>), or <xref
+linkend="clsRevocationList" xrefstyle="select:title"/> objects, which a
+program can make from a list it has in memory.</para>
+
+<para><emphasis role="bold">macOS.</emphasis>  Where macOS decides trust
+(nothing is trusted explicitly), a certificate that Apple knows to be
+revoked is refused by macOS itself, whatever the program asks; and what
+macOS learns of a certificate once, from any program, it applies to every
+program afterwards.  This cannot be switched off without also stopping
+macOS from fetching missing intermediate certificates.  Where the program
+trusts certificates explicitly (<xref linkend="mthTLSOptionsTrust"
+xrefstyle="select:title"/>), OpenSSL decides, and only the lists the
+program gave count.</para>
 </section>
 
 <!-- ================================================================== -->
@@ -4573,7 +4682,10 @@ process&apos;s token.  On Windows, a process of another user may not let
 its token be read (an elevated one, for one that is not): then a
 <literal>SYNTAX</literal> condition (<literal>48.3</literal>,
 <literal>Socket error: the peer&apos;s user is not known: Access is
-denied.</literal>).  A peer that has ended is answered too, as
+denied.</literal>).  Windows gives a program of a standard user no other way
+to learn who runs an elevated process: neither the process&apos;s token,
+nor the list of sessions&apos; processes, nor WMI&apos;s owner of the process
+tells it, so a program that must know runs elevated itself.  A peer that has ended is answered too, as
 <methodname>peerProcess</methodname> and
 <methodname>peerUserId</methodname> are: on Unix the system keeps the user
 from the connection, and Windows keeps the process that has ended, with
@@ -5287,7 +5399,13 @@ of a pair, <literal>a UnixDatagramSocket without a path</literal>.</para>
 <indexterm><primary>TLSOptions class</primary>
 <secondary>pins method</secondary></indexterm>
 <indexterm><primary>TLSOptions class</primary>
+<secondary>problems method</secondary></indexterm>
+<indexterm><primary>TLSOptions class</primary>
 <secondary>protocols attribute</secondary></indexterm>
+<indexterm><primary>TLSOptions class</primary>
+<secondary>revocationList method</secondary></indexterm>
+<indexterm><primary>TLSOptions class</primary>
+<secondary>revocationLists method</secondary></indexterm>
 <indexterm><primary>TLSOptions class</primary>
 <secondary>trust method</secondary></indexterm>
 <indexterm><primary>TLSOptions class</primary>
@@ -5317,6 +5435,23 @@ opts~minVersion = "1.3"
 <para>Nothing in a <classname>TLSOptions</classname> object turns the
 verification of certificates off.</para>
 
+<para><emphasis role="bold">Files read again.</emphasis>  Every file a
+<classname>TLSOptions</classname> object names (those of
+<methodname>trust</methodname>, <methodname>certificate</methodname> and
+<methodname>revocationList</methodname>) is read again when it changes, so
+that a renewed certificate or a new revocation list is used without
+making the object, or the server, again.  At each handshake (a server: at
+each <methodname>accept</methodname>), at most once a second, ooSockets
+looks at each file&apos;s size and time; a file that has changed is read
+once it has been left alone for a second, so that a file being written is
+not read half way.  The clients from then on get what was read.  A file
+that has changed and cannot be used (not what it should be, a key that is
+not the certificate&apos;s, a list that has expired), or that has been
+removed, leaves the one last read well in use, and <xref
+linkend="mthTLSOptionsProblems" xrefstyle="select:title"/> says so.  When
+a revocation list kept so expires, the handshake fails with its own error,
+and the problem&apos;s text is added to the message.</para>
+
 <table id="ooRexxTLSOptionsClass" frame="all" pgwide="1">
 <title>TLSOptions Class</title>
 <tgroup cols="1">
@@ -5336,7 +5471,10 @@ verification of certificates off.</para>
    <member><xref linkend="mthTLSOptionsOpenSSLVersion" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTLSOptionsPin" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTLSOptionsPins" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthTLSOptionsProblems" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTLSOptionsProtocols" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthTLSOptionsRevocationList" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthTLSOptionsRevocationLists" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTLSOptionsTrust" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTLSOptionsTrusted" xrefstyle="select:title"/></member>
   </simplelist>
@@ -5368,7 +5506,9 @@ clients for a certificate (see
 file that cannot be used (no private key, a wrong password, a key that is
 not the certificate&apos;s) raises a <literal>SYNTAX</literal> condition
 (<literal>48.4</literal>, <literal>TLS error: cannot use
-server.p12: ...</literal>).</para>
+server.p12: ...</literal>).  The file is read again when it changes, so
+that a renewed certificate is presented to the clients from then on (see
+<xref linkend="clsTLSOptions" xrefstyle="select:title"/>).</para>
 
 <para>A server may be given several certificates, one for each of the
 names it serves, on one port: <methodname>certificate</methodname> is
@@ -5624,6 +5764,31 @@ when nothing is pinned.</para>
 </section>
 
 
+<!-- problems method -->
+<section id="mthTLSOptionsProblems"><title>&added53; problems</title>
+<indexterm><primary>problems method</primary>
+<secondary>of TLSOptions class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/tlsOptions_problems.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns an <classname>Array</classname> of texts, one for each file
+of the object that has changed and could not be used, or has been removed
+(see <xref linkend="clsTLSOptions" xrefstyle="select:title"/>): what was
+wrong, and since when the last good one is in use.  The array is empty when
+there are none; a file that is later read well takes its text off.  It
+looks at the files first, as a handshake does.</para>
+
+<programlisting>
+cannot use server.p12: the private key is not the certificate's (still using the one read 2026-12-12 10:00:00 UTC)
+cannot use ca.crl: the file has been removed (still using the one read 2026-12-12 10:00:00 UTC)
+</programlisting>
+</section>
+
+
 <!-- protocols attribute -->
 <section id="mthTLSOptionsProtocols"><title>&added53; protocols (Attribute)</title>
 <indexterm><primary>protocols attribute</primary>
@@ -5664,6 +5829,61 @@ choice with <link linkend="mthDTLSSocketApplicationProtocol">applicationProtocol
 </section>
 
 
+<!-- revocationList method -->
+<section id="mthTLSOptionsRevocationList"><title>&added53; revocationList</title>
+<indexterm><primary>revocationList method</primary>
+<secondary>of TLSOptions class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/tlsOptions_revocationList.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Checks the other end&apos;s certificates against the revocation lists
+in <emphasis role="italic">source</emphasis> (see <xref
+linkend="socketsRevocation" xrefstyle="select:title"/>).  Giving a list
+asks for the check; it may be called more than once, for the lists of
+several issuers, or several lists of one.  A file that cannot be used, or
+a list that has already expired, raises a <literal>SYNTAX</literal>
+condition (<literal>48.4</literal>, <literal>TLS error: cannot use ca.crl:
+the revocation list of CN=Example CA expired on 2026-12-10 12:00:00
+UTC.</literal>).  A list&apos;s signature is checked in the handshake,
+with its issuer&apos;s certificate from the chain.</para>
+
+<para><emphasis role="bold">Arguments:</emphasis></para>
+<variablelist>
+ <varlistentry><term><emphasis role="italic">source</emphasis></term>
+ <listitem><para>A file: one list in DER form, or PEM with any number of
+ lists (<literal>X509 CRL</literal>) and certificates
+ (<literal>CERTIFICATE</literal>: the issuers of indirect lists); it is
+ read again when it changes.  Or a <xref linkend="clsRevocationList"
+ xrefstyle="select:title"/> object.</para></listitem></varlistentry>
+</variablelist>
+
+<para><emphasis role="bold">Returns:</emphasis> the
+<classname>TLSOptions</classname> object.</para>
+</section>
+
+
+<!-- revocationLists method -->
+<section id="mthTLSOptionsRevocationLists"><title>&added53; revocationLists</title>
+<indexterm><primary>revocationLists method</primary>
+<secondary>of TLSOptions class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/tlsOptions_revocationLists.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns the revocation lists in use, as an
+<classname>Array</classname> of <classname>RevocationList</classname>
+objects: those given, and for each file, those last read well from it.
+The array is empty when no list was given.</para>
+</section>
+
+
 <!-- trust method -->
 <section id="mthTLSOptionsTrust"><title>&added53; trust</title>
 <indexterm><primary>trust method</primary>
@@ -5680,9 +5900,10 @@ From then on, only the certificates trusted so count: the system&apos;s
 trusted roots no longer do (see <xref linkend="socketsTrust"
 xrefstyle="select:title"/>).  It may be called more than once, to trust the
 certificates of several files.  A file that cannot be used raises a
-<literal>SYNTAX</literal> condition (<literal>48.4</literal>).  For a
-client, these are the certificates its server&apos;s certificate is verified
-with; for a server that asks its clients for a certificate
+<literal>SYNTAX</literal> condition (<literal>48.4</literal>); the file is
+read again when it changes (see <xref linkend="clsTLSOptions"
+xrefstyle="select:title"/>).  For a client, these are the certificates its
+server&apos;s certificate is verified with; for a server that asks its clients for a certificate
 (<xref linkend="mthTLSOptionsClientCertificate" xrefstyle="select:title"/>),
 those its clients&apos; certificates are verified with: the authority that
 issued them, or the clients&apos; certificates themselves.</para>
@@ -6064,6 +6285,388 @@ order.  This is a read-only attribute.</para>
 
 </section>
 <!-- End of Certificate class -->
+
+
+<!-- ================================================================== -->
+<!--  RevocationList Class                                              -->
+<!-- ================================================================== -->
+<section id="clsRevocationList"><title>&added53; RevocationList Class</title>
+<indexterm><primary>RevocationList class</primary></indexterm>
+<indexterm><primary>RevocationList class</primary>
+<secondary>count method</secondary></indexterm>
+<indexterm><primary>RevocationList class</primary>
+<secondary>der attribute</secondary></indexterm>
+<indexterm><primary>RevocationList class</primary>
+<secondary>deltaOf attribute</secondary></indexterm>
+<indexterm><primary>RevocationList class</primary>
+<secondary>entry method</secondary></indexterm>
+<indexterm><primary>RevocationList class</primary>
+<secondary>isRevoked method</secondary></indexterm>
+<indexterm><primary>RevocationList class</primary>
+<secondary>issuer attribute</secondary></indexterm>
+<indexterm><primary>RevocationList class</primary>
+<secondary>new method</secondary></indexterm>
+<indexterm><primary>RevocationList class</primary>
+<secondary>nextUpdate attribute</secondary></indexterm>
+<indexterm><primary>RevocationList class</primary>
+<secondary>number attribute</secondary></indexterm>
+<indexterm><primary>RevocationList class</primary>
+<secondary>pem method</secondary></indexterm>
+<indexterm><primary>RevocationList class</primary>
+<secondary>read method</secondary></indexterm>
+<indexterm><primary>RevocationList class</primary>
+<secondary>scope attribute</secondary></indexterm>
+<indexterm><primary>RevocationList class</primary>
+<secondary>string method</secondary></indexterm>
+<indexterm><primary>RevocationList class</primary>
+<secondary>thisUpdate attribute</secondary></indexterm>
+
+<para>A certificate revocation list (X.509 CRL), read: the serial numbers
+of the certificates its issuer has revoked, and why.  <xref
+linkend="mthTLSOptionsRevocationList" xrefstyle="select:title"/> takes one
+wherever it takes a file, so that a program can check against a list it
+has in memory (one it fetched itself, say), and a program can look at what
+a list holds.  Its header is read by <literal>oosockets.cls</literal>, as a
+<classname>Certificate</classname>&apos;s fields are; its entries by the
+native code, once (see <xref linkend="socketsRevocation"
+xrefstyle="select:title"/>).</para>
+
+<programlisting language="rexx">
+l = .RevocationList~read("ca.crl")
+say l~issuer                    -- CN=Example CA,O=Example
+say l~nextUpdate                -- 2026-12-19T12:00:00.000000
+say l~count                     -- 1204
+say l~isRevoked("0A1B2C")       -- 1
+opts = .TLSOptions~new~revocationList(l)
+
+::requires "oosockets.cls"
+</programlisting>
+
+<table id="ooRexxRevocationListClass" frame="all" pgwide="1">
+<title>RevocationList Class</title>
+<tgroup cols="1">
+<tbody>
+ <row><entry align="center"><emphasis role="bold">Object</emphasis></entry>
+ </row>
+ <row><entry>Methods inherited from the Object class</entry>
+ </row>
+ <row><entry align="center"><emphasis role="bold">RevocationList</emphasis></entry>
+ </row>
+ <row><entry>
+  <simplelist columns="3">
+   <member><xref linkend="mthRevocationListCount" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthRevocationListDer" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthRevocationListDeltaOf" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthRevocationListEntry" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthRevocationListIsRevoked" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthRevocationListIssuer" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthRevocationListNew" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthRevocationListNextUpdate" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthRevocationListNumber" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthRevocationListPem" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthRevocationListRead" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthRevocationListScope" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthRevocationListString" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthRevocationListThisUpdate" xrefstyle="select:title"/></member>
+  </simplelist>
+ </entry></row>
+</tbody>
+</tgroup>
+</table>
+
+
+<!-- count method -->
+<section id="mthRevocationListCount"><title>&added53; count</title>
+<indexterm><primary>count method</primary>
+<secondary>of RevocationList class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/revocationList_count.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns how many certificates the list names.</para>
+</section>
+
+
+<!-- der attribute -->
+<section id="mthRevocationListDer"><title>&added53; der (Attribute)</title>
+<indexterm><primary>der attribute</primary>
+<secondary>of RevocationList class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/revocationList_der.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns the list&apos;s bytes, in DER form.  This is a read-only
+attribute.</para>
+</section>
+
+
+<!-- deltaOf attribute -->
+<section id="mthRevocationListDeltaOf"><title>&added53; deltaOf (Attribute)</title>
+<indexterm><primary>deltaOf attribute</primary>
+<secondary>of RevocationList class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/revocationList_deltaOf.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>For a delta list, returns the number of the complete list it adds
+to (its delta CRL indicator), in hexadecimal; <literal>.nil</literal> for a
+complete list.  This is a read-only attribute.</para>
+</section>
+
+
+<!-- entry method -->
+<section id="mthRevocationListEntry"><title>&added53; entry</title>
+<indexterm><primary>entry method</primary>
+<secondary>of RevocationList class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/revocationList_entry.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns what the list says of the certificate with the serial number
+<emphasis role="italic">serial</emphasis>, as a
+<classname>Directory</classname>; <literal>.nil</literal> if the list does
+not name it.  Its entries:</para>
+
+<variablelist>
+ <varlistentry><term><literal>SERIAL</literal></term>
+ <listitem><para>The serial number, in hexadecimal, as <xref
+ linkend="mthCertificateSerial" xrefstyle="select:title"/> writes
+ it.</para></listitem></varlistentry>
+ <varlistentry><term><literal>DATE</literal></term>
+ <listitem><para>When it was revoked: a <classname>DateTime</classname>,
+ in UTC.</para></listitem></varlistentry>
+ <varlistentry><term><literal>REASON</literal></term>
+ <listitem><para>Why: <literal>keyCompromise</literal>,
+ <literal>cACompromise</literal>, <literal>affiliationChanged</literal>,
+ <literal>superseded</literal>, <literal>cessationOfOperation</literal>,
+ <literal>certificateHold</literal>, <literal>removeFromCRL</literal> (a
+ delta list taking a certificate off hold),
+ <literal>privilegeWithdrawn</literal>, <literal>aACompromise</literal>;
+ <literal>unspecified</literal> if the list gives no
+ reason.</para></listitem></varlistentry>
+ <varlistentry><term><literal>INVALIDITYDATE</literal></term>
+ <listitem><para>From when the key is held compromised, a
+ <classname>DateTime</classname> in UTC; <literal>.nil</literal> if the
+ list does not say.</para></listitem></varlistentry>
+ <varlistentry><term><literal>ISSUER</literal></term>
+ <listitem><para>The issuer of the certificate: the list&apos;s own, or,
+ in an indirect list, the one the entry names.</para></listitem></varlistentry>
+</variablelist>
+
+<para><emphasis role="bold">Arguments:</emphasis></para>
+<variablelist>
+ <varlistentry><term><emphasis role="italic">serial</emphasis></term>
+ <listitem><para>The serial number, in hexadecimal digits, in upper or
+ lower case, with or without colons or blanks between them, with or
+ without zeros before the first other digit.  Anything else raises a
+ <literal>SYNTAX</literal> condition (<literal>88.917</literal>).</para></listitem></varlistentry>
+</variablelist>
+</section>
+
+
+<!-- isRevoked method -->
+<section id="mthRevocationListIsRevoked"><title>&added53; isRevoked</title>
+<indexterm><primary>isRevoked method</primary>
+<secondary>of RevocationList class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/revocationList_isRevoked.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns <literal>.true</literal> if the list names the certificate
+with the serial number <emphasis role="italic">serial</emphasis> (as for
+<xref linkend="mthRevocationListEntry" xrefstyle="select:title"/>) as
+revoked; <literal>.false</literal> if it does not name it, or names it to
+take it off hold (<literal>removeFromCRL</literal>, in a delta list).</para>
+</section>
+
+
+<!-- issuer attribute -->
+<section id="mthRevocationListIssuer"><title>&added53; issuer (Attribute)</title>
+<indexterm><primary>issuer attribute</primary>
+<secondary>of RevocationList class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/revocationList_issuer.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns the issuer, whose list it is, as a distinguished name in the
+form of RFC 4514 (as <xref linkend="mthCertificateSubject"
+xrefstyle="select:title"/>).  This is a read-only attribute.</para>
+</section>
+
+
+<!-- new method -->
+<section id="mthRevocationListNew"><title>&added53; new (Class Method)</title>
+<indexterm><primary>new method</primary>
+<secondary>of RevocationList class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/revocationList_new.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns a new <classname>RevocationList</classname> for the list in
+<emphasis role="italic">data</emphasis>.  What is not a revocation list,
+or one with an extension marked critical that ooSockets does not know,
+raises a <literal>SYNTAX</literal> condition
+(<literal>88.917</literal>).</para>
+
+<para><emphasis role="bold">Arguments:</emphasis></para>
+<variablelist>
+ <varlistentry><term><emphasis role="italic">data</emphasis></term>
+ <listitem><para>A string: the list&apos;s bytes in DER form, or PEM text,
+ of which the first list (<literal>X509 CRL</literal>) is
+ taken.</para></listitem></varlistentry>
+</variablelist>
+</section>
+
+
+<!-- nextUpdate attribute -->
+<section id="mthRevocationListNextUpdate"><title>&added53; nextUpdate (Attribute)</title>
+<indexterm><primary>nextUpdate attribute</primary>
+<secondary>of RevocationList class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/revocationList_nextUpdate.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns when the issuer will make the next list, a
+<classname>DateTime</classname> in UTC: after it, the list has expired; or
+<literal>.nil</literal> if the list does not say.  This is a read-only
+attribute.</para>
+</section>
+
+
+<!-- number attribute -->
+<section id="mthRevocationListNumber"><title>&added53; number (Attribute)</title>
+<indexterm><primary>number attribute</primary>
+<secondary>of RevocationList class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/revocationList_number.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns the list&apos;s number (its CRL number), in hexadecimal;
+<literal>.nil</literal> if it has none.  This is a read-only
+attribute.</para>
+</section>
+
+
+<!-- pem method -->
+<section id="mthRevocationListPem"><title>&added53; pem</title>
+<indexterm><primary>pem method</primary>
+<secondary>of RevocationList class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/revocationList_pem.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns the list as PEM text: its bytes in base64, between
+<literal>-----BEGIN X509 CRL-----</literal> and <literal>-----END X509
+CRL-----</literal> lines.</para>
+</section>
+
+
+<!-- read method -->
+<section id="mthRevocationListRead"><title>&added53; read (Class Method)</title>
+<indexterm><primary>read method</primary>
+<secondary>of RevocationList class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/revocationList_read.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns a new <classname>RevocationList</classname> for the first list
+in <emphasis role="italic">file</emphasis> (DER, or PEM), also one that has
+expired.  A file that cannot be read, or has no list, raises a
+<literal>SYNTAX</literal> condition (<literal>48.4</literal>).</para>
+</section>
+
+
+<!-- scope attribute -->
+<section id="mthRevocationListScope"><title>&added53; scope (Attribute)</title>
+<indexterm><primary>scope attribute</primary>
+<secondary>of RevocationList class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/revocationList_scope.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns what the list covers, when it says (its issuing distribution
+point), as a <classname>Directory</classname>; <literal>.nil</literal> for
+a list that covers all of its issuer&apos;s certificates.  Its entries:
+<literal>NAMES</literal>, an <classname>Array</classname> of the
+distribution point&apos;s names (a URI as it is, a directory name as a
+distinguished name); <literal>ONLYUSERCERTS</literal>,
+<literal>ONLYCACERTS</literal>, <literal>ONLYATTRIBUTECERTS</literal> and
+<literal>INDIRECT</literal>, <literal>.true</literal> or
+<literal>.false</literal>; and <literal>REASONS</literal>, an
+<classname>Array</classname> of the reasons it is for, or
+<literal>.nil</literal> for all.  This is a read-only attribute.</para>
+</section>
+
+
+<!-- string method -->
+<section id="mthRevocationListString"><title>&added53; string</title>
+<indexterm><primary>string method</primary>
+<secondary>of RevocationList class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/revocationList_string.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns <literal>revocation list of</literal> and the
+issuer.</para>
+</section>
+
+
+<!-- thisUpdate attribute -->
+<section id="mthRevocationListThisUpdate"><title>&added53; thisUpdate (Attribute)</title>
+<indexterm><primary>thisUpdate attribute</primary>
+<secondary>of RevocationList class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/revocationList_thisUpdate.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns when the list was made, a <classname>DateTime</classname> in
+UTC.  This is a read-only attribute.</para>
+</section>
+
+</section>
+<!-- End of RevocationList class -->
 
 <!-- ================================================================== -->
 <!--  UDPSocket Class                                                 -->

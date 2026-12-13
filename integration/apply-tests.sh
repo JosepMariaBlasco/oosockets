@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Puts ooSockets' tests into a working copy of ooRexx's test/trunk:
 #   integration/apply-tests.sh <working copy of test/trunk>
-# tests/*.testGroup, peer.cls and certs/ -> ooRexx/extensions/sockets/.
+# tests/*.testGroup, peer.cls and certs/ (with certs/rev/) -> ooRexx/extensions/sockets/.
 # They run there as they are, with ooRexx's own runner:
 #   rexx testOORexx.rex -R ooRexx/extensions/sockets
 # (run.rex, ooSockets' own runner, stays here: under ooRexx's, the groups
@@ -16,5 +16,5 @@ mkdir -p "$dest/certs"
 # under its old name.
 rm -f "$dest"/*.testGroup
 cp "$here"/../tests/*.testGroup "$here/../tests/peer.cls" "$dest/"
-cp "$here"/../tests/certs/* "$dest/certs/"
+cp -R "$here"/../tests/certs/. "$dest/certs/"
 echo "ooSockets' tests are in $dest" >&2
