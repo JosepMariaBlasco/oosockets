@@ -195,6 +195,7 @@ return testResult
 -- its caIssuers address: a certificate (DER), or PKCS #7.
 ::method test_an_intermediate_fetched
   expose http
+  say "PROBE test_an_intermediate_fetched" 
   if \quiet() then return                     -- see quietServer
   r = connect("aia.pem", "none")
   self~assertSame("hello", r[1])
@@ -376,6 +377,12 @@ return testResult
     return c
   end
   do
+    pc = s~peerCertificates
+    subjects = ""
+    do x over pc
+      subjects = subjects "|" x~subject "<-" x~issuer
+    end
+    say "PROBE client" port "TLS env:" value("OOSOCKETS_TLS", , "ENVIRONMENT") "protocol" s~protocol "peer certs" pc~items subjects
     s~readTimeout = 20
     s~lineOut("hello")
     return s~lineIn
@@ -471,6 +478,7 @@ return testResult
   do
     c~readTimeout = 10
     line = c~lineIn
+    say "PROBE HTTP" line
     parse var line method path .
     length = 0
     loop
