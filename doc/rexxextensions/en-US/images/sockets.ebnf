@@ -358,11 +358,23 @@ tlsOptions_certificate
 tlsOptions_clientCertificate
          ::= 'clientCertificate' ( '=' ( '"none"' | '"request"' | '"require"' ) )?
 
+tlsOptions_clearRevocationCache
+         ::= 'clearRevocationCache'
+
+tlsOptions_fetchIntermediates
+         ::= 'fetchIntermediates' ( '=' ( '.true' | '.false' ) )?
+
 tlsOptions_ocspMaxAge
          ::= 'ocspMaxAge' ( '=' seconds )?
 
 tlsOptions_ocspStapling
          ::= 'ocspStapling' ( '=' ( '"none"' | '"request"' | '"require"' ) )?
+
+tlsOptions_onlineRevocation
+         ::= 'onlineRevocation' ( '=' ( '"none"' | '"soft"' | '"hard"' ) )?
+
+tlsOptions_onlineRevocationTimeout
+         ::= 'onlineRevocationTimeout' ( '=' seconds )?
 
 tlsOptions_minVersion
          ::= 'minVersion' ( '=' ( '"1.2"' | '"1.3"' ) )?

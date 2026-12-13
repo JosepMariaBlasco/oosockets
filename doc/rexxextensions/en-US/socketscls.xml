@@ -1010,8 +1010,8 @@ server.ocsp: it has expired</literal>).  A response&apos;s file is read
 again when it changes, as the certificate&apos;s, so that one renewed by a
 scheduled job is stapled from then on; one that has expired meanwhile is
 not stapled, and <xref linkend="mthTLSOptionsProblems"
-xrefstyle="select:title"/> says so.  ooSockets does not fetch responses
-from the authority.</para>
+xrefstyle="select:title"/> says so.  A server does not fetch its
+responses from the authority itself.</para>
 
 <para><emphasis role="bold">Windows.</emphasis>  Windows&apos; own TLS
 (Schannel) asks for stapling as a client, and ooSockets checks the
@@ -1023,6 +1023,128 @@ raises a <literal>SYNTAX</literal> condition, <literal>48.4</literal>,
 <envar>OOSOCKETS_TLS</envar> set to <literal>openssl</literal>, OpenSSL is
 used, and staples.  A <classname>DTLSServerSocket</classname>, always
 OpenSSL&apos;s, staples.</para>
+</section>
+
+<!-- ================================================================== -->
+<!--  Online checking and missing intermediates                         -->
+<!-- ================================================================== -->
+
+<section id="socketsOnline"><title>Online Checking and Missing Intermediates</title>
+<indexterm><primary>oosockets.cls</primary><secondary>online revocation checking</secondary></indexterm>
+<indexterm><primary>TLS</primary><secondary>online revocation checking</secondary></indexterm>
+<indexterm><primary>TLS</primary><secondary>missing intermediates</secondary></indexterm>
+
+<para>A certificate names where its status can be asked: the OCSP
+responders of its authority information access, and the revocation lists
+of its CRL distribution points.  A client whose <xref
+linkend="mthTLSOptionsOnlineRevocation" xrefstyle="select:title"/> is
+<literal>"soft"</literal> or <literal>"hard"</literal> asks them, inside
+the handshake, for each certificate of the server&apos;s chain but its
+anchor that no revocation list given (<xref
+linkend="socketsRevocation" xrefstyle="select:title"/>) and no response
+stapled (<xref linkend="socketsStapling" xrefstyle="select:title"/>)
+already speaks for: the responders first, in the order the certificate
+gives them, and then, if none answers with something usable, the lists.
+What they answer is checked as a list given and a response stapled are.
+A revoked certificate fails the handshake, with the same message and
+additional items.</para>
+
+<programlisting language="rexx">
+opts = .TLSOptions~new
+opts~onlineRevocation = "hard"
+opts~onlineRevocationTimeout = 5
+s = .TLSSocket~new("www.example.org", 443, opts)
+
+::requires "oosockets.cls"
+</programlisting>
+
+<para>The fetching is ooSockets&apos; own, the same on every system: plain
+HTTP over a <xref linkend="clsTCPSocket" xrefstyle="select:title"/>, to
+<literal>http://</literal> addresses only (what is fetched is signed, and
+fetching it over TLS would need a revocation check of its own), following
+up to three redirections to <literal>http://</literal>; an OCSP request is
+sent with <literal>GET</literal> when it is short, as RFC 6960 (appendix
+A.1) says, else with <literal>POST</literal>.  A list may be up to 64 MB.
+All the fetching of one handshake has <xref
+linkend="mthTLSOptionsOnlineRevocationTimeout" xrefstyle="select:title"/>
+seconds (10 by default), and the handshake&apos;s own timeout counts too;
+a source that does not answer in time is one that cannot be reached.  A
+<literal>HALT</literal> condition stops it, as any wait of
+ooSockets.</para>
+
+<para>What is fetched is kept for the process, for every connection: a
+list until its next update, a response until its next update (or, if it
+gives none, for a day, and it is used for <xref
+linkend="mthTLSOptionsOcspMaxAge" xrefstyle="select:title"/> seconds), an
+intermediate certificate for a day.  <xref
+linkend="mthTLSOptionsClearRevocationCache" xrefstyle="select:title"/>
+forgets it all.</para>
+
+<para>With <literal>"soft"</literal>, a source that cannot be reached, that
+answers with an error, or whose answer cannot be used (a list or response
+whose signature does not verify, that has expired, or that does not speak
+for the certificate) gives no information, and the handshake goes on.
+With <literal>"hard"</literal>, every certificate must get an answer that
+it is good, from a list given, a response stapled, or online; otherwise
+the handshake fails, and the message says which certificate and
+why:</para>
+
+<programlisting>
+TLS error: revocation status not known: CN=www.example.org: http://ocsp.example.org/: timed out (www.example.org, port 443).
+</programlisting>
+
+<para>The condition&apos;s second additional item is then
+<literal>REVOCATION_UNKNOWN</literal>.  A certificate that names no source
+fails with <literal>"hard"</literal> too (<literal>it names no source of
+revocation information</literal>), except a short-lived one: a
+server&apos;s certificate valid for at most 7 days (604,800 seconds), or,
+if it was issued before 15 March 2026, at most 10 days, which needs none
+by the CA/Browser Forum&apos;s Baseline Requirements (Let&apos;s
+Encrypt&apos;s six-day certificates name none).  Active Directory
+Certificate Services usually give an <literal>ldap://</literal> address
+first and an <literal>http://</literal> one after it: ooSockets uses the
+<literal>http://</literal> one.  A certificate with
+<literal>ldap://</literal> addresses only (which usually want an
+authenticated LDAP bind) has no source ooSockets can reach:
+<literal>"soft"</literal> goes on, and <literal>"hard"</literal> says
+<literal>only LDAP addresses</literal>.</para>
+
+<para>Online checking is off by default: it costs a fetch, or more, for
+every certificate of the chain, and it tells the authority&apos;s
+responder which certificate is being checked, and so, roughly, which
+server the program talks to.</para>
+
+<para>Only a client asks: OpenSSL can stop a client&apos;s handshake while
+something is fetched, and not a server&apos;s.  A
+<classname>TLSServerSocket</classname>, a
+<classname>DTLSServerSocket</classname> or
+<methodname>startTLSServer</methodname> with <literal>"soft"</literal> or
+<literal>"hard"</literal> raises a <literal>SYNTAX</literal> condition
+(<literal>88.938</literal>): a server checks its clients&apos;
+certificates with the lists it is given.  A
+<classname>DTLSSocket</classname> asks as a
+<classname>TLSSocket</classname> does; on Windows it needs OpenSSL&apos;s
+DTLS (Windows&apos; own DTLS shows the server&apos;s certificate only at
+the end of the handshake), and is otherwise refused with a
+<literal>SYNTAX</literal> condition, <literal>48.4</literal>.</para>
+
+<para><emphasis role="bold">Missing intermediates.</emphasis>  A server
+that does not send its intermediate certificates is a common mistake.
+macOS and Windows fetch a missing intermediate themselves, from the
+address its certificate names (caIssuers), and OpenSSL never does; so,
+where OpenSSL builds the chain (Linux and the other systems, and wherever
+certificates are trusted explicitly), ooSockets fetches it in the same way
+as above, by default, so that a server that works on one system works on
+all of them.  The answer may be a certificate or a PKCS #7 that holds
+some.  <xref linkend="mthTLSOptionsFetchIntermediates"
+xrefstyle="select:title"/> set to <literal>.false</literal> switches it off
+everywhere, also macOS&apos;s and Windows&apos; own fetching, for programs
+that must not go to the network.  A missing intermediate that cannot be
+fetched leaves the certificate not trusted, and the message says why
+(<literal>certificate is not trusted: unable to get local issuer
+certificate; its issuer could not be fetched:
+http://ca.example.org/intermediate.cer: HTTP 404 Not Found</literal>).  A
+server does not fetch its clients&apos; intermediates.</para>
 </section>
 
 <!-- ================================================================== -->
@@ -5632,11 +5754,15 @@ and the problem&apos;s text is added to the message.</para>
  <row><entry>
   <simplelist columns="3">
    <member><xref linkend="mthTLSOptionsCertificate" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthTLSOptionsClearRevocationCache" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTLSOptionsClientCertificate" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthTLSOptionsFetchIntermediates" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTLSOptionsMinVersion" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTLSOptionsNew" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTLSOptionsOcspMaxAge" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTLSOptionsOcspStapling" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthTLSOptionsOnlineRevocation" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthTLSOptionsOnlineRevocationTimeout" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTLSOptionsOpenSSLVersion" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTLSOptionsPin" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTLSOptionsPins" xrefstyle="select:title"/></member>
@@ -5808,6 +5934,55 @@ linkend="mthTLSOptionsProblems" xrefstyle="select:title"/> says why.</para>
 </section>
 
 
+<!-- clearRevocationCache class method -->
+<section id="mthTLSOptionsClearRevocationCache"><title>&added53; clearRevocationCache (Class Method)</title>
+<indexterm><primary>clearRevocationCache method</primary>
+<secondary>of TLSOptions class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/tlsOptions_clearRevocationCache.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Forgets everything online checking and the fetching of missing
+intermediates have kept for the process (revocation lists, OCSP
+responses, intermediate certificates): the next handshake that needs one
+fetches it again.  See <xref linkend="socketsOnline"
+xrefstyle="select:title"/>.</para>
+</section>
+
+
+<!-- fetchIntermediates attribute -->
+<section id="mthTLSOptionsFetchIntermediates"><title>&added53; fetchIntermediates (Attribute)</title>
+<indexterm><primary>fetchIntermediates attribute</primary>
+<secondary>of TLSOptions class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/tlsOptions_fetchIntermediates.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<variablelist>
+  <varlistentry><term><emphasis role="bold">fetchIntermediates get:</emphasis></term>
+  <listitem><para>Returns whether a client fetches an intermediate
+  certificate that the server did not send, from the address the
+  certificate that needs it names (caIssuers): <literal>.true</literal>
+  (the default) or <literal>.false</literal>.</para></listitem></varlistentry>
+  <varlistentry><term><emphasis role="bold">fetchIntermediates set:</emphasis></term>
+  <listitem><para>Sets it: <literal>.true</literal> or
+  <literal>.false</literal>; anything else raises a
+  <literal>SYNTAX</literal> condition (<literal>88.927</literal>).  With
+  <literal>.false</literal> no intermediate is fetched on any system: also
+  macOS&apos;s and Windows&apos; own fetching is switched off.  The fetching
+  has <xref linkend="mthTLSOptionsOnlineRevocationTimeout"
+  xrefstyle="select:title"/>.  A server never fetches.  See <xref
+  linkend="socketsOnline" xrefstyle="select:title"/>.</para></listitem></varlistentry>
+</variablelist>
+</section>
+
+
 <!-- ocspMaxAge attribute -->
 <section id="mthTLSOptionsOcspMaxAge"><title>&added53; ocspMaxAge (Attribute)</title>
 <indexterm><primary>ocspMaxAge attribute</primary>
@@ -5864,6 +6039,68 @@ linkend="mthTLSOptionsProblems" xrefstyle="select:title"/> says why.</para>
   nothing to a server, which staples what it is given (<xref
   linkend="mthTLSOptionsCertificate"
   xrefstyle="select:title"/>).</para></listitem></varlistentry>
+</variablelist>
+</section>
+
+
+<!-- onlineRevocation attribute -->
+<section id="mthTLSOptionsOnlineRevocation"><title>&added53; onlineRevocation (Attribute)</title>
+<indexterm><primary>onlineRevocation attribute</primary>
+<secondary>of TLSOptions class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/tlsOptions_onlineRevocation.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<variablelist>
+  <varlistentry><term><emphasis role="bold">onlineRevocation get:</emphasis></term>
+  <listitem><para>Returns whether a client asks the certificates&apos; own
+  sources (OCSP responders, revocation lists) whether they have been
+  revoked: <literal>"none"</literal> (the default),
+  <literal>"soft"</literal> or <literal>"hard"</literal>.</para></listitem></varlistentry>
+  <varlistentry><term><emphasis role="bold">onlineRevocation set:</emphasis></term>
+  <listitem><para>Sets it, in upper or lower case; anything else raises a
+  <literal>SYNTAX</literal> condition (<literal>88.916</literal>).  With
+  <literal>"none"</literal> the client asks nothing.  With
+  <literal>"soft"</literal> it asks, for each certificate of the chain that
+  nothing else speaks for, and goes on when no source answers; with
+  <literal>"hard"</literal> every certificate must be known to be good, or
+  the handshake fails (<literal>revocation status not known</literal>).  A
+  revoked certificate fails either way.  A server cannot ask: making one
+  with <literal>"soft"</literal> or <literal>"hard"</literal> raises a
+  <literal>SYNTAX</literal> condition (<literal>88.938</literal>).  See
+  <xref linkend="socketsOnline" xrefstyle="select:title"/>.</para></listitem></varlistentry>
+</variablelist>
+</section>
+
+
+<!-- onlineRevocationTimeout attribute -->
+<section id="mthTLSOptionsOnlineRevocationTimeout"><title>&added53; onlineRevocationTimeout (Attribute)</title>
+<indexterm><primary>onlineRevocationTimeout attribute</primary>
+<secondary>of TLSOptions class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/tlsOptions_onlineRevocationTimeout.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<variablelist>
+  <varlistentry><term><emphasis role="bold">onlineRevocationTimeout get:</emphasis></term>
+  <listitem><para>Returns the seconds one handshake may spend fetching
+  (<xref linkend="mthTLSOptionsOnlineRevocation" xrefstyle="select:title"/>,
+  <xref linkend="mthTLSOptionsFetchIntermediates"
+  xrefstyle="select:title"/>), all of it together: <literal>10</literal> by
+  default; <literal>.nil</literal>, no limit of its own.</para></listitem></varlistentry>
+  <varlistentry><term><emphasis role="bold">onlineRevocationTimeout set:</emphasis></term>
+  <listitem><para>Sets it: a number of seconds (fractions allowed), or
+  <literal>.nil</literal>.  A negative number raises a
+  <literal>SYNTAX</literal> condition (<literal>88.925</literal>), anything
+  else that is not a number <literal>88.917</literal>.  The handshake&apos;s
+  own timeout (<literal>connectTimeout</literal>) counts too.  A source that
+  does not answer in time is one that cannot be reached.</para></listitem></varlistentry>
 </variablelist>
 </section>
 

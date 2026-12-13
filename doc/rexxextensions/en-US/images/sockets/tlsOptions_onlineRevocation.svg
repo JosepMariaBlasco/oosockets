@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="411" height="157">
+         <defs>
+            <style type="text/css">
+               @namespace "http://www.w3.org/2000/svg";
+               .line                 {fill: none; stroke: #1F1F1F;}
+               .bold-line            {stroke: #0A0A0A; shape-rendering: crispEdges; stroke-width:
+               2; }
+               .thin-line            {stroke: #0F0F0F; shape-rendering: crispEdges}
+               .filled               {fill: #1F1F1F; stroke: none;}
+               text.terminal         {font-family: Verdana, Sans-serif;
+               font-size: 12px;
+               fill: #0A0A0A;
+               font-weight: bold;
+               }
+               text.nonterminal      {font-family: Verdana, Sans-serif; font-style: italic;
+               font-size: 12px;
+               fill: #0D0D0D;
+               }
+               text.regexp           {font-family: Verdana, Sans-serif;
+               font-size: 12px;
+               fill: #0F0F0F;
+               }
+               rect, circle, polygon {fill: #1F1F1F; stroke: #1F1F1F;}
+               rect.terminal         {fill: #CCCCCC; stroke: #1F1F1F;}
+               rect.nonterminal      {fill: #E3E3E3; stroke: #1F1F1F;}
+               rect.text             {fill: none; stroke: none;}
+               polygon.regexp        {fill: #EFEFEF; stroke: #1F1F1F;}
+
+            </style>
+         </defs>
+         <polygon points="9 17 1 13 1 21"/>
+         <polygon points="17 17 9 13 9 21"/>
+         <rect x="31" y="3" width="136" height="32" rx="10"/>
+         <rect x="29" y="1" width="136" height="32" class="terminal" rx="10"/>
+         <text class="terminal" x="39" y="21">onlineRevocation</text>
+         <rect x="207" y="35" width="30" height="32" rx="10"/>
+         <rect x="205" y="33" width="30" height="32" class="terminal" rx="10"/>
+         <text class="terminal" x="215" y="53">=</text>
+         <rect x="277" y="35" width="66" height="32" rx="10"/>
+         <rect x="275" y="33" width="66" height="32" class="terminal" rx="10"/>
+         <text class="terminal" x="285" y="53">&quot;none&quot;</text>
+         <rect x="277" y="79" width="60" height="32" rx="10"/>
+         <rect x="275" y="77" width="60" height="32" class="terminal" rx="10"/>
+         <text class="terminal" x="285" y="97">&quot;soft&quot;</text>
+         <rect x="277" y="123" width="64" height="32" rx="10"/>
+         <rect x="275" y="121" width="64" height="32" class="terminal" rx="10"/>
+         <text class="terminal" x="285" y="141">&quot;hard&quot;</text>
+         <polygon points="401 17 409 13 409 21"/>
+         <polygon points="401 17 393 13 393 21"/>
+         <path class="line" d="M17 17 h2 M19 17 h10 M165 17 h10 M175 17 h20 M195 17 h196
+            M175 17 q10 0 10 10 v12 q0 10 10 10 M195 49 h10 M235 49 h10 M245 49 h20 M265 49 h10
+            M341 49 h10 M351 49 h20 M245 49 q10 0 10 10 v24 q0 10 10 10 M265 93 h10 M335 93 h10
+            M345 93 h6 M351 93 q10 0 10 -10 v-24 q0 -10 10 -10 M245 49 q10 0 10 10 v68 q0 10 10 10
+            M265 137 h10 M339 137 h10 M349 137 h2 M351 137 q10 0 10 -10 v-68 q0 -10 10 -10
+            M371 49 q10 0 10 -10 v-12 q0 -10 10 -10 M391 17 h3"/>
+</svg>
