@@ -70,6 +70,7 @@ return testResult
 -- with cryptography's: ok.req), and the intermediate's status too.
 ::method test_good_by_ocsp
   expose http
+  if \quiet() then return                     -- see quietServer
   r = connect("ok.pem", "soft")
   self~assertSame("hello", r[1])
   self~assertSame(1, http~hits("/ocsp/ok"))
@@ -83,6 +84,7 @@ return testResult
 
 ::method test_nothing_asked_without_it
   expose http
+  if \quiet() then return                     -- see quietServer
   r = connect("ok.pem", "none")
   self~assertSame("hello", r[1])
   self~assertSame(0, http~total)
@@ -91,6 +93,7 @@ return testResult
 
 ::method test_by_a_list_fetched
   expose http
+  if \quiet() then return                     -- see quietServer
   r = connect("crlgood.pem", "hard")
   self~assertSame("hello", r[1])
   self~assertSame(1, http~hits("/inter.crl"))
@@ -101,6 +104,7 @@ return testResult
 -- A responder that answers with an error: the list, next.
 ::method test_the_list_after_a_broken_responder
   expose http
+  if \quiet() then return                     -- see quietServer
   r = connect("fallback.pem", "hard")
   self~assertSame("hello", r[1])
   self~assertSame(1, http~hits("/ocsp/broken"))
@@ -108,6 +112,7 @@ return testResult
 
 ::method test_a_redirect
   expose http
+  if \quiet() then return                     -- see quietServer
   r = connect("redirect.pem", "hard")
   self~assertSame("hello", r[1])
   self~assertSame(1, http~hits("/redirect/redirect"))
@@ -115,6 +120,7 @@ return testResult
 
 ::method test_an_answer_in_chunks
   expose http
+  if \quiet() then return                     -- see quietServer
   r = connect("chunked.pem", "hard")
   self~assertSame("hello", r[1])
   self~assertSame(1, http~hits("/chunked/inter.crl"))
@@ -172,6 +178,7 @@ return testResult
 
 ::method test_kept_and_cleared
   expose http
+  if \quiet() then return                     -- see quietServer
   r = connect("ok.pem", "soft")
   self~assertSame("hello", r[1])
   r = connect("ok.pem", "hard")
@@ -188,6 +195,7 @@ return testResult
 -- its caIssuers address: a certificate (DER), or PKCS #7.
 ::method test_an_intermediate_fetched
   expose http
+  if \quiet() then return                     -- see quietServer
   r = connect("aia.pem", "none")
   self~assertSame("hello", r[1])
   self~assertSame(1, http~hits("/fetched.cer"))
@@ -200,6 +208,7 @@ return testResult
 
 ::method test_an_intermediate_not_fetched
   expose http
+  if \quiet() then return                     -- see quietServer
   o = trustRoot()
   o~fetchIntermediates = .false
   r = connectWith("aia.pem", o)
@@ -209,6 +218,7 @@ return testResult
 
 ::method test_an_intermediate_that_cannot_be_fetched
   expose http
+  if \quiet() then return                     -- see quietServer
   r = connect("aiamissing.pem", "none")
   self~assertTrue(r[1]~isA(.Directory), "expected the handshake to fail, got" r[1])
   if \r[1]~isA(.Directory) then return
@@ -292,7 +302,7 @@ return testResult
 
 ::routine connectWith
   use arg file, opts
-  srv = .TLSServerSocket~new(0, serverOptions("online" || .file~separator || file), "127.0.0.1")
+  srv = quietServer(serverOptions("online" || .file~separator || file))
   do
     msg = .Client~new~start("attempt", srv~localPort, opts)
     c = .nil
@@ -312,6 +322,27 @@ return testResult
 
 ::routine trustRoot
   return .TLSOptions~new~trust(online("root.pem"))
+
+-- A server that asks nothing itself. Windows' own TLS server asks its
+-- certificate's OCSP responders (to staple, which it then does not: see
+-- "Revocation" in oosockets.cpp) and fetches its own missing intermediates
+-- (measured, the CI, 13/12/2026), which would count as the client's: so on
+-- Windows the servers here are OpenSSL's, made while OOSOCKETS_TLS is
+-- openssl; without OpenSSL, Windows' own (quiet() then says so).
+::routine quietServer
+  use arg o
+  was = value("OOSOCKETS_TLS", , "ENVIRONMENT")
+  if windows(), .TLSOptions~openSSLVersion \== .nil then call value "OOSOCKETS_TLS", "openssl", "ENVIRONMENT"
+  do
+    return .TLSServerSocket~new(0, o, "127.0.0.1")
+  finally
+    call value "OOSOCKETS_TLS", was, "ENVIRONMENT"
+  end
+
+-- Whether the servers here ask nothing themselves (quietServer), so that
+-- what the HTTP server counts is the client's.
+::routine quiet
+  return \windows() | .TLSOptions~openSSLVersion \== .nil
 
 -- A file of tests/certs/online/.
 ::routine online
