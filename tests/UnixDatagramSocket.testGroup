@@ -493,7 +493,7 @@ return testResult
     b~receiveTimeout = 10
     a~sendTimeout = 5
     if receiverLimits() then size = b~receiveBufferSize - 4096
-    else size = 4000000
+    else size = sendLimit()
     data = copies("x", size)
     started = time("E")
     a~send(data, pb)
@@ -686,6 +686,19 @@ return testResult
   parse source system .
   system = system~upper
   return system == "DARWIN" | system~left(3) == "MAC" | system == "NETBSD" | system == "OPENBSD"
+
+-- Linux: the largest Unix datagram the test sends at once. The send buffer
+-- goes up to net.core.wmem_max, without root (212,992 on a stock system:
+-- P.O.'s Jenkins, 13/12/2026; the kernel doubles what is set), and a
+-- datagram never above what the system takes in one piece (4,263,616 on
+-- x86_64): wmem_max less 4,096, at most 4,000,000. Without /proc, 4,000,000.
+::routine sendLimit
+  f = "/proc/sys/net/core/wmem_max"
+  if stream(f, "c", "query exists") == "" then return 4000000
+  v = linein(f)~strip
+  call stream f, "c", "close"
+  if \v~dataType("W") then return 4000000
+  return min(v - 4096, 4000000)
 
 -- macOS and the BSDs: ENOBUFS is a full queue, or a datagram bigger than
 -- the receiver's whole buffer (P16's (e)).
