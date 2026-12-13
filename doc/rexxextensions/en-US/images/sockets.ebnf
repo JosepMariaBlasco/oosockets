@@ -192,6 +192,12 @@ socket_peerCertificate
 socket_peerCertificates
          ::= 'peerCertificates'
 
+socket_stapledResponse
+         ::= 'stapledResponse'
+
+socket_stapledResponses
+         ::= 'stapledResponses'
+
 socket_protocol
          ::= 'protocol'
 
@@ -347,10 +353,16 @@ tlsOptions_new
          ::= 'new'
 
 tlsOptions_certificate
-         ::= 'certificate(' file ( ',' password? ( ',' names )? )? ')'
+         ::= 'certificate(' file ( ',' password? ( ',' names? ( ',' response )? )? )? ')'
 
 tlsOptions_clientCertificate
          ::= 'clientCertificate' ( '=' ( '"none"' | '"request"' | '"require"' ) )?
+
+tlsOptions_ocspMaxAge
+         ::= 'ocspMaxAge' ( '=' seconds )?
+
+tlsOptions_ocspStapling
+         ::= 'ocspStapling' ( '=' ( '"none"' | '"request"' | '"require"' ) )?
 
 tlsOptions_minVersion
          ::= 'minVersion' ( '=' ( '"1.2"' | '"1.3"' ) )?
@@ -427,6 +439,40 @@ revocationList_string
 
 revocationList_thisUpdate
          ::= 'thisUpdate'
+
+/* ======================================================================== */
+/* OCSPResponse class                                                       */
+/* ======================================================================== */
+
+ocspResponse_new
+         ::= 'new(' data ')'
+
+ocspResponse_read
+         ::= 'read(' file ')'
+
+ocspResponse_certificates
+         ::= 'certificates'
+
+ocspResponse_der
+         ::= 'der'
+
+ocspResponse_producedAt
+         ::= 'producedAt'
+
+ocspResponse_responder
+         ::= 'responder'
+
+ocspResponse_responses
+         ::= 'responses'
+
+ocspResponse_status
+         ::= 'status'
+
+ocspResponse_statusOf
+         ::= 'statusOf(' certificate ( ',' issuer )? ')'
+
+ocspResponse_string
+         ::= 'string'
 
 /* ======================================================================== */
 /* Certificate class                                                        */
@@ -636,6 +682,12 @@ dtlsSocket_peerCertificate
 
 dtlsSocket_peerCertificates
          ::= 'peerCertificates'
+
+dtlsSocket_stapledResponse
+         ::= 'stapledResponse'
+
+dtlsSocket_stapledResponses
+         ::= 'stapledResponses'
 
 dtlsSocket_protocol
          ::= 'protocol'

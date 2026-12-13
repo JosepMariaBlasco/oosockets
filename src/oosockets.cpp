@@ -1480,7 +1480,8 @@ static void closeSock(Sock *s, CloseMode mode = CLOSE_NORMAL)
 /*     SecTrustEvaluateWithError; Windows, CertGetCertificateChain and        */
 /*     CertVerifyCertificateChainPolicy (both from inside the handshake, so   */
 /*     that a refused certificate ends it with an alert).                     */
-/* Revocation is not asked for (as Java and .NET by default).                 */
+/* Revocation is checked only when the program asks: lists it gives, or      */
+/* stapled OCSP responses (see "Revocation lists" and "OCSP responses").      */
 /*                                                                            */
 /* Once TLS starts, the socket is non-blocking: each SSL call is made under   */
 /* the Sock's lock, and the waiting (poll) is done outside it, so that one    */
@@ -7892,7 +7893,9 @@ static bool useIdentity(SSL_CTX *ctx, const TlsIdentity &id, std::string &why)
     unsigned long e = ERR_peek_last_error();
     for (size_t i = 1; ok && i < certs.size(); i++)
     {
-        SSL_CTX_add_extra_chain_cert(ctx, certs[i]);   // takes it
+        // the certificate's own chain (not the context's extra
+        // certificates): OpenSSL 3.6 staples responses for it (TLS 1.3)
+        SSL_CTX_add0_chain_cert(ctx, certs[i]);       // takes it
         certs[i] = nullptr;
     }
     ERR_clear_error();

@@ -287,7 +287,6 @@ void OCSP_RESPONSE_free(struct ocsp_response_st *a);
 #define TLS1_AD_NO_APPLICATION_PROTOCOL              120
 #define DTLS_CTRL_GET_TIMEOUT                        73
 #define DTLS_CTRL_HANDLE_TIMEOUT                     74
-#define SSL_CTRL_EXTRA_CHAIN_CERT                    14
 #define SSL_CTRL_CHAIN_CERT                          89
 #define SSL_CTRL_MODE                                33
 #define SSL_CTRL_SET_TLSEXT_SERVERNAME_CB            53
@@ -353,8 +352,8 @@ void OCSP_RESPONSE_free(struct ocsp_response_st *a);
 #define SSL_CTX_set_mode(ctx, op)  SSL_CTX_ctrl((ctx), SSL_CTRL_MODE, (op), NULL)
 #define SSL_CTX_set_min_proto_version(ctx, version) \
     SSL_CTX_ctrl((ctx), SSL_CTRL_SET_MIN_PROTO_VERSION, (version), NULL)
-#define SSL_CTX_add_extra_chain_cert(ctx, x509) \
-    SSL_CTX_ctrl((ctx), SSL_CTRL_EXTRA_CHAIN_CERT, 0, (char *)(x509))
+#define SSL_CTX_add0_chain_cert(ctx, x509) \
+    SSL_CTX_ctrl((ctx), SSL_CTRL_CHAIN_CERT, 0, (char *)(x509))
 #define SSL_add1_chain_cert(s, x509) \
     SSL_ctrl((s), SSL_CTRL_CHAIN_CERT, 1, (char *)(x509))
 #define SSL_set_tlsext_host_name(s, name) \

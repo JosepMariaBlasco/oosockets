@@ -168,7 +168,8 @@ strings it is given, and converts nothing.</para>
   <listitem><para>The settings of TLS and DTLS: the certificates trusted
    explicitly, this end&apos;s own certificate, whether a server asks its
    clients for one, the revocation lists the other end&apos;s certificates
-   are checked against, and the oldest version accepted.</para></listitem>
+   are checked against, whether a client asks for stapled OCSP responses,
+   and the oldest version accepted.</para></listitem>
  </varlistentry>
  <varlistentry>
   <term><xref linkend="clsCertificate" xrefstyle="select:title"/></term>
@@ -180,6 +181,11 @@ strings it is given, and converts nothing.</para>
   <term><xref linkend="clsRevocationList" xrefstyle="select:title"/></term>
   <listitem><para>A certificate revocation list, read: what its issuer has
    revoked.</para></listitem>
+ </varlistentry>
+ <varlistentry>
+  <term><xref linkend="clsOCSPResponse" xrefstyle="select:title"/></term>
+  <listitem><para>An OCSP response, read: what an authority says of the
+   status of certificates, as a server staples it.</para></listitem>
  </varlistentry>
  <varlistentry>
   <term><xref linkend="clsUDPSocket" xrefstyle="select:title"/></term>
@@ -643,8 +649,10 @@ expired</literal>, <literal>certificate does not match the host
 name</literal>, <literal>certificate is not trusted</literal>.</para>
 
 <para>Revocation is checked when the program gives revocation lists (see
-<xref linkend="socketsRevocation" xrefstyle="select:title"/>); otherwise it
-is not, as by default in Java and .NET.  macOS may still refuse a revoked
+<xref linkend="socketsRevocation" xrefstyle="select:title"/>), or a client
+asks for stapled OCSP responses (see <xref linkend="socketsStapling"
+xrefstyle="select:title"/>); otherwise it is not, as by default in Java and
+.NET.  macOS may still refuse a revoked
 certificate on its own, where it decides trust.</para>
 
 <para>A server with a certificate of its own, not issued by an authority
@@ -911,6 +919,99 @@ macOS from fetching missing intermediate certificates.  Where the program
 trusts certificates explicitly (<xref linkend="mthTLSOptionsTrust"
 xrefstyle="select:title"/>), OpenSSL decides, and only the lists the
 program gave count.</para>
+</section>
+
+<!-- ================================================================== -->
+<!--  OCSP stapling                                                     -->
+<!-- ================================================================== -->
+
+<section id="socketsStapling"><title>OCSP Stapling</title>
+<indexterm><primary>oosockets.cls</primary><secondary>OCSP stapling</secondary></indexterm>
+<indexterm><primary>TLS</primary><secondary>OCSP stapling</secondary></indexterm>
+
+<para>An authority can also say that a certificate has not been revoked,
+certificate by certificate: an OCSP response (RFC 6960), signed, and valid
+for a while (usually days).  A server that has a current response for its
+certificate can send it in the handshake to a client that asks for it
+(stapling, RFC 6066), so that the client learns its status without asking
+the authority itself.  A client asks with <xref
+linkend="mthTLSOptionsOcspStapling" xrefstyle="select:title"/>; a server
+is given the response to staple as the fourth argument of <xref
+linkend="mthTLSOptionsCertificate" xrefstyle="select:title"/>.</para>
+
+<programlisting language="rexx">
+opts = .TLSOptions~new
+opts~ocspStapling = "require"
+s = .TLSSocket~new("www.example.org", 443, opts)
+say s~stapledResponse~statusOf(s~peerCertificate)~status   -- good
+
+srvOpts = .TLSOptions~new~certificate("server.p12", "secret", , "server.ocsp")
+srv = .TLSServerSocket~new(8443, srvOpts)
+
+::requires "oosockets.cls"
+</programlisting>
+
+<para>The client checks the response itself, the same on every system,
+inside the handshake, once the server&apos;s certificate has been
+verified: it must be for that certificate, signed by its issuer or by a
+responder that the issuer made for OCSP (whose certificate the response
+carries), and current: its <literal>thisUpdate</literal> not in the future
+and its <literal>nextUpdate</literal> not past, with five minutes&apos;
+leeway for the clocks; a response that gives no
+<literal>nextUpdate</literal> is current for <xref
+linkend="mthTLSOptionsOcspMaxAge" xrefstyle="select:title"/> seconds (a
+day by default) from its <literal>thisUpdate</literal>.  A response that
+says <literal>revoked</literal> fails the handshake as a revocation
+list&apos;s entry does (<literal>certificate has been revoked:
+...</literal>, with the same additional items: see <xref
+linkend="socketsRevocation" xrefstyle="select:title"/>).  One that cannot
+be used fails it too: <literal>OCSP response is not valid: not signed by
+CN=Example CA or a responder of its (CN=www.example.org)</literal>, or
+<literal>... it expired on 2026-12-20 12:00:00 UTC</literal>, <literal>...
+it is not for CN=www.example.org, serial 0A1B2C</literal>, <literal>... its
+status is tryLater</literal>.  A response that says
+<literal>unknown</literal> counts as none.  With
+<literal>"require"</literal>, a server that staples none fails the
+handshake: <literal>the server sent no OCSP response</literal>; with
+<literal>"request"</literal> it goes on, unless its certificate demands
+stapling (the TLS feature extension of RFC 7633, <quote>must
+staple</quote>).  The condition&apos;s second additional item is
+<literal>OCSP_NONE</literal> or <literal>OCSP_INVALID</literal> for these,
+<literal>CERT_REVOKED</literal> for a revoked certificate.  The program
+reads what was stapled with <xref linkend="mthTCPSocketStapledResponse"
+xrefstyle="select:title"/>, an <xref linkend="clsOCSPResponse"
+xrefstyle="select:title"/>.  DTLS is the same.</para>
+
+<para>In TLS 1.3 a server may staple a response for each certificate of
+its chain.  A client checks every one it gets, the same way, where its TLS
+gives them to ooSockets: OpenSSL 3.6 or later.  With an older OpenSSL, and
+with Windows&apos; own TLS, only the response for the server&apos;s own
+certificate is there.  A server sends those of its chain (an
+<classname>Array</classname> as <methodname>certificate</methodname>&apos;s
+fourth argument) in TLS 1.3 with OpenSSL 3.6 or later; otherwise only the
+first.</para>
+
+<para>A server&apos;s response is checked when it is given: it must be
+successful, for its certificate, and current, else
+<methodname>certificate</methodname> raises a <literal>SYNTAX</literal>
+condition (<literal>48.4</literal>, <literal>TLS error: cannot use
+server.ocsp: it has expired</literal>).  A response&apos;s file is read
+again when it changes, as the certificate&apos;s, so that one renewed by a
+scheduled job is stapled from then on; one that has expired meanwhile is
+not stapled, and <xref linkend="mthTLSOptionsProblems"
+xrefstyle="select:title"/> says so.  ooSockets does not fetch responses
+from the authority.</para>
+
+<para><emphasis role="bold">Windows.</emphasis>  Windows&apos; own TLS
+(Schannel) asks for stapling as a client, and ooSockets checks the
+response as everywhere.  As a server it cannot staple, whichever way its
+certificate is given (measured): a <classname>TLSServerSocket</classname>
+or <methodname>startTLSServer</methodname> with a response to staple
+raises a <literal>SYNTAX</literal> condition, <literal>48.4</literal>,
+<literal>TLS error: OCSP stapling needs OpenSSL</literal>.  With
+<envar>OOSOCKETS_TLS</envar> set to <literal>openssl</literal>, OpenSSL is
+used, and staples.  A <classname>DTLSServerSocket</classname>, always
+OpenSSL&apos;s, staples.</para>
 </section>
 
 <!-- ================================================================== -->
@@ -1283,6 +1384,8 @@ methods it inherits read and write lines with
    <member><xref linkend="mthTCPSocketServerName" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPSocketShutdownInput" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPSocketShutdownOutput" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthTCPSocketStapledResponse" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthTCPSocketStapledResponses" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPSocketStartTLS" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPSocketStartTLSServer" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPSocketState" xrefstyle="select:title"/></member>
@@ -3253,6 +3356,50 @@ stream.  This end can still read what the peer sends.</para>
 
 <para><emphasis role="bold">Returns:</emphasis> <literal>0</literal>, or
 <literal>1</literal> with <literal>NOTREADY</literal>.</para>
+</section>
+
+
+<!-- stapledResponse method -->
+<section id="mthTCPSocketStapledResponse"><title>&added53; stapledResponse</title>
+<indexterm><primary>stapledResponse method</primary>
+<secondary>of TCPSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/socket_stapledResponse.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns the OCSP response the server stapled for its certificate in
+the TLS handshake, an <xref linkend="clsOCSPResponse"
+xrefstyle="select:title"/>, which the client has checked (see <xref
+linkend="socketsStapling" xrefstyle="select:title"/>); <literal>.nil</literal>
+if the server stapled none, the client did not ask (<xref
+linkend="mthTLSOptionsOcspStapling" xrefstyle="select:title"/>), on a
+server&apos;s socket, and without TLS.  Still there once the socket is
+closed.</para>
+</section>
+
+
+<!-- stapledResponses method -->
+<section id="mthTCPSocketStapledResponses"><title>&added53; stapledResponses</title>
+<indexterm><primary>stapledResponses method</primary>
+<secondary>of TCPSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/socket_stapledResponses.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns an <classname>Array</classname> with an item for each
+certificate of <link linkend="mthTCPSocketPeerCertificates">peerCertificates</link>,
+in its order: the <xref linkend="clsOCSPResponse" xrefstyle="select:title"/>
+the server stapled for it, or <literal>.nil</literal>.  TLS 1.2 staples
+only the server&apos;s own; TLS 1.3 may staple the chain&apos;s too, which
+ooSockets gets with OpenSSL 3.6 or later only.  Otherwise as <link
+linkend="mthTCPSocketStapledResponse">stapledResponse</link>; it is a new
+array at every call.</para>
 </section>
 
 
@@ -5445,9 +5592,10 @@ verification of certificates off.</para>
 
 <para><emphasis role="bold">Files read again.</emphasis>  Every file a
 <classname>TLSOptions</classname> object names (those of
-<methodname>trust</methodname>, <methodname>certificate</methodname> and
-<methodname>revocationList</methodname>) is read again when it changes, so
-that a renewed certificate or a new revocation list is used without
+<methodname>trust</methodname>, <methodname>certificate</methodname>, its
+responses to staple included, and <methodname>revocationList</methodname>)
+is read again when it changes, so that a renewed certificate, a new
+revocation list or a fresh OCSP response is used without
 making the object, or the server, again.  At each handshake (a server: at
 each <methodname>accept</methodname>), at most once a second, ooSockets
 looks at each file&apos;s size and time; a file that has changed is read
@@ -5476,6 +5624,8 @@ and the problem&apos;s text is added to the message.</para>
    <member><xref linkend="mthTLSOptionsClientCertificate" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTLSOptionsMinVersion" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTLSOptionsNew" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthTLSOptionsOcspMaxAge" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthTLSOptionsOcspStapling" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTLSOptionsOpenSSLVersion" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTLSOptionsPin" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTLSOptionsPins" xrefstyle="select:title"/></member>
@@ -5571,7 +5721,34 @@ srv = .TLSServerSocket~new(443, opts)
  <link linkend="mthCertificateNames">names</link>).  Anything that is not
  a DNS name raises a <literal>SYNTAX</literal> condition
  (<literal>88.917</literal>).</para></listitem></varlistentry>
+ <varlistentry><term><emphasis role="italic">response</emphasis></term>
+ <listitem><para>What a server staples to a client that asks for it (see
+ <xref linkend="socketsStapling" xrefstyle="select:title"/>): an OCSP
+ response for this certificate, a file (DER, as <command>openssl ocsp
+ -respout</command> writes it, read again when it changes) or an <xref
+ linkend="clsOCSPResponse" xrefstyle="select:title"/>; or an
+ <classname>Array</classname> of those, the certificate&apos;s first, then
+ one for each certificate of its chain in its order, <literal>.nil</literal>
+ where there is none, which a server sends in TLS 1.3 with OpenSSL 3.6 or
+ later (only the first otherwise).  A response that is not successful, is
+ not for the certificate, or has expired raises a
+ <literal>SYNTAX</literal> condition (<literal>48.4</literal>, <literal>TLS
+ error: cannot use server.ocsp: it is not for CN=www.example.org, serial
+ 0A1B2C</literal>).  Windows&apos; own TLS cannot staple (see <xref
+ linkend="socketsStapling" xrefstyle="select:title"/>).  The default is
+ none.  A client staples nothing: it is ignored there.</para></listitem></varlistentry>
 </variablelist>
+
+<para><emphasis role="bold">Windows.</emphasis>  Windows&apos; own TLS
+sends the certificates of a chain only from Windows&apos; stores of
+intermediate certificates, never from the file (measured).  So with it,
+the certificates of the file other than its own and not self-signed are
+added to the user&apos;s store of intermediate authorities
+(<literal>CurrentUser\CA</literal>, where Windows keeps those it fetches;
+it needs no administrator and makes nothing trusted), by a server and by a
+client that presents the certificate, and are left there.  If that cannot
+be done, the connection goes on with the certificate alone, and <xref
+linkend="mthTLSOptionsProblems" xrefstyle="select:title"/> says why.</para>
 
 <para><emphasis role="bold">Returns:</emphasis> the
 <classname>TLSOptions</classname> object.</para>
@@ -5616,6 +5793,66 @@ srv = .TLSServerSocket~new(443, opts)
   attribute says nothing to a client.  See
   <xref linkend="socketsClientCertificates"
   xrefstyle="select:title"/>.</para></listitem></varlistentry>
+</variablelist>
+</section>
+
+
+<!-- ocspMaxAge attribute -->
+<section id="mthTLSOptionsOcspMaxAge"><title>&added53; ocspMaxAge (Attribute)</title>
+<indexterm><primary>ocspMaxAge attribute</primary>
+<secondary>of TLSOptions class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/tlsOptions_ocspMaxAge.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<variablelist>
+  <varlistentry><term><emphasis role="bold">ocspMaxAge get:</emphasis></term>
+  <listitem><para>Returns how old, in seconds, an OCSP response that gives
+  no <literal>nextUpdate</literal> may be, counted from its
+  <literal>thisUpdate</literal>: <literal>86400</literal> (a day) by
+  default.</para></listitem></varlistentry>
+  <varlistentry><term><emphasis role="bold">ocspMaxAge set:</emphasis></term>
+  <listitem><para>Sets it: a whole number of 1 or more; anything else
+  raises a <literal>SYNTAX</literal> condition (<literal>88.905</literal>).
+  A client takes it for the responses stapled to it, a server for those it
+  is given to staple (see <xref linkend="socketsStapling"
+  xrefstyle="select:title"/>).</para></listitem></varlistentry>
+</variablelist>
+</section>
+
+
+<!-- ocspStapling attribute -->
+<section id="mthTLSOptionsOcspStapling"><title>&added53; ocspStapling (Attribute)</title>
+<indexterm><primary>ocspStapling attribute</primary>
+<secondary>of TLSOptions class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/tlsOptions_ocspStapling.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<variablelist>
+  <varlistentry><term><emphasis role="bold">ocspStapling get:</emphasis></term>
+  <listitem><para>Returns whether a client asks the server to staple an
+  OCSP response for its certificate: <literal>"none"</literal> (the
+  default), <literal>"request"</literal> or
+  <literal>"require"</literal>.</para></listitem></varlistentry>
+  <varlistentry><term><emphasis role="bold">ocspStapling set:</emphasis></term>
+  <listitem><para>Sets it, in upper or lower case; anything else raises a
+  <literal>SYNTAX</literal> condition (<literal>88.916</literal>).  With
+  <literal>"none"</literal> the client does not ask.  With
+  <literal>"request"</literal> it asks, and checks a response if the server
+  staples one; a certificate that demands stapling (<quote>must
+  staple</quote>) fails without one.  With <literal>"require"</literal> a
+  server that staples none fails the handshake.  See <xref
+  linkend="socketsStapling" xrefstyle="select:title"/>.  The attribute says
+  nothing to a server, which staples what it is given (<xref
+  linkend="mthTLSOptionsCertificate"
+  xrefstyle="select:title"/>).</para></listitem></varlistentry>
 </variablelist>
 </section>
 
@@ -5788,11 +6025,16 @@ of the object that has changed and could not be used, or has been removed
 (see <xref linkend="clsTLSOptions" xrefstyle="select:title"/>): what was
 wrong, and since when the last good one is in use.  The array is empty when
 there are none; a file that is later read well takes its text off.  It
-looks at the files first, as a handshake does.</para>
+looks at the files first, as a handshake does.  It also names a response
+to staple that has expired (and is no longer stapled), and, on Windows, a
+certificate file whose intermediate certificates Windows&apos; own TLS
+cannot send (see <xref linkend="mthTLSOptionsCertificate"
+xrefstyle="select:title"/>).</para>
 
 <programlisting>
 cannot use server.p12: the private key is not the certificate's (still using the one read 2026-12-12 10:00:00 UTC)
 cannot use ca.crl: the file has been removed (still using the one read 2026-12-12 10:00:00 UTC)
+cannot staple server.ocsp: it has expired; none is stapled
 </programlisting>
 </section>
 
@@ -6679,6 +6921,302 @@ UTC.  This is a read-only attribute.</para>
 
 </section>
 <!-- End of RevocationList class -->
+
+<!-- ================================================================== -->
+<!--  OCSPResponse Class                                                -->
+<!-- ================================================================== -->
+<section id="clsOCSPResponse"><title>&added53; OCSPResponse Class</title>
+<indexterm><primary>OCSPResponse class</primary></indexterm>
+<indexterm><primary>OCSPResponse class</primary>
+<secondary>certificates method</secondary></indexterm>
+<indexterm><primary>OCSPResponse class</primary>
+<secondary>der attribute</secondary></indexterm>
+<indexterm><primary>OCSPResponse class</primary>
+<secondary>new method</secondary></indexterm>
+<indexterm><primary>OCSPResponse class</primary>
+<secondary>producedAt attribute</secondary></indexterm>
+<indexterm><primary>OCSPResponse class</primary>
+<secondary>read method</secondary></indexterm>
+<indexterm><primary>OCSPResponse class</primary>
+<secondary>responder attribute</secondary></indexterm>
+<indexterm><primary>OCSPResponse class</primary>
+<secondary>responses method</secondary></indexterm>
+<indexterm><primary>OCSPResponse class</primary>
+<secondary>status attribute</secondary></indexterm>
+<indexterm><primary>OCSPResponse class</primary>
+<secondary>statusOf method</secondary></indexterm>
+<indexterm><primary>OCSPResponse class</primary>
+<secondary>string method</secondary></indexterm>
+
+<para>An OCSP response (RFC 6960), read: what an authority&apos;s
+responder says of the status of certificates (good, revoked, unknown), and
+until when.  What a server staples (<xref
+linkend="mthTLSOptionsCertificate" xrefstyle="select:title"/>&apos;s
+fourth argument takes one wherever it takes a file) and what a client
+gets (<xref linkend="mthTCPSocketStapledResponse"
+xrefstyle="select:title"/>; see <xref linkend="socketsStapling"
+xrefstyle="select:title"/>).  It is read by
+<literal>oosockets.cls</literal>, as a <classname>Certificate</classname>
+is, and reads the same on every system.</para>
+
+<programlisting language="rexx">
+r = .OCSPResponse~read("server.ocsp")
+say r~status                    -- successful
+say r~responder                 -- CN=Example CA,O=Example
+d = r~statusOf(.Certificate~new(certificateBytes))
+say d~status d~nextUpdate       -- good 2026-12-20T12:00:00.000000
+
+::requires "oosockets.cls"
+</programlisting>
+
+<table id="ooRexxOCSPResponseClass" frame="all" pgwide="1">
+<title>OCSPResponse Class</title>
+<tgroup cols="1">
+<tbody>
+ <row><entry align="center"><emphasis role="bold">Object</emphasis></entry>
+ </row>
+ <row><entry>Methods inherited from the Object class</entry>
+ </row>
+ <row><entry align="center"><emphasis role="bold">OCSPResponse</emphasis></entry>
+ </row>
+ <row><entry>
+  <simplelist columns="3">
+   <member><xref linkend="mthOCSPResponseCertificates" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthOCSPResponseDer" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthOCSPResponseNew" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthOCSPResponseProducedAt" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthOCSPResponseRead" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthOCSPResponseResponder" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthOCSPResponseResponses" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthOCSPResponseStatus" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthOCSPResponseStatusOf" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthOCSPResponseString" xrefstyle="select:title"/></member>
+  </simplelist>
+ </entry></row>
+</tbody>
+</tgroup>
+</table>
+
+<!-- certificates method -->
+<section id="mthOCSPResponseCertificates"><title>&added53; certificates</title>
+<indexterm><primary>certificates method</primary>
+<secondary>of OCSPResponse class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/ocspResponse_certificates.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns the certificates the response carries, an
+<classname>Array</classname> of <xref linkend="clsCertificate"
+xrefstyle="select:title"/> objects: the responder&apos;s own, when the
+authority lets another sign for it.  Usually empty.  It is a new array at
+every call.</para>
+</section>
+
+<!-- der attribute -->
+<section id="mthOCSPResponseDer"><title>&added53; der (Attribute)</title>
+<indexterm><primary>der attribute</primary>
+<secondary>of OCSPResponse class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/ocspResponse_der.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns the response&apos;s bytes, in DER form.  This is a
+read-only attribute.</para>
+</section>
+
+<!-- new method -->
+<section id="mthOCSPResponseNew"><title>&added53; new (Class Method)</title>
+<indexterm><primary>new method</primary>
+<secondary>of OCSPResponse class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/ocspResponse_new.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns a new <classname>OCSPResponse</classname> for the response in
+<emphasis role="italic">data</emphasis>.  What is not an OCSP response
+raises a <literal>SYNTAX</literal> condition
+(<literal>88.917</literal>).</para>
+
+<para><emphasis role="bold">Arguments:</emphasis></para>
+<variablelist>
+ <varlistentry><term><emphasis role="italic">data</emphasis></term>
+ <listitem><para>A string: the response&apos;s bytes in DER
+ form.</para></listitem></varlistentry>
+</variablelist>
+</section>
+
+<!-- producedAt attribute -->
+<section id="mthOCSPResponseProducedAt"><title>&added53; producedAt (Attribute)</title>
+<indexterm><primary>producedAt attribute</primary>
+<secondary>of OCSPResponse class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/ocspResponse_producedAt.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns when the response was signed, a
+<classname>DateTime</classname> in UTC; <literal>.nil</literal> if it is
+not successful.  This is a read-only attribute.</para>
+</section>
+
+<!-- read method -->
+<section id="mthOCSPResponseRead"><title>&added53; read (Class Method)</title>
+<indexterm><primary>read method</primary>
+<secondary>of OCSPResponse class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/ocspResponse_read.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns a new <classname>OCSPResponse</classname> for the response
+in <emphasis role="italic">file</emphasis> (DER, as <command>openssl ocsp
+-respout</command> writes it), also one that has expired.  A file that
+cannot be read, or holds no response, raises a <literal>SYNTAX</literal>
+condition (<literal>48.4</literal>).</para>
+</section>
+
+<!-- responder attribute -->
+<section id="mthOCSPResponseResponder"><title>&added53; responder (Attribute)</title>
+<indexterm><primary>responder attribute</primary>
+<secondary>of OCSPResponse class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/ocspResponse_responder.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns who signed the response: a distinguished name, as
+<classname>Certificate</classname>&apos;s <link
+linkend="mthCertificateSubject">subject</link>
+(<literal>CN=Example CA</literal>), or, where the response names its
+responder by its key, the SHA-1 of that key in hexadecimal; an empty
+string if it is not successful.  This is a read-only attribute.</para>
+</section>
+
+<!-- responses method -->
+<section id="mthOCSPResponseResponses"><title>&added53; responses</title>
+<indexterm><primary>responses method</primary>
+<secondary>of OCSPResponse class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/ocspResponse_responses.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns what the response says, an <classname>Array</classname> of
+<classname>Directory</classname> objects, one for each certificate it
+speaks of (usually one), with these indexes:</para>
+<variablelist>
+ <varlistentry><term><literal>SERIAL</literal></term>
+ <listitem><para>The certificate&apos;s serial number, in hexadecimal, as
+ <classname>Certificate</classname>&apos;s <link
+ linkend="mthCertificateSerial">serial</link>.</para></listitem></varlistentry>
+ <varlistentry><term><literal>STATUS</literal></term>
+ <listitem><para><literal>"good"</literal>, <literal>"revoked"</literal> or
+ <literal>"unknown"</literal>.</para></listitem></varlistentry>
+ <varlistentry><term><literal>REVOKEDAT</literal>, <literal>REASON</literal></term>
+ <listitem><para>For a revoked certificate, when it was revoked (a
+ <classname>DateTime</classname> in UTC) and why
+ (<literal>"keyCompromise"</literal>, ...; <literal>"unspecified"</literal>
+ if the response gives no reason); otherwise
+ <literal>.nil</literal>.</para></listitem></varlistentry>
+ <varlistentry><term><literal>THISUPDATE</literal>, <literal>NEXTUPDATE</literal></term>
+ <listitem><para>When the status was known to be so, and when a newer one
+ will be there: <classname>DateTime</classname> objects in UTC;
+ <literal>NEXTUPDATE</literal> is <literal>.nil</literal> if the response
+ gives none.</para></listitem></varlistentry>
+ <varlistentry><term><literal>HASHALGORITHM</literal>, <literal>ISSUERNAMEHASH</literal>, <literal>ISSUERKEYHASH</literal></term>
+ <listitem><para>Whose certificate it is: the hash
+ (<literal>"SHA-1"</literal>, <literal>"SHA-256"</literal>,
+ <literal>"SHA-384"</literal>, <literal>"SHA-512"</literal>, or the
+ algorithm&apos;s object identifier) of its issuer&apos;s name and of its
+ issuer&apos;s key, in hexadecimal (RFC 6960&apos;s
+ <literal>CertID</literal>).</para></listitem></varlistentry>
+</variablelist>
+<para>It is a new array, of new directories, at every call.</para>
+</section>
+
+<!-- status attribute -->
+<section id="mthOCSPResponseStatus"><title>&added53; status (Attribute)</title>
+<indexterm><primary>status attribute</primary>
+<secondary>of OCSPResponse class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/ocspResponse_status.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns the responder&apos;s answer as a whole:
+<literal>"successful"</literal>, or <literal>"malformedRequest"</literal>,
+<literal>"internalError"</literal>, <literal>"tryLater"</literal>,
+<literal>"sigRequired"</literal>, <literal>"unauthorized"</literal>, which
+say nothing of any certificate.  This is a read-only attribute.</para>
+</section>
+
+<!-- statusOf method -->
+<section id="mthOCSPResponseStatusOf"><title>&added53; statusOf</title>
+<indexterm><primary>statusOf method</primary>
+<secondary>of OCSPResponse class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/ocspResponse_statusOf.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns what the response says of <emphasis
+role="italic">certificate</emphasis>, one of the directories of <link
+linkend="mthOCSPResponseResponses">responses</link>; <literal>.nil</literal>
+if it says nothing of it.</para>
+
+<para><emphasis role="bold">Arguments:</emphasis></para>
+<variablelist>
+ <varlistentry><term><emphasis role="italic">certificate</emphasis></term>
+ <listitem><para>A <classname>Certificate</classname>.</para></listitem></varlistentry>
+ <varlistentry><term><emphasis role="italic">issuer</emphasis></term>
+ <listitem><para>The <classname>Certificate</classname> that signed it.
+ With it, only an answer for a certificate of that issuer counts (its name
+ and key, hashed); without it, the serial number alone.  Anything that is
+ not a <classname>Certificate</classname> raises a
+ <literal>SYNTAX</literal> condition
+ (<literal>88.914</literal>).</para></listitem></varlistentry>
+</variablelist>
+</section>
+
+<!-- string method -->
+<section id="mthOCSPResponseString"><title>&added53; string</title>
+<indexterm><primary>string method</primary>
+<secondary>of OCSPResponse class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/ocspResponse_string.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns <literal>OCSP response of</literal> and its responder; for
+a response that is not successful, <literal>OCSP response:</literal> and
+its status.</para>
+</section>
+
+</section>
+<!-- End of OCSPResponse class -->
 
 <!-- ================================================================== -->
 <!--  UDPSocket Class                                                 -->
@@ -7963,6 +8501,8 @@ s~close
    <member><xref linkend="mthDTLSSocketSend" xrefstyle="select:title"/></member>
    <member><xref linkend="mthDTLSSocketSendBufferSize" xrefstyle="select:title"/></member>
    <member><xref linkend="mthDTLSSocketServerName" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthDTLSSocketStapledResponse" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthDTLSSocketStapledResponses" xrefstyle="select:title"/></member>
    <member><xref linkend="mthDTLSSocketString" xrefstyle="select:title"/></member>
   </simplelist>
  </entry></row>
@@ -8650,6 +9190,40 @@ address).  An empty string when no name was sent.</para>
 <para>On a socket that a <classname>DTLSServerSocket</classname> accepted,
 it waits for the handshake to end, as
 <link linkend="mthDTLSSocketProtocol">protocol</link> does.</para>
+</section>
+
+
+<!-- stapledResponse method -->
+<section id="mthDTLSSocketStapledResponse"><title>&added53; stapledResponse</title>
+<indexterm><primary>stapledResponse method</primary>
+<secondary>of DTLSSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/dtlsSocket_stapledResponse.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns the OCSP response the server stapled, as <link
+linkend="mthTCPSocketStapledResponse">TCPSocket&apos;s
+stapledResponse</link>.</para>
+</section>
+
+
+<!-- stapledResponses method -->
+<section id="mthDTLSSocketStapledResponses"><title>&added53; stapledResponses</title>
+<indexterm><primary>stapledResponses method</primary>
+<secondary>of DTLSSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/dtlsSocket_stapledResponses.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns the OCSP responses the server stapled, as <link
+linkend="mthTCPSocketStapledResponses">TCPSocket&apos;s
+stapledResponses</link>.</para>
 </section>
 
 
