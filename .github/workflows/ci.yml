@@ -47,17 +47,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-24.04
-            build: ubuntu2404.x86_64
-          - os: macos-15
-            build: macos.arm64.x86_64
-          - os: macos-15-intel
-            build: macos.arm64.x86_64
           - os: windows-2022
             build: windows.x86_64
-          - os: windows-2022          # 32 bit: ooRexx's windows.x86_32 build
-            build: windows.x86_32
-            arch: x86
     defaults:
       run:
         shell: bash
@@ -115,7 +106,7 @@ jobs:
 
       - name: Build
         run: |
-          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DOOREXX_HOME="$OOREXX_HOME" ${{ matrix.arch == 'x86' && '-A Win32' || '' }}
+          CXXFLAGS=-DOOSOCKETS_PROBE_CHAIN cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DOOREXX_HOME="$OOREXX_HOME" ${{ matrix.arch == 'x86' && '-A Win32' || '' }}
           cmake --build build --config Release
           if [ "$RUNNER_OS" = Windows ]; then
             # OpenSSL's own names: libssl-3-x64.dll, and libssl-3.dll for 32 bit
@@ -131,6 +122,11 @@ jobs:
             macOS) scripts/check-unlinked.sh build/liboosockets.dylib ;;
             Windows) scripts/check-unlinked.sh build/Release/oosockets.dll ;;
           esac
+
+      - name: Probe (revocation-windows)
+        run: |
+          export PATH="$PWD/build/Release:$PATH" REXX_PATH="$PWD/build/Release"
+          rexx probes/revocation-windows/probe.rex "$(cygpath -w "$PWD/tests/certs")" 2>&1
 
       - name: ooRexxUnit
         run: scripts/get-oorexxunit.sh

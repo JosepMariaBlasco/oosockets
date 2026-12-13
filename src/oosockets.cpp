@@ -3999,6 +3999,31 @@ static bool windowsTrust(PCCERT_CONTEXT leaf, HCERTSTORE extra, HCERTCHAINENGINE
     }
     else
     {
+#ifdef OOSOCKETS_PROBE_CHAIN
+        {
+            char nm[512];
+            fprintf(stderr, "PROBE chain: engine %s, %lu simple chains, error 0x%08lx info 0x%08lx\n",
+                    engine ? "exclusive" : "system", (unsigned long)ctx->cChain,
+                    (unsigned long)ctx->TrustStatus.dwErrorStatus, (unsigned long)ctx->TrustStatus.dwInfoStatus);
+            for (DWORD k = 0; k < ctx->cChain; k++)
+            {
+                for (DWORD i = 0; i < ctx->rgpChain[k]->cElement; i++)
+                {
+                    PCERT_CHAIN_ELEMENT el = ctx->rgpChain[k]->rgpElement[i];
+                    CertNameToStrA(X509_ASN_ENCODING, &el->pCertContext->pCertInfo->Subject, CERT_X500_NAME_STR, nm, sizeof(nm));
+                    fprintf(stderr, "PROBE   [%lu.%lu] %s error 0x%08lx info 0x%08lx\n", (unsigned long)k, (unsigned long)i, nm,
+                            (unsigned long)el->TrustStatus.dwErrorStatus, (unsigned long)el->TrustStatus.dwInfoStatus);
+                }
+            }
+            PCCERT_CONTEXT x = nullptr;
+            while (extra != nullptr && (x = CertEnumCertificatesInStore(extra, x)) != nullptr)
+            {
+                CertNameToStrA(X509_ASN_ENCODING, &x->pCertInfo->Subject, CERT_X500_NAME_STR, nm, sizeof(nm));
+                fprintf(stderr, "PROBE   extra: %s\n", nm);
+            }
+            fflush(stderr);
+        }
+#endif
         std::string name = address ? host : sniName(host);    // as OpenSSL checks it
         std::wstring whost(name.size() + 1, L'\0');
         int n = MultiByteToWideChar(CP_UTF8, 0, name.c_str(), -1, &whost[0], (int)whost.size());
