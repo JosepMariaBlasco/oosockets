@@ -113,6 +113,10 @@ return testResult
 
 -- An intermediate revoked by the root's list: the second of the chain.
 ::method test_a_revoked_intermediate
+  if noChainSent() then do
+    say "  (Schannel's server sends no intermediate: test_a_revoked_intermediate checked nothing)"
+    return
+  end
   r = connect("under2.pem", "root.crl")
   cert = .Certificate~new(charIn(rev("inter2.pem"), 1, chars(rev("inter2.pem"))))
   call stream rev("inter2.pem"), "c", "close"
@@ -146,6 +150,10 @@ return testResult
 -- An indirect list, from the CRL issuer the certificate names; its file
 -- has that issuer's certificate.
 ::method test_an_indirect_list
+  if noChainSent() then do
+    say "  (Schannel's server sends no intermediate: test_an_indirect_list checked nothing)"
+    return
+  end
   r = connect("indirect.pem", "indirect-list.pem")
   self~assertRevoked(r, "indirect.pem", "CN=localhost", "affiliationChanged", "2026-12-01", 1)
   -- without the CRL issuer's certificate, the list cannot be checked
@@ -221,7 +229,9 @@ return testResult
 /* ---- the check: a server's, of its clients' certificates ------------------ */
 
 ::method test_a_server_checks_its_clients
-  opts = serverOptions("server.pem")~trust(rev("root.pem"))~revocationList(rev("inter.crl"))
+  -- the intermediate trusted too: Windows' own TLS sends a client's
+  -- certificate without it (see sendsChain)
+  opts = serverOptions("server.pem")~trust(rev("root.pem"))~trust(rev("inter.pem"))~revocationList(rev("inter.crl"))
   opts~clientCertificate = "require"
   srv = .TLSServerSocket~new(0, opts, "127.0.0.1")
   c = .nil
@@ -260,7 +270,7 @@ return testResult
   call copyFile rev("inter.crl"), file
   opts = .nil
   do
-    opts = .TLSOptions~new~trust(rev("root.pem"))~revocationList(file)
+    opts = trustRoot()~revocationList(file)
     r = connectWith("good.pem", opts)
     self~assertSame("hello", r[1])
     self~assertSame(0, opts~problems~items)
@@ -296,8 +306,9 @@ return testResult
   file = tempName("pem")
   call copyFile certFile("server.pem"), file
   opts = .TLSOptions~new~certificate(file)
+  was = sendsChain()                  -- the context made again at accept: OpenSSL's too
   srv = .TLSServerSocket~new(0, opts, "127.0.0.1")
-  trust = .TLSOptions~new~trust(certFile("ca.pem"))~trust(rev("root.pem"))
+  trust = trustRoot()~trust(certFile("ca.pem"))
   c = .nil
   do
     self~assertSame(.Certificate~new(certText("server.pem", ""))~fingerprint, self~served(srv, trust))
@@ -309,6 +320,7 @@ return testResult
     self~assertSame(.Certificate~new(certText("good.pem"))~fingerprint, self~served(srv, trust))
     self~assertSame(1, opts~problems~items)
   finally
+    call value "OOSOCKETS_TLS", was, "ENVIRONMENT"
     srv~close
     call SysFileDelete file
   end
@@ -379,7 +391,7 @@ return testResult
 -- and the port.
 ::routine connect
   use arg file, ...
-  opts = .TLSOptions~new~trust(rev("root.pem"))
+  opts = trustRoot()
   do i = 2 to arg()
     l = arg(i)
     if l~isA(.String) then l = rev(l)
@@ -389,7 +401,12 @@ return testResult
 
 ::routine connectWith
   use arg file, opts
-  srv = .TLSServerSocket~new(0, serverOptions("rev" || .file~separator || file), "127.0.0.1")
+  was = sendsChain()
+  do
+    srv = .TLSServerSocket~new(0, serverOptions("rev" || .file~separator || file), "127.0.0.1")
+  finally
+    call value "OOSOCKETS_TLS", was, "ENVIRONMENT"
+  end
   do
     msg = .Client~new~start("attempt", srv~localPort, opts)
     c = srv~accept
@@ -406,6 +423,32 @@ return testResult
   finally
     srv~close
   end
+
+-- Windows' own TLS (Schannel) does not send a server's intermediate
+-- certificates from its file, only the certificate (measured: branch
+-- revocation-windows-probe), and the client trusts only the root: on Windows
+-- the servers here are OpenSSL's (which sends the chain), made while
+-- OOSOCKETS_TLS is openssl; the clients stay Schannel's. Returns the
+-- variable's value before, to put back.
+::routine sendsChain
+  was = value("OOSOCKETS_TLS", , "ENVIRONMENT")
+  parse source os .
+  if os~upper~pos("WINDOWS") > 0, .TLSOptions~openSSLVersion \== .nil then
+    call value "OOSOCKETS_TLS", "openssl", "ENVIRONMENT"
+  return was
+
+-- Whether the servers here send only their own certificate: Windows
+-- without OpenSSL (as in ooRexx's own tests), where they are Schannel's.
+::routine noChainSent public
+  parse source os .
+  return os~upper~pos("WINDOWS") > 0 & .TLSOptions~openSSLVersion == .nil
+
+-- A client's options that trust the root; and, where the servers send no
+-- chain (noChainSent), the intermediate too, so that the chain ends there.
+::routine trustRoot
+  opts = .TLSOptions~new~trust(rev("root.pem"))
+  if noChainSent() then opts~trust(rev("inter.pem"))
+  return opts
 
 -- A file of tests/certs/rev/.
 ::routine rev
