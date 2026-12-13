@@ -282,10 +282,9 @@
 -- ::1 and 127.0.0.2 where this machine has them (127.0.0.2: Linux, and
 -- where the workflows add it); and the machine's own addresses, but not
 -- those of a link alone. Windows receives on 127.0.0.2 but will not send
--- from it (WSAEINVAL: measured, P26), so not there. Only those a datagram
--- sent to itself arrives at: a Mac has addresses it lists and binds to
--- that receive nothing (deprecated temporary IPv6 ones; Jenkins, macOS 15,
--- r13888). Found once, then kept.
+-- from it (WSAEINVAL: measured, P26), so not there. Only those where two
+-- sockets of this machine reach each other (usableHere). Found once, then
+-- kept.
 ::routine everyAddressHere public
   if .local~hasEntry("OOSOCKETS.TESTS.EVERYADDRESS") then
     return .local["OOSOCKETS.TESTS.EVERYADDRESS"]~copy
@@ -303,21 +302,33 @@
   .local["OOSOCKETS.TESTS.EVERYADDRESS"] = list
   return list~copy
 
--- Whether a socket can be bound to address, and a datagram it sends to
--- itself there arrives.
+-- Whether two sockets of this machine reach each other at address: one
+-- bound to it, the other a client connected to it, a datagram each way. A
+-- datagram a socket sends to itself is not enough: P.O.'s Mac (Jenkins,
+-- macOS 15 Intel, 13/12/2026, probes/macos-every-address/ on branch
+-- macos-every-address-probe) delivers those on every address, and nothing
+-- between two sockets but over loopback (its firewall, it seems); a Mac
+-- also has addresses it lists and binds to that receive nothing
+-- (deprecated temporary IPv6 ones; Jenkins, r13888).
 ::routine usableHere
   use strict arg address
-  u = .nil
+  u = .nil; c = .nil
   do
     u = oo:UDPSocket~new(0, address)
     u~receiveTimeout = 1
-    u~send("here?", address, u~localPort)
+    c = oo:UDPSocket~new
+    c~receiveTimeout = 1
+    c~connect(address, u~localPort)
+    c~send("here?")
     d = u~receive
-    return d \== .nil
+    if d == .nil then return .false
+    u~send("yes", d~address, d~port)
+    return c~receive \== .nil
   catch syntax
     return .false
   finally
     if u \== .nil then u~close
+    if c \== .nil then c~close
   end
 
 ::routine tlsAvailable public
