@@ -1,0 +1,178 @@
+#!/usr/bin/env python3
+# Makes the certificates, lists and responses the tests of online checking
+# and of missing intermediates use (revocation, step 3), in
+# tests/certs/online/ (in git, keys included: they protect nothing; run this
+# only to remake them). Called by make-test-certs.sh online. Needs Python's
+# cryptography (pip install cryptography). A hierarchy of its own, apart
+# from rev/'s: its addresses are those of the HTTP server in Rexx that
+# Online.testGroup runs, http://127.0.0.1:39847/.
+#
+#   root.pem         the authority the tests trust (CN=ooSockets online root)
+#   inter.pem        its intermediate (CN=ooSockets online intermediate):
+#                    OCSP /ocsp/inter, list /root.crl
+#   fetched.pem      another intermediate of root's (CN=ooSockets online
+#                    fetched intermediate), which no server sends: fetched
+#                    from caIssuers (/fetched.cer, /fetched.p7c); list /root.crl
+# Servers (localhost, 127.0.0.1, ::1), each with its key, and with inter.pem
+# after them unless said:
+#   ok.pem           OCSP /ocsp/ok (good), list /inter.crl (not on it)
+#   revoked.pem      OCSP /ocsp/revoked (revoked), list /inter.crl (on it)
+#   crlgood.pem      list /inter.crl only (not on it)
+#   crlrevoked.pem   list /inter.crl only (on it: keyCompromise, 2026-12-01)
+#   fallback.pem     OCSP /ocsp/broken (HTTP 500), then list /inter.crl
+#   redirect.pem     OCSP /redirect/redirect (302 to /ocsp/redirect: good)
+#   chunked.pem      list /chunked/inter.crl (sent in chunks)
+#   slow.pem         OCSP /slow/slow (never answers)
+#   unreachable.pem  OCSP http://127.0.0.1:1/ only (nobody there)
+#   nosource.pem     no OCSP, no list
+#   ldap.pem         a list at an ldap:// address only
+#   short.pem        no source; valid 2026-12-12 to 2026-12-18 (6 days and a
+#                    second: short-lived, the CA/Browser Forum's 7 days)
+#   long8.pem        no source; valid 2026-12-12 to 2026-12-20 (8 days)
+#   aia.pem          issued by fetched; caIssuers /fetched.cer; alone (no
+#                    intermediate after it)
+#   aiap7.pem        as aia.pem, caIssuers /fetched.p7c (certs-only PKCS #7)
+#   aiamissing.pem   as aia.pem, caIssuers /missing.cer (HTTP 404)
+# Lists (DER) and responses (DER):
+#   inter.crl        inter's: revoked.pem, crlrevoked.pem
+#   root.crl         root's, empty
+#   ok.ocsp, revoked.ocsp, redirect.ocsp, inter.ocsp (inter, signed by root)
+#   ok.req           the OCSP request for ok.pem as cryptography makes it
+#                    (SHA-1, no nonce): the server checks ooSockets' against it
+#   fetched.cer      fetched.pem, DER; fetched.p7c, the same in PKCS #7
+import datetime, ipaddress, os, sys
+from cryptography import x509
+from cryptography.x509 import ocsp
+from cryptography.x509.oid import NameOID, ExtendedKeyUsageOID, AuthorityInformationAccessOID
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
+from cryptography.hazmat.primitives.serialization import pkcs7
+
+out = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tests", "certs", "online")
+os.makedirs(out, exist_ok=True)
+UTC = datetime.timezone.utc
+NOW = datetime.datetime(2026, 12, 13, 0, 0, 0, tzinfo=UTC)
+LATER = datetime.datetime(2126, 1, 1, tzinfo=UTC)
+URL = "http://127.0.0.1:39847/"
+
+def key():
+    return rsa.generate_private_key(public_exponent=65537, key_size=2048)
+
+def name(cn):
+    return x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, cn)])
+
+def pem(c):
+    return c.public_bytes(serialization.Encoding.PEM)
+
+def der(c):
+    return c.public_bytes(serialization.Encoding.DER)
+
+def keypem(k):
+    return k.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+                           serialization.NoEncryption())
+
+def cert(cn, k, issuer, ikey, ca=False, ocsp_urls=(), ca_issuers=(), crls=(), start=None, end=None):
+    b = (x509.CertificateBuilder().subject_name(name(cn)).issuer_name(issuer.subject if issuer else name(cn))
+         .public_key(k.public_key()).serial_number(x509.random_serial_number())
+         .not_valid_before(start or NOW - datetime.timedelta(days=1)).not_valid_after(end or LATER))
+    b = b.add_extension(x509.BasicConstraints(ca=ca, path_length=None), critical=True)
+    b = b.add_extension(x509.KeyUsage(digital_signature=not ca, content_commitment=False,
+                                      key_encipherment=not ca, data_encipherment=False, key_agreement=False,
+                                      key_cert_sign=ca, crl_sign=ca, encipher_only=False, decipher_only=False),
+                        critical=True)
+    if not ca:
+        b = b.add_extension(x509.ExtendedKeyUsage([ExtendedKeyUsageOID.SERVER_AUTH]), critical=False)
+        b = b.add_extension(x509.SubjectAlternativeName([
+            x509.DNSName("localhost"), x509.IPAddress(ipaddress.ip_address("127.0.0.1")),
+            x509.IPAddress(ipaddress.ip_address("::1"))]), critical=False)
+    aia = [x509.AccessDescription(AuthorityInformationAccessOID.OCSP, x509.UniformResourceIdentifier(u))
+           for u in ocsp_urls]
+    aia += [x509.AccessDescription(AuthorityInformationAccessOID.CA_ISSUERS, x509.UniformResourceIdentifier(u))
+            for u in ca_issuers]
+    if aia:
+        b = b.add_extension(x509.AuthorityInformationAccess(aia), critical=False)
+    if crls:
+        b = b.add_extension(x509.CRLDistributionPoints([
+            x509.DistributionPoint(full_name=[x509.UniformResourceIdentifier(u)], relative_name=None,
+                                   reasons=None, crl_issuer=None) for u in crls]), critical=False)
+    b = b.add_extension(x509.SubjectKeyIdentifier.from_public_key(k.public_key()), critical=False)
+    b = b.add_extension(x509.AuthorityKeyIdentifier.from_issuer_public_key((ikey if issuer else k).public_key()),
+                        critical=False)
+    return b.sign(ikey if issuer else k, hashes.SHA256())
+
+def write(f, data):
+    with open(os.path.join(out, f), "wb") as h:
+        h.write(data)
+
+rootk = key(); root = cert("ooSockets online root", rootk, None, None, ca=True)
+interk = key(); inter = cert("ooSockets online intermediate", interk, root, rootk, ca=True,
+                             ocsp_urls=[URL + "ocsp/inter"], crls=[URL + "root.crl"])
+fetk = key(); fetched = cert("ooSockets online fetched intermediate", fetk, root, rootk, ca=True,
+                             crls=[URL + "root.crl"])
+write("root.pem", pem(root)); write("inter.pem", pem(inter)); write("fetched.pem", pem(fetched))
+write("fetched.cer", der(fetched))
+write("fetched.p7c", pkcs7.serialize_certificates([fetched], serialization.Encoding.DER))
+
+D = datetime.datetime
+servers = {
+    "ok":          dict(ocsp_urls=[URL + "ocsp/ok"], crls=[URL + "inter.crl"]),
+    "revoked":     dict(ocsp_urls=[URL + "ocsp/revoked"], crls=[URL + "inter.crl"]),
+    "crlgood":     dict(crls=[URL + "inter.crl"]),
+    "crlrevoked":  dict(crls=[URL + "inter.crl"]),
+    "fallback":    dict(ocsp_urls=[URL + "ocsp/broken"], crls=[URL + "inter.crl"]),
+    "redirect":    dict(ocsp_urls=[URL + "redirect/redirect"]),
+    "chunked":     dict(crls=[URL + "chunked/inter.crl"]),
+    "slow":        dict(ocsp_urls=[URL + "slow/slow"]),
+    "unreachable": dict(ocsp_urls=["http://127.0.0.1:1/"]),
+    "nosource":    dict(),
+    "ldap":        dict(crls=["ldap://ldap.ootest.example/CN=ooSockets%20online%20intermediate?certificateRevocationList"]),
+    "short":       dict(start=D(2026, 12, 12, tzinfo=UTC), end=D(2026, 12, 18, tzinfo=UTC)),
+    "long8":       dict(start=D(2026, 12, 12, tzinfo=UTC), end=D(2026, 12, 20, tzinfo=UTC)),
+}
+made = {}
+for n, extra in servers.items():
+    k = key()
+    c = cert("localhost", k, inter, interk, **extra)
+    made[n] = c
+    write(n + ".pem", pem(c) + keypem(k) + pem(inter))
+for n, url in [("aia", URL + "fetched.cer"), ("aiap7", URL + "fetched.p7c"), ("aiamissing", URL + "missing.cer")]:
+    k = key()
+    c = cert("localhost", k, fetched, fetk, ca_issuers=[url])
+    write(n + ".pem", pem(c) + keypem(k))             # alone: the intermediate is to be fetched
+
+def crl(issuer, ikey, revoked):
+    b = (x509.CertificateRevocationListBuilder().issuer_name(issuer.subject)
+         .last_update(NOW - datetime.timedelta(hours=1)).next_update(LATER)
+         .add_extension(x509.CRLNumber(1), critical=False)
+         .add_extension(x509.AuthorityKeyIdentifier.from_issuer_public_key(ikey.public_key()), critical=False))
+    for c in revoked:
+        b = b.add_revoked_certificate(x509.RevokedCertificateBuilder().serial_number(c.serial_number)
+                                      .revocation_date(D(2026, 12, 1, 10, 0, 0, tzinfo=UTC))
+                                      .add_extension(x509.CRLReason(x509.ReasonFlags.key_compromise), critical=False)
+                                      .build())
+    return b.sign(ikey, hashes.SHA256()).public_bytes(serialization.Encoding.DER)
+
+write("inter.crl", crl(inter, interk, [made["revoked"], made["crlrevoked"]]))
+write("root.crl", crl(root, rootk, []))
+
+def naive(d):
+    return d.astimezone(UTC).replace(tzinfo=None)
+
+def answer(c, issuer, ikey, status="good"):
+    st = {"good": ocsp.OCSPCertStatus.GOOD, "revoked": ocsp.OCSPCertStatus.REVOKED}[status]
+    b = ocsp.OCSPResponseBuilder().add_response(
+        cert=c, issuer=issuer, algorithm=hashes.SHA1(), cert_status=st,
+        this_update=naive(NOW - datetime.timedelta(hours=1)), next_update=naive(LATER),
+        revocation_time=naive(D(2026, 12, 1, 10, 0, 0, tzinfo=UTC)) if status == "revoked" else None,
+        revocation_reason=x509.ReasonFlags.key_compromise if status == "revoked" else None)
+    b = b.responder_id(ocsp.OCSPResponderEncoding.NAME, issuer)
+    return b.sign(ikey, hashes.SHA256()).public_bytes(serialization.Encoding.DER)
+
+write("ok.ocsp", answer(made["ok"], inter, interk))
+write("revoked.ocsp", answer(made["revoked"], inter, interk, "revoked"))
+write("redirect.ocsp", answer(made["redirect"], inter, interk))
+write("inter.ocsp", answer(inter, root, rootk))
+write("ok.req", ocsp.OCSPRequestBuilder().add_certificate(made["ok"], inter, hashes.SHA1()).build()
+      .public_bytes(serialization.Encoding.DER))
+print("made", len(os.listdir(out)), "files in", os.path.normpath(out))
+sys.exit(0)

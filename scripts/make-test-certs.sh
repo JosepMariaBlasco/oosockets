@@ -42,11 +42,19 @@
 #                                         certificates and lists
 #                                         (scripts/make-revocation-certs.py:
 #                                         Python's cryptography)
+#   scripts/make-test-certs.sh online     only online/, those of online
+#                                         checking and missing intermediates
+#                                         (scripts/make-online-certs.py:
+#                                         Python's cryptography)
 set -euo pipefail
 only="${1:-all}"
 if [ "$only" = all ] || [ "$only" = revocation ]; then
   python3 "$(dirname "$0")/make-revocation-certs.py"
   [ "$only" = revocation ] && exit 0
+fi
+if [ "$only" = all ] || [ "$only" = online ]; then
+  python3 "$(dirname "$0")/make-online-certs.py"
+  [ "$only" = online ] && exit 0
 fi
 cd "$(dirname "$0")/../tests"
 if [ "$only" = all ]; then mkdir -p certs; find certs -maxdepth 1 -type f -delete; fi

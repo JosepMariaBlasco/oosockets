@@ -1,0 +1,508 @@
+#!/usr/bin/env rexx
+/* Online checking (TLSOptions~onlineRevocation) and missing intermediates
+   (TLSOptions~fetchIntermediates): revocation, step 3. The certificates,
+   lists and responses are in tests/certs/online/
+   (scripts/make-online-certs.py): their OCSP, CRL and caIssuers addresses
+   are those of the HTTP server in Rexx below, on 127.0.0.1, port 39847,
+   which serves the files of online/ and counts what it is asked.        */
+
+  parse source . . fileSpec
+  group = .TestGroup~new(fileSpec)
+  if tlsAvailable() then group~add(.Online.testGroup)       -- needs OpenSSL 3 or later (peer.cls)
+  if group~isAutomatedTest then return group
+  testResult = group~suite~execute~~print
+return testResult
+
+::requires 'ooTest.frm'
+::requires 'oosockets.cls' namespace oo
+::requires 'peer.cls'
+
+::class "Online.testGroup" subclass ooTestCase public
+
+::method setUp
+  expose http
+  .TLSOptions~clearRevocationCache            -- each test fetches afresh
+  http = .HttpServer~new
+
+::method tearDown
+  expose http
+  http~stop
+
+/* ---- the options ---------------------------------------------------------- */
+
+::method test_the_options
+  o = .TLSOptions~new
+  self~assertSame("none", o~onlineRevocation)
+  self~assertSame(10, o~onlineRevocationTimeout)
+  self~assertSame(.true, o~fetchIntermediates)
+  o~onlineRevocation = "SOFT"
+  self~assertSame("soft", o~onlineRevocation)
+  o~onlineRevocation = "hard"
+  o~onlineRevocationTimeout = 2.5
+  self~assertSame(2.5, o~onlineRevocationTimeout)
+  o~onlineRevocationTimeout = .nil
+  self~assertSame(.nil, o~onlineRevocationTimeout)
+  o~fetchIntermediates = .false
+  self~assertSame(.false, o~fetchIntermediates)
+  self~assertCode("88.916", o, "onlineRevocation=", "always")
+  self~assertCode("88.925", o, "onlineRevocationTimeout=", -1)
+  self~assertCode("88.917", o, "onlineRevocationTimeout=", "ten")
+  self~assertCode("88.927", o, "fetchIntermediates=", "yes")
+
+-- A server cannot ask: OpenSSL can stop only a client's handshake for it.
+::method test_a_server_cannot_ask
+  o = serverOptions("online" || .file~separator || "ok.pem")
+  o~onlineRevocation = "soft"
+  c = .nil
+  do
+    .TLSServerSocket~new(0, o, "127.0.0.1")
+  catch c = syntax
+  end
+  if c == .nil then self~fail("88.938 expected")
+  else do
+    self~assertSame("88.938", c~code)
+    self~assertTrue(c~message~pos("onlineRevocation") > 0, c~message)
+  end
+
+/* ---- OCSP ---------------------------------------------------------------- */
+
+-- The responders asked, the request as it should be (the server compares it
+-- with cryptography's: ok.req), and the intermediate's status too.
+::method test_good_by_ocsp
+  expose http
+  r = connect("ok.pem", "soft")
+  self~assertSame("hello", r[1])
+  self~assertSame(1, http~hits("/ocsp/ok"))
+  self~assertSame(1, http~hits("/ocsp/inter"))
+  self~assertSame(0, http~hits("/inter.crl"))               -- OCSP answered first
+  self~assertSame(0, http~badRequests)
+
+::method test_revoked_by_ocsp
+  r = connect("revoked.pem", "soft")
+  self~assertRevoked(r, "revoked.pem")
+
+::method test_nothing_asked_without_it
+  expose http
+  r = connect("ok.pem", "none")
+  self~assertSame("hello", r[1])
+  self~assertSame(0, http~total)
+
+/* ---- revocation lists ------------------------------------------------------ */
+
+::method test_by_a_list_fetched
+  expose http
+  r = connect("crlgood.pem", "hard")
+  self~assertSame("hello", r[1])
+  self~assertSame(1, http~hits("/inter.crl"))
+  r = connect("crlrevoked.pem", "soft")
+  self~assertRevoked(r, "crlrevoked.pem")
+  self~assertSame(1, http~hits("/inter.crl"))               -- kept: not fetched again
+
+-- A responder that answers with an error: the list, next.
+::method test_the_list_after_a_broken_responder
+  expose http
+  r = connect("fallback.pem", "hard")
+  self~assertSame("hello", r[1])
+  self~assertSame(1, http~hits("/ocsp/broken"))
+  self~assertSame(1, http~hits("/inter.crl"))
+
+::method test_a_redirect
+  expose http
+  r = connect("redirect.pem", "hard")
+  self~assertSame("hello", r[1])
+  self~assertSame(1, http~hits("/redirect/redirect"))
+  self~assertSame(1, http~hits("/ocsp/redirect"))
+
+::method test_an_answer_in_chunks
+  expose http
+  r = connect("chunked.pem", "hard")
+  self~assertSame("hello", r[1])
+  self~assertSame(1, http~hits("/chunked/inter.crl"))
+
+/* ---- soft and hard ---------------------------------------------------------- */
+
+::method test_a_source_that_cannot_be_reached
+  r = connect("unreachable.pem", "soft")
+  self~assertSame("hello", r[1])
+  r = connect("unreachable.pem", "hard")
+  self~assertUnknown(r, "CN=localhost: http://127.0.0.1:1/: ")
+
+::method test_a_certificate_that_names_no_source
+  r = connect("nosource.pem", "soft")
+  self~assertSame("hello", r[1])
+  r = connect("nosource.pem", "hard")
+  self~assertUnknown(r, "CN=localhost: it names no source of revocation information")
+
+::method test_ldap_addresses_only
+  r = connect("ldap.pem", "soft")
+  self~assertSame("hello", r[1])
+  r = connect("ldap.pem", "hard")
+  self~assertUnknown(r, "CN=localhost: only LDAP addresses")
+
+-- A short-lived certificate (at most 7 days, issued from 2026-03-15) needs
+-- no source with "hard" (Rony, 12/12/2026); one of 8 days does. Verified at
+-- 2026-12-14 (OOSOCKETS_TEST_VERIFY_TIME), where OpenSSL verifies.
+::method test_a_short_lived_certificate
+  if \opensslClient() then return
+  was = value("OOSOCKETS_TEST_VERIFY_TIME", 1797206400, "ENVIRONMENT")   -- 2026-12-14T00:00:00Z
+  tls = value("OOSOCKETS_TLS", , "ENVIRONMENT")
+  if windows() then call value "OOSOCKETS_TLS", "openssl", "ENVIRONMENT"
+  do
+    r = connect("short.pem", "hard")
+    self~assertSame("hello", r[1])
+    r = connect("long8.pem", "hard")
+    self~assertUnknown(r, "CN=localhost: it names no source of revocation information")
+  finally
+    call value "OOSOCKETS_TEST_VERIFY_TIME", was, "ENVIRONMENT"
+    call value "OOSOCKETS_TLS", tls, "ENVIRONMENT"
+  end
+
+-- onlineRevocationTimeout: a responder that never answers.
+::method test_a_responder_that_does_not_answer
+  numeric digits 20
+  start = .DateTime~new~fullDate
+  r = connect("slow.pem", "soft", 1)
+  self~assertSame("hello", r[1])
+  r = connect("slow.pem", "hard", 1)
+  self~assertUnknown(r, "CN=localhost: http://127.0.0.1:39847/slow/slow: timed out")
+  seconds = (.DateTime~new~fullDate - start) / 1000000
+  self~assertTrue(seconds < 6, "took" seconds "seconds")
+
+/* ---- the cache ------------------------------------------------------------ */
+
+::method test_kept_and_cleared
+  expose http
+  r = connect("ok.pem", "soft")
+  self~assertSame("hello", r[1])
+  r = connect("ok.pem", "hard")
+  self~assertSame("hello", r[1])
+  self~assertSame(1, http~hits("/ocsp/ok"))
+  .TLSOptions~clearRevocationCache
+  r = connect("ok.pem", "soft")
+  self~assertSame("hello", r[1])
+  self~assertSame(2, http~hits("/ocsp/ok"))
+
+/* ---- missing intermediates ----------------------------------------------- */
+
+-- The servers send their own certificate alone; its issuer is fetched from
+-- its caIssuers address: a certificate (DER), or PKCS #7.
+::method test_an_intermediate_fetched
+  expose http
+  r = connect("aia.pem", "none")
+  self~assertSame("hello", r[1])
+  self~assertSame(1, http~hits("/fetched.cer"))
+  r = connect("aiap7.pem", "none")
+  self~assertSame("hello", r[1])
+  self~assertSame(1, http~hits("/fetched.p7c"))
+  r = connect("aia.pem", "none")                            -- kept
+  self~assertSame("hello", r[1])
+  self~assertSame(1, http~hits("/fetched.cer"))
+
+::method test_an_intermediate_not_fetched
+  expose http
+  o = trustRoot()
+  o~fetchIntermediates = .false
+  r = connectWith("aia.pem", o)
+  self~assertTrue(r[1]~isA(.Directory), "expected the handshake to fail, got" r[1])
+  if r[1]~isA(.Directory) then self~assertSame("48.4", r[1]~code)
+  self~assertSame(0, http~hits("/fetched.cer"))
+
+::method test_an_intermediate_that_cannot_be_fetched
+  expose http
+  r = connect("aiamissing.pem", "none")
+  self~assertTrue(r[1]~isA(.Directory), "expected the handshake to fail, got" r[1])
+  if \r[1]~isA(.Directory) then return
+  self~assertSame("48.4", r[1]~code)
+  if \windows() | value("OOSOCKETS_TLS", , "ENVIRONMENT") == "openssl" then
+    self~assertTrue(r[1]~additional[1]~pos("its issuer could not be fetched: http://127.0.0.1:39847/missing.cer: HTTP 404") > 0, -
+                    r[1]~additional[1])
+
+/* ---- DTLS ------------------------------------------------------------------ */
+
+::method test_dtls_revoked_by_ocsp
+  if \dtlsAvailable() then return
+  srv = .DTLSServerSocket~new(0, serverOptions("online" || .file~separator || "revoked.pem"), "127.0.0.1")
+  s = .nil
+  c = .nil
+  do
+    msg = .DtlsServer~new~start("receiveOnce", srv)
+    opts = trustRoot()
+    opts~onlineRevocation = "soft"
+    do
+      s = .DTLSSocket~new("localhost", srv~localPort, opts, 10)
+    catch c = syntax
+    end
+    if c == .nil then self~fail("expected the handshake to fail")
+    else do
+      serial = .Certificate~new(certText("revoked.pem"))~serial
+      self~assertSame("48.4", c~code)
+      self~assertSame("certificate has been revoked: CN=localhost, serial" serial "(keyCompromise, 2026-12-01) (localhost, port" srv~localPort")", c~additional[1])
+    end
+    msg~result
+  finally
+    if s \== .nil then s~close
+    srv~close
+  end
+
+/* ---- helpers --------------------------------------------------------------- */
+
+::method assertRevoked private
+  use arg r, file
+  c = r[1]
+  if \c~isA(.Directory) then do
+    self~fail("expected the handshake to fail, got" c)
+    return
+  end
+  serial = .Certificate~new(certText(file))~serial
+  self~assertSame("48.4", c~code)
+  self~assertSame("certificate has been revoked: CN=localhost, serial" serial "(keyCompromise, 2026-12-01) (localhost, port" r[3]")", c~additional[1])
+  self~assertSame("CERT_REVOKED", c~additional[2])
+  self~assertSame(10, c~additional~items)
+
+::method assertUnknown private
+  use arg r, text
+  c = r[1]
+  if \c~isA(.Directory) then do
+    self~fail("expected the handshake to fail, got" c)
+    return
+  end
+  self~assertSame("48.4", c~code)
+  want = "revocation status not known:" text
+  self~assertTrue(c~additional[1]~startsWith(want), c~additional[1])
+  self~assertSame("REVOCATION_UNKNOWN", c~additional[2])
+
+::method assertCode private
+  use arg code, o, name, value
+  c = .nil
+  do
+    o~sendWith(name, .array~of(value))
+  catch c = syntax
+  end
+  if c == .nil then self~fail(name value": expected" code)
+  else self~assertSame(code, c~code)
+
+-- Connects to a server with the certificate file (in online/), the client
+-- trusting the root, with onlineRevocation mode (and timeout, if given).
+::routine connect
+  use arg file, mode, timeout = 10
+  o = trustRoot()
+  o~onlineRevocation = mode
+  o~onlineRevocationTimeout = timeout
+  return connectWith(file, o)
+
+::routine connectWith
+  use arg file, opts
+  srv = .TLSServerSocket~new(0, serverOptions("online" || .file~separator || file), "127.0.0.1")
+  do
+    msg = .Client~new~start("attempt", srv~localPort, opts)
+    c = .nil
+    srv~acceptTimeout = 20
+    do
+      c = srv~accept
+      c~readTimeout = 20
+      c~lineOut(c~lineIn)
+    catch notready
+    finally
+      if c \== .nil then c~close
+    end
+    return .array~of(msg~result, "", srv~localPort)
+  finally
+    srv~close
+  end
+
+::routine trustRoot
+  return .TLSOptions~new~trust(online("root.pem"))
+
+-- A file of tests/certs/online/.
+::routine online
+  use arg name
+  return certFile("online" || .file~separator || name)
+
+::routine certText
+  use arg name
+  f = online(name)
+  t = charIn(f, 1, chars(f))
+  call stream f, "c", "close"
+  return t
+
+::routine windows
+  parse source os .
+  return os~upper~pos("WINDOWS") > 0
+
+-- Whether a client's TLS here can be OpenSSL's (OOSOCKETS_TEST_VERIFY_TIME):
+-- everywhere but Windows without OpenSSL's DLLs.
+::routine opensslClient
+  return \windows() | .TLSOptions~openSSLVersion \== .nil
+
+::class Client
+-- Connects, sends a line and returns the answer; the condition object if
+-- it cannot connect; "failed: " and why if it gets no answer.
+::method attempt
+  use arg port, options
+  do
+    s = .TLSSocket~new("localhost", port, options, 20)
+  catch c = syntax
+    return c
+  end
+  do
+    s~readTimeout = 20
+    s~lineOut("hello")
+    return s~lineIn
+  catch notready
+    return "failed:" s~description
+  finally
+    s~close
+  end
+
+::class DtlsServer
+-- Accepts and receives once (its handshake): the datagram's data, or the
+-- message of the condition.
+::method receiveOnce
+  use arg srv
+  srv~acceptTimeout = 15
+  c = srv~accept
+  if c == .nil then return "no client"
+  do
+    c~receiveTimeout = 10
+    return c~receive~data
+  catch e = syntax
+    return e~message
+  finally
+    c~close
+  end
+
+/* An HTTP server in Rexx on 127.0.0.1, port 39847, for the certificates of
+   online/: each connection answered in an activity of its own.
+     /ocsp/NAME[/request]   NAME.ocsp ("broken": HTTP 500); for NAME "ok",
+                            the request must be ok.req (else HTTP 400)
+     /redirect/NAME[/...]   302 to /ocsp/NAME[/...]
+     /slow/...              never answers (closes after a few seconds)
+     /chunked/FILE          FILE, in chunks
+     /FILE                  FILE; HTTP 404 if there is none
+   hits(path) counts the requests for a path (its first two parts). */
+::class HttpServer
+
+::method init
+  expose srv hits bad
+  hits = .directory~new
+  bad = 0
+  srv = .TCPServerSocket~new(39847, "127.0.0.1")
+  self~start("serve")
+
+::method stop unguarded
+  expose srv
+  srv~close
+
+::method hits
+  expose hits
+  use arg path
+  if hits~hasIndex(path) then return hits[path]
+  return 0
+
+::method total
+  expose hits
+  n = 0
+  do k over hits
+    n += hits[k]
+  end
+  return n
+
+::method badRequests
+  expose bad
+  return bad
+
+::method count private
+  expose hits
+  use arg key
+  if hits~hasIndex(key) then hits[key] += 1
+  else hits[key] = 1
+
+::method badRequest private
+  expose bad
+  bad += 1
+
+::method serve unguarded
+  expose srv
+  loop
+    c = .nil
+    do
+      c = srv~accept
+    catch syntax
+      c = .nil
+    end
+    if c == .nil then leave
+    self~start("answer", c)
+  end
+
+::method answer unguarded
+  use arg c
+  crlf = "0d0a"x
+  do
+    c~readTimeout = 10
+    line = c~lineIn
+    parse var line method path .
+    length = 0
+    loop
+      h = c~lineIn
+      if h == "" then leave
+      parse var h name ":" value
+      if name~strip~upper == "CONTENT-LENGTH" then length = value~strip
+    end
+    body = ""
+    if length > 0 then body = c~charIn(, length)
+    parse var path "/" first "/" second "/" rest
+    key = "/" || first
+    if second \== "" then key = key || "/" || second
+    if first~right(4) == ".crl" | first~right(4) == ".cer" | first~right(4) == ".p7c" then key = "/" || first
+    self~count(key)
+    select
+      when first == "ocsp" then do
+        if second == "broken" then call reply c, 500, "Internal Server Error", "broken"
+        else do
+          if second == "ok" then do
+            if method == "POST" then req = body
+            else req = rest~changeStr("%2B", "+")~changeStr("%2F", "/")~changeStr("%3D", "=")~decodeBase64
+            if req \== fileText(online("ok.req")) then do
+              self~badRequest
+              call reply c, 400, "Bad Request", ""
+              return
+            end
+          end
+          call reply c, 200, "OK", fileText(online(second || ".ocsp")), "application/ocsp-response"
+        end
+      end
+      when first == "redirect" then do
+        where = "http://127.0.0.1:39847/ocsp/" || second
+        if rest \== "" then where = where || "/" || rest
+        c~charOut("HTTP/1.1 302 Found" || crlf || "Location:" where || crlf || "Content-Length: 0" || crlf -
+                  || "Connection: close" || crlf || crlf)
+      end
+      when first == "slow" then call SysSleep 4
+      when first == "chunked" then do
+        data = fileText(online(second))
+        c~charOut("HTTP/1.1 200 OK" || crlf || "Transfer-Encoding: chunked" || crlf || "Connection: close" || crlf || crlf)
+        do i = 1 to data~length by 100
+          piece = data~substr(i, min(100, data~length - i + 1))
+          c~charOut(piece~length~d2x || ";x=y" || crlf || piece || crlf)
+        end
+        c~charOut("0" || crlf || crlf)
+      end
+      when SysFileExists(online(first)) then call reply c, 200, "OK", fileText(online(first))
+      otherwise call reply c, 404, "Not Found", "no such file"
+    end
+  catch notready
+  finally
+    c~close
+  end
+
+::routine reply
+  use arg c, code, reason, body, type = "application/octet-stream"
+  crlf = "0d0a"x
+  c~charOut("HTTP/1.1" code reason || crlf || "Content-Type:" type || crlf || "Content-Length:" body~length || crlf -
+            || "Connection: close" || crlf || crlf || body)
+
+::routine fileText
+  use arg f
+  t = charIn(f, 1, chars(f))
+  call stream f, "c", "close"
+  return t
