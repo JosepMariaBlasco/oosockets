@@ -884,7 +884,10 @@ compared as RFC 5280 (section 7.1) says, and as OpenSSL does: the same
 text is the same name whatever kind of string writes it, with no regard to
 the case of its letters or to spaces before, after, or repeated inside
 (<literal>CN=Example CA</literal> and <literal>CN= example  ca</literal>
-are one name).  A certificate that several lists cover is refused if any
+are one name).  Only the letters of ASCII are compared without regard to
+case: names that differ in the case of other letters
+(<literal>CN=Ärzte</literal> and <literal>CN=ärzte</literal>) are two
+names, as for OpenSSL.  A certificate that several lists cover is refused if any
 of them names it.</para>
 
 <para>A list of an issuer that is not in the chain is not used.  A list
@@ -904,6 +907,14 @@ sorted: a list of 100,000 entries takes about a tenth of a second to read,
 and nothing a handshake can notice to look up.  The signature of a list
 is checked by OpenSSL, or by CryptoAPI on Windows, once for each list and
 issuer.</para>
+
+<para>A list whose issuer&apos;s certificate is already there when it is
+given (trusted, or in the list&apos;s file) has its signature checked at
+once, and one that does not verify is refused by
+<methodname>revocationList</methodname>; otherwise it is refused in the
+handshake.  Call <methodname>trust</methodname> before
+<methodname>revocationList</methodname> to have a list&apos;s signature
+checked at once.</para>
 
 <para>The lists are files, read again when they change (see <xref
 linkend="clsTLSOptions" xrefstyle="select:title"/>), or <xref
