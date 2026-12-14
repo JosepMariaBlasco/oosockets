@@ -808,6 +808,7 @@ return testResult
 ::method test_a_stapled_response_keeps_its_issuer
   if \staplingHere() then return
   r = self~staple("printable.pem", "printable-subject.ocsp", "require")
+  if r[1]~isA(.Directory) then self~fail(r[1]~code r[1]~additional[1] "/" r[1]~additional[2])
   self~assertSame("hello", r[1])
   self~assertSame("good", r[5])                 -- statusOf(peerCertificate), no issuer
   c = .Certificate~new(certText("printable.pem"))
