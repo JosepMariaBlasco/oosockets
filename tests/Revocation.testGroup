@@ -807,10 +807,20 @@ return testResult
 -- (Rony's (k), 14/12/2026).
 ::method test_a_stapled_response_keeps_its_issuer
   if \staplingHere() then return
-  r = self~staple("printable.pem", "printable-subject.ocsp", "require")
-  if r[1]~isA(.Directory) then self~fail(r[1]~code r[1]~additional[1] "/" r[1]~additional[2])
-  self~assertSame("hello", r[1])
-  self~assertSame("good", r[5])                 -- statusOf(peerCertificate), no issuer
+  -- A server whose OpenSSL is 3.6 or later staples no such response:
+  -- OpenSSL itself (ossl_get_ocsp_response) sends one only if its name
+  -- hash is over the certificate's issuer field (measured, 14/12/2026)
+  if serverOpenSSLAtLeast36() then do
+    r = self~staple("printable.pem", "printable-subject.ocsp", "request")
+    self~assertSame("hello", r[1])
+    self~assertSame(.nil, r[5])
+  end
+  else do
+    r = self~staple("printable.pem", "printable-subject.ocsp", "require")
+    if r[1]~isA(.Directory) then self~fail(r[1]~code r[1]~additional[1] "/" r[1]~additional[2])
+    self~assertSame("hello", r[1])
+    self~assertSame("good", r[5])               -- statusOf(peerCertificate), no issuer
+  end
   c = .Certificate~new(certText("printable.pem"))
   file = .OCSPResponse~read(rev("printable-subject.ocsp"))
   self~assertSame(.nil, file~statusOf(c))
@@ -1110,6 +1120,14 @@ return testResult
 
 -- Whether a client here gets TLS 1.3's responses for the chain: its TLS is
 -- OpenSSL's (not Windows' own, which gives only the server's), 3.6 or later.
+-- Whether the OpenSSL the tests' servers use (every server stapling is
+-- OpenSSL's) is 3.6 or later.
+::routine serverOpenSSLAtLeast36
+  v = .TLSOptions~openSSLVersion
+  if v == .nil then return .false
+  parse var v . major "." minor "." .
+  return major > 3 | (major == 3 & minor >= 6)
+
 ::routine chainStapled public
   parse source os .
   if os~upper~pos("WINDOWS") > 0, value("OOSOCKETS_TLS", , "ENVIRONMENT") \== "openssl" then return .false
