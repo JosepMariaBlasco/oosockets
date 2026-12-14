@@ -1356,6 +1356,7 @@ halted:
     raise syntax 88.914 array("options", "TLSOptions")
   where = "(" || host || ", port" peerPort")"
   if peerPort == "" then where = "(" || unixShown(host) || ")"   -- a UnixSocket (P16)
+  call clientStaples options, where
   self~beforeHandshake(where)
   if options == .nil then options = .TLSOptions~new
   if timeout == .nil then timeout = -1
@@ -2072,6 +2073,7 @@ badValue:
     raise syntax 88.914 array("options", "TLSOptions")
   if host~isA(.Collection) then
     raise syntax 88.938 array("A collection of addresses", "TLSSocket~new", "TCPSocket~new, then startTLS with the name the server's certificate has")
+  call clientStaples options, "(" || host~string || ", port" port~string || ")"
   timeout = checkTimeout(connectTimeout, "TLSSocket~new", "connectTimeout")
   started = .DateTime~new
   self~init:super(host, port, timeout, localAddress, localPort)
@@ -2157,10 +2159,11 @@ halted:
   self~nClearRevocationCache
 
 ::method init
-  expose trusts minVersion clientCertificate pins identities protocols lists version lastLook ocspStapling ocspMaxAge -
-         onlineRevocation onlineRevocationTimeout fetchIntermediates
+  expose trusts minVersion maxVersion clientCertificate pins identities protocols lists version lastLook ocspStapling -
+         ocspMaxAge onlineRevocation onlineRevocationTimeout fetchIntermediates
   trusts = .array~new                        -- each a Directory: file, password, ders; its file's state
   minVersion = "1.2"
+  maxVersion = "1.3"
   clientCertificate = "none"
   ocspStapling = "none"
   ocspMaxAge = 86400
@@ -2266,13 +2269,13 @@ halted:
       end
       else if one~isA(.OCSPResponse) then do
         st~file = .nil; st~response = one
-        why = stapleProblem(one, e, i, ocspMaxAge)
+        why = stapleProblem(one, self~stapleFor(e, i), ocspMaxAge)
         if why \== "" then
           raise syntax 48.4 array("cannot use" one":" why, "", 0, "", "TLS")
       end
       else do
         st~file = one~string
-        why = stapleRead(st, e, ocspMaxAge)
+        why = stapleRead(st, self~stapleFor(e, i), ocspMaxAge)
         if why \== "" then
           raise syntax 48.4 array("cannot use" st~file":" why, "", 0, "", "TLS")
       end
@@ -2303,12 +2306,39 @@ halted:
   use arg st, e
   r = self~nOcspFor(e~data, e~password, st~place, self~trusted)
   if r[1] \== "OK" then return r
-  st~cert = .Certificate~new(r[2])
-  st~urls = r[3]; st~ocspAsk = r[4]
+  st~cert = .Certificate~new(r[3])
+  st~issuer = .Certificate~new(r[4])
+  st~urls = r[5]; st~ocspAsk = r[6]
   if st~place == 1 then st~name = "the OCSP response for" e~file
   else st~name = "the OCSP response for certificate" st~place "of" e~file
   st~due = 0
   return r
+
+-- The place-th certificate of e's chain and its issuer, as Certificates
+-- (the issuer .nil if neither its file nor trust has it; both .nil if the
+-- file cannot be read so, but for e's own), what a response to staple for
+-- it is checked against (stapleProblem).
+::method stapleFor private
+  use arg e, place
+  r = self~nOcspFor(e~data, e~password, place, self~trusted)
+  if r[1] == "ERROR" then do
+    if place == 1 then return .array~of(.Certificate~new(e~der), .nil)
+    return .array~of(.nil, .nil)
+  end
+  issuer = .nil
+  if r[4] \== "" then issuer = .Certificate~new(r[4])
+  return .array~of(.Certificate~new(r[3]), issuer)
+
+/** Whether it has a response to staple, or "fetch" (certificate's fourth
+    argument), for any certificate. */
+::method staples package
+  expose identities
+  do e over identities
+    do st over e~staples
+      if st~hasIndex("FETCH") | st~response \== .nil | st~file \== .nil then return .true
+    end
+  end
+  return .false
 
 /** Whether a server with it fetches a response to staple itself
     (certificate's "fetch"). */
@@ -2415,7 +2445,7 @@ halted:
     if r == .nil then why = "not an OCSP response"
     else if r~status \== "successful" then why = "its status is" r~status
     else do
-      d = r~statusOf(st~cert)
+      d = r~statusOf(st~cert, st~issuer)
       if d == .nil then why = "it is not for" st~cert~subject", serial" st~cert~serial
       else if r~expired(ocspMaxAge) then why = "it has expired"
     end
@@ -2577,7 +2607,7 @@ halted:
     do st over e~staples
       if st~file == .nil then iterate
       if fileChanged(st, now) then do
-        why = stapleRead(st, e, self~ocspMaxAge)
+        why = stapleRead(st, self~stapleFor(e, st~place), self~ocspMaxAge)
         if why == "" then version += 1
         else call fileRefused st, why
       end
@@ -2692,7 +2722,7 @@ halted:
 -- What the native layer takes (TlsSettings in oosockets.cpp): its files
 -- looked at first (refresh).
 ::method settings package
-  expose minVersion identities clientCertificate protocols lists ocspStapling ocspMaxAge onlineRevocation -
+  expose minVersion maxVersion identities clientCertificate protocols lists ocspStapling ocspMaxAge onlineRevocation -
          fetchIntermediates
   self~refresh
   file = ""; password = ""
@@ -2725,7 +2755,7 @@ halted:
     end
   end
   return .array~of(self~trusted, minVersion, file, password, clientCertificate, protocols~copy, ids, listed, certs, -
-                   ocspStapling, ocspMaxAge, onlineRevocation, (fetchIntermediates == .true)~string)
+                   ocspStapling, ocspMaxAge, onlineRevocation, (fetchIntermediates == .true)~string, maxVersion)
 
 /** ocspStapling: whether a client asks the server to staple an OCSP
     response (RFC 6960, 6066), which says its certificate has not been
@@ -2826,15 +2856,33 @@ halted:
     raise syntax 88.927 array("fetchIntermediates", value)
   fetchIntermediates = (value == .true)
 
-/** The oldest TLS version accepted: "1.2" (the default) or "1.3". */
+/** The oldest TLS version accepted: "1.2" (the default) or "1.3"; not
+    above maxVersion (88.917). For DTLS, DTLS's of the same number. */
 ::attribute minVersion get
 ::attribute minVersion set
-  expose minVersion
+  expose minVersion maxVersion
   use strict arg value
   value = value~string
   if value \== "1.2", value \== "1.3" then
     raise syntax 88.916 array("minVersion", '"1.2", "1.3"', value)
+  if value > maxVersion then
+    raise syntax 88.917 array("minVersion", "must not be above maxVersion ("maxVersion"); found" value)
   minVersion = value
+
+/** The newest TLS version spoken: "1.3" (the default: the newest the
+    system's TLS has) or "1.2", for a peer whose TLS 1.3 does not work, or
+    to test TLS 1.2; not below minVersion (88.917). On every system (OpenSSL,
+    Windows' own TLS). For DTLS, DTLS's of the same number. */
+::attribute maxVersion get
+::attribute maxVersion set
+  expose minVersion maxVersion
+  use strict arg value
+  value = value~string
+  if value \== "1.2", value \== "1.3" then
+    raise syntax 88.916 array("maxVersion", '"1.2", "1.3"', value)
+  if value < minVersion then
+    raise syntax 88.917 array("maxVersion", "must not be below minVersion ("minVersion"); found" value)
+  maxVersion = value
 
 /*============================================================================*/
 /* Certificate: an X.509 certificate, read                                    */
@@ -3286,8 +3334,9 @@ notOne:
 /** statusOf(certificate [, issuer]): what it says of certificate (a
     Certificate), one of responses' Directories (a copy); .nil if it says
     nothing of it. With issuer (the Certificate that signed it), only an
-    answer for that issuer's certificate counts; without, the serial
-    number alone. */
+    answer for that issuer's certificate counts (its name and key, as the
+    response's CertID hashes them); without, one for the certificate's
+    serial number and issuer's name (as the certificate names it). */
 ::method statusOf
   expose responses
   use strict arg certificate, issuer = .nil
@@ -3296,15 +3345,23 @@ notOne:
   if issuer \== .nil, \issuer~isA(.Certificate) then
     raise syntax 88.914 array("issuer", "Certificate")
   want = certificate~serial~strip("L", "0")
+  field = certIssuerField(certificate~der)
   if issuer \== .nil then parts = certIdParts(issuer~der)
   do d over responses
     if d~serial~strip("L", "0") \== want then iterate
+    -- the name hash: over the certificate's issuer field (RFC 6960 4.1.1),
+    -- or over the issuer's subject (as OpenSSL makes it); serials are
+    -- unique only per issuer (Rony's (d), (h), 13/12/2026)
+    fieldHash = ""
+    if field \== .nil then fieldHash = self~class~nDigest(d~hashOid, field)~c2x
     if issuer \== .nil then do
       if parts == .nil then return .nil
-      nameHash = self~class~nDigest(d~hashOid, parts[1])
-      keyHash = self~class~nDigest(d~hashOid, parts[2])
-      if nameHash~c2x \== d~issuerNameHash | keyHash~c2x \== d~issuerKeyHash then iterate
+      nameHash = self~class~nDigest(d~hashOid, parts[1])~c2x
+      keyHash = self~class~nDigest(d~hashOid, parts[2])~c2x
+      if keyHash \== d~issuerKeyHash then iterate
+      if nameHash \== d~issuerNameHash, fieldHash \== d~issuerNameHash then iterate
     end
+    else if fieldHash \== d~issuerNameHash then iterate
     return d~copy
   end
   return .nil
@@ -3505,6 +3562,22 @@ notOne:
   if spki == .nil then return .nil
   if spki~items \== 2 | spki[2]~tag \== "03" | spki[2]~length < 1 then return .nil
   return .array~of(der~substr(subject~at, subject~next - subject~at), spki[2]~value(der)~substr(2))
+
+-- The issuer field of the certificate der (its Name, as DER), as an OCSP
+-- CertID hashes it (RFC 6960 4.1.1); .nil if it cannot be read.
+::routine certIssuerField
+  use arg der
+  t = derItem(der, 1)
+  if t == .nil then return .nil
+  tbs = derItem(der, t~start)
+  if tbs == .nil then return .nil
+  items = derItems(der, tbs~start, tbs~length)
+  if items == .nil then return .nil
+  i = 1
+  if items~items >= 1, items[1]~tag == "A0" then i = 2
+  if items~items < i + 3 then return .nil
+  f = items[i + 2]
+  return der~substr(f~at, f~next - f~at)
 
 
 -- One item of DER (tag, length, value) in a string.
@@ -5292,6 +5365,7 @@ halted:
   if options == .nil then options = .TLSOptions~new
   where = "(" || host || ", port" port")"
   if handle \== "" then where = "(handle" handle || ")"
+  call clientStaples options, where
   settings = options~settings
   -- The host's lookup, within the timeout, or, without one, within
   -- Network~lookupTimeout: see "Lookups" in oosockets.cpp
@@ -7411,10 +7485,10 @@ halted:
   e~problem = "cannot use" e~file":" why "(still using the one read" e~readAt")"
 
 -- A response to staple, in st's file, read into st: "" if it can be used
--- for the certificate of e (see stapleProblem), else why not (st
--- unchanged).
+-- for its certificate (for: the certificate and its issuer, see
+-- stapleProblem), else why not (st unchanged).
 ::routine stapleRead
-  use arg st, e, maxAge
+  use arg st, for, maxAge
   bytes = fileBytes(st~file)
   if bytes[1] \== "OK" then return bytes[2]
   r = .nil
@@ -7423,22 +7497,23 @@ halted:
   catch syntax
     return "not an OCSP response"
   end
-  why = stapleProblem(r, e, st~place, maxAge)
+  why = stapleProblem(r, for, maxAge)
   if why \== "" then return why
   st~response = r
   call fileRead st
   return ""
 
--- Why the response r cannot be stapled for the place-th certificate of
--- e's chain (1: e's own); "" if it can: successful, for it (its serial),
--- not expired. A response for the chain's others is checked for being
--- successful and current only.
+-- Why the response r cannot be stapled for a certificate (for: it and its
+-- issuer, Certificates, either .nil where unknown); "" if it can:
+-- successful, for it (its serial and its issuer field's hash; the
+-- issuer's key hash too where the issuer is known: Rony's (d),
+-- 13/12/2026), not expired.
 ::routine stapleProblem
-  use arg r, e, place, maxAge
+  use arg r, for, maxAge
   if r~status \== "successful" then return "its status is" r~status
-  if place == 1 then do
-    c = .Certificate~new(e~der)
-    if r~statusOf(c) == .nil then return "it is not for" c~subject", serial" c~serial
+  c = for[1]
+  if c \== .nil then do
+    if r~statusOf(c, for[2]) == .nil then return "it is not for" c~subject", serial" c~serial
   end
   if r~expired(maxAge) then return "it has expired"
   return ""
@@ -7499,6 +7574,16 @@ halted:
     raise syntax 88.938 array('TLSOptions~onlineRevocation "'options~onlineRevocation'"', who, "TLSOptions~revocationList with the clients' CA's lists")
   options~fetchStaples                       -- certificate's "fetch": what is due, now
   return options~settings
+
+-- A client given a response to staple (TLSOptions~certificate's fourth
+-- argument): TLS 1.3 lets a client staple (RFC 8446 4.4.2.1), but neither
+-- OpenSSL nor Schannel sends one for a client's certificate, so it is a
+-- SYNTAX condition, 48.4, rather than ignored (Rony's (f), 13/12/2026).
+::routine clientStaples
+  use arg options, where
+  if options == .nil then return
+  if \options~staples then return
+  raise syntax 48.4 array("a client cannot staple an OCSP response: OpenSSL and Schannel send none for a client's certificate" where, "", 0, "", "TLS")
 
 -- OOSOCKETS_TEST_STAPLE_REFRESH: the seconds until a response to staple is
 -- fetched again (the tests); .nil if not set.

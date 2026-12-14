@@ -1688,6 +1688,7 @@ struct TlsSettings
     OnlineWay online;
     RexxArrayObject trusted = NULLOBJECT;
     std::string minVersion = "1.2";
+    std::string maxVersion = "1.3";    // TLSOptions~maxVersion (Rony's (g), 13/12/2026)
     std::string file;
     std::string password;
     int clientCert = 0;           // 0 none, 1 request, 2 require
@@ -1786,6 +1787,10 @@ static TlsSettings tlsSettings(RexxMethodContext *context, RexxArrayObject a)
         std::string online = text(12);
         t.online.mode = online == "hard" ? 2 : online == "soft" ? 1 : 0;
         t.online.intermediates = text(13) != "0";
+    }
+    if (context->ArraySize(a) >= 14 && text(14) == "1.2")
+    {
+        t.maxVersion = "1.2";
     }
     return t;
 }
@@ -4164,7 +4169,10 @@ static bool digestOf(const std::string &oid, const std::string &data, std::strin
 }
 
 // The response's entry for the certificate c, issued by issuer; nullptr if
-// it has none.
+// it has none. The CertID's name hash may be over the issuer's subject (as
+// OpenSSL makes it) or over c's own issuer field (as RFC 6960 4.1.1 says,
+// and pyca/cryptography makes it): the two differ when their encodings do
+// (Rony's (h), 13/12/2026); the key hash binds the issuer either way.
 static const OcspSingle *ocspFind(const OcspResp &r, const CertFacts &c, const CertFacts &issuer)
 {
     for (const OcspSingle &s : r.singles)
@@ -4173,14 +4181,34 @@ static const OcspSingle *ocspFind(const OcspResp &r, const CertFacts &c, const C
         {
             continue;
         }
-        std::string nameHash, keyHash;
-        if (digestOf(s.hashOid, issuer.subject, nameHash) && digestOf(s.hashOid, issuer.keyBits, keyHash)
-            && nameHash == s.nameHash && keyHash == s.keyHash)
+        std::string nameHash, fieldHash, keyHash;
+        if (!digestOf(s.hashOid, issuer.keyBits, keyHash) || keyHash != s.keyHash)
+        {
+            continue;
+        }
+        if ((digestOf(s.hashOid, issuer.subject, nameHash) && nameHash == s.nameHash)
+            || (digestOf(s.hashOid, c.tbsIssuer, fieldHash) && fieldHash == s.nameHash))
         {
             return &s;
         }
     }
     return nullptr;
+}
+
+// Whether the response has an entry for c by what c itself says: its serial
+// and its issuer field's hash (no issuer needed).
+static bool ocspNames(const OcspResp &r, const CertFacts &c)
+{
+    for (const OcspSingle &s : r.singles)
+    {
+        std::string fieldHash;
+        if (serialKey(s.serial) == serialKey(c.serial) && digestOf(s.hashOid, c.tbsIssuer, fieldHash)
+            && fieldHash == s.nameHash)
+        {
+            return true;
+        }
+    }
+    return false;
 }
 
 // Whether the response's signature verifies with signer's key.
@@ -4340,6 +4368,7 @@ static bool ocspCheck(const OcspWay &w, const std::vector<std::string> &presente
         chain.push_back(certFacts(d));
     }
     int leafStatus = -1;                                // -1: no response for it
+    std::string leafSays = "unknown";                   // what a response that counts as none says
     for (size_t k = 0; k < responses.size(); k++)
     {
         OcspResp r;
@@ -4351,8 +4380,16 @@ static bool ocspCheck(const OcspWay &w, const std::vector<std::string> &presente
         }
         if (r.status != 0)
         {
-            return ocspError(why, "OCSP_INVALID", std::string(OCSP_INVALID) + ": its status is " +
-                                                  ocspStatusName(r.status) + " (" + leaf + ")");
+            // not successful (tryLater, internalError...): unsigned, so it
+            // counts as no response, as "unknown" does (Rony's (b),
+            // 13/12/2026: Apache staples a made-up tryLater when its
+            // responder is down)
+            if (k == 0 && leafStatus < 0)
+            {
+                leafStatus = 2;
+                leafSays = ocspStatusName(r.status);
+            }
+            continue;
         }
         size_t j = 0;
         while (j + 1 < chain.size() && !(chain[j].ok && chain[j + 1].ok && ocspFind(r, chain[j], chain[j + 1])))
@@ -4361,6 +4398,25 @@ static bool ocspCheck(const OcspWay &w, const std::vector<std::string> &presente
         }
         if (j + 1 >= chain.size())
         {
+            // for a certificate the server sent that the chain as built does
+            // not use (a cross-signed intermediate): not ours to judge (Rony's
+            // (a), 13/12/2026)
+            bool sentUnused = false;
+            for (const std::string &d : presented)
+            {
+                if (std::find(built.begin(), built.end(), d) == built.end())
+                {
+                    CertFacts x = certFacts(d);
+                    if (x.ok && ocspNames(r, x))
+                    {
+                        sentUnused = true;
+                    }
+                }
+            }
+            if (sentUnused)
+            {
+                continue;
+            }
             return ocspError(why, "OCSP_INVALID", std::string(OCSP_INVALID) + ": it is not for " +
                                                   (k == 0 && chain[0].ok ? leaf + ", serial " + chain[0].serial
                                                                          : std::string("a certificate of the chain")));
@@ -4384,7 +4440,7 @@ static bool ocspCheck(const OcspWay &w, const std::vector<std::string> &presente
     }
     if (leafStatus != 0 && leafStatus != 1 && (w.mode == 2 || (chain[0].ok && chain[0].mustStaple)))
     {
-        return ocspError(why, "OCSP_NONE", leafStatus == 2 ? std::string(OCSP_NONE) + " (its response says unknown)"
+        return ocspError(why, "OCSP_NONE", leafStatus == 2 ? std::string(OCSP_NONE) + " (its response says " + leafSays + ")"
                                                             : std::string(OCSP_NONE));
     }
     return true;
@@ -6080,6 +6136,18 @@ static int minVersionOf(const char *v)
     return strcmp(v, "1.3") == 0 ? TLS1_3_VERSION : TLS1_2_VERSION;
 }
 
+// The newest version a context may speak (TLSOptions~maxVersion): "1.2"
+// stops at TLS 1.2 (or DTLS 1.2, for a DTLS context: minProto tells); "1.3",
+// none but the library's own.
+static void setMaxVersion(SSL_CTX *ctx, int minProto, const TlsSettings &t)
+{
+    if (t.maxVersion == "1.2")
+    {
+        bool dtls = (minProto & 0xFF00) == 0xFE00;      // DTLS1_2_VERSION, DTLS 1.3's 0xFEFC
+        SSL_CTX_set_max_proto_version(ctx, dtls ? DTLS1_2_VERSION : TLS1_2_VERSION);
+    }
+}
+
 // "REVOCATION", the seconds left of the handshake's timeout (-1 none), and
 // what is to be fetched (fetchJobs): see "Online checking and missing
 // intermediates".
@@ -7365,7 +7433,8 @@ static RexxArrayObject schStartClient(RexxMethodContext *context, Sock *s, const
 {
     Sch *c = new Sch();
     std::string why;
-    SECURITY_STATUS st = schClientCredentials(c, SP_PROT_TLS1_3_CLIENT | (t.minVersion == "1.3" ? 0 : SP_PROT_TLS1_2_CLIENT),
+    SECURITY_STATUS st = schClientCredentials(c, (t.maxVersion == "1.2" ? 0 : SP_PROT_TLS1_3_CLIENT)
+                                                     | (t.minVersion == "1.3" ? 0 : SP_PROT_TLS1_2_CLIENT),
                                               false, t, why);
     if (st != SEC_E_OK)
     {
@@ -8370,7 +8439,7 @@ static bool schServerCredFor(RexxMethodContext *context, const TlsSettings &t, c
         return false;
     }
     schIntermediates(id, one.file);
-    DWORD enabled = SP_PROT_TLS1_3_SERVER | (t.minVersion == "1.3" ? 0 : SP_PROT_TLS1_2_SERVER);
+    DWORD enabled = (t.maxVersion == "1.2" ? 0 : SP_PROT_TLS1_3_SERVER) | (t.minVersion == "1.3" ? 0 : SP_PROT_TLS1_2_SERVER);
     DWORD flags = SCH_USE_STRONG_CRYPTO | SCH_CRED_DISABLE_RECONNECTS;
     if (t.clientCert > 0)
     {
@@ -8738,6 +8807,7 @@ static SSL_CTX *clientContext(RexxMethodContext *context, const SSL_METHOD *meth
 {
     SSL_CTX *ctx = SSL_CTX_new(method);
     SSL_CTX_set_min_proto_version(ctx, minProto);
+    setMaxVersion(ctx, minProto, t);
 #ifdef SSL_OP_IGNORE_UNEXPECTED_EOF
     SSL_CTX_set_options(ctx, SSL_OP_IGNORE_UNEXPECTED_EOF);
 #endif
@@ -9050,6 +9120,7 @@ static SSL_CTX *serverContextFor(RexxMethodContext *context, const TlsSettings &
 {
     SSL_CTX *ctx = SSL_CTX_new(method);
     SSL_CTX_set_min_proto_version(ctx, minProto);
+    setMaxVersion(ctx, minProto, t);
 #ifdef SSL_OP_IGNORE_UNEXPECTED_EOF
     SSL_CTX_set_options(ctx, SSL_OP_IGNORE_UNEXPECTED_EOF);
 #endif
@@ -9320,15 +9391,18 @@ RexxMethod3(RexxArrayObject, tls_check_identity, CSTRING, file, CSTRING, passwor
     return statusResult(context, "OK", context->NewString(der.data(), der.size()));
 }
 
-// TLSOptions~nOcspFor(data, password, place, trusted): what a server that
-// fetches its own OCSP response (certificate's "fetch", revocation step 4)
-// asks, for the place-th certificate of the chain in data (a certificate's
-// file, as nCheckIdentity takes it; 1 its own), issued by the next one, found
-// in the file or among trusted (DER strings): "OK", the certificate (DER),
-// its OCSP responders (http:// only, an Array), the request (DER, as online
-// checking makes it: ocspRequest). "NOSOURCE", why and the certificate
-// when it names no http:// responder; else "ERROR" and why. OpenSSL reads the file, on every
-// system: a server that staples is OpenSSL's.
+// TLSOptions~nOcspFor(data, password, place, trusted): about the place-th
+// certificate of the chain in data (a certificate's file, as nCheckIdentity
+// takes it; 1 its own), issued by the next one, found in the file or among
+// trusted (DER strings), for an OCSP response a server staples (step 2's
+// check of one given, Rony's (d)) or fetches itself ("fetch", step 4). An
+// Array: a status, why, the certificate (DER), its issuer's (DER, "" if
+// neither the file nor trusted has it), its OCSP responders (http:// only,
+// an Array), the request (DER, as online checking makes it: ocspRequest;
+// "" without the issuer). Status "OK"; "NOSOURCE" when it names no http://
+// responder; "NOISSUER" without the issuer; else "ERROR" (with why only).
+// OpenSSL reads the file, on every system: a server that staples is
+// OpenSSL's.
 RexxMethod4(RexxArrayObject, tls_ocsp_for, RexxStringObject, bytes, CSTRING, password, size_t, place,
             RexxArrayObject, trusted)
 {
@@ -9408,22 +9482,24 @@ RexxMethod4(RexxArrayObject, tls_ocsp_for, RexxStringObject, bytes, CSTRING, pas
             urls.push_back(u);
         }
     }
+    std::string issuer, req;
+    if (place < chain.size())
+    {
+        issuer = pool[chain[place]].der;
+        req = ocspRequest(c, pool[chain[place]]);
+    }
+    std::string status = "OK", text;
     if (urls.empty())
     {
-        std::string text = c.ocspUris.empty() ? "it names no OCSP responder" : "it names no http:// OCSP responder";
-        RexxArrayObject r = context->NewArray(3);
-        context->ArrayAppendString(r, "NOSOURCE", 8);
-        context->ArrayAppendString(r, text.c_str(), text.size());
-        context->ArrayAppend(r, context->NewString(c.der.data(), c.der.size()));
-        return r;
+        status = "NOSOURCE";
+        text = c.ocspUris.empty() ? "it names no OCSP responder" : "it names no http:// OCSP responder";
     }
-    if (place >= chain.size())
+    else if (issuer.empty())
     {
-        return errorArray(context, "the certificate of its issuer, " + nameText(c.tbsIssuer)
-                          + ", is neither in the file nor trusted", "", 0);
+        status = "NOISSUER";
+        text = "the certificate of its issuer, " + nameText(c.tbsIssuer) + ", is neither in the file nor trusted";
     }
-    std::string req = ocspRequest(c, pool[chain[place]]);
-    if (req.empty())
+    else if (req.empty())
     {
         return errorArray(context, "cannot make the OCSP request", "", 0);
     }
@@ -9432,9 +9508,11 @@ RexxMethod4(RexxArrayObject, tls_ocsp_for, RexxStringObject, bytes, CSTRING, pas
     {
         context->ArrayAppendString(list, u.c_str(), u.size());
     }
-    RexxArrayObject r = context->NewArray(4);
-    context->ArrayAppendString(r, "OK", 2);
+    RexxArrayObject r = context->NewArray(6);
+    context->ArrayAppendString(r, status.c_str(), status.size());
+    context->ArrayAppendString(r, text.c_str(), text.size());
     context->ArrayAppend(r, context->NewString(c.der.data(), c.der.size()));
+    context->ArrayAppend(r, context->NewString(issuer.data(), issuer.size()));
     context->ArrayAppend(r, list);
     context->ArrayAppend(r, context->NewString(req.data(), req.size()));
     return r;
