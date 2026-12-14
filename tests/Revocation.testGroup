@@ -375,7 +375,7 @@ return testResult
 
 ::method test_ocsp_options
   o = .TLSOptions~new
-  self~assertSame("none", o~ocspStapling)
+  self~assertSame("request", o~ocspStapling)            -- Rony's (i)
   self~assertSame(86400, o~ocspMaxAge)
   o~ocspStapling = "REQUEST"
   self~assertSame("request", o~ocspStapling)
@@ -499,7 +499,9 @@ return testResult
 -- TLS 1.3: responses for the chain too, where the client's OpenSSL (3.6
 -- on) gives them; elsewhere only the server's own is seen.
 ::method test_responses_for_the_chain
+  expose maxVersion
   if \staplingHere() then return
+  if var("maxVersion") then return              -- TLS 1.3's: test_stapling_in_tls_1_2 leaves it out
   r = self~staple("good.pem", .array~of("good.ocsp", "inter-good.ocsp"), "require")
   self~assertSame("hello", r[1])
   if chainStapled() then do
@@ -606,8 +608,10 @@ return testResult
 -- mode (or with co): as connect's, and the client's stapledResponses and
 -- what its response says of the server's certificate (.nil without one).
 ::method staple private
+  expose maxVersion
   use arg file, responses, mode, co = (trustRoot()), so = (.TLSOptions~new)
   co~ocspStapling = mode
+  if var("maxVersion") then co~maxVersion = maxVersion   -- test_stapling_in_tls_1_2
   srv = staplingServer(file, responses, so)
   do
     msg = .Client~new~start("stapled", srv~localPort, co)
@@ -622,8 +626,8 @@ return testResult
       c~close
     end
     got = msg~result
-    if got~isA(.Array) then return .array~of(got[1], side, srv~localPort, got[2], got[3])
-    return .array~of(got, side, srv~localPort, .nil, .nil)
+    if got~isA(.Array) then return .array~of(got[1], side, srv~localPort, got[2], got[3], got[4])
+    return .array~of(got, side, srv~localPort, .nil, .nil, .nil)
   finally
     srv~close
   end
@@ -655,6 +659,220 @@ return testResult
   self~assertSame(name, c~additional[2])
   self~assertSame("TLS", c~additional[5])
   self~assertTrue(r[2]~startsWith("ERROR:TLS handshake failed:"), r[2])
+
+/* ---- Rony's points of 13/12/2026 on stapling (step 2) ------------------- */
+
+-- maxVersion (his (g)): "1.3" by default; "1.2" stops there, on every
+-- system; neither may pass the other (88.917).
+::method test_max_version
+  o = .TLSOptions~new
+  self~assertSame("1.3", o~maxVersion)
+  o~maxVersion = "1.2"
+  self~assertSame("1.2", o~maxVersion)
+  self~assertCode("88.917", o, "minVersion=", "1.3")
+  self~assertCode("88.916", o, "maxVersion=", "1.1")
+  self~assertCode("88.916", o, "maxVersion=", "1.4")
+  o~maxVersion = "1.3"
+  o~minVersion = "1.3"
+  self~assertCode("88.917", o, "maxVersion=", "1.2")
+  -- spoken: TLS 1.2 against a server that has 1.3
+  co = trustRoot()
+  co~maxVersion = "1.2"
+  r = connectWith("good.pem", co)
+  self~assertSame("hello", r[1])
+  srv = .TLSServerSocket~new(0, serverOptions("rev" || .file~separator || "good.pem"), "127.0.0.1")
+  do
+    msg = .Client~new~start("handshake", srv~localPort, co)
+    c = srv~accept
+    do
+      c~readTimeout = 10
+      c~lineIn                                  -- the handshake, then the client's close
+    catch notready
+    finally
+      c~close
+    end
+    got = msg~result
+    if got~isA(.Array) then self~assertSame("TLSv1.2", got[1])
+    else self~fail("expected TLS 1.2, got" got~message)
+  finally
+    srv~close
+  end
+  -- and a server that stops at 1.2, a client that will have only 1.3
+  so = serverOptions("rev" || .file~separator || "good.pem")
+  so~maxVersion = "1.2"
+  co = trustRoot()
+  co~minVersion = "1.3"
+  r = connectWith("good.pem", co, so)
+  self~assertTrue(r[1]~isA(.Directory), "expected the handshake to fail")
+
+-- The stapling tests again in TLS 1.2 (his (g)): the response comes in
+-- CertificateStatus, after the chain, not in the certificate's entry.
+::method test_stapling_in_tls_1_2
+  expose maxVersion
+  if \staplingHere() then return
+  maxVersion = "1.2"
+  do
+    r = self~staple("good.pem", "good.ocsp", "require")
+    self~assertSame("hello", r[1])
+    self~assertSame("TLSv1.2", r[6])
+    self~test_stapled_and_checked
+    self~test_stapled_revoked
+    self~test_none_stapled
+    self~test_an_unknown_status
+    self~test_responses_that_are_not_valid
+    self~test_a_response_not_successful_counts_as_none_here
+    self~test_a_responder_revoked_by_a_list
+    self~test_a_name_hash_over_the_issuer_field
+  finally
+    drop maxVersion
+  end
+
+-- A response for a certificate the server sent that the chain as built
+-- does not use (a cross-signed intermediate) is left alone (his (a)):
+-- crossed.pem sends inter.pem and inter's name and key issued by an old
+-- root the client does not trust, with a response for that one (where the
+-- client's OpenSSL gives the chain's responses: chainStapled).
+::method test_a_response_for_a_certificate_not_in_the_chain
+  if \staplingHere() then return
+  r = self~staple("crossed.pem", .array~of("good.ocsp", .nil, "cross.ocsp"), "require")
+  self~assertSame("hello", r[1])
+  self~assertSame("good", r[5])
+  -- a response for no certificate it sent still fails
+  if \chainStapled() then return
+  r = self~staple("good.pem", .array~of("good.ocsp", "cross.ocsp"), "request")
+  self~assertOcspError(r, "OCSP response is not valid: it is not for a certificate of the chain", "OCSP_INVALID")
+
+-- A response that is not successful (tryLater: unsigned) counts as none
+-- (his (b): Apache staples a made-up tryLater when its responder is down).
+-- No server of ours staples one (certificate refuses it): openssl
+-- s_server -status_file does, in TLS 1.2 and 1.3, which covers Windows'
+-- own TLS 1.2 client too (his (g)).
+::method test_a_response_not_successful_counts_as_none
+  do version over .array~of("1.2", "1.3")
+    r = sServerClient("good.pem", "good.ocsp", version, "require")
+    if r == .nil then return                    -- no openssl s_server with -status_file here
+    if \r~isA(.Array) then self~fail(version": expected good, got" r~message)
+    else do
+      self~assertSame("TLSv" || version, r[1])
+      self~assertSame("good", r[2], version)
+    end
+    r = sServerClient("good.pem", "trylater.ocsp", version, "request")
+    if \r~isA(.Array) then self~fail(version": tryLater with request: expected a connection, got" r~message)
+    else self~assertSame(.nil, r[2], version)
+    r = sServerClient("good.pem", "trylater.ocsp", version, "require")
+    if r~isA(.Array) then self~fail(version": tryLater with require: expected 48.4")
+    else do
+      self~assertSame("48.4", r~code)
+      self~assertTrue(r~additional[1]~startsWith("the server sent no OCSP response (its response says tryLater)"), r~additional[1])
+      self~assertSame("OCSP_NONE", r~additional[2])
+    end
+    r = sServerClient("revoked.pem", "revoked.ocsp", version, "request")
+    if r~isA(.Array) then self~fail(version": revoked: expected 48.4")
+    else self~assertSame("CERT_REVOKED", r~additional[2])
+  end
+
+-- The same, with a server of ours (test_stapling_in_tls_1_2 runs it in
+-- 1.2): unsigned, so it cannot be given to staple; a client that gets one
+-- (openssl s_server above) counts it as none.
+::method test_a_response_not_successful_counts_as_none_here
+  if \staplingHere() then return
+  r = self~staple("good.pem", .nil, "request")
+  self~assertSame("hello", r[1])
+
+-- A server given another authority's response for a certificate with the
+-- same serial does not take it (his (d): serials are unique per issuer
+-- only); OCSPResponse~statusOf without the issuer compares the name hash
+-- with the certificate's issuer field.
+::method test_a_response_of_another_authority
+  serial = .Certificate~new(certText("good.pem"))~serial
+  c = .nil
+  do
+    .TLSOptions~new~certificate(rev("good.pem"), , , rev("other-serial.ocsp"))
+  catch c = syntax
+  end
+  if c == .nil then self~fail("48.4 expected")
+  else self~assertSame("cannot use" rev("other-serial.ocsp")": it is not for CN=localhost, serial" serial, c~additional[1])
+  good = .Certificate~new(certText("good.pem"))
+  other = .OCSPResponse~read(rev("other-serial.ocsp"))
+  self~assertSame(serial, other~responses[1]~serial)          -- the same serial
+  self~assertSame(.nil, other~statusOf(good))
+  self~assertSame(.nil, other~statusOf(good, .Certificate~new(certText("inter.pem"))))
+  self~assertSame("good", .OCSPResponse~read(rev("good.ocsp"))~statusOf(good)~status)
+
+-- A CertID's name hash over the certificate's issuer field (RFC 6960
+-- 4.1.1, as cryptography makes it) or over the issuer's subject (as
+-- OpenSSL makes it): either is taken (his (h)). printable.pem's issuer
+-- field is a PrintableString, inter's subject a UTF8String.
+::method test_a_name_hash_over_the_issuer_field
+  if \staplingHere() then return
+  r = self~staple("printable.pem", "printable.ocsp", "require")
+  self~assertSame("hello", r[1])
+  self~assertSame("good", r[5])
+  c = .Certificate~new(certText("printable.pem"))
+  resp = .OCSPResponse~read(rev("printable.ocsp"))
+  self~assertSame("good", resp~statusOf(c)~status)
+  self~assertSame("good", resp~statusOf(c, .Certificate~new(certText("inter.pem")))~status)
+
+-- A delegated responder's certificate is checked against the lists given,
+-- with or without id-pkix-ocsp-nocheck (his (e); online: Online.testGroup).
+::method test_a_responder_revoked_by_a_list
+  if \staplingHere() then return
+  co = trustRoot()~revocationList(rev("inter-responder.crl"))
+  r = self~staple("good.pem", "good-sha256.ocsp", "request", co)
+  self~assertOcspError(r, "OCSP response is not valid: its responder CN=ooSockets test OCSP responder has been revoked (CN=localhost)", "OCSP_INVALID")
+  co = trustRoot()~revocationList(rev("inter-responder.crl"))
+  r = self~staple("good.pem", "good.ocsp", "request", co)   -- signed by inter itself
+  self~assertSame("hello", r[1])
+  co = trustRoot()~revocationList(rev("inter-respnocheck.crl"))
+  r = self~staple("good.pem", "good-nocheck.ocsp", "request", co)
+  self~assertOcspError(r, "OCSP response is not valid: its responder CN=ooSockets test OCSP responder without checks has been revoked (CN=localhost)", "OCSP_INVALID")
+  r = self~staple("good.pem", "good-nocheck.ocsp", "require")
+  self~assertSame("hello", r[1])
+
+-- A client given a response to staple (his (f)): neither OpenSSL nor
+-- Windows' own TLS sends one, so 48.4, before anything is sent.
+::method test_a_client_cannot_staple
+  o = trustRoot()~certificate(rev("good.pem"), , , rev("good.ocsp"))
+  text = "a client cannot staple an OCSP response: OpenSSL and Schannel send none for a client's certificate"
+  c = .nil
+  do
+    .TLSSocket~new("127.0.0.1", 1, o, 5)
+  catch c = syntax
+  end
+  if c == .nil then self~fail("48.4 expected")
+  else do
+    self~assertSame("48.4", c~code)
+    self~assertSame(text "(127.0.0.1, port 1)", c~additional[1])
+  end
+  c = .nil
+  s = .TCPSocket~new("127.0.0.1", .TCPServerSocket~new(0, "127.0.0.1")~localPort, 5)
+  do
+    s~startTLS("localhost", o)
+  catch c = syntax
+  finally
+    s~close
+  end
+  if c == .nil then self~fail("startTLS: 48.4 expected")
+  else self~assertTrue(c~additional[1]~startsWith(text), c~additional[1])
+  if \dtlsAvailable() then return
+  c = .nil
+  do
+    .DTLSSocket~new("127.0.0.1", 1, o, 5)
+  catch c = syntax
+  end
+  if c == .nil then self~fail("DTLS: 48.4 expected")
+  else self~assertSame(text "(127.0.0.1, port 1)", c~additional[1])
+
+-- name= value raises the condition code.
+::method assertCode private
+  use arg code, o, name, value
+  c = .nil
+  do
+    o~sendWith(name, .array~of(value))
+  catch c = syntax
+  end
+  if c == .nil then self~fail(name value": expected" code)
+  else self~assertSame(code, c~code, name value)
 
 /* ---- files read again ---------------------------------------------------- */
 
@@ -863,6 +1081,56 @@ return testResult
   parse var v . major "." minor "." .
   return major > 3 | (major == 3 & minor >= 6)
 
+-- openssl s_server, once, with the certificate file (in rev/; its chain
+-- inter.pem) stapling the response (in rev/) in TLS version, and a client
+-- of ours asking mode: what Client~handshake returns; .nil if there is no
+-- openssl here whose s_server has -status_file.
+::routine sServerClient
+  use arg file, response, version, mode
+  if \sServerHere() then return .nil
+  srv = .TCPServerSocket~new(0, "127.0.0.1")    -- a free port
+  port = srv~localPort
+  srv~close
+  log = tempName("log")
+  windows = isWindows()
+  q = '"'
+  cmd = "openssl s_server -accept" port "-naccept 1 -www -cert" q || rev(file) || q "-key" q || rev(file) || q -
+        "-cert_chain" q || rev("inter.pem") || q "-status_file" q || rev(response) || q "-tls" || version~changeStr(".", "_")
+  if windows then address system 'start "" /b' cmd ">" q || log || q "2>&1 <NUL"
+  else address system "(" cmd ">" q || log || q "2>&1 </dev/null &)"
+  do
+    started = .false
+    do 100 until started                          -- ten seconds at most
+      call SysSleep 0.1
+      if SysFileExists(log) then do
+        t = charIn(log, 1, chars(log))
+        call stream log, "c", "close"
+        started = t~pos("ACCEPT") > 0
+      end
+    end
+    if \started then raise syntax 98.900 array("openssl s_server did not start:" cmd)
+    co = trustRoot()
+    co~ocspStapling = mode
+    return .Client~new~handshake(port, co)
+  finally
+    call SysSleep 0.2
+    call SysFileDelete log
+  end
+
+-- Whether openssl here has s_server with -status_file (not LibreSSL's).
+::routine sServerHere
+  if .local~hasIndex("REVOCATION.SSERVER") then return .local["REVOCATION.SSERVER"]
+  out = .array~new
+  address system "openssl s_server -help" with output using (out) error using (out)
+  here = out~makeString("L", " ")~pos("status_file") > 0
+  .local["REVOCATION.SSERVER"] = here
+  if \here then say "  (no openssl s_server with -status_file here: tests against it skipped)"
+  return here
+
+::routine isWindows
+  parse source os .
+  return os~upper~pos("WINDOWS") > 0
+
 -- A file of tests/certs/rev/.
 ::routine rev
   use arg name
@@ -935,10 +1203,10 @@ return testResult
     s~close
   end
 
--- Connects, sends a line: an Array of the answer, stapledResponses and the
--- status its response gives the server's certificate (.nil if none); the
--- condition object if it cannot connect; "failed: " and why if it gets no
--- answer.
+-- Connects, sends a line: an Array of the answer, stapledResponses, the
+-- status its response gives the server's certificate (.nil if none) and
+-- the protocol; the condition object if it cannot connect; "failed: " and
+-- why if it gets no answer.
 ::method stapled
   use arg port, options
   do
@@ -956,9 +1224,31 @@ return testResult
       d = all[1]~statusOf(s~peerCertificate)
       if d \== .nil then status = d~status
     end
-    return .array~of(answer, all, status)
+    return .array~of(answer, all, status, s~protocol)
   catch notready
     return "failed:" s~description
+  finally
+    s~close
+  end
+
+-- Connects (no line sent: openssl s_server's): an Array of the protocol
+-- and the status the response stapled gives the server's certificate
+-- (.nil if none); the condition object if it cannot connect.
+::method handshake
+  use arg port, options
+  do
+    s = .TLSSocket~new("localhost", port, options, 10)
+  catch c = syntax
+    return c
+  end
+  do
+    status = .nil
+    r = s~stapledResponse
+    if r \== .nil then do
+      d = r~statusOf(s~peerCertificate)
+      if d \== .nil then status = d~status
+    end
+    return .array~of(s~protocol, status)
   finally
     s~close
   end

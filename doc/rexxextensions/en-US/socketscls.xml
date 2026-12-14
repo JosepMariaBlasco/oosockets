@@ -432,7 +432,7 @@ with one of ooRexx&apos;s own codes for it, the same on every system
  <listitem><para>An option&apos;s name that is not a string; options that
  are not a <classname>TLSOptions</classname>; not one of the values
  allowed (<methodname>select</methodname>&apos;s mode,
- <methodname>minVersion</methodname>,
+ <methodname>minVersion</methodname>, <methodname>maxVersion</methodname>,
  <methodname>clientCertificate</methodname>).</para></listitem></varlistentry>
  <varlistentry><term><literal>88.917</literal></term>
  <listitem><para>Any other value that is not valid, saying what is
@@ -959,7 +959,9 @@ srv = .TLSServerSocket~new(8443, srvOpts)
 ::requires "oosockets.cls"
 </programlisting>
 
-<para>The client checks the response itself, the same on every system,
+<para>A client asks by default (<literal>"request"</literal>): asking
+costs a few bytes in the handshake, and makes nobody fetch anything, on any
+system.  The client checks the response itself, the same on every system,
 inside the handshake, once the server&apos;s certificate has been
 verified: it must be for that certificate, signed by its issuer or by a
 responder that the issuer made for OCSP (whose certificate the response
@@ -976,16 +978,40 @@ linkend="socketsRevocation" xrefstyle="select:title"/>).  One that cannot
 be used fails it too: <literal>OCSP response is not valid: not signed by
 CN=Example CA or a responder of its (CN=www.example.org)</literal>, or
 <literal>... it expired on 2026-12-20 12:00:00 UTC</literal>, <literal>...
-it is not for CN=www.example.org, serial 0A1B2C</literal>, <literal>... its
-status is tryLater</literal>.  A response that says
-<literal>unknown</literal> counts as none.  With
+it is not for CN=www.example.org, serial 0A1B2C</literal>.  A response that
+says <literal>unknown</literal> counts as none, and so does one that is not
+successful (<literal>tryLater</literal>, <literal>internalError</literal>,
+...), which is not signed: a server whose responder cannot be reached may
+staple one (Apache does), and anyone in the middle could make one, or take
+the response away.  With
 <literal>"require"</literal>, a server that staples none fails the
 handshake: <literal>the server sent no OCSP response</literal>; with
 <literal>"request"</literal> it goes on, unless its certificate demands
 stapling (the TLS feature extension of RFC 7633, <quote>must
 staple</quote>).  The condition&apos;s second additional item is
 <literal>OCSP_NONE</literal> or <literal>OCSP_INVALID</literal> for these,
-<literal>CERT_REVOKED</literal> for a revoked certificate.  The program
+<literal>CERT_REVOKED</literal> for a revoked certificate; the text of
+<literal>OCSP_NONE</literal> says what a response there was says
+(<literal>the server sent no OCSP response (its response says
+tryLater)</literal>).</para>
+
+<para>A responder that the issuer made for OCSP is checked as a certificate
+of the chain is: against the revocation lists given (<xref
+linkend="mthTLSOptionsRevocationList" xrefstyle="select:title"/>), always,
+and online (<xref linkend="socketsOnline" xrefstyle="select:title"/>)
+through its own sources, unless its certificate has the
+<literal>id-pkix-ocsp-nocheck</literal> extension (RFC 6960 4.2.2.2.1).
+Revoked, its response fails the handshake: <literal>OCSP response is not
+valid: its responder CN=Example OCSP has been revoked
+(CN=www.example.org)</literal>; with <literal>"hard"</literal> online
+checking, one whose status cannot be found fails too: <literal>OCSP
+response is not valid: the revocation of its responder CN=Example OCSP
+cannot be checked: http://crl.example.org/ca.crl: timed out
+(CN=www.example.org)</literal>.  A response may name its certificate&apos;s
+issuer by the hash of the issuer&apos;s name as the issuer&apos;s
+certificate writes it (as OpenSSL makes responses) or as the
+certificate&apos;s issuer field writes it (as RFC 6960 says): both are
+taken.  The program
 reads what was stapled with <xref linkend="mthTCPSocketStapledResponse"
 xrefstyle="select:title"/>, an <xref linkend="clsOCSPResponse"
 xrefstyle="select:title"/>.  DTLS is the same.</para>
@@ -997,7 +1023,18 @@ with Windows&apos; own TLS, only the response for the server&apos;s own
 certificate is there.  A server sends those of its chain (an
 <classname>Array</classname> as <methodname>certificate</methodname>&apos;s
 fourth argument) in TLS 1.3 with OpenSSL 3.6 or later; otherwise only the
-first.</para>
+first.  A response for a certificate the server sent that the chain the
+client built does not use (an intermediate cross-signed by another root)
+is left alone; one for no certificate the server sent fails the
+handshake.  A client cannot staple: TLS 1.3 allows it, but neither OpenSSL
+nor Windows&apos; own TLS sends a response for a client&apos;s
+certificate, so a client whose options have one raises a
+<literal>SYNTAX</literal> condition (<literal>48.4</literal>, <literal>TLS
+error: a client cannot staple an OCSP response: OpenSSL and Schannel send
+none for a client&apos;s certificate (www.example.org, port
+443).</literal>); a program that uses the same options for a server and a
+client needs another <classname>TLSOptions</classname> for the
+client.</para>
 
 <para>A server&apos;s response is checked when it is given: it must be
 successful, for its certificate, and current, else
@@ -1123,6 +1160,12 @@ first and an <literal>http://</literal> one after it: ooSockets uses the
 authenticated LDAP bind) has no source ooSockets can reach:
 <literal>"soft"</literal> goes on, and <literal>"hard"</literal> says
 <literal>only LDAP addresses</literal>.</para>
+
+<para>A response signed by a responder that the issuer made for OCSP
+(a stapled one, or one fetched online) brings the responder&apos;s
+certificate along, and that is checked online too, through its own
+sources, unless it has <literal>id-pkix-ocsp-nocheck</literal> (see <xref
+linkend="socketsStapling" xrefstyle="select:title"/>).</para>
 
 <para>Online checking is off by default: it costs a fetch, or more, for
 every certificate of the chain, and it tells the authority&apos;s
@@ -5798,6 +5841,7 @@ and the problem&apos;s text is added to the message.</para>
    <member><xref linkend="mthTLSOptionsClearRevocationCache" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTLSOptionsClientCertificate" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTLSOptionsFetchIntermediates" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthTLSOptionsMaxVersion" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTLSOptionsMinVersion" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTLSOptionsNew" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTLSOptionsOcspMaxAge" xrefstyle="select:title"/></member>
@@ -5909,12 +5953,17 @@ srv = .TLSServerSocket~new(443, opts)
  one for each certificate of its chain in its order, <literal>.nil</literal>
  where there is none, which a server sends in TLS 1.3 with OpenSSL 3.6 or
  later (only the first otherwise).  A response that is not successful, is
- not for the certificate, or has expired raises a
+ not for the certificate (its serial number, its issuer&apos;s name and,
+ where the file or the certificates trusted have the issuer, its
+ issuer&apos;s key), or has expired raises a
  <literal>SYNTAX</literal> condition (<literal>48.4</literal>, <literal>TLS
  error: cannot use server.ocsp: it is not for CN=www.example.org, serial
  0A1B2C</literal>).  Windows&apos; own TLS cannot staple (see <xref
  linkend="socketsStapling" xrefstyle="select:title"/>).  The default is
- none.  A client staples nothing: it is ignored there.</para></listitem></varlistentry>
+ none.  A client cannot staple: options with a response raise a
+ <literal>SYNTAX</literal> condition (<literal>48.4</literal>) when a client
+ uses them (see <xref linkend="socketsStapling"
+ xrefstyle="select:title"/>).</para></listitem></varlistentry>
 </variablelist>
 
 <para><emphasis role="bold">Windows.</emphasis>  Windows&apos; own TLS
@@ -6073,9 +6122,9 @@ xrefstyle="select:title"/>.</para>
 <variablelist>
   <varlistentry><term><emphasis role="bold">ocspStapling get:</emphasis></term>
   <listitem><para>Returns whether a client asks the server to staple an
-  OCSP response for its certificate: <literal>"none"</literal> (the
-  default), <literal>"request"</literal> or
-  <literal>"require"</literal>.</para></listitem></varlistentry>
+  OCSP response for its certificate: <literal>"request"</literal> (the
+  default), <literal>"require"</literal> or
+  <literal>"none"</literal>.</para></listitem></varlistentry>
   <varlistentry><term><emphasis role="bold">ocspStapling set:</emphasis></term>
   <listitem><para>Sets it, in upper or lower case; anything else raises a
   <literal>SYNTAX</literal> condition (<literal>88.916</literal>).  With
@@ -6083,7 +6132,8 @@ xrefstyle="select:title"/>.</para>
   <literal>"request"</literal> it asks, and checks a response if the server
   staples one; a certificate that demands stapling (<quote>must
   staple</quote>) fails without one.  With <literal>"require"</literal> a
-  server that staples none fails the handshake.  See <xref
+  server that staples none fails the handshake.  Asking makes nobody fetch
+  anything, on any system.  See <xref
   linkend="socketsStapling" xrefstyle="select:title"/>.  The attribute says
   nothing to a server, which staples what it is given (<xref
   linkend="mthTLSOptionsCertificate"
@@ -6172,7 +6222,9 @@ xrefstyle="select:title"/>.</para>
   <literal>"1.3"</literal>.</para></listitem></varlistentry>
   <varlistentry><term><emphasis role="bold">minVersion set:</emphasis></term>
   <listitem><para>Sets it to <literal>"1.2"</literal> or
-  <literal>"1.3"</literal>.  For DTLS, version 1.3 needs an OpenSSL that
+  <literal>"1.3"</literal>, not above <xref linkend="mthTLSOptionsMaxVersion"
+  xrefstyle="select:title"/> (else a <literal>SYNTAX</literal> condition,
+  <literal>88.917</literal>).  For DTLS, version 1.3 needs an OpenSSL that
   has it (OpenSSL 4 has, OpenSSL 3 has not; see
   <xref linkend="mthTLSOptionsOpenSSLVersion" xrefstyle="select:title"/>):
   a <classname>DTLSSocket</classname> made with <literal>"1.3"</literal>
@@ -6186,6 +6238,44 @@ xrefstyle="select:title"/>.</para>
   DTLSServerSocket yet (port 4433).</literal>, and it agrees on DTLS 1.2
   with every client.</para></listitem></varlistentry>
 </variablelist>
+</section>
+
+
+<!-- maxVersion attribute -->
+<section id="mthTLSOptionsMaxVersion"><title>&added53; maxVersion (Attribute)</title>
+<indexterm><primary>maxVersion attribute</primary>
+<secondary>of TLSOptions class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/tlsOptions_maxVersion.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<variablelist>
+  <varlistentry><term><emphasis role="bold">maxVersion get:</emphasis></term>
+  <listitem><para>Returns the newest version of TLS spoken:
+  <literal>"1.3"</literal> (the default: the newest the system&apos;s TLS
+  has) or <literal>"1.2"</literal>.</para></listitem></varlistentry>
+  <varlistentry><term><emphasis role="bold">maxVersion set:</emphasis></term>
+  <listitem><para>Sets it to <literal>"1.3"</literal> or
+  <literal>"1.2"</literal>, on every system (OpenSSL, Windows&apos; own
+  TLS), for a client and a server: <literal>"1.2"</literal> for a peer
+  whose TLS 1.3 does not work, or to test TLS 1.2.  Anything else raises a
+  <literal>SYNTAX</literal> condition (<literal>88.916</literal>); below
+  <xref linkend="mthTLSOptionsMinVersion" xrefstyle="select:title"/>,
+  <literal>88.917</literal>.  For DTLS, DTLS&apos;s version of the same
+  number.</para></listitem></varlistentry>
+</variablelist>
+
+<programlisting language="rexx">
+opts = .TLSOptions~new
+opts~maxVersion = "1.2"
+s = .TLSSocket~new("www.example.org", 443, opts)
+say s~protocol                  -- TLSv1.2
+
+::requires "oosockets.cls"
+</programlisting>
 </section>
 
 
@@ -6203,8 +6293,10 @@ xrefstyle="select:title"/>.</para>
 <para>Returns a new <classname>TLSOptions</classname> object, with no
 certificates trusted explicitly (the system decides), no certificate of
 its own, <methodname>clientCertificate</methodname>
-<literal>"none"</literal>, nothing pinned, and
-<methodname>minVersion</methodname> <literal>"1.2"</literal>.</para>
+<literal>"none"</literal>, nothing pinned,
+<methodname>minVersion</methodname> <literal>"1.2"</literal>,
+<methodname>maxVersion</methodname> <literal>"1.3"</literal> and
+<methodname>ocspStapling</methodname> <literal>"request"</literal>.</para>
 </section>
 
 
@@ -7514,8 +7606,11 @@ if it says nothing of it.</para>
  <listitem><para>A <classname>Certificate</classname>.</para></listitem></varlistentry>
  <varlistentry><term><emphasis role="italic">issuer</emphasis></term>
  <listitem><para>The <classname>Certificate</classname> that signed it.
- With it, only an answer for a certificate of that issuer counts (its name
- and key, hashed); without it, the serial number alone.  Anything that is
+ With it, only an answer for a certificate of that issuer counts (its key,
+ and its name as the issuer writes it or as the certificate&apos;s issuer
+ field does, hashed); without it, an answer for the certificate&apos;s
+ serial number and issuer field (a serial number alone is unique only for
+ one issuer).  Anything that is
  not a <classname>Certificate</classname> raises a
  <literal>SYNTAX</literal> condition
  (<literal>88.914</literal>).</para></listitem></varlistentry>

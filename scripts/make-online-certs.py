@@ -55,13 +55,24 @@
 #   clientaia.pem    issued by the intermediate fetchedclient.cer (CN=ooSockets
 #                    online fetched client intermediate), caIssuers
 #                    /fetchedclient.cer; alone
+# Delegated responders of inter's (id-kp-OCSPSigning; Rony's (e) of step 2,
+# 13/12/2026: a responder's certificate is checked as the chain's), and a
+# server whose OCSP responder answers with a response each of them signed
+# (carrying it), list /inter.crl (not on it):
+#   respok           list /inter.crl (not on it); server byrespok.pem
+#   resprevoked      list /inter.crl (on it); server byresprevoked.pem
+#   respnosource     no OCSP, no list; server byrespnosource.pem
+#   respnocheck      id-pkix-ocsp-nocheck, list /inter.crl (on it: not to be
+#                    asked); server byrespnocheck.pem
 # Lists (DER) and responses (DER):
 #   inter.crl        inter's: revoked.pem, crlrevoked.pem, clientrevoked.pem
 #   deltabase.crl    inter's, number 2, empty, freshestCRL /inter-delta.crl
 #   inter-delta.crl  inter's delta of base 2, number 3: deltarevoked.pem
 #   root.crl         root's, empty
 #   ok.ocsp, revoked.ocsp, redirect.ocsp, inter.ocsp (inter, signed by root),
-#   postonly.ocsp, clientok.ocsp, clientrevoked.ocsp
+#   postonly.ocsp, clientok.ocsp, clientrevoked.ocsp, byrespok.ocsp,
+#   byresprevoked.ocsp, byrespnosource.ocsp, byrespnocheck.ocsp (each signed
+#   by its responder)
 #   ok.req           the OCSP request for ok.pem as cryptography makes it
 #                    (SHA-1, no nonce): the server checks ooSockets' against it
 import datetime, ipaddress, os, sys
@@ -99,7 +110,7 @@ def keypem(k):
                            serialization.NoEncryption())
 
 def cert(cn, k, issuer, ikey, ca=False, ocsp_urls=(), ca_issuers=(), crls=(), start=None, end=None,
-         client=False, dp_uris=None):
+         client=False, dp_uris=None, responder=False, nocheck=False):
     b = (x509.CertificateBuilder().subject_name(name(cn)).issuer_name(issuer.subject if issuer else name(cn))
          .public_key(k.public_key()).serial_number(x509.random_serial_number())
          .not_valid_before(start or NOW - datetime.timedelta(days=1)).not_valid_after(end or LATER))
@@ -108,7 +119,11 @@ def cert(cn, k, issuer, ikey, ca=False, ocsp_urls=(), ca_issuers=(), crls=(), st
                                       key_encipherment=not ca, data_encipherment=False, key_agreement=False,
                                       key_cert_sign=ca, crl_sign=ca, encipher_only=False, decipher_only=False),
                         critical=True)
-    if not ca:
+    if responder:
+        b = b.add_extension(x509.ExtendedKeyUsage([ExtendedKeyUsageOID.OCSP_SIGNING]), critical=False)
+        if nocheck:
+            b = b.add_extension(x509.OCSPNoCheck(), critical=False)
+    elif not ca:
         b = b.add_extension(x509.ExtendedKeyUsage([ExtendedKeyUsageOID.CLIENT_AUTH if client
                                                    else ExtendedKeyUsageOID.SERVER_AUTH]), critical=False)
         b = b.add_extension(x509.SubjectAlternativeName([
@@ -180,7 +195,16 @@ servers = {
     "clientok":    dict(ocsp_urls=[URL + "ocsp/clientok"], crls=[URL + "inter.crl"], client=True),
     "clientrevoked": dict(ocsp_urls=[URL + "ocsp/clientrevoked"], crls=[URL + "inter.crl"], client=True),
     "clientnosource": dict(client=True),
+    "byrespok":       dict(ocsp_urls=[URL + "ocsp/byrespok"], crls=[URL + "inter.crl"]),
+    "byresprevoked":  dict(ocsp_urls=[URL + "ocsp/byresprevoked"], crls=[URL + "inter.crl"]),
+    "byrespnosource": dict(ocsp_urls=[URL + "ocsp/byrespnosource"], crls=[URL + "inter.crl"]),
+    "byrespnocheck":  dict(ocsp_urls=[URL + "ocsp/byrespnocheck"], crls=[URL + "inter.crl"]),
 }
+responders = {}
+for n, extra in [("respok", dict(crls=[URL + "inter.crl"])), ("resprevoked", dict(crls=[URL + "inter.crl"])),
+                 ("respnosource", dict()), ("respnocheck", dict(crls=[URL + "inter.crl"], nocheck=True))]:
+    k = key()
+    responders[n] = (cert("ooSockets online responder " + n, k, inter, interk, responder=True, **extra), k)
 made = {}
 for n, extra in servers.items():
     k = key()
@@ -223,7 +247,8 @@ def crl(issuer, ikey, revoked, number=1, freshest=None, delta_of=None):
                                       .build())
     return b.sign(ikey, hashes.SHA256()).public_bytes(serialization.Encoding.DER)
 
-write("inter.crl", crl(inter, interk, [made["revoked"], made["crlrevoked"], made["clientrevoked"]]))
+write("inter.crl", crl(inter, interk, [made["revoked"], made["crlrevoked"], made["clientrevoked"],
+                                      responders["resprevoked"][0], responders["respnocheck"][0]]))
 write("deltabase.crl", crl(inter, interk, [], number=2, freshest=URL + "inter-delta.crl"))
 write("inter-delta.crl", crl(inter, interk, [made["deltarevoked"]], number=3, delta_of=2))
 write("root.crl", crl(root, rootk, []))
@@ -231,15 +256,18 @@ write("root.crl", crl(root, rootk, []))
 def naive(d):
     return d.astimezone(UTC).replace(tzinfo=None)
 
-def answer(c, issuer, ikey, status="good"):
+def answer(c, issuer, ikey, status="good", signer=None):
     st = {"good": ocsp.OCSPCertStatus.GOOD, "revoked": ocsp.OCSPCertStatus.REVOKED}[status]
     b = ocsp.OCSPResponseBuilder().add_response(
         cert=c, issuer=issuer, algorithm=hashes.SHA1(), cert_status=st,
         this_update=naive(NOW - datetime.timedelta(hours=1)), next_update=naive(LATER),
         revocation_time=naive(D(2026, 12, 1, 10, 0, 0, tzinfo=UTC)) if status == "revoked" else None,
         revocation_reason=x509.ReasonFlags.key_compromise if status == "revoked" else None)
-    b = b.responder_id(ocsp.OCSPResponderEncoding.NAME, issuer)
-    return b.sign(ikey, hashes.SHA256()).public_bytes(serialization.Encoding.DER)
+    if signer is None:
+        b = b.responder_id(ocsp.OCSPResponderEncoding.NAME, issuer)
+        return b.sign(ikey, hashes.SHA256()).public_bytes(serialization.Encoding.DER)
+    b = b.responder_id(ocsp.OCSPResponderEncoding.NAME, signer[0]).certificates([signer[0]])
+    return b.sign(signer[1], hashes.SHA256()).public_bytes(serialization.Encoding.DER)
 
 write("ok.ocsp", answer(made["ok"], inter, interk))
 write("revoked.ocsp", answer(made["revoked"], inter, interk, "revoked"))
@@ -248,6 +276,8 @@ write("inter.ocsp", answer(inter, root, rootk))
 write("postonly.ocsp", answer(made["postonly"], inter, interk))
 write("clientok.ocsp", answer(made["clientok"], inter, interk))
 write("clientrevoked.ocsp", answer(made["clientrevoked"], inter, interk, "revoked"))
+for n in ("respok", "resprevoked", "respnosource", "respnocheck"):
+    write("by" + n + ".ocsp", answer(made["by" + n], inter, interk, signer=responders[n]))
 write("ok.req", ocsp.OCSPRequestBuilder().add_certificate(made["ok"], inter, hashes.SHA1()).build()
       .public_bytes(serialization.Encoding.DER))
 print("made", len(only) if only else len(os.listdir(out)), "files in", os.path.normpath(out))

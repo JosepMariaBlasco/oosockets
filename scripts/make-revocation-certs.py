@@ -79,6 +79,26 @@
 #   muststaple.ocsp   muststaple.pem: good
 #   inter-good.ocsp   inter.pem: good, signed by root (TLS 1.3's chain)
 #   inter-revoked.ocsp inter.pem: revoked (cACompromise), signed by root
+# Step 2's points (Rony, 13/12/2026):
+#   inter-responder.crl as inter.crl, and responder.pem (keyCompromise): the
+#                     responder of good-sha256.ocsp revoked by a list given (e)
+#   respnocheck.pem   inter's responder with id-pkix-ocsp-nocheck
+#   good-nocheck.ocsp good.pem: good, signed by respnocheck.pem (carried)
+#   inter-respnocheck.crl as inter.crl, and respnocheck.pem: a list given
+#                     applies to a responder with nocheck too (e)
+#   otherroot.pem     another authority (CN=ooSockets other root)
+#   other-serial.ocsp good, for otherroot's certificate with good.pem's
+#                     serial: not good.pem's (d)
+#   printable.pem     a server issued by inter whose issuer field is a
+#                     PrintableString (inter's subject is a UTF8String)
+#   printable.ocsp    printable.pem: good, its CertID's name hash over the
+#                     certificate's issuer field (RFC 6960 4.1.1, as
+#                     cryptography makes it), not inter's subject (h)
+#   oldroot.pem       an authority no test trusts (CN=ooSockets old root)
+#   crossed.pem       good.pem's certificate, key and inter.pem, then inter's
+#                     name and key issued by oldroot (a cross-signed
+#                     intermediate, which a client trusting root does not use)
+#   cross.ocsp        that cross-signed certificate: good, signed by oldroot (a)
 import datetime, ipaddress, os, subprocess, sys, tempfile
 from cryptography import x509
 from cryptography.x509 import ocsp
@@ -108,8 +128,9 @@ def keypem(k):
                            serialization.NoEncryption())
 
 def cert(cn, k, issuer, ikey, ca=False, crlsign_only=False, client=False, cdp=None, serial=None,
-         must_staple=False, ocsp_signing=False):
-    b = (x509.CertificateBuilder().subject_name(name(cn)).issuer_name(issuer.subject if issuer else name(cn))
+         must_staple=False, ocsp_signing=False, nocheck=False, issuer_name=None):
+    b = (x509.CertificateBuilder().subject_name(name(cn))
+         .issuer_name(issuer_name or (issuer.subject if issuer else name(cn)))
          .public_key(k.public_key()).serial_number(serial or x509.random_serial_number())
          .not_valid_before(NOW - datetime.timedelta(days=1)).not_valid_after(LATER))
     if ca or crlsign_only:
@@ -129,6 +150,8 @@ def cert(cn, k, issuer, ikey, ca=False, crlsign_only=False, client=False, cdp=No
                                                    else ExtendedKeyUsageOID.SERVER_AUTH]), critical=False)
         if must_staple:
             b = b.add_extension(x509.TLSFeature([x509.TLSFeatureType.status_request]), critical=False)
+        if nocheck:
+            b = b.add_extension(x509.OCSPNoCheck(), critical=False)
         if not client and not ocsp_signing:
             b = b.add_extension(x509.SubjectAlternativeName([
                 x509.DNSName("localhost"), x509.IPAddress(ipaddress.ip_address("127.0.0.1")),
@@ -294,6 +317,38 @@ write("muststaple.ocsp", answer(leaves["muststaple"][0], inter, inter, interk))
 write("inter-good.ocsp", answer(inter, root, root, rootk))
 write("inter-revoked.ocsp", answer(inter, root, root, rootk, "revoked", revoked_at=DEC1, reason=R.ca_compromise))
 
+# Step 2's points (Rony, 13/12/2026).
+write("inter-responder.crl", crl(inter, interk, base + [entry(resp.serial_number, DEC1, R.key_compromise)], 11)
+      .public_bytes(serialization.Encoding.PEM))
+nck = key(); nocheck = cert("ooSockets test OCSP responder without checks", nck, inter, interk, ocsp_signing=True,
+                            nocheck=True)
+write("respnocheck.pem", pem(nocheck))
+write("good-nocheck.ocsp", answer(good, inter, nocheck, nck, carry=[nocheck]))
+write("inter-respnocheck.crl", crl(inter, interk, base + [entry(nocheck.serial_number, DEC1, R.key_compromise)], 12)
+      .public_bytes(serialization.Encoding.PEM))
+otherk = key(); other = cert("ooSockets other root", otherk, None, None, ca=True)
+write("otherroot.pem", pem(other))
+twink = key(); twin = cert("localhost", twink, other, otherk, serial=good.serial_number)
+write("other-serial.ocsp", answer(twin, other, other, otherk))
+pk = key()
+printable = cert("localhost", pk, inter, interk, cdp=[dp(URL + "inter.crl")],
+                 issuer_name=cn("ooSockets test intermediate", _ASN1Type.PrintableString))
+write("printable.pem", pem(printable) + keypem(pk) + pem(inter))
+printable_ocsp = answer(printable, inter, inter, interk)
+write("printable.ocsp", printable_ocsp)
+# cryptography hashes the certificate's issuer field (RFC 6960 4.1.1): the
+# test is of that case only if it differs from inter's subject
+h = hashes.Hash(hashes.SHA1()); h.update(printable.issuer.public_bytes()); field = h.finalize()
+h = hashes.Hash(hashes.SHA1()); h.update(inter.subject.public_bytes()); subj = h.finalize()
+said = ocsp.load_der_ocsp_response(printable_ocsp).issuer_name_hash
+if field == subj or said != field:
+    sys.exit("printable.ocsp: its name hash is not over printable.pem's issuer field alone")
+oldk = key(); old = cert("ooSockets old root", oldk, None, None, ca=True)
+write("oldroot.pem", pem(old))
+cross = cert("ooSockets test intermediate", interk, old, oldk, ca=True)
+write("crossed.pem", pem(good) + keypem(leaves["good"][1]) + pem(inter) + pem(cross))
+write("cross.ocsp", answer(cross, old, old, oldk))
+
 # What OpenSSL says of each response: ooSockets must say the same.
 def ocsp_says(f, leaf, issuer="inter.pem", digest="-sha1"):
     with tempfile.TemporaryDirectory() as t:
@@ -323,7 +378,8 @@ ocsp_cases = [("good.ocsp", "good.pem", "inter.pem", "verified good"),
               ("trylater.ocsp", "good.pem", "inter.pem", "not successful"),
               ("muststaple.ocsp", "muststaple.pem", "inter.pem", "verified good"),
               ("inter-good.ocsp", "inter.pem", "root.pem", "verified good"),
-              ("inter-revoked.ocsp", "inter.pem", "root.pem", "verified revoked")]
+              ("inter-revoked.ocsp", "inter.pem", "root.pem", "verified revoked"),
+              ("good-nocheck.ocsp", "good.pem", "inter.pem", "verified good")]
 ocsp_bad = 0
 for f, leafname, issuer, want in ocsp_cases:
     got = ocsp_says(f, leafname, issuer, "-sha256" if "sha256" in f else "-sha1")

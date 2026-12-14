@@ -150,6 +150,96 @@ return testResult
   self~assertSame("hello", r[1])
   self~assertSame(0, http~total)
 
+-- Asking for stapling ("request", the default: Rony's (i), 13/12/2026)
+-- makes nobody fetch anything: ooSockets does not, and the system's TLS
+-- does not either (Windows' own client asks with
+-- SCH_CRED_REVOCATION_CHECK_END_CERT, macOS's evaluates the chain): the
+-- certificates name the HTTP server here as their OCSP responder and
+-- list, which counts every request. In TLS 1.2 and 1.3; a server that
+-- staples, and one that does not.
+::method test_stapling_asks_nothing_online
+  expose http
+  if \quiet() then return                     -- see quietServer
+  self~assertSame("request", .TLSOptions~new~ocspStapling)
+  do version over .array~of("1.2", "1.3")
+    do stapled over .array~of(.false, .true)
+      o = trustRoot()
+      o~maxVersion = version
+      so = .TLSOptions~new
+      if stapled then so~certificate(online("ok.pem"), "test", , online("ok.ocsp"))
+      else so~certificate(online("ok.pem"), "test")
+      r = connectWith("ok.pem", o, so)
+      self~assertSame("hello", r[1], version stapled)
+    end
+  end
+  self~assertSame(0, http~total)
+
+-- TLS 1.2 with stapling and online checking (Rony's (c), step 3): the
+-- server's own certificate is asked online after the handshake, and not
+-- when the server has stapled its response; the intermediate is asked in
+-- both cases. TLS 1.3 the same.
+::method test_stapled_then_online
+  expose http
+  if \quiet() then return                     -- see quietServer
+  do version over .array~of("1.2", "1.3")
+    do stapled over .array~of(.false, .true)
+      .TLSOptions~clearRevocationCache
+      http~reset
+      o = trustRoot()
+      o~maxVersion = version
+      o~onlineRevocation = "hard"
+      so = .TLSOptions~new
+      if stapled then so~certificate(online("ok.pem"), "test", , online("ok.ocsp"))
+      else so~certificate(online("ok.pem"), "test")
+      r = connectWith("ok.pem", o, so)
+      self~assertSame("hello", r[1], version stapled)
+      if stapled then want = 0
+      else want = 1
+      self~assertSame(want, http~hits("/ocsp/ok"), version "stapled:" stapled)
+      self~assertSame(1, http~hits("/ocsp/inter"), version "stapled:" stapled)
+    end
+  end
+
+/* ---- a delegated responder's own certificate (Rony's (e), step 2) ------ */
+
+-- A response signed by a responder its issuer made for OCSP: the
+-- responder's certificate is checked online as the chain's, through its
+-- own sources (here its list, /inter.crl), unless it has
+-- id-pkix-ocsp-nocheck; revoked fails, and with "hard" so does not known.
+::method test_a_delegated_responder_checked
+  expose http
+  r = connect("byrespok.pem", "hard")
+  self~assertSame("hello", r[1])
+  if quiet() then do
+    self~assertSame(1, http~hits("/ocsp/byrespok"))
+    self~assertSame(1, http~hits("/inter.crl"))             -- the responder's own list
+  end
+  r = connect("byresprevoked.pem", "soft")
+  self~assertInvalid(r, "its responder CN=ooSockets online responder resprevoked has been revoked (CN=localhost)")
+  r = connect("byrespnosource.pem", "soft")
+  self~assertSame("hello", r[1])
+  r = connect("byrespnosource.pem", "hard")
+  self~assertInvalid(r, "the revocation of its responder CN=ooSockets online responder respnosource cannot be checked: it names no source of revocation information (CN=localhost)")
+
+-- With id-pkix-ocsp-nocheck the responder is not asked about (RFC 6960
+-- 4.2.2.2.1), though its list names it.
+::method test_a_responder_with_nocheck
+  expose http
+  .TLSOptions~clearRevocationCache
+  http~reset
+  r = connect("byrespnocheck.pem", "hard")
+  self~assertSame("hello", r[1])
+  if quiet() then self~assertSame(0, http~hits("/inter.crl"))
+
+-- The same through a response stapled, its responder revoked.
+::method test_a_stapled_response_and_its_responder
+  if \quiet() then return                     -- see quietServer: OpenSSL's server staples
+  o = trustRoot()
+  o~onlineRevocation = "soft"
+  so = .TLSOptions~new~certificate(online("byresprevoked.pem"), "test", , online("byresprevoked.ocsp"))
+  r = connectWith("byresprevoked.pem", o, so)
+  self~assertInvalid(r, "its responder CN=ooSockets online responder resprevoked has been revoked (CN=localhost)")
+
 /* ---- revocation lists ------------------------------------------------------ */
 
 ::method test_by_a_list_fetched
@@ -487,6 +577,17 @@ return testResult
   self~assertSame("CERT_REVOKED", c~additional[2])
   self~assertSame(10, c~additional~items)
 
+::method assertInvalid private
+  use arg r, text
+  c = r[1]
+  if \c~isA(.Directory) then do
+    self~fail("expected the handshake to fail, got" c)
+    return
+  end
+  self~assertSame("48.4", c~code)
+  self~assertSame("OCSP response is not valid:" text "(localhost, port" r[3]")", c~additional[1])
+  self~assertSame("OCSP_INVALID", c~additional[2])
+
 ::method assertUnknown private
   use arg r, text
   c = r[1]
@@ -519,8 +620,8 @@ return testResult
   return connectWith(file, o)
 
 ::routine connectWith
-  use arg file, opts
-  srv = quietServer(serverOptions("online" || .file~separator || file))
+  use arg file, opts, so = (serverOptions("online" || .file~separator || file))
+  srv = quietServer(so)
   do
     msg = .Client~new~start("attempt", srv~localPort, opts)
     c = .nil
@@ -701,6 +802,12 @@ return testResult
 ::method stop unguarded
   expose srv
   srv~close
+
+-- Forgets what it has counted.
+::method reset
+  expose hits bad
+  hits~empty
+  bad = 0
 
 ::method hits
   expose hits
