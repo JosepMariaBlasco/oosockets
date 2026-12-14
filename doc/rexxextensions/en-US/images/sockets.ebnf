@@ -502,6 +502,9 @@ certificate_fingerprint
 certificate_fingerprintOf
          ::= 'fingerprintOf(' der ')'
 
+certificate_isShortLived
+         ::= 'isShortLived'
+
 certificate_issuer
          ::= 'issuer'
 
