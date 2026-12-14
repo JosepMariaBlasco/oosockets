@@ -5217,6 +5217,7 @@ halted:
   signal on halt name halted
   use strict arg data
   self~checkOpen
+  self~handshakeMade                         -- and the checks after it (see fetchRound)
   timeout = receiveTimeout
   if timeout == .nil then timeout = -1
   data = data~string
@@ -5257,6 +5258,7 @@ halted:
   signal on halt name halted
   use arg peek
   self~checkOpen
+  self~handshakeMade                         -- and the checks after it (see fetchRound)
   timeout = receiveTimeout
   if timeout == .nil then timeout = -1
   self~enterRead(.false)                     -- see ReadGate
@@ -5444,23 +5446,50 @@ halted:
 -- if it has not yet (for peerCertificate, protocol and cipher), at most
 -- receiveTimeout; a failed handshake is a SYNTAX condition, as a send's.
 ::method handshakeMade private unguarded
-  expose closed receiveTimeout
+  expose closed receiveTimeout made
   signal on halt name halted
   if closed then return
+  if var("made") then return
   r = self~nPeerCertificates
-  if r[1] \== "PENDING" then return
+  if r[1] \== "PENDING" then do
+    if r[1] == "OK" then made = .true
+    return
+  end
   timeout = receiveTimeout
   if timeout == .nil then timeout = -1
   r = self~nHandshake(timeout)
-  loop while r[1] == "AGAIN"                 -- see "HALT" in oosockets.cpp
-    r = self~nHandshake(r[2])
+  loop while r[1] == "AGAIN" | r[1] == "REVOCATION"   -- see "HALT" in oosockets.cpp
+    if r[1] == "AGAIN" then r = self~nHandshake(r[2])
+    else r = self~nHandshake(self~fetchRound(r))       -- see fetchRound
   end
   if r[1] == "TIMEOUT" then
     self~raiseError(.array~of("ERROR", "handshake failed: timed out", "ETIMEDOUT", 0, "", "TLS"))
   if r[1] \== "OK" then self~raiseError(r)
+  made = .true
   return
 halted:
   raise propagate
+
+-- An accepted client's handshake that answers "REVOCATION" waits for the
+-- checks after it (see "Checks after the handshake" in oosockets.cpp), as
+-- TCPSocket~fetchRound says; the seconds left of its timeout are returned.
+::method fetchRound private unguarded
+  expose fetching fetchLimit
+  signal on halt name halted
+  use arg r
+  if var("fetchLimit") == 0 then fetchLimit = 10
+  if var("fetching") == 0 then fetching = .RevocationFetching~new(fetchLimit)
+  else if fetching == .nil then fetching = .RevocationFetching~new(fetchLimit)
+  f = fetching~round(r[3], r[2])
+  self~nRevocationFetched(f[1], f[2])
+  return f[3]
+halted:
+  raise propagate
+
+-- DTLSServerSocket~accept: the server's TLSOptions~onlineRevocationTimeout.
+::method "fetchLimit=" package unguarded
+  expose fetchLimit
+  use arg fetchLimit
 
 ::method keepPeer private unguarded
   expose peerDers stapledDers closed
@@ -5692,7 +5721,7 @@ halted:
     returns its .DTLSSocket; its handshake ends on its first receive or
     send. With an acceptTimeout that expires, returns .nil. */
 ::method accept unguarded
-  expose port closed acceptTimeout
+  expose port closed acceptTimeout options
   signal on halt name halted
   if closed then
     raise syntax 48.4 array("the DTLS server socket is closed (port" port")", "EBADF", 0, "", "SOCKET")
@@ -5709,7 +5738,11 @@ halted:
     self~leaveRead
   end
   select
-    when r[1] == "OK" then return .DTLSSocket~new(r[2])
+    when r[1] == "OK" then do
+      c = .DTLSSocket~new(r[2])
+      c~fetchLimit = options~onlineRevocationTimeout   -- see DTLSSocket~fetchRound
+      return c
+    end
     when r[1] == "TIMEOUT" then return .nil
     when closed then
       raise syntax 48.4 array("the DTLS server socket is closed (port" port")", "EBADF", 0, "", "SOCKET")

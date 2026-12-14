@@ -418,6 +418,30 @@ return testResult
     srv~close
   end
 
+-- A DTLS server checks its client's certificate after the handshake too,
+-- on the client's first receive (Rony's (a)).
+::method test_a_dtls_server_checks_its_client
+  if \dtlsAvailable() then return
+  so = serverOptions("online" || .file~separator || "ok.pem")
+  so~clientCertificate = "require"
+  so~trust(online("root.pem"))
+  so~onlineRevocation = "soft"
+  do file over .array~of("clientok.pem", "clientrevoked.pem")
+    srv = .DTLSServerSocket~new(0, so, "127.0.0.1")
+    s = .nil
+    do
+      msg = .DtlsServer~new~start("receiveOnce", srv)
+      s = .DTLSSocket~new("localhost", srv~localPort, trustRoot()~certificate(online(file)), 10)
+      s~send("hello")
+      got = msg~result
+      if file == "clientok.pem" then self~assertSame("hello", got)
+      else self~assertTrue(got~pos("certificate has been revoked: CN=localhost") > 0, got)
+    finally
+      if s \== .nil then s~close
+      srv~close
+    end
+  end
+
 /* ---- helpers --------------------------------------------------------------- */
 
 ::method assertRevoked private

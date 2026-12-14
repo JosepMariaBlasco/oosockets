@@ -2099,7 +2099,7 @@ static int sslAfterHandshake(Sock *s);
 
 // The outcome of a connection whose checks after the handshake failed: as a
 // failed handshake's.
-static void postFailedOutcome(Sock *s, TlsOutcome &out)
+static void postFailedOutcome(PeerCheck *s, TlsOutcome &out)
 {
     out.status = TLS_SSL_ERROR;
     out.handshaking = true;
@@ -17037,15 +17037,39 @@ static void driveConn(DtlsEndpoint *ep, DtlsConn *c)
     {
         ERR_clear_error();
         c->ioError = 0;
-        int rc = SSL_do_handshake(c->ssl);
+        // made, but its checks after the handshake not passed yet (see
+        // "Checks after the handshake"): those, again
+        int rc = c->peerKept ? 1 : SSL_do_handshake(c->ssl);
         if (rc == 1)
         {
-            sslPeerCertificates(c->ssl, c->peerDers);
-            if (!c->peerIsClient)
+            if (!c->peerKept)
             {
-                sslIssuerNames(c->ssl, c->issuerNames);
+                sslPeerCertificates(c->ssl, c->peerDers);
+                if (!c->peerIsClient)
+                {
+                    sslIssuerNames(c->ssl, c->issuerNames);
+                }
+                c->peerKept = true;
             }
-            c->peerKept = true;
+            int p = c->post != 0 ? sslPostChecks(c->ssl, ep->ctx, c) : ONLINE_OK;
+            if (p == ONLINE_FETCH)
+            {
+                c->fetching = true;
+                ep->cv.notify_all();
+                return;
+            }
+            if (p == ONLINE_FAIL)
+            {
+                TlsOutcome o;
+                postFailedOutcome(c, o);
+                c->postFailed = true;
+                ERR_clear_error();
+                (void)SSL_shutdown(c->ssl);            // close_notify: the peer sees its end
+                ERR_clear_error();
+                failConn(ep, c, o);
+                ep->cv.notify_all();
+                return;
+            }
             c->state = DtlsConn::OPEN;
         }
         else
@@ -18231,7 +18255,14 @@ RexxMethod2(RexxArrayObject, dtls_handshake, CSELF, cself, double, timeout)
     {
         bool hasDeadline = timeout >= 0;
         Clock::time_point deadline = deadlineFrom(hasDeadline ? timeout : 0);
-        int w = dtlsWait(ep, lk, hasDeadline, deadline, [&]() { return c->state != DtlsConn::HANDSHAKING; });
+        int w = dtlsWait(ep, lk, hasDeadline, deadline,
+                         [&]() { return c->state != DtlsConn::HANDSHAKING || c->fetching; });
+        if (w == 1 && c->state == DtlsConn::HANDSHAKING && c->fetching)
+        {
+            // its checks after the handshake wait for something to be
+            // fetched (see "Checks after the handshake")
+            return fetchResult(context, c->fetch, hasDeadline, deadline);
+        }
         if (w == 0)
         {
             return statusResult(context, "TIMEOUT");
