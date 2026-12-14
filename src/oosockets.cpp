@@ -5712,17 +5712,30 @@ static bool certHasAddress(PCCERT_CONTEXT leaf, const std::string &host)
 // the certificate is a client's (a server asked for it): no name to check.
 // noFetch: Windows must not fetch a missing intermediate (TLSOptions~
 // fetchIntermediates off: CERT_CHAIN_DISABLE_AIA).
-// Whether verifications that do not fetch use a chain engine that does not
-// either (windowsTrust, schTrustOnly): yes. (The probe of branch
-// online-engine-probe measures it against the system's engine.)
-static bool probeOwnEngine()
+// How a verification that does not fetch (TLSOptions~fetchIntermediates
+// .false) builds its chain: 2, with a chain engine of its own that neither
+// fetches nor takes intermediates from the system's stores (windowsTrust,
+// schTrustOnly). Windows keeps an intermediate it has fetched, for every
+// process (measured: branch online-engine-probe), and an engine of its own
+// alone did not stop its use. (On that branch, PROBE_ENGINE: "old" 0, the
+// system's engine; "own" 1, an engine of its own that may take the
+// system's intermediates.)
+static int probeOwnEngine()
 {
 #ifdef OOSOCKETS_ONLINE_PROBE
     const char *v = getenv("PROBE_ENGINE");
-    return v == nullptr || strcmp(v, "old") != 0;
+    return v == nullptr ? 2 : strcmp(v, "old") == 0 ? 0 : strcmp(v, "own") == 0 ? 1 : 2;
 #else
-    return true;
+    return 2;
 #endif
+}
+
+// An empty store: an engine's intermediates restricted to those given
+// (hRestrictedOther). Never closed: one for the process.
+static HCERTSTORE emptyStore()
+{
+    static HCERTSTORE store = CertOpenStore(CERT_STORE_PROV_MEMORY, 0, 0, 0, nullptr);
+    return store;
 }
 
 static bool windowsTrust(PCCERT_CONTEXT leaf, HCERTSTORE extra, HCERTCHAINENGINE engine,
@@ -5747,11 +5760,15 @@ static bool windowsTrust(PCCERT_CONTEXT leaf, HCERTSTORE extra, HCERTCHAINENGINE
     // whether a connection is accepted must not depend on what the process
     // did before (Rony's (i), 13/12/2026).
     HCERTCHAINENGINE own = nullptr;
-    if (noFetch && engine == nullptr && probeOwnEngine())
+    if (noFetch && engine == nullptr && probeOwnEngine() > 0)
     {
         CERT_CHAIN_ENGINE_CONFIG config;
         memset(&config, 0, sizeof(config));
         config.cbSize = sizeof(config);
+        if (probeOwnEngine() == 2)
+        {
+            config.hRestrictedOther = emptyStore();         // only the peer's (extra)
+        }
         config.dwFlags = CERT_CHAIN_DISABLE_AIA;
         if (CertCreateCertificateChainEngine(&config, &own)
             || (config.dwFlags = 0, CertCreateCertificateChainEngine(&config, &own)))
@@ -7079,9 +7096,13 @@ static bool schTrustOnly(PeerCheck *s, Sch *c, PCCERT_CONTEXT leaf, std::vector<
     config.hExclusiveRoot = anchors;
     config.hExclusiveTrustedPeople = anchors;          // a server's own certificate, trusted as it is
     config.dwExclusiveFlags = CERT_CHAIN_EXCLUSIVE_ENABLE_CA_FLAG;   // a CA that is not a root
-    if (noFetch && probeOwnEngine())
+    if (noFetch && probeOwnEngine() > 0)
     {
         config.dwFlags = CERT_CHAIN_DISABLE_AIA;           // not fetching: the engine does not either (Rony's (i))
+        if (probeOwnEngine() == 2)
+        {
+            config.hRestrictedOther = emptyStore();         // nor takes the system's intermediates
+        }
     }
     HCERTCHAINENGINE engine = nullptr;
     bool ok;
