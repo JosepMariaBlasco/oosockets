@@ -10062,7 +10062,9 @@ RexxMethod1(RexxArrayObject, socket_peer_certificates, CSELF, cself)
     if (s != nullptr)
     {
         std::lock_guard<std::mutex> guard(s->mu);
-        if (s->peerKept)
+        // made, and its checks after the handshake passed (see "Checks
+        // after the handshake"): until then, as if not made
+        if (s->peerKept && s->post == 0 && !s->postFailed)
         {
             status = "OK";
             ders = s->peerDers;
@@ -18524,7 +18526,10 @@ RexxMethod1(RexxArrayObject, dtls_peer_certificates, CSELF, cself)
     if (h != nullptr && h->conn != nullptr)
     {
         std::lock_guard<std::mutex> guard(h->ep->mu);
-        if (h->conn->peerKept)
+        DtlsConn *c = h->conn;
+        // made, and its checks after the handshake passed (see "Checks
+        // after the handshake"): until then, as if not made
+        if (c->peerKept && c->state != DtlsConn::HANDSHAKING && !c->postFailed)
         {
             status = "OK";
             ders = h->conn->peerDers;
