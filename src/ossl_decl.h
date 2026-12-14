@@ -310,7 +310,7 @@ void OCSP_RESPONSE_free(struct ocsp_response_st *a);
 #define SSL_CTRL_SET_TLSEXT_SERVERNAME_ARG           54
 #define SSL_CTRL_SET_TLSEXT_HOSTNAME                 55
 #define SSL_CTRL_SET_MIN_PROTO_VERSION               123
-#define SSL_CTRL_SET_MAX_PROTO_VERSION     124
+#define SSL_CTRL_SET_MAX_PROTO_VERSION               124
 #define TLSEXT_NAMETYPE_host_name                    0
 #define SSL_TLSEXT_ERR_OK                            0
 #define SSL_TLSEXT_ERR_ALERT_FATAL                   2
