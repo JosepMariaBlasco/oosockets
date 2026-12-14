@@ -1266,8 +1266,15 @@ everywhere, also macOS&apos;s and Windows&apos; own fetching, for programs
 that must not go to the network.  The chain must then be made of the
 certificates the peer sent and those trusted: an intermediate Windows has
 fetched before (it keeps them in the user&apos;s intermediate certificate
-store, for every program) is not used, so that whether a connection is
-accepted does not depend on what was done before.  A missing intermediate that cannot be
+store, <literal>CurrentUser\CA</literal>, for every later program; with
+Windows&apos; own TLS, ooSockets puts a certificate file&apos;s
+intermediates there as well: see <xref linkend="mthTLSOptionsCertificate"
+xrefstyle="select:title"/>) is not used, so that whether a connection is
+accepted does not depend on what was done before.  Windows&apos; own TLS
+server asks its certificate&apos;s OCSP responders and fetches its missing
+intermediates by itself, and that cannot be turned off: a program that
+must not go to the network uses OpenSSL there
+(<literal>OOSOCKETS_TLS=openssl</literal>).  A missing intermediate that cannot be
 fetched leaves the certificate not trusted, and the message says why
 (<literal>certificate is not trusted: unable to get local issuer
 certificate; its issuer could not be fetched:
@@ -7659,7 +7666,13 @@ if it says nothing of it.</para>
  and its name as the issuer writes it or as the certificate&apos;s issuer
  field does, hashed); without it, an answer for the certificate&apos;s
  serial number and issuer field (a serial number alone is unique only for
- one issuer).  Anything that is
+ one issuer).  A response hashed over the issuer&apos;s name as the
+ issuer writes it (OpenSSL makes them so) is found without the issuer only
+ where the certificate writes that name the same way, so give the issuer
+ for a response read from a file.  A response a server stapled (<xref
+ linkend="mthTCPSocketStapledResponse" xrefstyle="select:title"/>) keeps
+ the issuer the handshake checked it with, and uses it for that
+ certificate when none is given.  Anything that is
  not a <classname>Certificate</classname> raises a
  <literal>SYNTAX</literal> condition
  (<literal>88.914</literal>).</para></listitem></varlistentry>

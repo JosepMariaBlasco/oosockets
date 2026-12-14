@@ -94,6 +94,11 @@
 #   printable.ocsp    printable.pem: good, its CertID's name hash over the
 #                     certificate's issuer field (RFC 6960 4.1.1, as
 #                     cryptography makes it), not inter's subject (h)
+#   printable-subject.ocsp printable.pem: good, its CertID's name hash over
+#                     inter's subject (as OpenSSL makes it), not the issuer
+#                     field: statusOf without the issuer finds nothing in
+#                     it, but a stapled one keeps its issuer (Rony's (k),
+#                     14/12/2026)
 #   oldroot.pem       an authority no test trusts (CN=ooSockets old root)
 #   crossed.pem       good.pem's certificate, key and inter.pem, then inter's
 #                     name and key issued by oldroot (a cross-signed
@@ -343,6 +348,13 @@ h = hashes.Hash(hashes.SHA1()); h.update(inter.subject.public_bytes()); subj = h
 said = ocsp.load_der_ocsp_response(printable_ocsp).issuer_name_hash
 if field == subj or said != field:
     sys.exit("printable.ocsp: its name hash is not over printable.pem's issuer field alone")
+# cryptography hashes the certificate's issuer field: a twin with
+# printable.pem's serial whose field is inter's subject, as encoded there
+twin2 = cert("localhost", pk, inter, interk, serial=printable.serial_number)
+subject_ocsp = answer(twin2, inter, inter, interk)
+if ocsp.load_der_ocsp_response(subject_ocsp).issuer_name_hash != subj:
+    sys.exit("printable-subject.ocsp: its name hash is not over inter's subject")
+write("printable-subject.ocsp", subject_ocsp)
 oldk = key(); old = cert("ooSockets old root", oldk, None, None, ca=True)
 write("oldroot.pem", pem(old))
 cross = cert("ooSockets test intermediate", interk, old, oldk, ca=True)

@@ -772,13 +772,48 @@ return testResult
     else self~assertSame("CERT_REVOKED", r~additional[2])
   end
 
--- The same, with a server of ours (test_stapling_in_tls_1_2 runs it in
--- 1.2): unsigned, so it cannot be given to staple; a client that gets one
--- (openssl s_server above) counts it as none.
+-- The same with a server of ours, on every system and so with Windows'
+-- own client too (Rony's (g), 14/12/2026): certificate refuses a response
+-- that is not successful, but OOSOCKETS_TEST_STAPLE_UNCHECKED (test builds
+-- only) has it take one unchecked. test_stapling_in_tls_1_2 runs it in 1.2.
 ::method test_a_response_not_successful_counts_as_none_here
   if \staplingHere() then return
-  r = self~staple("good.pem", .nil, "request")
+  if \testSwitches() then return               -- the switch: test builds only
+  was = value("OOSOCKETS_TEST_STAPLE_UNCHECKED", "1", "ENVIRONMENT")
+  do
+    r = self~staple("good.pem", "trylater.ocsp", "request")
+    self~assertSame("hello", r[1])
+    self~assertSame(.nil, r[5])
+    r = self~staple("good.pem", "trylater.ocsp", "require")
+    self~assertOcspError(r, "the server sent no OCSP response (its response says tryLater)", "OCSP_NONE")
+    r = self~staple("muststaple.pem", "trylater.ocsp", "request")
+    self~assertOcspError(r, "the server sent no OCSP response (its response says tryLater)", "OCSP_NONE")
+  finally
+    call value "OOSOCKETS_TEST_STAPLE_UNCHECKED", was, "ENVIRONMENT"
+  end
+  -- without the switch, certificate refuses it
+  c = .nil
+  do
+    .TLSOptions~new~certificate(rev("good.pem"), , , rev("trylater.ocsp"))
+  catch c = syntax
+  end
+  if c == .nil then self~fail("48.4 expected")
+  else self~assertSame("cannot use" rev("trylater.ocsp")": its status is tryLater", c~additional[1])
+
+-- A stapled response hashed over the issuer's subject (OpenSSL's way) where
+-- the certificate's issuer field is encoded otherwise: statusOf without the
+-- issuer finds nothing in the response read from its file (give the
+-- issuer), but a stapled one keeps the issuer the handshake checked it with
+-- (Rony's (k), 14/12/2026).
+::method test_a_stapled_response_keeps_its_issuer
+  if \staplingHere() then return
+  r = self~staple("printable.pem", "printable-subject.ocsp", "require")
   self~assertSame("hello", r[1])
+  self~assertSame("good", r[5])                 -- statusOf(peerCertificate), no issuer
+  c = .Certificate~new(certText("printable.pem"))
+  file = .OCSPResponse~read(rev("printable-subject.ocsp"))
+  self~assertSame(.nil, file~statusOf(c))
+  self~assertSame("good", file~statusOf(c, .Certificate~new(certText("inter.pem")))~status)
 
 -- A server given another authority's response for a certificate with the
 -- same serial does not take it (his (d): serials are unique per issuer
