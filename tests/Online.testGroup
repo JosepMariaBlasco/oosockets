@@ -1,6 +1,8 @@
 #!/usr/bin/env rexx
 /* Online checking (TLSOptions~onlineRevocation) and missing intermediates
-   (TLSOptions~fetchIntermediates): revocation, step 3. The certificates,
+   (TLSOptions~fetchIntermediates): revocation, step 3; a server that
+   fetches its own OCSP response (TLSOptions~certificate's "fetch"): step 4.
+   The certificates,
    lists and responses are in tests/certs/online/
    (scripts/make-online-certs.py): their OCSP, CRL and caIssuers addresses
    are those of the HTTP server in Rexx below, on 127.0.0.1, port 39847,
@@ -562,6 +564,153 @@ return testResult
     end
   end
 
+/* ---- a server that fetches its own response (step 4) ---------------------- */
+
+-- "fetch": the server asks its certificate's responder when it is made (the
+-- request as it should be: the HTTP server compares it with ok.req), and
+-- staples what it got to a client that requires a response.
+::method test_a_server_fetches_its_response
+  expose http
+  if \quiet() then return                     -- see quietServer
+  o = fetchOptions("ok.pem")
+  srv = quietServer(o)
+  do
+    self~assertSame(1, http~hits("/ocsp/ok"))
+    self~assertSame(0, http~badRequests)
+    self~assertSame(0, o~problems~items)
+    co = trustRoot()
+    co~ocspStapling = "require"
+    r = acceptOnce(srv, co)
+    self~assertSame("good", r[1])
+    self~assertSame(1, http~hits("/ocsp/ok"))   -- not asked again
+  finally
+    srv~close
+  end
+
+-- A certificate that names no OCSP responder cannot "fetch".
+::method test_fetch_without_a_responder
+  c = .nil
+  do
+    fetchOptions("nosource.pem")
+  catch c = syntax
+  end
+  if c == .nil then self~fail("88.938 expected")
+  else if .TLSOptions~openSSLVersion == .nil then do  -- Windows without OpenSSL: it cannot read the file
+    self~assertSame("48.4", c~code)
+    self~assertTrue(c~additional[1]~endsWith("OCSP stapling needs OpenSSL"), c~additional[1])
+  end
+  else do
+    self~assertSame("88.938", c~code)
+    self~assertTrue(c~message~pos('"fetch" cannot be used with CN=localhost, which names no OCSP responder') > 0, c~message)
+  end
+
+-- A response that cannot be fetched: the server is made all the same,
+-- problems says why, and it staples none.
+::method test_a_response_that_cannot_be_fetched
+  expose http
+  if \quiet() then return
+  o = fetchOptions("fallback.pem")              -- its responder answers HTTP 500
+  srv = quietServer(o)
+  do
+    self~assertSame(2, http~hits("/ocsp/broken"))           -- GET, then POST after its HTTP error (step 3's (g))
+    p = o~problems
+    self~assertSame(1, p~items)
+    if p~items > 0 then do
+      self~assertTrue(p[1]~startsWith("cannot fetch the OCSP response for" online("fallback.pem")": http://127.0.0.1:39847/ocsp/broken:"), p[1])
+      self~assertTrue(p[1]~endsWith("; none is stapled"), p[1])
+    end
+    co = trustRoot()
+    co~ocspStapling = "require"
+    r = acceptOnce(srv, co)
+    c = r[1]
+    if \c~isA(.Directory) then self~fail("expected the handshake to fail, got" c)
+    else self~assertTrue(c~additional[1]~startsWith("the server sent no OCSP response"), c~additional[1])
+  finally
+    srv~close
+  end
+
+-- Fetched again when it is due (OOSOCKETS_TEST_STAPLE_REFRESH: every
+-- second here), until the server is closed.
+::method test_fetched_again_until_closed
+  expose http
+  if \quiet() then return
+  if \testSwitches() then return                -- OOSOCKETS_TEST_STAPLE_REFRESH: test builds only
+  was = value("OOSOCKETS_TEST_STAPLE_REFRESH", "1", "ENVIRONMENT")
+  do
+    srv = quietServer(fetchOptions("ok.pem"))
+    do
+      call SysSleep 2.6
+      self~assertTrue(http~hits("/ocsp/ok") >= 2, "asked" http~hits("/ocsp/ok") "times")
+    finally
+      srv~close
+    end
+    n = http~hits("/ocsp/ok")
+    call SysSleep 2
+    self~assertSame(n, http~hits("/ocsp/ok"))   -- no more once closed
+  finally
+    call value "OOSOCKETS_TEST_STAPLE_REFRESH", was, "ENVIRONMENT"
+  end
+
+-- "fetch" for the chain too: each certificate's issuer must be in the file
+-- or trusted (inter's, the root, is trusted here).
+::method test_fetch_for_the_chain
+  expose http
+  if \quiet() then return
+  c = .nil
+  do
+    .TLSOptions~new~certificate(online("ok.pem"), , , .array~of("fetch", "fetch"))
+  catch c = syntax
+  end
+  if c == .nil then self~fail("48.4 expected")
+  else self~assertTrue(c~additional[1]~endsWith("the certificate of its issuer, CN=ooSockets online root, is neither in the file nor trusted"), c~additional[1])
+  o = trustRoot()~certificate(online("ok.pem"), , , .array~of("fetch", "fetch"))
+  srv = quietServer(o)
+  do
+    self~assertSame(1, http~hits("/ocsp/ok"))
+    self~assertSame(1, http~hits("/ocsp/inter"))
+    self~assertSame(0, o~problems~items)
+  finally
+    srv~close
+  end
+
+-- A DTLS server fetches the same.
+::method test_a_dtls_server_fetches_its_response
+  expose http
+  if \dtlsAvailable() then return
+  srv = .DTLSServerSocket~new(0, fetchOptions("ok.pem"), "127.0.0.1")
+  s = .nil
+  do
+    self~assertSame(1, http~hits("/ocsp/ok"))
+    msg = .DtlsServer~new~start("receiveOnce", srv)
+    opts = trustRoot()
+    opts~ocspStapling = "require"
+    s = .DTLSSocket~new("localhost", srv~localPort, opts, 10)
+    s~send("hello")
+    self~assertSame("good", s~stapledResponse~statusOf(s~peerCertificate)~status)
+    self~assertSame("hello", msg~result)
+  finally
+    if s \== .nil then s~close
+    srv~close
+  end
+
+-- Windows' own TLS cannot staple: a server with "fetch" needs OpenSSL.
+::method test_fetch_with_windows_own_tls
+  if \windows() then return
+  was = value("OOSOCKETS_TLS", "schannel", "ENVIRONMENT")
+  c = .nil
+  do
+    srv = .TLSServerSocket~new(0, fetchOptions("ok.pem"), "127.0.0.1")
+    srv~close
+  catch c = syntax
+  finally
+    call value "OOSOCKETS_TLS", was, "ENVIRONMENT"
+  end
+  if c == .nil then self~fail("48.4 expected")
+  else do
+    self~assertSame("48.4", c~code)
+    self~assertTrue(c~additional[1]~pos("OCSP stapling needs OpenSSL") > 0, c~additional[1])
+  end
+
 /* ---- helpers --------------------------------------------------------------- */
 
 ::method assertRevoked private
@@ -638,6 +787,29 @@ return testResult
   finally
     srv~close
   end
+
+-- A server's options with the certificate file (in online/) and "fetch".
+::routine fetchOptions
+  use arg file
+  return .TLSOptions~new~certificate(online(file), , , "fetch")
+
+-- Accepts one client (opts) and answers its line: an Array, the status of
+-- the response the client got stapled ("good"...), or the condition object
+-- if it could not connect, or "failed: " and why.
+::routine acceptOnce
+  use arg srv, opts
+  msg = .Client~new~start("stapled", srv~localPort, opts)
+  c = .nil
+  srv~acceptTimeout = 20
+  do
+    c = srv~accept
+    c~readTimeout = 20
+    c~lineOut(c~lineIn)
+  catch notready
+  finally
+    if c \== .nil then c~close
+  end
+  return .array~of(msg~result)
 
 ::routine trustRoot
   return .TLSOptions~new~trust(online("root.pem"))
@@ -761,6 +933,28 @@ return testResult
     return "failed"
   finally
     if s \== .nil then s~close
+  end
+
+-- Connects, sends a line and returns the status of the response stapled
+-- for the server's certificate; the condition object if it cannot connect.
+::method stapled
+  use arg port, options
+  do
+    s = .TLSSocket~new("localhost", port, options, 20)
+  catch c = syntax
+    return c
+  end
+  do
+    s~readTimeout = 20
+    s~lineOut("hello")
+    s~lineIn
+    r = s~stapledResponse
+    if r == .nil then return "none"
+    return r~statusOf(s~peerCertificate)~status
+  catch notready
+    return "failed:" s~description
+  finally
+    s~close
   end
 
 ::class DtlsServer
