@@ -1,0 +1,56 @@
+name: Online Windows probe
+
+# Rony's (i) of 13/12/2026: whether a Windows client that does not fetch
+# intermediates still uses one fetched before, with the system's chain
+# engine and with one of its own; and whether Windows' own TLS server goes
+# online, per its credentials' flags. probes/online-windows/. Branch
+# online-windows-probe only (the library is built with
+# OOSOCKETS_ONLINE_PROBE). By hand, or when the probe changes.
+on:
+  workflow_dispatch:
+  push:
+    branches: [online-windows-probe]
+    paths:
+      - probes/online-windows/**
+      - src/**
+      - .github/workflows/online-windows-probe.yml
+
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install ooRexx
+        uses: ./.github/actions/oorexx
+        with:
+          build: windows.x86_64
+      - name: vcpkg cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/vcpkg-cache
+          key: vcpkg-openssl-x64-windows-v1
+      - name: OpenSSL
+        run: |
+          mkdir -p "$RUNNER_TEMP/vcpkg-cache"
+          export VCPKG_BINARY_SOURCES="clear;files,$(cygpath -w "$RUNNER_TEMP/vcpkg-cache"),readwrite"
+          "$VCPKG_INSTALLATION_ROOT/vcpkg" install "openssl:x64-windows" > vcpkg.log 2>&1 || { tail -40 vcpkg.log; exit 1; }
+          echo "OPENSSL_BIN=$(cygpath -u "$VCPKG_INSTALLATION_ROOT")/installed/x64-windows/bin" >> "$GITHUB_ENV"
+      - name: Build
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DOOREXX_HOME="$OOREXX_HOME"
+          cmake --build build --config Release
+          cp "$OPENSSL_BIN"/libssl-3*.dll "$OPENSSL_BIN"/libcrypto-3*.dll build/Release/
+      - name: Probe
+        run: probes/online-windows/run.sh "$PWD/build/Release" | tee probe.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: probe-${{ matrix.os }}
+          path: probe.txt

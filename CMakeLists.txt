@@ -27,6 +27,7 @@ target_compile_definitions(oosockets PRIVATE OOSOCKETS_VERSION="${PROJECT_VERSIO
 # The tests' switches (OOSOCKETS_TEST_*, oosockets.cpp's testMs): only in
 # this repository's builds, the test bench; ooRexx's tree builds without them
 # (-DOOSOCKETS_TEST_SWITCHES=OFF builds as it does).
+target_compile_definitions(oosockets PRIVATE OOSOCKETS_ONLINE_PROBE)   # branch online-windows-probe only
 option(OOSOCKETS_TEST_SWITCHES "Read the tests' OOSOCKETS_TEST_* switches" ON)
 if(OOSOCKETS_TEST_SWITCHES)
   target_compile_definitions(oosockets PRIVATE OOSOCKETS_TEST_SWITCHES)

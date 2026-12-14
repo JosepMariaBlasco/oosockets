@@ -5766,6 +5766,11 @@ static bool windowsTrust(PCCERT_CONTEXT leaf, HCERTSTORE extra, HCERTCHAINENGINE
     }
     else
     {
+#ifdef OOSOCKETS_ONLINE_PROBE
+        fprintf(stderr, "probe: chain status %08lx (engine %s, nofetch %d)\n",
+                (unsigned long)ctx->TrustStatus.dwErrorStatus, own != nullptr ? "own" : engine != nullptr ? "given" : "system",
+                noFetch);
+#endif
         std::string name = address ? host : sniName(host);    // as OpenSSL checks it
         std::wstring whost(name.size() + 1, L'\0');
         int n = MultiByteToWideChar(CP_UTF8, 0, name.c_str(), -1, &whost[0], (int)whost.size());
@@ -5803,6 +5808,28 @@ static bool windowsTrust(PCCERT_CONTEXT leaf, HCERTSTORE extra, HCERTCHAINENGINE
             ok = true;
             // the chain as Windows built it, the anchor last (for the
             // revocation lists)
+#ifdef OOSOCKETS_ONLINE_PROBE
+            if (ctx->cChain > 0)
+            {
+                PCERT_SIMPLE_CHAIN sc = ctx->rgpChain[0];
+                for (DWORD i = 0; i < sc->cElement; i++)
+                {
+                    PCCERT_CONTEXT e = sc->rgpElement[i]->pCertContext;
+                    char name[256] = "";
+                    CertGetNameStringA(e, CERT_NAME_SIMPLE_DISPLAY_TYPE, 0, nullptr, name, sizeof(name));
+                    char url[512] = "";
+                    DWORD n = sizeof(url);
+                    if (!CertGetCertificateContextProperty(e, 73 /* CERT_SOURCE_URL_PROP_ID */, url, &n))
+                    {
+                        url[0] = 0;
+                    }
+                    fprintf(stderr, "probe: chain %lu %s info %08lx error %08lx source-url %ls own-engine %d nofetch %d\n",
+                            (unsigned long)i, name, (unsigned long)sc->rgpElement[i]->TrustStatus.dwInfoStatus,
+                            (unsigned long)sc->rgpElement[i]->TrustStatus.dwErrorStatus, url[0] ? (wchar_t *)url : L"-",
+                            own != nullptr, noFetch);
+                }
+            }
+#endif
             if (built != nullptr && ctx->cChain > 0)
             {
                 PCERT_SIMPLE_CHAIN simple = ctx->rgpChain[0];
@@ -6802,6 +6829,17 @@ static SECURITY_STATUS schCredentials(ULONG direction, DWORD flags, DWORD enable
     TLS_PARAMETERS tp;
     memset(&sc, 0, sizeof(sc));
     memset(&tp, 0, sizeof(tp));
+#ifdef OOSOCKETS_ONLINE_PROBE
+    if (direction == SECPKG_CRED_INBOUND)
+    {
+        const char *f = getenv("PROBE_SERVER_FLAGS");
+        if (f != nullptr)
+        {
+            flags |= (DWORD)strtoul(f, nullptr, 16);
+        }
+        fprintf(stderr, "probe: server credentials, flags %08lx\n", (unsigned long)flags);
+    }
+#endif
     sc.dwVersion = SCH_CREDENTIALS_VERSION;
     sc.dwFlags = flags;
     if (cert != nullptr)
