@@ -6646,6 +6646,7 @@ struct SchCred
     int clientCert = 0;
     std::vector<std::string> trusted;
     std::shared_ptr<RevocationSet> rev;    // the revocation lists its clients' are checked with
+    OnlineWay online;                      // and online (after the handshake)
     // A server's, on the credentials of its first certificate (P20): the
     // protocols it speaks (ALPN), every certificate's names (SNI; [0] its
     // own), and the credentials of the others (ids[1], ids[2], ...).
@@ -6918,11 +6919,17 @@ static int schTrust(PeerCheck *s, Sch *c, PCCERT_CONTEXT leaf)
     {
         return 0;
     }
+    s->built = built;
     if (c->server)
     {
+        // its client's online check: after the handshake (see "Checks
+        // after the handshake")
+        if (c->online.mode > 0)
+        {
+            s->post |= POST_ONLINE;
+        }
         return 1;
     }
-    s->built = built;
     std::vector<std::string> responses;
     if (c->ocsp.mode > 0 || c->online.mode > 0)
     {
@@ -6940,6 +6947,17 @@ static int schTrust(PeerCheck *s, Sch *c, PCCERT_CONTEXT leaf)
     if (c->ocsp.mode > 0 && !schStapled(s, c, leaf, built, responses))
     {
         return 0;
+    }
+    if (c->datagram)
+    {
+        // Schannel's DTLS client shows the certificate only at the end: its
+        // online check after the handshake (see "Checks after the
+        // handshake"; Rony's (e))
+        if (c->online.mode > 0)
+        {
+            s->post |= POST_ONLINE;
+        }
+        return 1;
     }
     int r = onlineCheck(s, c->online, c->ocsp, c->rev.get(), built, responses);
     return r == ONLINE_OK ? 1 : r == ONLINE_FETCH ? 2 : 0;
@@ -6960,7 +6978,7 @@ static bool schStapled(PeerCheck *s, Sch *c, PCCERT_CONTEXT leaf, const std::vec
 
 static bool schTrustOnly(PeerCheck *s, Sch *c, PCCERT_CONTEXT leaf, std::vector<std::string> &built)
 {
-    bool noFetch = c->server || !c->online.intermediates;     // a server never fetches
+    bool noFetch = !c->online.intermediates;     // Windows fetches them itself (Rony's (a): a server too)
     if (c->trusted.empty())
     {
         return windowsTrust(leaf, leaf->hCertStore, nullptr, s->host, s->peerIsClient, s->trust, &built, noFetch);
@@ -7517,14 +7535,42 @@ static SchWant schHeld(Sock *s, Sch *c)
 static SchWant schHandshake(Sock *s, Sch *c, SchOutcome &o);
 
 // An accepted connection's handshake happens on its first read or write.
+// The handshake made (made now, if not yet), and the checks after it passed
+// (see "Checks after the handshake"): true; else false, with want and o
+// saying why (SCH_FETCH: something to be fetched for those checks).
 static bool schHandshaken(Sock *s, Sch *c, SchOutcome &o, SchWant &want)
 {
-    if (c->done)
+    if (!c->done)
     {
-        return true;
+        want = schHandshake(s, c, o);
+        if (want != SCH_DONE || o.status != TLS_OK)
+        {
+            return false;
+        }
     }
-    want = schHandshake(s, c, o);
-    return want == SCH_DONE && o.status == TLS_OK;
+    if (s->post != 0 && !s->postFailed)
+    {
+        int r = postChecks(s, c->online, c->ocsp, c->rev.get(), []() { return 1; });
+        if (r == ONLINE_FETCH)
+        {
+            want = SCH_FETCH;
+            return false;
+        }
+        if (r == ONLINE_FAIL)
+        {
+            s->postFailed = true;
+            postRefuse(s->fd);
+        }
+    }
+    if (s->postFailed)
+    {
+        o.status = TLS_SSL_ERROR;
+        o.handshaking = true;
+        o.sec = SEC_E_CERT_UNKNOWN;
+        want = SCH_DONE;
+        return false;
+    }
+    return true;
 }
 
 static SchWant schRecv(Sock *s, Sch *c, size_t max, std::string &got, SchOutcome &o, bool peek = false)
@@ -7783,7 +7829,16 @@ static RexxArrayObject schHandshakeStep(RexxMethodContext *context, Sock *s, dou
     bool hasDeadline = timeout >= 0;
     Clock::time_point deadline = deadlineFrom(hasDeadline ? timeout : 0);
     SchOutcome o = schRun(s, hasDeadline, deadline,
-                          [](Sock *k, Sch *c, SchOutcome &oc) { return schHandshake(k, c, oc); });
+                          [](Sock *k, Sch *c, SchOutcome &oc)
+                          {
+                              SchWant w = SCH_DONE;
+                              if (schHandshaken(k, c, oc, w))
+                              {
+                                  oc.status = TLS_OK;
+                                  return SCH_DONE;
+                              }
+                              return w;
+                          });
     switch (o.status)
     {
         case TLS_OK:           return statusResult(context, "OK");
@@ -7922,6 +7977,10 @@ static RexxArrayObject schRecvResult(RexxMethodContext *context, Sock *s, size_t
     {
         return statusResult(context, "AGAIN", context->DoubleToObject(secondsLeft(hasDeadline, deadline)));
     }
+    if (o.status == TLS_FETCH)
+    {
+        return sockFetchResult(context, s, hasDeadline, deadline);   // see "Checks after the handshake"
+    }
     return schIoResult(context, s, o);
 }
 
@@ -7942,6 +8001,10 @@ static RexxArrayObject schSendResult(RexxMethodContext *context, Sock *s, const 
         if (o.status == TLS_AGAIN)
         {
             return againSent(context, sent, secondsLeft(hasDeadline, deadline));
+        }
+        if (o.status == TLS_FETCH)
+        {
+            return sockFetchResult(context, s, hasDeadline, deadline);   // see "Checks after the handshake"
         }
         if (o.status != TLS_OK)
         {
@@ -8850,6 +8913,7 @@ static bool schServerCredFor(RexxMethodContext *context, const TlsSettings &t, c
     {
         out->trusted = trustedDers(context, t.trusted);
         out->rev = t.rev;
+        out->online = t.online;
     }
     return true;                       // the key is deleted with id
 }
@@ -9022,6 +9086,7 @@ static Sch *schServer(const std::shared_ptr<SchCred> &cred)
     c->clientCert = cred->clientCert;
     c->trusted = cred->trusted;
     c->rev = cred->rev;
+    c->online = cred->online;
     return c;
 }
 
@@ -16681,11 +16746,39 @@ static bool schDtlsCheck(DtlsConn *c, Sch *x)
     }
     else
     {
-        ok = schTrust(c, x, leaf) == 1;     // (no online checking: dtls_connect)
+        ok = schTrust(c, x, leaf) == 1;     // (online checking: after the handshake)
         CertFreeCertificateContext(leaf);
     }
     CertCloseStore(store, 0);
     return ok;
+}
+
+static void schDtlsFail(DtlsEndpoint *ep, DtlsConn *c, SECURITY_STATUS st);
+
+// Schannel's DTLS client, its handshake made: the checks after it (see
+// "Checks after the handshake"), then open; while something is to be
+// fetched for them, it waits (fetching), still HANDSHAKING.
+static void schDtlsAfter(DtlsEndpoint *ep, DtlsConn *c)
+{
+    Sch *x = c->sch;
+    if (c->post != 0)
+    {
+        int r = postChecks(c, x->online, x->ocsp, x->rev.get(), []() { return 1; });
+        if (r == ONLINE_FETCH)
+        {
+            c->fetching = true;
+            ep->cv.notify_all();
+            return;
+        }
+        if (r == ONLINE_FAIL)
+        {
+            c->postFailed = true;
+            schDtlsFail(ep, c, SEC_E_CERT_UNKNOWN);   // (no alert: as close_notify)
+            ep->cv.notify_all();
+            return;
+        }
+    }
+    c->state = DtlsConn::OPEN;
 }
 
 static void schDtlsSend(DtlsEndpoint *ep, const std::string &d)
@@ -16847,7 +16940,7 @@ static void schDtlsStep(DtlsEndpoint *ep, DtlsConn *c, std::string *d)
         c->issuerNames = x->issuers;
         c->peerKept = true;
         x->done = true;
-        c->state = DtlsConn::OPEN;
+        schDtlsAfter(ep, c);
         return;
     }
     // waiting for the server: its answer, or the timer
@@ -16898,7 +16991,11 @@ static void schDtlsDrive(DtlsEndpoint *ep, DtlsConn *c)
         x->resendMs = SCH_DTLS_FIRST_RESEND_MS;
         schDtlsStep(ep, c, nullptr);            // the ClientHello
     }
-    while (!c->wire.empty() && c->state <= DtlsConn::OPEN)
+    if (x->done && c->state == DtlsConn::HANDSHAKING)
+    {
+        schDtlsAfter(ep, c);                    // the checks after the handshake, again
+    }
+    while (!c->wire.empty() && c->state <= DtlsConn::OPEN && !(x->done && c->state == DtlsConn::HANDSHAKING))
     {
         std::string d = c->wire.front();
         c->wire.pop_front();
@@ -16981,7 +17078,7 @@ static void schDtlsRecord(DtlsEndpoint *ep, DtlsConn *c, std::string d)
 static int schDtlsTimer(DtlsEndpoint *ep, DtlsConn *c)
 {
     Sch *x = c->sch;
-    if (c->state != DtlsConn::HANDSHAKING || !x->haveCtx)
+    if (c->state != DtlsConn::HANDSHAKING || !x->haveCtx || x->done)
     {
         return -1;
     }
@@ -17017,6 +17114,7 @@ static SECURITY_STATUS schDtlsClient(DtlsConn *c, RexxMethodContext *context, co
     x->alpnWire = alpnWire(t.protocols);        // ALPN (P20 (g))
     x->trusted = trustedDers(context, t.trusted);
     x->rev = t.rev;
+    x->online = t.online;
     return schClientCredentials(x, SP_PROT_DTLS1_2_CLIENT, true, t, why);
 }
 
@@ -17706,19 +17804,6 @@ RexxMethod6(RexxArrayObject, dtls_connect, CSTRING, host, CSTRING, port, RexxArr
             return errorArray(context, "DTLS with a client's certificate needs OpenSSL: " + why, "OPENSSL", 0);
         }
         return errorArray(context, "DTLS with a client's certificate needs OpenSSL's DTLS client (OOSOCKETS_TLS is schannel)",
-                          "OPENSSL", 0);
-    }
-    if (bySchannel && t.online.mode > 0)
-    {
-        // Schannel's DTLS client shows the server's certificate only at the
-        // end (see "the client by Schannel"): no handshake to hold while
-        // fetching. OpenSSL's does it.
-        std::string why;
-        if (!osslLoad(why))
-        {
-            return errorArray(context, "DTLS with online revocation checking needs OpenSSL: " + why, "OPENSSL", 0);
-        }
-        return errorArray(context, "DTLS with online revocation checking needs OpenSSL's DTLS client (OOSOCKETS_TLS is schannel)",
                           "OPENSSL", 0);
     }
 #endif
