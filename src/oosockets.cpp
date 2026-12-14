@@ -1654,6 +1654,7 @@ struct TlsIdentity
     std::string data;                  // the file's bytes as last read well (TLSOptions); "": read the file
     std::vector<std::string> names;    // lowercase; "*.example.org" for any one label
     std::vector<std::string> staple;   // OCSP responses to staple: its own, its chain's ("" none)
+    bool fetch = false;                // the server fetches them itself ("fetch", step 4)
 };
 
 struct RevocationSet;
@@ -1758,6 +1759,7 @@ static TlsSettings tlsSettings(RexxMethodContext *context, RexxArrayObject a)
             id.data = parts.size() > 3 ? parts[3] : "";
             id.staple = stringsOf(context, context->ArraySize((RexxArrayObject)one) >= 5
                                                ? context->ArrayAt((RexxArrayObject)one, 5) : NULLOBJECT);
+            id.fetch = parts.size() > 5 && parts[5] == "1";
             t.ids.push_back(id);
         }
     }
@@ -8406,7 +8408,7 @@ static bool schServerCredentials(RexxMethodContext *context, const TlsSettings &
 {
     for (const TlsIdentity &one : t.ids)
     {
-        if (!one.staple.empty() && !one.staple[0].empty())
+        if (one.fetch || (!one.staple.empty() && !one.staple[0].empty()))
         {
             // Schannel's server never staples, however its certificate is
             // given (measured: probes/revocation/, parts 2 and 3)
@@ -9316,6 +9318,126 @@ RexxMethod3(RexxArrayObject, tls_check_identity, CSTRING, file, CSTRING, passwor
     }
     EVP_PKEY_free(key);
     return statusResult(context, "OK", context->NewString(der.data(), der.size()));
+}
+
+// TLSOptions~nOcspFor(data, password, place, trusted): what a server that
+// fetches its own OCSP response (certificate's "fetch", revocation step 4)
+// asks, for the place-th certificate of the chain in data (a certificate's
+// file, as nCheckIdentity takes it; 1 its own), issued by the next one, found
+// in the file or among trusted (DER strings): "OK", the certificate (DER),
+// its OCSP responders (http:// only, an Array), the request (DER, as online
+// checking makes it: ocspRequest). "NOSOURCE", why and the certificate
+// when it names no http:// responder; else "ERROR" and why. OpenSSL reads the file, on every
+// system: a server that staples is OpenSSL's.
+RexxMethod4(RexxArrayObject, tls_ocsp_for, RexxStringObject, bytes, CSTRING, password, size_t, place,
+            RexxArrayObject, trusted)
+{
+    if (!opensslHere())
+    {
+        return errorArray(context, "OCSP stapling needs OpenSSL", "OPENSSL", 0);
+    }
+    std::string data(context->StringData(bytes), context->StringLength(bytes));
+    std::vector<X509 *> certs;
+    EVP_PKEY *key = nullptr;
+    std::string why;
+    std::vector<std::string> ders;
+    bool loaded = loadCertificates(data, password, certs, &key, why);
+    for (X509 *x : certs)
+    {
+        unsigned char *p = nullptr;
+        int len = i2d_X509(x, &p);
+        if (len > 0)
+        {
+            ders.push_back(std::string((const char *)p, (size_t)len));
+            OPENSSL_free(p);
+        }
+        X509_free(x);
+    }
+    EVP_PKEY_free(key);
+    if (!loaded || ders.empty())
+    {
+        return errorArray(context, loaded ? std::string("the file has no certificate") : why, "", 0);
+    }
+    std::vector<CertFacts> pool;
+    for (const std::string &d : ders)
+    {
+        pool.push_back(certFacts(d));
+    }
+    for (const std::string &d : stringsOf(context, trusted))
+    {
+        pool.push_back(certFacts(d));
+    }
+    // the chain from the file's first certificate, each followed by its issuer
+    std::vector<size_t> chain{0};
+    while (chain.size() < place + 1)
+    {
+        const CertFacts &last = pool[chain.back()];
+        if (!last.ok || last.issuerKey == last.subjectKey)
+        {
+            break;                                     // self-signed: the chain ends
+        }
+        size_t next = pool.size();
+        for (size_t i = 0; i < pool.size() && next == pool.size(); i++)
+        {
+            if (pool[i].ok && pool[i].subjectKey == last.issuerKey
+                && std::find(chain.begin(), chain.end(), i) == chain.end())
+            {
+                next = i;
+            }
+        }
+        if (next == pool.size())
+        {
+            break;
+        }
+        chain.push_back(next);
+    }
+    if (place < 1 || place > chain.size())
+    {
+        return errorArray(context, "its chain has no certificate " + std::to_string(place), "", 0);
+    }
+    const CertFacts &c = pool[chain[place - 1]];
+    if (!c.ok)
+    {
+        return errorArray(context, "a certificate of its chain cannot be read", "", 0);
+    }
+    std::vector<std::string> urls;
+    for (const std::string &u : c.ocspUris)
+    {
+        if (httpUri(u))
+        {
+            urls.push_back(u);
+        }
+    }
+    if (urls.empty())
+    {
+        std::string text = c.ocspUris.empty() ? "it names no OCSP responder" : "it names no http:// OCSP responder";
+        RexxArrayObject r = context->NewArray(3);
+        context->ArrayAppendString(r, "NOSOURCE", 8);
+        context->ArrayAppendString(r, text.c_str(), text.size());
+        context->ArrayAppend(r, context->NewString(c.der.data(), c.der.size()));
+        return r;
+    }
+    if (place >= chain.size())
+    {
+        return errorArray(context, "the certificate of its issuer, " + nameText(c.tbsIssuer)
+                          + ", is neither in the file nor trusted", "", 0);
+    }
+    std::string req = ocspRequest(c, pool[chain[place]]);
+    if (req.empty())
+    {
+        return errorArray(context, "cannot make the OCSP request", "", 0);
+    }
+    RexxArrayObject list = context->NewArray(urls.size());
+    for (const std::string &u : urls)
+    {
+        context->ArrayAppendString(list, u.c_str(), u.size());
+    }
+    RexxArrayObject r = context->NewArray(4);
+    context->ArrayAppendString(r, "OK", 2);
+    context->ArrayAppend(r, context->NewString(c.der.data(), c.der.size()));
+    context->ArrayAppend(r, list);
+    context->ArrayAppend(r, context->NewString(req.data(), req.size()));
+    return r;
 }
 
 // nStartTLSServer(settings, timeout): the server's handshake on a
@@ -20036,6 +20158,7 @@ static RexxMethodEntry oosockets_methods[] =
     REXX_METHOD(crl_signer,      crl_signer),
     REXX_METHOD(crl_free,        crl_free),
     REXX_METHOD(tls_check_identity, tls_check_identity),
+    REXX_METHOD(tls_ocsp_for,    tls_ocsp_for),
     REXX_METHOD(tls_load_certificates, tls_load_certificates),
     REXX_METHOD(udp_open,        udp_open),
     REXX_METHOD(udp_connect,     udp_connect),
