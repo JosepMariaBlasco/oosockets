@@ -287,6 +287,10 @@ return testResult
   catch c = syntax
   end
   if c == .nil then self~fail("88.938 expected")
+  else if .TLSOptions~openSSLVersion == .nil then do  -- Windows without OpenSSL: it cannot read the file
+    self~assertSame("48.4", c~code)
+    self~assertTrue(c~additional[1]~endsWith("OCSP stapling needs OpenSSL"), c~additional[1])
+  end
   else do
     self~assertSame("88.938", c~code)
     self~assertTrue(c~message~pos('"fetch" cannot be used with CN=localhost, which names no OCSP responder') > 0, c~message)
