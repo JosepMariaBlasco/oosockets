@@ -1033,18 +1033,20 @@ OpenSSL&apos;s, staples.</para>
 
 <para>A certificate names where its status can be asked: the OCSP
 responders of its authority information access, and the revocation lists
-of its CRL distribution points.  A client whose <xref
+of its CRL distribution points.  An end whose <xref
 linkend="mthTLSOptionsOnlineRevocation" xrefstyle="select:title"/> is
-<literal>"soft"</literal> or <literal>"hard"</literal> asks them, inside
-the handshake, for each certificate of the server&apos;s chain but its
-anchor that no revocation list given (<xref
-linkend="socketsRevocation" xrefstyle="select:title"/>) and no response
-stapled (<xref linkend="socketsStapling" xrefstyle="select:title"/>)
-already speaks for: the responders first, in the order the certificate
-gives them, and then, if none answers with something usable, the lists.
-What they answer is checked as a list given and a response stapled are.
-A revoked certificate fails the handshake, with the same message and
-additional items.</para>
+<literal>"soft"</literal> or <literal>"hard"</literal> asks them for each
+certificate of the peer&apos;s chain but its anchor that no revocation
+list given (<xref linkend="socketsRevocation" xrefstyle="select:title"/>)
+and no response stapled (<xref linkend="socketsStapling"
+xrefstyle="select:title"/>) already speaks for: the responders first, in
+the order the certificate gives them, and then, if none answers with
+something usable, the lists.  What they answer is checked as a list given
+and a response stapled are.  A revoked certificate fails the handshake,
+with the same message and additional items.  A client asks inside the
+handshake; a server, about its client&apos;s certificate, once the
+handshake has been made, before the connection is used (see
+<emphasis>Checks after the handshake</emphasis> below).</para>
 
 <programlisting language="rexx">
 opts = .TLSOptions~new
@@ -1061,7 +1063,16 @@ HTTP over a <xref linkend="clsTCPSocket" xrefstyle="select:title"/>, to
 fetching it over TLS would need a revocation check of its own), following
 up to three redirections to <literal>http://</literal>; an OCSP request is
 sent with <literal>GET</literal> when it is short, as RFC 6960 (appendix
-A.1) says, else with <literal>POST</literal>.  A list may be up to 64 MB.
+A.1) says, else with <literal>POST</literal>, and with
+<literal>POST</literal> too when a responder answers
+<literal>GET</literal> with an HTTP error (some take only
+<literal>POST</literal>).  A list may be up to 64 MB.  A distribution
+point may give several addresses: they are alternatives (RFC 5280,
+4.2.1.13), tried in turn until one gives a usable list.  A list whose
+delta lists are named (freshestCRL, in the certificate or else in the
+list) is used with them: they are fetched in the same way, and a
+certificate a delta names is revoked; a list whose delta cannot be had
+says nothing by itself, and the next source is asked.
 All the fetching of one handshake has <xref
 linkend="mthTLSOptionsOnlineRevocationTimeout" xrefstyle="select:title"/>
 seconds (10 by default), and the handshake&apos;s own timeout counts too;
@@ -1073,9 +1084,14 @@ ooSockets.</para>
 list until its next update, a response until its next update (or, if it
 gives none, for a day, and it is used for <xref
 linkend="mthTLSOptionsOcspMaxAge" xrefstyle="select:title"/> seconds), an
-intermediate certificate for a day.  <xref
-linkend="mthTLSOptionsClearRevocationCache" xrefstyle="select:title"/>
-forgets it all.</para>
+intermediate certificate for a day.  A source that could not be reached,
+or whose answer could not be used, is kept as such for a minute: it is not
+asked again meanwhile, and the handshake goes on as if it had been
+(<literal>"soft"</literal> goes on, <literal>"hard"</literal> fails, and
+the message says how long ago it failed), so that a responder that does
+not answer costs one timeout a minute, not one for every connection.
+<xref linkend="mthTLSOptionsClearRevocationCache"
+xrefstyle="select:title"/> forgets it all.</para>
 
 <para>With <literal>"soft"</literal>, a source that cannot be reached, that
 answers with an error, or whose answer cannot be used (a list or response
@@ -1094,10 +1110,12 @@ TLS error: revocation status not known: CN=www.example.org: http://ocsp.example.
 <literal>REVOCATION_UNKNOWN</literal>.  A certificate that names no source
 fails with <literal>"hard"</literal> too (<literal>it names no source of
 revocation information</literal>), except a short-lived one: a
-server&apos;s certificate valid for at most 7 days (604,800 seconds), or,
+peer&apos;s own certificate valid for at most 7 days (604,800 seconds), or,
 if it was issued before 15 March 2026, at most 10 days, which needs none
 by the CA/Browser Forum&apos;s Baseline Requirements (Let&apos;s
-Encrypt&apos;s six-day certificates name none).  Active Directory
+Encrypt&apos;s six-day certificates name none); <xref
+linkend="mthCertificateIsShortLived" xrefstyle="select:title"/> says
+whether a certificate is one.  Active Directory
 Certificate Services usually give an <literal>ldap://</literal> address
 first and an <literal>http://</literal> one after it: ooSockets uses the
 <literal>http://</literal> one.  A certificate with
@@ -1111,19 +1129,40 @@ every certificate of the chain, and it tells the authority&apos;s
 responder which certificate is being checked, and so, roughly, which
 server the program talks to.</para>
 
-<para>Only a client asks: OpenSSL can stop a client&apos;s handshake while
-something is fetched, and not a server&apos;s.  A
-<classname>TLSServerSocket</classname>, a
-<classname>DTLSServerSocket</classname> or
-<methodname>startTLSServer</methodname> with <literal>"soft"</literal> or
-<literal>"hard"</literal> raises a <literal>SYNTAX</literal> condition
-(<literal>88.938</literal>): a server checks its clients&apos;
-certificates with the lists it is given.  A
-<classname>DTLSSocket</classname> asks as a
-<classname>TLSSocket</classname> does; on Windows it needs OpenSSL&apos;s
-DTLS (Windows&apos; own DTLS shows the server&apos;s certificate only at
-the end of the handshake), and is otherwise refused with a
-<literal>SYNTAX</literal> condition, <literal>48.4</literal>.</para>
+<para><emphasis role="bold">Checks after the handshake.</emphasis>  A
+server that asks its clients for a certificate (<xref
+linkend="mthTLSOptionsClientCertificate" xrefstyle="select:title"/>)
+checks it online too, and fetches its missing intermediates, as a client
+does; but after the handshake, since OpenSSL can stop a client&apos;s
+handshake while something is fetched and not a server&apos;s, and
+Windows&apos; own server shows the client&apos;s certificate only at the
+end.  The checks are made before the program can use the connection: for
+a socket a <classname>TLSServerSocket</classname> accepted, in its first
+read or write (or <xref linkend="mthTCPSocketPeerCertificate"
+xrefstyle="select:title"/>, <methodname>protocol</methodname>,
+<methodname>cipher</methodname>), which fails as a failed handshake does
+(<literal>NOTREADY</literal>, the description <literal>ERROR:TLS
+handshake failed: certificate has been revoked: ...</literal>); for
+<methodname>startTLSServer</methodname>, before it returns (a
+<literal>SYNTAX</literal> condition, <literal>48.4</literal>); for a
+<classname>DTLSServerSocket</classname>&apos;s client, in its first
+<methodname>receive</methodname> or <methodname>send</methodname> (a
+<literal>SYNTAX</literal> condition, <literal>48.4</literal>).  A
+connection that fails them is shut down, and what the client sent
+meanwhile is thrown away.  The time is the server&apos;s <xref
+linkend="mthTLSOptionsOnlineRevocationTimeout" xrefstyle="select:title"/>,
+and the read&apos;s or write&apos;s own timeout.  Two clients check in the
+same way, before <classname>TLSSocket</classname>&apos;s
+<methodname>new</methodname>, <methodname>startTLS</methodname> or
+<classname>DTLSSocket</classname>&apos;s <methodname>new</methodname>
+returns: one whose TLS 1.2 handshake asked for stapling (<xref
+linkend="mthTLSOptionsOcspStapling" xrefstyle="select:title"/>), whose
+server&apos;s own certificate is asked online only once it is known
+whether the server stapled a response for it (TLS 1.2 sends it after the
+chain, and asking the authority first would defeat stapling; its
+intermediates are asked inside the handshake); and Windows&apos; own DTLS
+client, which shows the server&apos;s certificate only at the end of the
+handshake.</para>
 
 <para><emphasis role="bold">Missing intermediates.</emphasis>  A server
 that does not send its intermediate certificates is a common mistake.
@@ -1143,7 +1182,8 @@ fetched leaves the certificate not trusted, and the message says why
 (<literal>certificate is not trusted: unable to get local issuer
 certificate; its issuer could not be fetched:
 http://ca.example.org/intermediate.cer: HTTP 404 Not Found</literal>).  A
-server does not fetch its clients&apos; intermediates.</para>
+server fetches its clients&apos; missing intermediates in the same way,
+after the handshake (see above).</para>
 </section>
 
 <!-- ================================================================== -->
@@ -5966,7 +6006,8 @@ xrefstyle="select:title"/>.</para>
 <variablelist>
   <varlistentry><term><emphasis role="bold">fetchIntermediates get:</emphasis></term>
   <listitem><para>Returns whether a client fetches an intermediate
-  certificate that the server did not send, from the address the
+  certificate that the server did not send (and a server one that its
+  client did not send), from the address the
   certificate that needs it names (caIssuers): <literal>.true</literal>
   (the default) or <literal>.false</literal>.</para></listitem></varlistentry>
   <varlistentry><term><emphasis role="bold">fetchIntermediates set:</emphasis></term>
@@ -5976,7 +6017,8 @@ xrefstyle="select:title"/>.</para>
   <literal>.false</literal> no intermediate is fetched on any system: also
   macOS&apos;s and Windows&apos; own fetching is switched off.  The fetching
   has <xref linkend="mthTLSOptionsOnlineRevocationTimeout"
-  xrefstyle="select:title"/>.  A server never fetches.  The address is
+  xrefstyle="select:title"/>.  A server fetches its client&apos;s after
+  the handshake.  The address is
   the server certificate&apos;s, read before the chain is trusted: so the
   server decides where the client sends a request (as with browsers,
   which do the same).  An address with anything a URI does not allow
@@ -6061,9 +6103,9 @@ xrefstyle="select:title"/>.</para>
 
 <variablelist>
   <varlistentry><term><emphasis role="bold">onlineRevocation get:</emphasis></term>
-  <listitem><para>Returns whether a client asks the certificates&apos; own
-  sources (OCSP responders, revocation lists) whether they have been
-  revoked: <literal>"none"</literal> (the default),
+  <listitem><para>Returns whether a client, or a server about its
+  client&apos;s certificate, asks the certificates&apos; own sources (OCSP
+  responders, revocation lists) whether they have been revoked: <literal>"none"</literal> (the default),
   <literal>"soft"</literal> or <literal>"hard"</literal>.</para></listitem></varlistentry>
   <varlistentry><term><emphasis role="bold">onlineRevocation set:</emphasis></term>
   <listitem><para>Sets it, in upper or lower case; anything else raises a
@@ -6073,10 +6115,10 @@ xrefstyle="select:title"/>.</para>
   nothing else speaks for, and goes on when no source answers; with
   <literal>"hard"</literal> every certificate must be known to be good, or
   the handshake fails (<literal>revocation status not known</literal>).  A
-  revoked certificate fails either way.  A server cannot ask: making one
-  with <literal>"soft"</literal> or <literal>"hard"</literal> raises a
-  <literal>SYNTAX</literal> condition (<literal>88.938</literal>).  See
-  <xref linkend="socketsOnline" xrefstyle="select:title"/>.</para></listitem></varlistentry>
+  revoked certificate fails either way.  A server asks about its
+  client&apos;s certificate after the handshake, before the connection is
+  used.  See <xref linkend="socketsOnline"
+  xrefstyle="select:title"/>.</para></listitem></varlistentry>
 </variablelist>
 </section>
 
@@ -6520,6 +6562,7 @@ say c~fingerprint                     -- for TLSOptions~pin
    <member><xref linkend="mthCertificateDer" xrefstyle="select:title"/></member>
    <member><xref linkend="mthCertificateFingerprint" xrefstyle="select:title"/></member>
    <member><xref linkend="mthCertificateFingerprintOf" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthCertificateIsShortLived" xrefstyle="select:title"/></member>
    <member><xref linkend="mthCertificateIssuer" xrefstyle="select:title"/></member>
    <member><xref linkend="mthCertificateNames" xrefstyle="select:title"/></member>
    <member><xref linkend="mthCertificateNew" xrefstyle="select:title"/></member>
@@ -6591,6 +6634,31 @@ the string is.</para>
  <varlistentry><term><emphasis role="italic">der</emphasis></term>
  <listitem><para>The bytes.</para></listitem></varlistentry>
 </variablelist>
+</section>
+
+
+<!-- isShortLived method -->
+<section id="mthCertificateIsShortLived"><title>&added53; isShortLived</title>
+<indexterm><primary>isShortLived method</primary>
+<secondary>of Certificate class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/certificate_isShortLived.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns <literal>.true</literal> if the certificate is a short-lived
+subscriber certificate, as the CA/Browser Forum&apos;s Baseline
+Requirements (sections 1.6.1 and 6.3.2) say: not an authority&apos;s,
+issued on or after 15 March 2026 and valid for at most 7 days (604,800
+seconds, both its first and its last second counted), or issued on or
+after 15 March 2024 and valid for at most 10 days (864,000 seconds); else
+<literal>.false</literal>.  Such a certificate needs no revocation
+information: with <xref linkend="mthTLSOptionsOnlineRevocation"
+xrefstyle="select:title"/> <literal>"hard"</literal>, a peer&apos;s own
+certificate that is one and names no source of it is accepted (<xref
+linkend="socketsOnline" xrefstyle="select:title"/>).</para>
 </section>
 
 
