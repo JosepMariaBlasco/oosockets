@@ -5714,7 +5714,7 @@ static bool certHasAddress(PCCERT_CONTEXT leaf, const std::string &host)
 // fetchIntermediates off: CERT_CHAIN_DISABLE_AIA).
 // Whether verifications that do not fetch use a chain engine that does not
 // either (windowsTrust, schTrustOnly): yes. (The probe of branch
-// online-windows-probe measures it against the system's engine.)
+// online-engine-probe measures it against the system's engine.)
 static bool probeOwnEngine()
 {
 #ifdef OOSOCKETS_ONLINE_PROBE

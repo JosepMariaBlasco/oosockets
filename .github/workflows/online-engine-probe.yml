@@ -4,16 +4,16 @@ name: Online Windows probe
 # intermediates still uses one fetched before, with the system's chain
 # engine and with one of its own; and whether Windows' own TLS server goes
 # online, per its credentials' flags. probes/online-windows/. Branch
-# online-windows-probe only (the library is built with
+# online-engine-probe only (the library is built with
 # OOSOCKETS_ONLINE_PROBE). By hand, or when the probe changes.
 on:
   workflow_dispatch:
   push:
-    branches: [online-windows-probe]
+    branches: [online-engine-probe]
     paths:
       - probes/online-windows/**
       - src/**
-      - .github/workflows/online-windows-probe.yml
+      - .github/workflows/online-engine-probe.yml
 
 jobs:
   probe:

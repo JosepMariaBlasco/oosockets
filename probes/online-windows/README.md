@@ -17,7 +17,7 @@ intermediates by itself:
   branch `revocation-probe`, parts 2 and 3. Not measured again here.)
 
 Run by the workflow *Online Windows probe* on the branch
-`online-windows-probe`, whose library is built with
+`online-engine-probe`, whose library is built with
 `OOSOCKETS_ONLINE_PROBE` (hooks that print `probe:` lines, and
 `PROBE_ENGINE=old` for the system's engine as before; never in `main`).
 `run.sh` runs `probe.rex` once per case, each in a process of its own;
