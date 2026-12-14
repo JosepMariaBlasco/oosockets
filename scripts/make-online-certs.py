@@ -11,8 +11,8 @@
 #   inter.pem        its intermediate (CN=ooSockets online intermediate):
 #                    OCSP /ocsp/inter, list /root.crl
 #   four more intermediates of root's, which no server sends (list
-#                    /root.crl), one for each test, since Windows' chain
-#                    engine keeps one it has fetched for the process:
+#                    /root.crl), one for each test, since Windows keeps one
+#                    it has fetched (in CurrentUser\CA, for every process):
 #                    fetched.cer (CN=ooSockets online fetched intermediate),
 #                    fetchedp7.p7c (... fetched as PKCS 7 ..., certs-only
 #                    PKCS #7), unfetched.cer (... not fetched ...); and
@@ -142,9 +142,10 @@ def write(f, data):
 rootk = key(); root = cert("ooSockets online root", rootk, None, None, ca=True)
 interk = key(); inter = cert("ooSockets online intermediate", interk, root, rootk, ca=True,
                              ocsp_urls=[URL + "ocsp/inter"], crls=[URL + "root.crl"])
-# The intermediates to be fetched: one for each test, since Windows' chain
-# engine keeps for the process one it has fetched, and uses it again even
-# when told not to fetch (measured, the CI, 13/12/2026).
+# The intermediates to be fetched: one for each test, since Windows keeps
+# one it has fetched, in CurrentUser\CA, for every process (measured:
+# branch online-engine-probe, 14/12/2026), where a test of fetching that
+# comes after another would find it.
 fetchers = {}
 for n, cn in [("fetched", "fetched"), ("fetchedp7", "fetched as PKCS 7"), ("unfetched", "not fetched"),
               ("missing", "missing"), ("fetchedclient", "fetched client")]:

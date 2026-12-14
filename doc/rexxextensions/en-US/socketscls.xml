@@ -1175,9 +1175,11 @@ all of them.  The answer may be a certificate or a PKCS #7 that holds
 some.  <xref linkend="mthTLSOptionsFetchIntermediates"
 xrefstyle="select:title"/> set to <literal>.false</literal> switches it off
 everywhere, also macOS&apos;s and Windows&apos; own fetching, for programs
-that must not go to the network.  It stops fetching, not what the system
-already has: Windows keeps an intermediate it has fetched for the rest of
-the process, and uses it again with <literal>.false</literal> too.  A missing intermediate that cannot be
+that must not go to the network.  The chain must then be made of the
+certificates the peer sent and those trusted: an intermediate Windows has
+fetched before (it keeps them in the user&apos;s intermediate certificate
+store, for every program) is not used, so that whether a connection is
+accepted does not depend on what was done before.  A missing intermediate that cannot be
 fetched leaves the certificate not trusted, and the message says why
 (<literal>certificate is not trusted: unable to get local issuer
 certificate; its issuer could not be fetched:

@@ -333,6 +333,19 @@ return testResult
   if r[1]~isA(.Directory) then self~assertSame("48.4", r[1]~code)
   self~assertSame(0, http~hits("/unfetched.cer"))
 
+-- Not fetching after fetching: the chain is what the server sent, not
+-- what was fetched before (Rony's (i); Windows keeps what it fetched).
+::method test_not_fetched_after_fetched
+  expose http
+  if \quiet() then return                     -- see quietServer
+  r = connect("aia.pem", "none")
+  self~assertSame("hello", r[1])
+  o = trustRoot()
+  o~fetchIntermediates = .false
+  r = connectWith("aia.pem", o)
+  self~assertTrue(r[1]~isA(.Directory), "expected the handshake to fail, got" r[1])
+  if r[1]~isA(.Directory) then self~assertSame("48.4", r[1]~code)
+
 ::method test_an_intermediate_that_cannot_be_fetched
   expose http
   if \quiet() then return                     -- see quietServer
