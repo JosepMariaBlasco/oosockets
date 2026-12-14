@@ -21143,13 +21143,13 @@ RexxRoutine0(RexxObjectPtr, oosockets_test_staple_refresh)
 }
 
 // stapleTestUnchecked (oosockets.cls): whether a response given to staple
-// is taken unchecked (OOSOCKETS_TEST_STAPLE_UNCHECKED set, for the tests);
+// is taken unchecked (OOSOCKETS_TEST_STAPLE_UNCHECKED a positive number,
+// read as the other switches are, also on Windows, for the tests);
 // false in a build without the tests' switches (Rony's F1).
 RexxRoutine0(logical_t, oosockets_test_staple_unchecked)
 {
 #ifdef OOSOCKETS_TEST_SWITCHES
-    const char *v = getenv("OOSOCKETS_TEST_STAPLE_UNCHECKED");
-    return v != nullptr && *v != '\0';
+    return testMs("OOSOCKETS_TEST_STAPLE_UNCHECKED") > 0;   // a positive number: on
 #else
     return false;
 #endif
