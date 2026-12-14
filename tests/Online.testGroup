@@ -313,15 +313,19 @@ return testResult
 ::method test_an_intermediate_fetched
   expose http
   if \quiet() then return                     -- see quietServer
+  -- Windows' own client: Windows keeps what it fetched in CurrentUser\CA,
+  -- for every process; an earlier run on this machine may have fetched it
+  most = 1
+  if windows(), value("OOSOCKETS_TLS", , "ENVIRONMENT") \== "openssl" then most = 0
   r = connect("aia.pem", "none")
   self~assertSame("hello", r[1])
-  self~assertSame(1, http~hits("/fetched.cer"))
+  self~assertTrue(http~hits("/fetched.cer") >= most & http~hits("/fetched.cer") <= 1, http~hits("/fetched.cer"))
   r = connect("aiap7.pem", "none")
   self~assertSame("hello", r[1])
-  self~assertSame(1, http~hits("/fetchedp7.p7c"))
+  self~assertTrue(http~hits("/fetchedp7.p7c") >= most & http~hits("/fetchedp7.p7c") <= 1, http~hits("/fetchedp7.p7c"))
   r = connect("aia.pem", "none")                            -- kept
   self~assertSame("hello", r[1])
-  self~assertSame(1, http~hits("/fetched.cer"))
+  self~assertTrue(http~hits("/fetched.cer") <= 1, http~hits("/fetched.cer"))
 
 ::method test_an_intermediate_not_fetched
   expose http
@@ -447,6 +451,7 @@ return testResult
 -- on the client's first receive (Rony's (a)).
 ::method test_a_dtls_server_checks_its_client
   if \dtlsAvailable() then return
+  if windows(), value("OOSOCKETS_TLS", , "ENVIRONMENT") == "schannel" then return   -- Windows' own: no client certificate
   so = serverOptions("online" || .file~separator || "ok.pem")
   so~clientCertificate = "require"
   so~trust(online("root.pem"))

@@ -18402,10 +18402,10 @@ RexxMethod2(RexxArrayObject, dtls_handshake, CSELF, cself, double, timeout)
             return closedResult(context);
         }
     }
-    if (c->state != DtlsConn::OPEN)
+    if (c->state != DtlsConn::OPEN && c->state != DtlsConn::PEER_CLOSED)
     {
-        return connResult(context, c);
-    }
+        return connResult(context, c);       // (the peer that has closed after its
+    }                                        // handshake: what it sent is still there)
     return statusResult(context, "OK");
 }
 
