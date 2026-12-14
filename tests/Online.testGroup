@@ -67,8 +67,13 @@ return testResult
 ::method test_a_server_refuses_a_revoked_client
   r = serveClient("clientrevoked.pem", "soft")
   self~assertTrue(r[1] \== "hello", "the client got an answer")
-  self~assertTrue(r[2]~startsWith("ERROR:TLS handshake failed: certificate has been revoked: CN=ooSockets client") -
-                  | r[2]~startsWith("ERROR:TLS handshake failed: certificate has been revoked: CN=localhost"), r[2])
+  self~assertTrue(r[2]~startsWith("ERROR:TLS handshake failed: certificate has been revoked: CN=localhost"), r[2])
+  if \windows() then return
+  r = serveClient("clientrevoked.pem", "soft", .true, .true)     -- Windows' own server
+  self~assertTrue(r[1] \== "hello", "the client got an answer")
+  self~assertTrue(r[2]~startsWith("ERROR:TLS handshake failed: certificate has been revoked: CN=localhost"), r[2])
+  r = serveClient("clientok.pem", "hard", .true, .true)
+  self~assertSame("hello", r[2])
 
 ::method test_a_server_hard_and_a_client_without_sources
   r = serveClient("clientnosource.pem", "hard")
@@ -522,14 +527,20 @@ return testResult
 -- root, with onlineRevocation mode (and fetchIntermediates), and a client
 -- with the certificate file (in online/): an Array, what the client got
 -- back (as Client~attempt) and what the server read (or its description).
+-- On Windows the client is OpenSSL's (where there is OpenSSL): Windows' own
+-- fetches its certificate's missing issuer itself, and sends it. own: on
+-- Windows, the server is Windows' own (Schannel) instead of quietServer's.
 ::routine serveClient
-  use arg file, mode, fetch = .true
+  use arg file, mode, fetch = .true, own = .false
   so = serverOptions("online" || .file~separator || "ok.pem")
   so~clientCertificate = "require"
   so~trust(online("root.pem"))
   so~onlineRevocation = mode
   so~fetchIntermediates = fetch
-  srv = quietServer(so)
+  if own then srv = .TLSServerSocket~new(0, so, "127.0.0.1")
+  else srv = quietServer(so)
+  was = value("OOSOCKETS_TLS", , "ENVIRONMENT")
+  if windows(), .TLSOptions~openSSLVersion \== .nil then call value "OOSOCKETS_TLS", "openssl", "ENVIRONMENT"
   do
     msg = .Client~new~start("attempt", srv~localPort, trustRoot()~certificate(online(file)))
     c = .nil
@@ -550,6 +561,7 @@ return testResult
     return .array~of(answer, got)
   finally
     srv~close
+    call value "OOSOCKETS_TLS", was, "ENVIRONMENT"
   end
 
 -- A server that asks nothing itself. Windows' own TLS server asks its
