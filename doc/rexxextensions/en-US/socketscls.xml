@@ -562,10 +562,7 @@ time, and a lookup beyond them is refused at once, with a
 <literal>SYNTAX</literal> condition of its own text (<literal>Socket
 error: too many lookups under way (64) (www.example.org).</literal>) whose
 error name is that of a failure that may be tried again later,
-<literal>EAI_AGAIN</literal>.  (The library reads one environment
-variable that is for ooSockets&apos; own tests,
-<envar>OOSOCKETS_TEST_LOOKUP_DELAY</envar>, which makes every lookup of a
-name wait first: do not set it.)</para>
+<literal>EAI_AGAIN</literal>.</para>
 
 <para><emphasis role="bold">Activities.</emphasis>  A method that waits
 blocks only the activity that called it.  A server can serve each client
@@ -5979,7 +5976,13 @@ xrefstyle="select:title"/>.</para>
   <literal>.false</literal> no intermediate is fetched on any system: also
   macOS&apos;s and Windows&apos; own fetching is switched off.  The fetching
   has <xref linkend="mthTLSOptionsOnlineRevocationTimeout"
-  xrefstyle="select:title"/>.  A server never fetches.  See <xref
+  xrefstyle="select:title"/>.  A server never fetches.  The address is
+  the server certificate&apos;s, read before the chain is trusted: so the
+  server decides where the client sends a request (as with browsers,
+  which do the same).  An address with anything a URI does not allow
+  (control characters, spaces, characters that are not ASCII) is never
+  asked.  A program in a network where that matters can switch the
+  fetching off.  See <xref
   linkend="socketsOnline" xrefstyle="select:title"/>.</para></listitem></varlistentry>
 </variablelist>
 </section>

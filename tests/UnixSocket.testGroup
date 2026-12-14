@@ -590,6 +590,7 @@ return testResult
 -- pair still talks only to itself.
 ::method test_a_pair_is_not_taken_by_another_process
   if \windows() then return
+  if \testSwitches() then return                -- OOSOCKETS_TEST_PAIR_DELAY: test builds only
   if \unixHere("test_a_pair_is_not_taken_by_another_process") then return
   dir = value("TMP", , "ENVIRONMENT")
   if dir == "" then dir = value("TEMP", , "ENVIRONMENT")

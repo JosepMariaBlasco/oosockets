@@ -231,6 +231,7 @@ return testResult
   end
   if c == .nil then self~fail("48.4 expected")
   self~assertSame("cannot use the revocation list of CN=ooSockets test intermediate: it expired on 2020-01-01 00:00:00 UTC", c~additional[1])
+  if \testSwitches() then return                -- OOSOCKETS_TEST_CLOCK: test builds only
   call value "OOSOCKETS_TEST_CLOCK", "3200000000", "ENVIRONMENT"   -- 101 years and more
   do
     r = connect("good.pem", "inter.crl")
@@ -474,13 +475,15 @@ return testResult
   r = self~staple("good.pem", "good-notresponder.ocsp", "request")
   self~assertOcspError(r, "OCSP response is not valid: not signed by CN=ooSockets test intermediate or a responder of its (CN=localhost)", "OCSP_INVALID")
   -- expired by the client's clock (the server's took it)
-  call value "OOSOCKETS_TEST_CLOCK", "3200000000", "ENVIRONMENT"   -- 101 years and more
-  do
-    r = self~staple("good.pem", "good.ocsp", "request")
-  finally
-    call value "OOSOCKETS_TEST_CLOCK", "", "ENVIRONMENT"
+  if testSwitches() then do                   -- OOSOCKETS_TEST_CLOCK: test builds only
+    call value "OOSOCKETS_TEST_CLOCK", "3200000000", "ENVIRONMENT"   -- 101 years and more
+    do
+      r = self~staple("good.pem", "good.ocsp", "request")
+    finally
+      call value "OOSOCKETS_TEST_CLOCK", "", "ENVIRONMENT"
+    end
+    self~assertOcspError(r, "OCSP response is not valid: it expired on 2126-01-01 00:00:00 UTC (CN=localhost)", "OCSP_INVALID")
   end
-  self~assertOcspError(r, "OCSP response is not valid: it expired on 2126-01-01 00:00:00 UTC (CN=localhost)", "OCSP_INVALID")
   -- without nextUpdate: ocspMaxAge
   so = .TLSOptions~new
   so~ocspMaxAge = 315360000

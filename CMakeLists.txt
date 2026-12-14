@@ -24,6 +24,13 @@ endif()
 
 add_library(oosockets SHARED src/oosockets.cpp)
 target_compile_definitions(oosockets PRIVATE OOSOCKETS_VERSION="${PROJECT_VERSION}")
+# The tests' switches (OOSOCKETS_TEST_*, oosockets.cpp's testMs): only in
+# this repository's builds, the test bench; ooRexx's tree builds without them
+# (-DOOSOCKETS_TEST_SWITCHES=OFF builds as it does).
+option(OOSOCKETS_TEST_SWITCHES "Read the tests' OOSOCKETS_TEST_* switches" ON)
+if(OOSOCKETS_TEST_SWITCHES)
+  target_compile_definitions(oosockets PRIVATE OOSOCKETS_TEST_SWITCHES)
+endif()
 target_include_directories(oosockets SYSTEM PRIVATE "${OOREXX_INCLUDE_DIR}")
 target_link_libraries(oosockets PRIVATE "${OOREXX_REXX_LIB}" "${OOREXX_REXXAPI_LIB}")
 

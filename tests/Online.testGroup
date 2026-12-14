@@ -150,6 +150,7 @@ return testResult
 -- 2026-12-14 (OOSOCKETS_TEST_VERIFY_TIME), where OpenSSL verifies.
 ::method test_a_short_lived_certificate
   if \opensslClient() then return
+  if \testSwitches() then return                -- OOSOCKETS_TEST_VERIFY_TIME: test builds only
   was = value("OOSOCKETS_TEST_VERIFY_TIME", 1797206400, "ENVIRONMENT")   -- 2026-12-14T00:00:00Z
   tls = value("OOSOCKETS_TLS", , "ENVIRONMENT")
   if windows() then call value "OOSOCKETS_TLS", "openssl", "ENVIRONMENT"
@@ -226,6 +227,65 @@ return testResult
   if \windows() | value("OOSOCKETS_TLS", , "ENVIRONMENT") == "openssl" then
     self~assertTrue(r[1]~additional[1]~pos("its issuer could not be fetched: http://127.0.0.1:39847/missing.cer: HTTP 404") > 0, -
                     r[1]~additional[1])
+
+/* ---- addresses and answers that are not to be trusted (Rony's F2, F3) ----- */
+
+-- A caIssuers address with CR LF in it would write a request of its own:
+-- it is not fetched, and the error shows it percent-encoded.
+::method test_an_address_with_cr_lf
+  expose http
+  if \quiet() then return
+  tls = value("OOSOCKETS_TLS", , "ENVIRONMENT")
+  if windows() then call value "OOSOCKETS_TLS", "openssl", "ENVIRONMENT"     -- OpenSSL builds the chain
+  do
+    r = connect("crlf.pem", "none")
+  finally
+    call value "OOSOCKETS_TLS", tls, "ENVIRONMENT"
+  end
+  self~assertSame(0, http~total)
+  self~assertTrue(r[1]~isA(.Directory), "expected the handshake to fail, got" r[1])
+  if \r[1]~isA(.Directory) then return
+  self~assertSame("48.4", r[1]~code)
+  self~assertTrue(r[1]~additional[1]~pos("its issuer could not be fetched: http://127.0.0.1:39847/a.cer%0D%0APOST%20/admin/delete-everything%20HTTP/1.1%0D%0AHost:%20intranet%0D%0A%0D%0A: not a valid address") > 0, -
+                  r[1]~additional[1])
+
+-- A Location with what RFC 3986 does not allow is not followed.
+::method test_a_location_that_is_not_valid
+  expose http
+  if \quiet() then return
+  http~mode = "badLocation"
+  r = connect("redirect.pem", "hard")
+  self~assertUnknown(r, "CN=localhost: http://127.0.0.1:39847/redirect/redirect: redirected to http://127.0.0.1:39847/ocsp/redirect/")
+  if r[1]~isA(.Directory) then self~assertTrue(r[1]~additional[1]~pos("%20x, not a valid address") > 0, r[1]~additional[1])
+  self~assertSame(0, http~hits("/ocsp/redirect"))
+
+-- A header line that trickles in does not stretch the time limit.
+::method test_an_answer_that_trickles_in
+  expose http
+  if \quiet() then return
+  http~mode = "trickle"
+  call time "R"
+  r = connect("ok.pem", "hard", 2)
+  took = time("E")
+  self~assertUnknown(r, "CN=localhost:")
+  if r[1]~isA(.Directory) then self~assertTrue(r[1]~additional[1]~pos("timed out") > 0, r[1]~additional[1])
+  self~assertTrue(took < 4, "took" took)
+
+-- A line, and all the headers, have limits: 8 KB, 64 KB.
+::method test_answers_that_are_too_long
+  expose http
+  if \quiet() then return
+  http~mode = "longLine"
+  r = connect("ok.pem", "hard")
+  self~assertUnknown(r, "CN=localhost:")
+  if r[1]~isA(.Directory) then
+    self~assertTrue(r[1]~additional[1]~pos(": an answer's line is longer than 8192 bytes (") > 0, r[1]~additional[1])
+  .TLSOptions~clearRevocationCache
+  http~mode = "headers"
+  r = connect("ok.pem", "hard")
+  self~assertUnknown(r, "CN=localhost:")
+  if r[1]~isA(.Directory) then
+    self~assertTrue(r[1]~additional[1]~pos(": an answer's headers are longer than 65536 bytes (") > 0, r[1]~additional[1])
 
 /* ---- DTLS ------------------------------------------------------------------ */
 
@@ -414,9 +474,10 @@ return testResult
 ::class HttpServer
 
 ::method init
-  expose srv hits bad
+  expose srv hits bad mode
   hits = .directory~new
   bad = 0
+  mode = ""
   srv = .TCPServerSocket~new(39847, "127.0.0.1")
   self~start("serve")
 
@@ -442,6 +503,12 @@ return testResult
   expose bad
   return bad
 
+-- How it misbehaves: "" (it does not), "badLocation" (a redirect's Location
+-- has a space), "trickle" (every answer's first header line comes 100 bytes
+-- at a time, never ending), "longLine" (a header line of 20,000 bytes),
+-- "headers" (2,000 headers of 60 bytes).
+::attribute mode unguarded
+
 ::method count private
   expose hits
   use arg key
@@ -466,6 +533,7 @@ return testResult
   end
 
 ::method answer unguarded
+  expose mode
   use arg c
   crlf = "0d0a"x
   do
@@ -487,6 +555,22 @@ return testResult
     if first~right(4) == ".crl" | first~right(4) == ".cer" | first~right(4) == ".p7c" then key = "/" || first
     self~count(key)
     select
+      when mode == "trickle" then do
+        c~charOut("HTTP/1.1 200 OK" || crlf || "X-Slow: ")
+        do 40
+          call SysSleep 0.2
+          c~charOut("x"~copies(100))
+        end
+      end
+      when mode == "longLine" then
+        c~charOut("HTTP/1.1 200 OK" || crlf || "X-Long: " || "x"~copies(20000) || crlf || crlf)
+      when mode == "headers" then do
+        c~charOut("HTTP/1.1 200 OK" || crlf)
+        do i = 1 to 2000
+          c~charOut(("X-H" || i || ": " || "x"~copies(50))~left(58) || crlf)
+        end
+        c~charOut(crlf)
+      end
       when first == "ocsp" then do
         if second == "broken" then call reply c, 500, "Internal Server Error", "broken"
         else do
@@ -505,6 +589,7 @@ return testResult
       when first == "redirect" then do
         where = "http://127.0.0.1:39847/ocsp/" || second
         if rest \== "" then where = where || "/" || rest
+        if mode == "badLocation" then where = where "x"
         c~charOut("HTTP/1.1 302 Found" || crlf || "Location:" where || crlf || "Content-Length: 0" || crlf -
                   || "Connection: close" || crlf || crlf)
       end

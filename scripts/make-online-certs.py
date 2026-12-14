@@ -38,6 +38,9 @@
 #   aiap7.pem        the same with fetchedp7, /fetchedp7.p7c
 #   aiaoff.pem       the same with unfetched, /unfetched.cer
 #   aiamissing.pem   the same with missing, /missing.cer (HTTP 404)
+#   crlf.pem         issued by an authority of its own, whose key is thrown
+#                    away; caIssuers with CR LF in it, which would write a
+#                    second request (Rony's F2, 13/12/2026); alone
 # Lists (DER) and responses (DER):
 #   inter.crl        inter's: revoked.pem, crlrevoked.pem
 #   root.crl         root's, empty
@@ -53,6 +56,9 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.hazmat.primitives.serialization import pkcs7
 
 out = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tests", "certs", "online")
+# With file names as arguments, only those files are written (the others,
+# made again with new keys, are not): to add one without remaking the rest.
+only = set(sys.argv[1:])
 os.makedirs(out, exist_ok=True)
 UTC = datetime.timezone.utc
 NOW = datetime.datetime(2026, 12, 13, 0, 0, 0, tzinfo=UTC)
@@ -105,6 +111,8 @@ def cert(cn, k, issuer, ikey, ca=False, ocsp_urls=(), ca_issuers=(), crls=(), st
     return b.sign(ikey if issuer else k, hashes.SHA256())
 
 def write(f, data):
+    if only and f not in only:
+        return
     with open(os.path.join(out, f), "wb") as h:
         h.write(data)
 
@@ -153,6 +161,14 @@ for n, by, url in [("aia", "fetched", URL + "fetched.cer"), ("aiap7", "fetchedp7
     c = cert("localhost", k, fetchers[by][0], fetchers[by][1], ca_issuers=[url])
     write(n + ".pem", pem(c) + keypem(k))             # alone: the intermediate is to be fetched
 
+# A certificate whose caIssuers address has CR LF in it, and a request of
+# its own after it (Rony's F2): a client must not fetch it.
+nowherek = key(); nowhere = cert("ooSockets online nowhere intermediate", nowherek, root, rootk, ca=True)
+k = key()
+c = cert("localhost", k, nowhere, nowherek,
+         ca_issuers=[URL + "a.cer\r\nPOST /admin/delete-everything HTTP/1.1\r\nHost: intranet\r\n\r\n"])
+write("crlf.pem", pem(c) + keypem(k))
+
 def crl(issuer, ikey, revoked):
     b = (x509.CertificateRevocationListBuilder().issuer_name(issuer.subject)
          .last_update(NOW - datetime.timedelta(hours=1)).next_update(LATER)
@@ -187,5 +203,5 @@ write("redirect.ocsp", answer(made["redirect"], inter, interk))
 write("inter.ocsp", answer(inter, root, rootk))
 write("ok.req", ocsp.OCSPRequestBuilder().add_certificate(made["ok"], inter, hashes.SHA1()).build()
       .public_bytes(serialization.Encoding.DER))
-print("made", len(os.listdir(out)), "files in", os.path.normpath(out))
+print("made", len(only) if only else len(os.listdir(out)), "files in", os.path.normpath(out))
 sys.exit(0)

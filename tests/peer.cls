@@ -331,6 +331,11 @@
     if c \== .nil then c~close
   end
 
+-- Whether this build reads the tests' switches (OOSOCKETS_TEST_*: the
+-- repository's builds; not ooRexx's, where the tests that need one are
+-- left out: Rony's F1, 13/12/2026).
+::routine testSwitches public external "LIBRARY oosockets oosockets_test_switches"
+
 ::routine tlsAvailable public
   return available("TLS")
 

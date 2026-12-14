@@ -17,7 +17,7 @@
 
   parse source . . fileSpec
   group = .TestGroup~new(fileSpec)
-  group~add(.Lookup.testGroup)
+  if testSwitches() then group~add(.Lookup.testGroup)    -- the delays: test builds only (peer.cls)
   if group~isAutomatedTest then return group
   testResult = group~suite~execute~~print
 return testResult

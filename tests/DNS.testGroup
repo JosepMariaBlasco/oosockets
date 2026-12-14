@@ -5,9 +5,9 @@
    The tests do not depend on the network: each has a name server of its
    own, a .DnsServer on this machine (UDP and TCP on one port), which
    answers what the test told it to, and Network~lookup asks it instead of
-   the system's: OOSOCKETS_TEST_DNS, "timeout rounds address port
-   [address port]...", says where and how (the seconds each server is
-   waited for, and how many rounds). The server keeps what it was asked.  */
+   the system's: Network's nameServers, nameServerTimeout and
+   nameServerAttempts say where and how (the seconds each server is waited
+   for, and how many rounds). The server keeps what it was asked.         */
 
   parse source . . fileSpec
   group = .TestGroup~new(fileSpec)
@@ -27,7 +27,6 @@ return testResult
 
 ::method tearDown
   expose servers
-  call value "OOSOCKETS_TEST_DNS", .nil, "ENVIRONMENT"
   net = oo:Network
   net~nameServers = .nil
   net~lookupTimeout = .nil
@@ -43,11 +42,14 @@ return testResult
   use arg timeout = 2, rounds = 1
   s = .DnsServer~new
   servers~append(s)
-  where = ""
+  where = .array~new
   do x over servers
-    where = where "127.0.0.1" x~port
+    where~append("127.0.0.1" x~port)
   end
-  call value "OOSOCKETS_TEST_DNS", timeout rounds where, "ENVIRONMENT"
+  net = oo:Network
+  net~nameServers = where
+  net~nameServerTimeout = timeout
+  net~nameServerAttempts = rounds
   return s
 
 -- lookup's condition, or .nil if it raised none.
@@ -297,7 +299,6 @@ return testResult
 -- The servers lookup asks: the system's, or those set (Rony, 7/12/2026).
 ::method test_nameServers_are_the_systems
   net = oo:Network
-  call value "OOSOCKETS_TEST_DNS", .nil, "ENVIRONMENT"
   all = net~nameServers
   self~assertTrue(all~isA(.Array))
   self~assertTrue(all~items >= 1, "no name server")
@@ -313,7 +314,6 @@ return testResult
   net = oo:Network
   s = self~server
   s~answer("example.test A", rr("@", 1, 300, "C0000201"x))
-  call value "OOSOCKETS_TEST_DNS", .nil, "ENVIRONMENT"     -- not the tests' way: nameServers
   given = .array~of("127.0.0.1" s~port)
   net~nameServers = given
   self~assertSame("127.0.0.1" s~port, net~nameServers~makeString("L", ","))
@@ -324,7 +324,6 @@ return testResult
   self~assertSame(1, s~asked~items)
   -- two servers, the first one silent: the second is asked after it
   s2 = self~server
-  call value "OOSOCKETS_TEST_DNS", .nil, "ENVIRONMENT"
   s~answer("two.example.test A", "rcode 2")
   s2~answer("two.example.test A", rr("@", 1, 300, "C0000202"x))
   net~nameServers = .list~of("127.0.0.1" s~port, "127.0.0.1" s2~port)    -- any collection
@@ -334,13 +333,12 @@ return testResult
   net~nameServers = .nil
   self~assertFalse(net~nameServers~hasItem("127.0.0.1" s~port))
 
--- Set, they are asked instead of any others (the tests' too).
+-- Set, they are asked instead of any others.
 ::method test_nameServers_come_first
   net = oo:Network
   other = self~server
   s = self~server
   s~answer("example.test A", rr("@", 1, 300, "C0000201"x))
-  call value "OOSOCKETS_TEST_DNS", "2 1 127.0.0.1" other~port, "ENVIRONMENT"
   net~nameServers = .array~of("127.0.0.1" s~port)
   r = net~lookup("example.test", "A")
   self~assertSame(1, s~asked~items)
@@ -466,7 +464,10 @@ return testResult
   u = .UDPSocket~new(0, "127.0.0.1")
   port = u~localPort                         -- free once closed, most likely
   u~close
-  call value "OOSOCKETS_TEST_DNS", "1 1 127.0.0.1" port, "ENVIRONMENT"
+  net = oo:Network
+  net~nameServers = .array~of("127.0.0.1" port)
+  net~nameServerTimeout = 1
+  net~nameServerAttempts = 1
   c = self~lookupFails("example.test", "A")
   self~assertNotSame(.nil, c)
   self~assertSame(48.3, c~code)
@@ -499,10 +500,11 @@ return testResult
   self~assertTrue(took >= 0.5 & took < 3, "took" took)
 
 -- nameServerTimeout and nameServerAttempts (Rony, 9/12/2026): set, they
--- are lookup's, before the system's and the tests' own.
+-- are lookup's, before the system's.
 ::method test_nameServerTimeout_and_nameServerAttempts
   net = oo:Network
-  s = self~server(5, 1)                      -- the tests': 5 seconds, 1 round
+  sysT = net~nameServerTimeout; sysA = net~nameServerAttempts
+  s = self~server(5, 1)                      -- 5 seconds, 1 round
   s~answer("slow.example.test A", "silent")
   self~assertSame(5, net~nameServerTimeout)
   self~assertSame(1, net~nameServerAttempts)
@@ -516,16 +518,15 @@ return testResult
   self~assertSame("timed out (slow.example.test)", c~additional[1])
   self~assertSame(3, s~asked~items)          -- three rounds of one server
   self~assertTrue(took >= 0.8 & took < 3, "took" took)
-  -- .nil: the system's (here the tests') again
+  -- .nil: the system's again
   net~nameServerTimeout = .nil
   net~nameServerAttempts = .nil
-  self~assertSame(5, net~nameServerTimeout)
-  self~assertSame(1, net~nameServerAttempts)
+  self~assertSame(sysT, net~nameServerTimeout)
+  self~assertSame(sysA, net~nameServerAttempts)
 
 -- Without anything set, the system's: resolv.conf's, or 5 and 2.
 ::method test_nameServerTimeout_and_attempts_are_the_systems
   net = oo:Network
-  call value "OOSOCKETS_TEST_DNS", .nil, "ENVIRONMENT"
   t = net~nameServerTimeout
   a = net~nameServerAttempts
   self~assertTrue(t~dataType("N") & t > 0 & t <= 30, "timeout" t)
