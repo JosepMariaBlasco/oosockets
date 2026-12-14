@@ -5753,7 +5753,8 @@ static bool windowsTrust(PCCERT_CONTEXT leaf, HCERTSTORE extra, HCERTCHAINENGINE
         memset(&config, 0, sizeof(config));
         config.cbSize = sizeof(config);
         config.dwFlags = CERT_CHAIN_DISABLE_AIA;
-        if (CertCreateCertificateChainEngine(&config, &own))
+        if (CertCreateCertificateChainEngine(&config, &own)
+            || (config.dwFlags = 0, CertCreateCertificateChainEngine(&config, &own)))
         {
             engine = own;
         }
@@ -7046,7 +7047,11 @@ static bool schTrustOnly(PeerCheck *s, Sch *c, PCCERT_CONTEXT leaf, std::vector<
     }
     HCERTCHAINENGINE engine = nullptr;
     bool ok;
-    if (!CertCreateCertificateChainEngine(&config, &engine))
+    if (config.dwFlags != 0 && !CertCreateCertificateChainEngine(&config, &engine))
+    {
+        config.dwFlags = 0;                                // a system that does not take it
+    }
+    if (engine == nullptr && !CertCreateCertificateChainEngine(&config, &engine))
     {
         windowsTrustError(GetLastError(), s->trust);
         ok = false;
