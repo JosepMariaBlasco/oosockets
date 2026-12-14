@@ -268,6 +268,13 @@ return testResult
     call value "OOSOCKETS_TLS", tls, "ENVIRONMENT"
   end
 
+-- The rule itself, in every build (Rony's (h)).
+::method test_is_short_lived
+  self~assertSame(.true, .Certificate~new(certText("short.pem"))~isShortLived)      -- 6 days and a second
+  self~assertSame(.false, .Certificate~new(certText("long8.pem"))~isShortLived)     -- 8 days
+  self~assertSame(.false, .Certificate~new(certText("ok.pem"))~isShortLived)
+  self~assertSame(.false, .Certificate~new(certText("root.pem"))~isShortLived)      -- an authority's
+
 -- onlineRevocationTimeout: a responder that never answers.
 ::method test_a_responder_that_does_not_answer
   numeric digits 20

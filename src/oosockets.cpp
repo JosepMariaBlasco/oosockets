@@ -5712,6 +5712,19 @@ static bool certHasAddress(PCCERT_CONTEXT leaf, const std::string &host)
 // the certificate is a client's (a server asked for it): no name to check.
 // noFetch: Windows must not fetch a missing intermediate (TLSOptions~
 // fetchIntermediates off: CERT_CHAIN_DISABLE_AIA).
+// Whether verifications that do not fetch use a chain engine that does not
+// either (windowsTrust, schTrustOnly): yes. (The probe of branch
+// online-windows-probe measures it against the system's engine.)
+static bool probeOwnEngine()
+{
+#ifdef OOSOCKETS_ONLINE_PROBE
+    const char *v = getenv("PROBE_ENGINE");
+    return v == nullptr || strcmp(v, "old") != 0;
+#else
+    return true;
+#endif
+}
+
 static bool windowsTrust(PCCERT_CONTEXT leaf, HCERTSTORE extra, HCERTCHAINENGINE engine,
                          const std::string &host, bool client, TrustError &why,
                          std::vector<std::string> *built = nullptr, bool noFetch = false)
@@ -5728,6 +5741,23 @@ static bool windowsTrust(PCCERT_CONTEXT leaf, HCERTSTORE extra, HCERTCHAINENGINE
     PCCERT_CHAIN_CONTEXT ctx = nullptr;
     bool ok = false;
     bool address = !client && isAddress(host);
+    // Not fetching (TLSOptions~fetchIntermediates .false): a chain engine
+    // of this verification's own, also not fetching, so that what the
+    // system's engine has kept from an earlier fetch does not count:
+    // whether a connection is accepted must not depend on what the process
+    // did before (Rony's (i), 13/12/2026).
+    HCERTCHAINENGINE own = nullptr;
+    if (noFetch && engine == nullptr && probeOwnEngine())
+    {
+        CERT_CHAIN_ENGINE_CONFIG config;
+        memset(&config, 0, sizeof(config));
+        config.cbSize = sizeof(config);
+        config.dwFlags = CERT_CHAIN_DISABLE_AIA;
+        if (CertCreateCertificateChainEngine(&config, &own))
+        {
+            engine = own;
+        }
+    }
     if (!CertGetCertificateChain(engine, leaf, nullptr, extra, &para, noFetch ? CERT_CHAIN_DISABLE_AIA : 0, nullptr,
                                  &ctx))
     {
@@ -5783,6 +5813,10 @@ static bool windowsTrust(PCCERT_CONTEXT leaf, HCERTSTORE extra, HCERTCHAINENGINE
             }
         }
         CertFreeCertificateChain(ctx);
+    }
+    if (own != nullptr)
+    {
+        CertFreeCertificateChainEngine(own);
     }
     usageOf(why, client);
     return ok;
@@ -7006,6 +7040,10 @@ static bool schTrustOnly(PeerCheck *s, Sch *c, PCCERT_CONTEXT leaf, std::vector<
     config.hExclusiveRoot = anchors;
     config.hExclusiveTrustedPeople = anchors;          // a server's own certificate, trusted as it is
     config.dwExclusiveFlags = CERT_CHAIN_EXCLUSIVE_ENABLE_CA_FLAG;   // a CA that is not a root
+    if (noFetch && probeOwnEngine())
+    {
+        config.dwFlags = CERT_CHAIN_DISABLE_AIA;           // not fetching: the engine does not either (Rony's (i))
+    }
     HCERTCHAINENGINE engine = nullptr;
     bool ok;
     if (!CertCreateCertificateChainEngine(&config, &engine))
@@ -10102,6 +10140,13 @@ RexxMethod1(RexxStringObject, tls_store_problem, CSTRING, file)
 
 // Certificate's nSha256(data): "OK" and data's SHA-256 (32 bytes), for a
 // certificate's fingerprint. Windows' own; elsewhere OpenSSL's.
+// Certificate~isShortLived: see shortLived (Rony's (h), 13/12/2026).
+RexxMethod1(logical_t, tls_short_lived, RexxStringObject, der)
+{
+    CertFacts c = certFacts(std::string(context->StringData(der), context->StringLength(der)));
+    return c.ok && shortLived(c);
+}
+
 RexxMethod1(RexxArrayObject, tls_sha256, RexxStringObject, data)
 {
     const char *p = context->StringData(data);
@@ -20610,6 +20655,7 @@ static RexxMethodEntry oosockets_methods[] =
     REXX_METHOD(socket_peer_certificates, socket_peer_certificates),
     REXX_METHOD(socket_accepted_issuers, socket_accepted_issuers),
     REXX_METHOD(tls_sha256,      tls_sha256),
+    REXX_METHOD(tls_short_lived, tls_short_lived),
     REXX_METHOD(tls_store_problem, tls_store_problem),
     REXX_METHOD(socket_stapled,  socket_stapled),
     REXX_METHOD(tls_digest,      tls_digest),

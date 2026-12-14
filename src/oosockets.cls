@@ -2710,6 +2710,7 @@ halted:
 ::class Certificate public
 
 ::method nSha256 class private external "LIBRARY oosockets tls_sha256"
+::method nShortLived private external "LIBRARY oosockets tls_short_lived"
 
 /** fingerprintOf(der) (class method): the SHA-256 of der, as 64
     hexadecimal digits. */
@@ -2765,6 +2766,17 @@ notOne:
 ::method names
   expose names
   return names~copy
+
+/** isShortLived: whether the certificate is a short-lived subscriber
+    certificate as the CA/Browser Forum's Baseline Requirements say (1.6.1,
+    6.3.2): not an authority's, issued on or after 2026-03-15 and valid for
+    at most 7 days (604,800 seconds, both ends counted), or issued on or
+    after 2024-03-15 and valid for at most 10 days. Such a certificate
+    needs no revocation information: with TLSOptions~onlineRevocation
+    "hard", one that names no source of it is accepted. */
+::method isShortLived
+  expose der
+  return self~nShortLived(der)
 
 /** The certificate as PEM: base64 between BEGIN and END CERTIFICATE lines. */
 ::method pem
