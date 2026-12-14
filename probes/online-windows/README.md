@@ -36,4 +36,43 @@ the certificates are `tests/certs/online/`'s.
 
 ## Results
 
-Round 1: run 49259808633 (14/12/2026). Round 2: below.
+Windows Server 2022 and 2025, the same on both. Round 1: run 49259808633;
+round 2: run 49263885097 (14/12/2026).
+
+**Where a fetched intermediate goes.** When Windows' chain engine fetches
+a missing intermediate (caIssuers), it adds it to the user's
+**CurrentUser\CA** store (`certutil -user -store CA`: none before, ours
+after each fetch), and to the URL cache. From then on every chain engine
+of every process finds it there: the system's, one of the verification's
+own (`CertCreateCertificateChainEngine`, with `CERT_CHAIN_DISABLE_AIA` in
+its flags too), and an exclusive one (the certificates trusted
+explicitly). Emptying the URL cache (`certutil -urlcache * delete`)
+changes nothing. So with `fetchIntermediates` .false a server that sends
+its certificate alone was accepted after a fetch, also in a new process:
+
+| case (round 1) | first, not fetching | fetching, then not | a new process, not fetching |
+|---|---|---|---|
+| system's engine (old) | refused | accepted, accepted | accepted |
+| an engine of its own (Rony's) | refused | accepted, accepted | accepted |
+
+**What stops it.** An engine whose intermediates are restricted to those
+given (`hRestrictedOther`, an empty store): with the system's roots it
+works (round 2, section 2: refused after a fetch, and a server that sends
+its intermediate accepted); with an exclusive root (the certificates
+trusted explicitly) Windows refuses to make the engine (`E_INVALIDARG`,
+"the parameter is incorrect"). So ooSockets checks the chain instead:
+with `fetchIntermediates` .false, every certificate between the peer's own
+and the anchor must be one the peer sent or one trusted
+(`chainFromPeer`), else "certificate is not trusted"; on the system's
+engine as before (an engine of its own did not help).
+
+**Windows' own server** (round 1, section 2). It asks its certificate's
+OCSP responder once for each set of credentials (each
+`TLSServerSocket~new`), with the root in the machine's store or not, and
+fetched its missing intermediate (the first time; later it had it in
+CurrentUser\CA). None of the credentials' flags tried stops that:
+`SCH_CRED_CACHE_ONLY_URL_RETRIEVAL_ON_CREATE` (20000),
+`SCH_CRED_CACHE_ONLY_URL_RETRIEVAL` (8000), both, or
+`SCH_CRED_REVOCATION_CHECK_CACHE_ONLY` (4000): three requests to the
+responder for three servers every time. It cannot be turned off per
+credentials with them.
