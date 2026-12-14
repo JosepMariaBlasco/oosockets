@@ -41,10 +41,27 @@
 #   crlf.pem         issued by an authority of its own, whose key is thrown
 #                    away; caIssuers with CR LF in it, which would write a
 #                    second request (Rony's F2, 13/12/2026); alone
+#   twoaddr.pem      one distribution point with two addresses: http://127.0.0.1:1/
+#                    (nobody there), then /inter.crl (not on it; Rony's (d))
+#   deltagood.pem, deltarevoked.pem  list /deltabase.crl, whose freshestCRL
+#                    is /inter-delta.crl, which names deltarevoked (Rony's (d))
+#   postonly.pem     OCSP /postonly/postonly: GET gets HTTP 405, POST the
+#                    response (Rony's (g))
+# Clients (Rony's (a): a server checks its client's certificate online),
+# extended key usage clientAuth, with inter.pem after them unless said:
+#   clientok.pem     OCSP /ocsp/clientok (good), list /inter.crl (not on it)
+#   clientrevoked.pem OCSP /ocsp/clientrevoked (revoked), list /inter.crl (on it)
+#   clientnosource.pem no OCSP, no list
+#   clientaia.pem    issued by the intermediate fetchedclient.cer (CN=ooSockets
+#                    online fetched client intermediate), caIssuers
+#                    /fetchedclient.cer; alone
 # Lists (DER) and responses (DER):
-#   inter.crl        inter's: revoked.pem, crlrevoked.pem
+#   inter.crl        inter's: revoked.pem, crlrevoked.pem, clientrevoked.pem
+#   deltabase.crl    inter's, number 2, empty, freshestCRL /inter-delta.crl
+#   inter-delta.crl  inter's delta of base 2, number 3: deltarevoked.pem
 #   root.crl         root's, empty
-#   ok.ocsp, revoked.ocsp, redirect.ocsp, inter.ocsp (inter, signed by root)
+#   ok.ocsp, revoked.ocsp, redirect.ocsp, inter.ocsp (inter, signed by root),
+#   postonly.ocsp, clientok.ocsp, clientrevoked.ocsp
 #   ok.req           the OCSP request for ok.pem as cryptography makes it
 #                    (SHA-1, no nonce): the server checks ooSockets' against it
 import datetime, ipaddress, os, sys
@@ -81,7 +98,8 @@ def keypem(k):
     return k.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
                            serialization.NoEncryption())
 
-def cert(cn, k, issuer, ikey, ca=False, ocsp_urls=(), ca_issuers=(), crls=(), start=None, end=None):
+def cert(cn, k, issuer, ikey, ca=False, ocsp_urls=(), ca_issuers=(), crls=(), start=None, end=None,
+         client=False, dp_uris=None):
     b = (x509.CertificateBuilder().subject_name(name(cn)).issuer_name(issuer.subject if issuer else name(cn))
          .public_key(k.public_key()).serial_number(x509.random_serial_number())
          .not_valid_before(start or NOW - datetime.timedelta(days=1)).not_valid_after(end or LATER))
@@ -91,7 +109,8 @@ def cert(cn, k, issuer, ikey, ca=False, ocsp_urls=(), ca_issuers=(), crls=(), st
                                       key_cert_sign=ca, crl_sign=ca, encipher_only=False, decipher_only=False),
                         critical=True)
     if not ca:
-        b = b.add_extension(x509.ExtendedKeyUsage([ExtendedKeyUsageOID.SERVER_AUTH]), critical=False)
+        b = b.add_extension(x509.ExtendedKeyUsage([ExtendedKeyUsageOID.CLIENT_AUTH if client
+                                                   else ExtendedKeyUsageOID.SERVER_AUTH]), critical=False)
         b = b.add_extension(x509.SubjectAlternativeName([
             x509.DNSName("localhost"), x509.IPAddress(ipaddress.ip_address("127.0.0.1")),
             x509.IPAddress(ipaddress.ip_address("::1"))]), critical=False)
@@ -101,6 +120,10 @@ def cert(cn, k, issuer, ikey, ca=False, ocsp_urls=(), ca_issuers=(), crls=(), st
             for u in ca_issuers]
     if aia:
         b = b.add_extension(x509.AuthorityInformationAccess(aia), critical=False)
+    if dp_uris:                                       # one point, several addresses
+        b = b.add_extension(x509.CRLDistributionPoints([
+            x509.DistributionPoint(full_name=[x509.UniformResourceIdentifier(u) for u in dp_uris],
+                                   relative_name=None, reasons=None, crl_issuer=None)]), critical=False)
     if crls:
         b = b.add_extension(x509.CRLDistributionPoints([
             x509.DistributionPoint(full_name=[x509.UniformResourceIdentifier(u)], relative_name=None,
@@ -124,7 +147,7 @@ interk = key(); inter = cert("ooSockets online intermediate", interk, root, root
 # when told not to fetch (measured, the CI, 13/12/2026).
 fetchers = {}
 for n, cn in [("fetched", "fetched"), ("fetchedp7", "fetched as PKCS 7"), ("unfetched", "not fetched"),
-              ("missing", "missing")]:
+              ("missing", "missing"), ("fetchedclient", "fetched client")]:
     k = key()
     fetchers[n] = (cert("ooSockets online " + cn + " intermediate", k, root, rootk, ca=True,
                         crls=[URL + "root.crl"]), k)
@@ -132,6 +155,7 @@ write("root.pem", pem(root)); write("inter.pem", pem(inter))
 write("fetched.cer", der(fetchers["fetched"][0]))
 write("fetchedp7.p7c", pkcs7.serialize_certificates([fetchers["fetchedp7"][0]], serialization.Encoding.DER))
 write("unfetched.cer", der(fetchers["unfetched"][0]))
+write("fetchedclient.cer", der(fetchers["fetchedclient"][0]))
 
 D = datetime.datetime
 servers = {
@@ -148,6 +172,13 @@ servers = {
     "ldap":        dict(crls=["ldap://ldap.ootest.example/CN=ooSockets%20online%20intermediate?certificateRevocationList"]),
     "short":       dict(start=D(2026, 12, 12, tzinfo=UTC), end=D(2026, 12, 18, tzinfo=UTC)),
     "long8":       dict(start=D(2026, 12, 12, tzinfo=UTC), end=D(2026, 12, 20, tzinfo=UTC)),
+    "twoaddr":     dict(dp_uris=["http://127.0.0.1:1/inter.crl", URL + "inter.crl"]),
+    "deltagood":   dict(crls=[URL + "deltabase.crl"]),
+    "deltarevoked": dict(crls=[URL + "deltabase.crl"]),
+    "postonly":    dict(ocsp_urls=[URL + "postonly/postonly"]),
+    "clientok":    dict(ocsp_urls=[URL + "ocsp/clientok"], crls=[URL + "inter.crl"], client=True),
+    "clientrevoked": dict(ocsp_urls=[URL + "ocsp/clientrevoked"], crls=[URL + "inter.crl"], client=True),
+    "clientnosource": dict(client=True),
 }
 made = {}
 for n, extra in servers.items():
@@ -160,6 +191,10 @@ for n, by, url in [("aia", "fetched", URL + "fetched.cer"), ("aiap7", "fetchedp7
     k = key()
     c = cert("localhost", k, fetchers[by][0], fetchers[by][1], ca_issuers=[url])
     write(n + ".pem", pem(c) + keypem(k))             # alone: the intermediate is to be fetched
+k = key()
+c = cert("ooSockets client", k, fetchers["fetchedclient"][0], fetchers["fetchedclient"][1],
+         ca_issuers=[URL + "fetchedclient.cer"], client=True)
+write("clientaia.pem", pem(c) + keypem(k))
 
 # A certificate whose caIssuers address has CR LF in it, and a request of
 # its own after it (Rony's F2): a client must not fetch it.
@@ -169,11 +204,17 @@ c = cert("localhost", k, nowhere, nowherek,
          ca_issuers=[URL + "a.cer\r\nPOST /admin/delete-everything HTTP/1.1\r\nHost: intranet\r\n\r\n"])
 write("crlf.pem", pem(c) + keypem(k))
 
-def crl(issuer, ikey, revoked):
+def crl(issuer, ikey, revoked, number=1, freshest=None, delta_of=None):
     b = (x509.CertificateRevocationListBuilder().issuer_name(issuer.subject)
          .last_update(NOW - datetime.timedelta(hours=1)).next_update(LATER)
-         .add_extension(x509.CRLNumber(1), critical=False)
+         .add_extension(x509.CRLNumber(number), critical=False)
          .add_extension(x509.AuthorityKeyIdentifier.from_issuer_public_key(ikey.public_key()), critical=False))
+    if freshest:
+        b = b.add_extension(x509.FreshestCRL([x509.DistributionPoint(
+            full_name=[x509.UniformResourceIdentifier(freshest)], relative_name=None, reasons=None,
+            crl_issuer=None)]), critical=False)
+    if delta_of is not None:
+        b = b.add_extension(x509.DeltaCRLIndicator(delta_of), critical=True)
     for c in revoked:
         b = b.add_revoked_certificate(x509.RevokedCertificateBuilder().serial_number(c.serial_number)
                                       .revocation_date(D(2026, 12, 1, 10, 0, 0, tzinfo=UTC))
@@ -181,7 +222,9 @@ def crl(issuer, ikey, revoked):
                                       .build())
     return b.sign(ikey, hashes.SHA256()).public_bytes(serialization.Encoding.DER)
 
-write("inter.crl", crl(inter, interk, [made["revoked"], made["crlrevoked"]]))
+write("inter.crl", crl(inter, interk, [made["revoked"], made["crlrevoked"], made["clientrevoked"]]))
+write("deltabase.crl", crl(inter, interk, [], number=2, freshest=URL + "inter-delta.crl"))
+write("inter-delta.crl", crl(inter, interk, [made["deltarevoked"]], number=3, delta_of=2))
 write("root.crl", crl(root, rootk, []))
 
 def naive(d):
@@ -201,6 +244,9 @@ write("ok.ocsp", answer(made["ok"], inter, interk))
 write("revoked.ocsp", answer(made["revoked"], inter, interk, "revoked"))
 write("redirect.ocsp", answer(made["redirect"], inter, interk))
 write("inter.ocsp", answer(inter, root, rootk))
+write("postonly.ocsp", answer(made["postonly"], inter, interk))
+write("clientok.ocsp", answer(made["clientok"], inter, interk))
+write("clientrevoked.ocsp", answer(made["clientrevoked"], inter, interk, "revoked"))
 write("ok.req", ocsp.OCSPRequestBuilder().add_certificate(made["ok"], inter, hashes.SHA1()).build()
       .public_bytes(serialization.Encoding.DER))
 print("made", len(only) if only else len(os.listdir(out)), "files in", os.path.normpath(out))

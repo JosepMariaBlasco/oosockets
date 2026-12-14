@@ -49,19 +49,75 @@ return testResult
   self~assertCode("88.917", o, "onlineRevocationTimeout=", "ten")
   self~assertCode("88.927", o, "fetchIntermediates=", "yes")
 
--- A server cannot ask: OpenSSL can stop only a client's handshake for it.
-::method test_a_server_cannot_ask
-  o = serverOptions("online" || .file~separator || "ok.pem")
-  o~onlineRevocation = "soft"
-  c = .nil
+/* ---- a server checks its client's certificate (Rony's (a)) ------------- */
+
+-- After the handshake, before the connection is used: a client's
+-- certificate asked online, its missing issuer fetched; refused, the
+-- connection fails as a failed handshake does (NOTREADY on the server's
+-- first read), and the client sees its end.
+::method test_a_server_checks_its_client_online
+  expose http
+  if \quiet() then return                     -- see quietServer
+  r = serveClient("clientok.pem", "hard")
+  self~assertSame("hello", r[1])
+  self~assertSame("hello", r[2])
+  self~assertSame(1, http~hits("/ocsp/clientok"))
+  self~assertSame(1, http~hits("/ocsp/inter"))
+
+::method test_a_server_refuses_a_revoked_client
+  r = serveClient("clientrevoked.pem", "soft")
+  self~assertTrue(r[1] \== "hello", "the client got an answer")
+  self~assertTrue(r[2]~startsWith("ERROR:TLS handshake failed: certificate has been revoked: CN=ooSockets client") -
+                  | r[2]~startsWith("ERROR:TLS handshake failed: certificate has been revoked: CN=localhost"), r[2])
+
+::method test_a_server_hard_and_a_client_without_sources
+  r = serveClient("clientnosource.pem", "hard")
+  self~assertTrue(r[1] \== "hello", "the client got an answer")
+  self~assertTrue(r[2]~pos("revocation status not known") > 0, r[2])
+  self~assertTrue(r[2]~pos("it names no source of revocation information") > 0, r[2])
+  r = serveClient("clientnosource.pem", "soft")
+  self~assertSame("hello", r[2])
+
+::method test_a_server_fetches_its_clients_issuer
+  expose http
+  if \quiet() then return                     -- see quietServer
+  r = serveClient("clientaia.pem", "none")
+  self~assertSame("hello", r[1])
+  self~assertSame("hello", r[2])
+  self~assertSame(1, http~hits("/fetchedclient.cer"))
+  .TLSOptions~clearRevocationCache
+  r = serveClient("clientaia.pem", "none", .false)
+  self~assertTrue(r[2]~startsWith("ERROR:TLS handshake failed:"), r[2])
+  self~assertSame(1, http~hits("/fetchedclient.cer"))
+
+-- startTLSServer makes the handshake and the checks at once.
+::method test_start_tls_server_checks_its_client
+  so = serverOptions("online" || .file~separator || "ok.pem")
+  so~clientCertificate = "require"
+  so~trust(online("root.pem"))
+  so~onlineRevocation = "soft"
+  srv = .TCPServerSocket~new(0, "127.0.0.1")
   do
-    .TLSServerSocket~new(0, o, "127.0.0.1")
-  catch c = syntax
-  end
-  if c == .nil then self~fail("88.938 expected")
-  else do
-    self~assertSame("88.938", c~code)
-    self~assertTrue(c~message~pos("onlineRevocation") > 0, c~message)
+    co = trustRoot()~certificate(online("clientrevoked.pem"))
+    msg = .Client~new~start("plainThenTls", srv~localPort, co)
+    srv~acceptTimeout = 20
+    c = srv~accept
+    e = .nil
+    do
+      c~readTimeout = 20
+      c~startTLSServer(so)
+    catch e = syntax
+    finally
+      c~close
+    end
+    if e == .nil then self~fail("expected 48.4")
+    else do
+      self~assertSame("48.4", e~code)
+      self~assertTrue(e~additional[1]~startsWith("certificate has been revoked:"), e~additional[1])
+    end
+    msg~result
+  finally
+    srv~close
   end
 
 /* ---- OCSP ---------------------------------------------------------------- */
@@ -107,8 +163,56 @@ return testResult
   if \quiet() then return                     -- see quietServer
   r = connect("fallback.pem", "hard")
   self~assertSame("hello", r[1])
-  self~assertSame(1, http~hits("/ocsp/broken"))
+  self~assertSame(2, http~hits("/ocsp/broken"))           -- GET, then POST (Rony's (g))
   self~assertSame(1, http~hits("/inter.crl"))
+
+-- A source that failed is not asked again for a minute (Rony's (f)), until
+-- the cache is cleared.
+::method test_a_failed_source_kept
+  expose http
+  if \quiet() then return                     -- see quietServer
+  r = connect("fallback.pem", "soft")
+  self~assertSame("hello", r[1])
+  r = connect("fallback.pem", "soft")
+  self~assertSame("hello", r[1])
+  self~assertSame(2, http~hits("/ocsp/broken"))
+  r = connect("unreachable.pem", "hard")
+  self~assertUnknown(r, "CN=localhost: http://127.0.0.1:1/:")
+  r = connect("unreachable.pem", "hard")
+  self~assertUnknown(r, "CN=localhost: http://127.0.0.1:1/:")
+  if r[1]~isA(.Directory) then
+    self~assertTrue(r[1]~additional[1]~pos("ago)") > 0, r[1]~additional[1])
+  .TLSOptions~clearRevocationCache
+  r = connect("fallback.pem", "soft")
+  self~assertSame(4, http~hits("/ocsp/broken"))
+
+-- A responder that takes only POST (Rony's (g)): GET gets HTTP 405.
+::method test_post_when_get_fails
+  expose http
+  if \quiet() then return                     -- see quietServer
+  r = connect("postonly.pem", "hard")
+  self~assertSame("hello", r[1])
+  self~assertSame(1, http~hits("/postonly/postonly GET"))
+  self~assertSame(1, http~hits("/postonly/postonly POST"))
+
+/* ---- lists: every address of a point, deltas (Rony's (d)) ---------------- */
+
+::method test_every_address_of_a_point
+  expose http
+  if \quiet() then return                     -- see quietServer
+  r = connect("twoaddr.pem", "hard")
+  self~assertSame("hello", r[1])
+  self~assertSame(1, http~hits("/inter.crl"))
+
+::method test_a_delta_fetched
+  expose http
+  if \quiet() then return                     -- see quietServer
+  r = connect("deltagood.pem", "hard")
+  self~assertSame("hello", r[1])
+  self~assertSame(1, http~hits("/deltabase.crl"))
+  self~assertSame(1, http~hits("/inter-delta.crl"))
+  r = connect("deltarevoked.pem", "hard")
+  self~assertRevoked(r, "deltarevoked.pem")
 
 ::method test_a_redirect
   expose http
@@ -383,6 +487,40 @@ return testResult
 ::routine trustRoot
   return .TLSOptions~new~trust(online("root.pem"))
 
+-- A server (ok.pem) that requires a client's certificate and trusts the
+-- root, with onlineRevocation mode (and fetchIntermediates), and a client
+-- with the certificate file (in online/): an Array, what the client got
+-- back (as Client~attempt) and what the server read (or its description).
+::routine serveClient
+  use arg file, mode, fetch = .true
+  so = serverOptions("online" || .file~separator || "ok.pem")
+  so~clientCertificate = "require"
+  so~trust(online("root.pem"))
+  so~onlineRevocation = mode
+  so~fetchIntermediates = fetch
+  srv = quietServer(so)
+  do
+    msg = .Client~new~start("attempt", srv~localPort, trustRoot()~certificate(online(file)))
+    c = .nil
+    got = ""
+    srv~acceptTimeout = 20
+    do
+      c = srv~accept
+      c~readTimeout = 20
+      got = c~lineIn
+      c~lineOut(got)
+    catch notready
+      got = c~description
+    finally
+      if c \== .nil then c~close
+    end
+    answer = msg~result
+    if answer~isA(.Directory) then answer = answer~message
+    return .array~of(answer, got)
+  finally
+    srv~close
+  end
+
 -- A server that asks nothing itself. Windows' own TLS server asks its
 -- certificate's OCSP responders (to staple, which it then does not: see
 -- "Revocation" in oosockets.cpp) and fetches its own missing intermediates
@@ -443,6 +581,24 @@ return testResult
     return "failed:" s~description
   finally
     s~close
+  end
+
+-- A plain connection, then TLS (startTLS); the condition if it fails.
+::method plainThenTls
+  use arg port, options
+  s = .nil
+  do
+    s = .TCPSocket~new("127.0.0.1", port, 20)
+    s~readTimeout = 20
+    s~startTLS("localhost", options)
+    s~lineOut("hello")
+    return s~lineIn
+  catch c = syntax
+    return c
+  catch notready
+    return "failed"
+  finally
+    if s \== .nil then s~close
   end
 
 ::class DtlsServer
@@ -585,6 +741,11 @@ return testResult
           end
           call reply c, 200, "OK", fileText(online(second || ".ocsp")), "application/ocsp-response"
         end
+      end
+      when first == "postonly" then do            -- see make-online-certs.py
+        self~count(key method)
+        if method == "GET" then call reply c, 405, "Method Not Allowed", ""
+        else call reply c, 200, "OK", fileText(online(second || ".ocsp")), "application/ocsp-response"
       end
       when first == "redirect" then do
         where = "http://127.0.0.1:39847/ocsp/" || second
