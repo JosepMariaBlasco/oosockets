@@ -557,6 +557,9 @@ return testResult
   srv = .UDPSocket~new
   c = .nil
   say "  (a socket on every address answers a client of" everyAddressHere()~makeString("L", ", ")")"
+  do why over everyAddressLeftOut()                   -- nothing left out unseen (Rony, 15/12/2026)
+    say "  (left out:" why")"
+  end
   do
     srv~receiveTimeout = 5
     do round = 1 to 2

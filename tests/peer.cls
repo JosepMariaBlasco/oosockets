@@ -283,49 +283,100 @@
 -- where the workflows add it); and the machine's own addresses, but not
 -- those of a link alone. Windows receives on 127.0.0.2 but will not send
 -- from it (WSAEINVAL: measured, P26), so not there. Only those where two
--- sockets of this machine reach each other (usableHere). Found once, then
--- kept.
+-- sockets of this machine reach each other (usableHere), and where a socket
+-- on every address answers a client from them (everyAddressAnswers): on
+-- P.O.'s Mac a loopback alias that some software adds gets the datagram,
+-- but the answer is lost (Rony's A, 15/12/2026, until his probe C says
+-- more). 127.0.0.1 is always tested. Those left out, and why, are kept for
+-- the tests' output (everyAddressLeftOut). Found once, then kept.
 ::routine everyAddressHere public
   if .local~hasEntry("OOSOCKETS.TESTS.EVERYADDRESS") then
     return .local["OOSOCKETS.TESTS.EVERYADDRESS"]~copy
   list = .array~of("127.0.0.1")
+  out = .array~new
   parse source system .
-  do a over "::1", "127.0.0.2"
-    if a == "127.0.0.2", system~upper~left(7) == "WINDOWS" then iterate
-    if usableHere(a) then list~append(a)
-  end
+  candidates = .array~of("::1")
+  if system~upper~left(7) \== "WINDOWS" then candidates~append("127.0.0.2")
   do a over oo:Network~localAddresses
-    if list~hasItem(a) then iterate
+    if candidates~hasItem(a) | a == "127.0.0.1" then iterate
     if a~pos("%") > 0 | a~left(4)~lower == "fe80" | a~left(8) == "169.254." then iterate
-    if usableHere(a) then list~append(a)
+    candidates~append(a)
+  end
+  do a over candidates
+    why = usableHere(a)
+    if why == "absent" then do
+      if a == "::1" | a == "127.0.0.2" then iterate   -- where this machine has not them
+      why = "no socket can be bound to it"
+    end
+    if why == "" then why = everyAddressAnswers(a)
+    if why == "" then list~append(a)
+    else out~append(a":" why)
   end
   .local["OOSOCKETS.TESTS.EVERYADDRESS"] = list
+  .local["OOSOCKETS.TESTS.LEFTOUT"] = out
   return list~copy
 
+-- The addresses everyAddressHere left out, each with why ("address: why").
+::routine everyAddressLeftOut public
+  call everyAddressHere
+  return .local["OOSOCKETS.TESTS.LEFTOUT"]~copy
+
 -- Whether two sockets of this machine reach each other at address: one
--- bound to it, the other a client connected to it, a datagram each way. A
+-- bound to it, the other a client connected to it, a datagram each way:
+-- "" if they do, "absent" if no socket can be bound to it, else why not. A
 -- datagram a socket sends to itself is not enough: P.O.'s Mac (Jenkins,
 -- macOS 15 Intel, 13/12/2026, probes/macos-every-address/ on branch
 -- macos-every-address-probe) delivers those on every address, and nothing
--- between two sockets but over loopback (its firewall, it seems); a Mac
--- also has addresses it lists and binds to that receive nothing
--- (deprecated temporary IPv6 ones; Jenkins, r13888).
+-- between two sockets but over loopback (its firewall); a Mac also has
+-- addresses it lists and binds to that receive nothing (deprecated
+-- temporary IPv6 ones; Jenkins, r13888).
 ::routine usableHere
   use strict arg address
   u = .nil; c = .nil
   do
-    u = oo:UDPSocket~new(0, address)
+    do
+      u = oo:UDPSocket~new(0, address)
+    catch syntax
+      return "absent"
+    end
     u~receiveTimeout = 1
     c = oo:UDPSocket~new
     c~receiveTimeout = 1
     c~connect(address, u~localPort)
     c~send("here?")
     d = u~receive
-    if d == .nil then return .false
+    if d == .nil then return "a socket bound to it gets nothing from another socket"
     u~send("yes", d~address, d~port)
-    return c~receive \== .nil
-  catch syntax
-    return .false
+    if c~receive == .nil then return "a socket bound to it answers, but the answer does not come back"
+    return ""
+  catch c2 = syntax
+    return c2~message
+  finally
+    if u \== .nil then u~close
+    if c \== .nil then c~close
+  end
+
+-- Whether a socket on every address answers a client of address from it:
+-- "" if it does, else why not. The client is not connected, so that an
+-- answer from another address is seen too.
+::routine everyAddressAnswers
+  use strict arg address
+  u = .nil; c = .nil
+  do
+    u = oo:UDPSocket~new
+    u~receiveTimeout = 1
+    c = oo:UDPSocket~new
+    c~receiveTimeout = 1
+    c~send("here?", address, u~localPort)
+    d = u~receive
+    if d == .nil then return "a socket on every address gets nothing"
+    u~send("yes", d~address, d~port)
+    r = c~receive
+    if r == .nil then return "a socket on every address gets the datagram, but its answer does not come back"
+    if r~address \== address then return "a socket on every address answers from" r~address
+    return ""
+  catch c2 = syntax
+    return c2~message
   finally
     if u \== .nil then u~close
     if c \== .nil then c~close
