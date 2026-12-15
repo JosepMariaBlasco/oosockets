@@ -1,0 +1,23 @@
+# probes/macos-every-address/probe3.py on GitHub's Macs, before P.O. runs it
+# on his (Rony's C, 15/12/2026): with a loopback alias as the workflows add
+# one (127.0.0.2), every case should answer from the alias.
+name: macOS every-address probe
+on:
+  push:
+    branches: [macos-every-address-probe]
+    paths: [probes/macos-every-address/**, .github/workflows/macos-every-address-probe.yml]
+  workflow_dispatch:
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: 127.0.0.2
+        run: sudo ifconfig lo0 alias 127.0.0.2 up
+      - name: probe 3
+        run: python3 probes/macos-every-address/probe3.py
