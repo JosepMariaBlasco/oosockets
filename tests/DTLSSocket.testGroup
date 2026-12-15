@@ -1152,11 +1152,12 @@ return testResult
     srv~close
   end
 
--- The same, a client on 127.0.0.1 (::1 for IPv6) of each other address,
--- whose answers the system would send from 127.0.0.1 (Rony's B,
--- 15/12/2026): its socket is connected, so an answer from elsewhere never
--- reaches it, and its handshake fails. The certificate is for 127.0.0.1
--- and ::1: the client is told the name of its family's loopback address.
+-- The same, a client elsewhere of each other address (everyAddressPairs:
+-- on 127.0.0.1, or ::1), whose answers the system would send from
+-- elsewhere (Rony's B, 15/12/2026): its socket is connected, so an answer
+-- from elsewhere never reaches it, and its handshake fails. The
+-- certificate is for 127.0.0.1 and ::1: the client is told the name of its
+-- family's loopback address.
 ::method test_every_address_serves_from_there_a_client_elsewhere
   if \dtlsAvailable() then return
   srv = .DTLSServerSocket~new(0, serverOptions("server.pem"))
@@ -1291,15 +1292,17 @@ return testResult
   finally
     s~close
   end
--- As echoAt, from a socket on from (a local address), with the name from
--- for the certificate.
+-- As echoAt, from a socket on from (a local address); the certificate is
+-- for 127.0.0.1 and ::1, so the name looked for is the one of from's family.
 ::method echoFrom
   use arg host, port, from, text
   e = .nil
   u = .UDPSocket~new(0, from)
+  name = "127.0.0.1"
+  if from~pos(":") > 0 then name = "::1"
   do
     u~connect(host, port)
-    s = .DTLSSocket~adopt(u~detach, from, trustCA(), 10)
+    s = .DTLSSocket~adopt(u~detach, name, trustCA(), 10)
   catch e = syntax
   end
   if e \== .nil then do

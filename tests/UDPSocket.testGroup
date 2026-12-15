@@ -588,10 +588,11 @@ return testResult
   end
 
 -- The answer leaves from the address the datagram reached also when the
--- system would answer from another: a client on 127.0.0.1 (::1 for IPv6)
--- sends to each other address, and is not connected, so that it sees where
--- the answer comes from (Rony's B, 15/12/2026: macOS answered from
--- 127.0.0.1).
+-- system would answer from another: a client on 127.0.0.1 (::1 for IPv6;
+-- on Windows another address: everyAddressPairs) sends to each other
+-- address, and is not connected, so that it sees where the answer comes
+-- from (Rony's B, 15/12/2026: macOS, FreeBSD and Solaris answered from
+-- 127.0.0.1 until they split: MCAST_SPLIT in oosockets.cpp).
 ::method test_every_address_replies_from_there_to_a_client_elsewhere
   self~answersFromThere(.UDPSocket~new, "UDPSocket")
 

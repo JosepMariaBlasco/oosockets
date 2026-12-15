@@ -322,16 +322,30 @@
 -- the loopback address of its family (127.0.0.1, ::1) to send from. macOS
 -- ignores a source given with a mapped IPV6_PKTINFO when routing would
 -- choose another (probe 3, 15/12/2026: from 127.0.0.1 to 127.0.0.2, the
--- answer came from 127.0.0.1). An Array of Arrays (to, from).
+-- answer came from 127.0.0.1). Windows sends nothing from a loopback
+-- address to another (WSAENETUNREACH: measured, 15/12/2026), so there each
+-- address is sent to from another one of its family that is not a
+-- loopback one. An Array of Arrays (to, from).
 ::routine everyAddressPairs public
   all = everyAddressHere()
+  parse source system .
+  windows = system~upper~left(7) == "WINDOWS"
   pairs = .array~new
   do a over all
     if a == "127.0.0.1" | a == "::1" then iterate
-    if a~pos(":") > 0 then do
-      if all~hasItem("::1") then pairs~append(.array~of(a, "::1"))
+    six = a~pos(":") > 0
+    if \windows then do
+      if six then do
+        if all~hasItem("::1") then pairs~append(.array~of(a, "::1"))
+      end
+      else pairs~append(.array~of(a, "127.0.0.1"))
+      iterate
     end
-    else pairs~append(.array~of(a, "127.0.0.1"))
+    do b over all                               -- Windows: another of its family
+      if b == a | b == "127.0.0.1" | b == "::1" | (b~pos(":") > 0) \== six then iterate
+      pairs~append(.array~of(a, b))
+      leave
+    end
   end
   return pairs
 
