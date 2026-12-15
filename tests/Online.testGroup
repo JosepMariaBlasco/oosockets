@@ -660,12 +660,15 @@ return testResult
 
 -- A program that makes a server with "fetch" and ends without closing it
 -- ends (Rony's S2: an .Alarm kept its process for ever). A child process,
--- here on Unix (its process id, kill), with a fetch due every second.
+-- here on Unix (sh, kill), with a fetch due every second; a shell waits for
+-- it and writes a file when it has ended (not kill -0: in a container whose
+-- first process reaps nothing, an ended child stays a zombie).
 ::method test_a_program_that_does_not_close_ends
   if windows() then return
   if \quiet() then return
   child = tempName("rex")
   pidFile = tempName("pid")
+  doneFile = tempName("done")
   call lineOut child, "o = .TLSOptions~new~certificate('" || online("ok.pem") || "', , , 'fetch')"
   call lineOut child, "o~onlineRevocationTimeout = 2"
   call lineOut child, "srv = .TLSServerSocket~new(0, o, '127.0.0.1')"
@@ -675,23 +678,25 @@ return testResult
   call lineOut child, "::requires 'oosockets.cls'"
   call lineOut child
   was = value("OOSOCKETS_TEST_STAPLE_REFRESH", "1", "ENVIRONMENT")
-  pid = ""
+  gone = .false
   do
-    address system "rexx" child "> /dev/null 2>&1 & echo $! >" pidFile
-    pid = lineIn(pidFile)~strip
-    call stream pidFile, "c", "close"
+    address system "sh -c 'rexx" child "> /dev/null 2>&1 & echo $! >" pidFile"; wait $!; echo ended >" doneFile"' &"
     gone = .false
     do 100 while \gone                         -- up to 20 seconds
       call SysSleep 0.2
-      address system "kill -0" pid "2>/dev/null"
-      gone = rc \== 0
+      gone = SysFileExists(doneFile)
     end
     if \gone then self~fail("the program did not end")
   finally
-    if pid \== "", \gone then address system "kill -9" pid "2>/dev/null"
+    if \gone, SysFileExists(pidFile) then do
+      pid = lineIn(pidFile)~strip
+      call stream pidFile, "c", "close"
+      if pid \== "" then address system "kill -9" pid "2>/dev/null"
+    end
     call value "OOSOCKETS_TEST_STAPLE_REFRESH", was, "ENVIRONMENT"
     call SysFileDelete child
     call SysFileDelete pidFile
+    call SysFileDelete doneFile
   end
 
 -- A response fetched is checked as a client checks one stapled before it is
