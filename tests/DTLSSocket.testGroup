@@ -1163,7 +1163,7 @@ return testResult
   srv = .DTLSServerSocket~new(0, serverOptions("server.pem"))
   c = .nil
   pairs = everyAddressPairs()
-  if pairs~items == 0 then say "  (no address but loopback ones here: this test checked nothing)"
+  if pairs~items == 0 then say "  (no client elsewhere can be made here (see everyAddressPairs): this test checked nothing)"
   do
     srv~acceptTimeout = 15
     do p over pairs

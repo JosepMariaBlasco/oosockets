@@ -589,7 +589,7 @@ return testResult
 
 -- The answer leaves from the address the datagram reached also when the
 -- system would answer from another: a client on 127.0.0.1 (::1 for IPv6;
--- on Windows another address: everyAddressPairs) sends to each other
+-- none on Windows: everyAddressPairs) sends to each other
 -- address, and is not connected, so that it sees where the answer comes
 -- from (Rony's B, 15/12/2026: macOS, FreeBSD and Solaris answered from
 -- 127.0.0.1 until they split: MCAST_SPLIT in oosockets.cpp).
@@ -600,7 +600,7 @@ return testResult
   use arg srv, what
   c = .nil
   pairs = everyAddressPairs()
-  if pairs~items == 0 then say "  (no address but loopback ones here:" what"'s test checked nothing)"
+  if pairs~items == 0 then say "  (no client elsewhere can be made here (see everyAddressPairs):" what"'s test checked nothing)"
   do
     srv~receiveTimeout = 5
     do p over pairs

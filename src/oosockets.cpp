@@ -556,8 +556,9 @@ static void rememberPeer(Sock *s)
 // 14, Solaris 11.4 and OpenIndiana). So a UDPSocket, a MulticastSocket and
 // a DTLSServerSocket on every address are two sockets there too, and an
 // IPv4 answer chooses its source on IPv4's own socket (IP_PKTINFO, or
-// IP_SENDSRCADDR), which holds. Linux and Windows answer from the address
-// given (measured: the same test).
+// IP_SENDSRCADDR), which holds. Linux answers from the address given
+// (measured: the same test); Windows cannot be asked (see the tests'
+// everyAddressPairs).
 #if defined(__NetBSD__) || defined(__APPLE__) || defined(__FreeBSD__) || defined(__DragonFly__) || defined(__sun) \
     || defined(OOSOCKETS_MCAST_SPLIT)
   #define MCAST_SPLIT 1
