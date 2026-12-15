@@ -316,6 +316,25 @@
   .local["OOSOCKETS.TESTS.LEFTOUT"] = out
   return list~copy
 
+-- Pairs to test that a socket on every address answers from the address a
+-- datagram reached, not from the one routing would choose (Rony's B,
+-- 15/12/2026): each address of everyAddressHere but the loopback ones, with
+-- the loopback address of its family (127.0.0.1, ::1) to send from. macOS
+-- ignores a source given with a mapped IPV6_PKTINFO when routing would
+-- choose another (probe 3, 15/12/2026: from 127.0.0.1 to 127.0.0.2, the
+-- answer came from 127.0.0.1). An Array of Arrays (to, from).
+::routine everyAddressPairs public
+  all = everyAddressHere()
+  pairs = .array~new
+  do a over all
+    if a == "127.0.0.1" | a == "::1" then iterate
+    if a~pos(":") > 0 then do
+      if all~hasItem("::1") then pairs~append(.array~of(a, "::1"))
+    end
+    else pairs~append(.array~of(a, "127.0.0.1"))
+  end
+  return pairs
+
 -- The addresses everyAddressHere left out, each with why ("address: why").
 ::routine everyAddressLeftOut public
   call everyAddressHere

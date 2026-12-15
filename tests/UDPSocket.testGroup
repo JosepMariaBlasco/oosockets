@@ -587,6 +587,44 @@ return testResult
     srv~close
   end
 
+-- The answer leaves from the address the datagram reached also when the
+-- system would answer from another: a client on 127.0.0.1 (::1 for IPv6)
+-- sends to each other address, and is not connected, so that it sees where
+-- the answer comes from (Rony's B, 15/12/2026: macOS answered from
+-- 127.0.0.1).
+::method test_every_address_replies_from_there_to_a_client_elsewhere
+  self~answersFromThere(.UDPSocket~new, "UDPSocket")
+
+::method answersFromThere private
+  use arg srv, what
+  c = .nil
+  pairs = everyAddressPairs()
+  if pairs~items == 0 then say "  (no address but loopback ones here:" what"'s test checked nothing)"
+  do
+    srv~receiveTimeout = 5
+    do p over pairs
+      c = .UDPSocket~new(0, p[2])
+      c~receiveTimeout = 5
+      c~send("question", p[1], srv~localPort)
+      d = srv~receive
+      self~assertNotSame(.nil, d, what": nothing came to" p[1] "from" p[2])
+      if d == .nil then iterate
+      self~assertSame(p[1], d~localAddress)
+      srv~send("answer", d~address, d~port)
+      r = c~receive
+      self~assertNotSame(.nil, r, what": no answer from" p[1] "to" p[2])
+      if r \== .nil then self~assertSame(p[1], r~address, what": the answer to" p[2] "came from" r~address", not from" p[1])
+      c~close; c = .nil
+    end
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
+
+-- The same, a MulticastSocket on every address.
+::method test_every_address_multicast_replies_from_there_to_a_client_elsewhere
+  self~answersFromThere(.MulticastSocket~new, "MulticastSocket")
+
 -- Two peers that sent to two addresses: each answer from its own, also
 -- when the answers go out after both questions came.
 ::method test_every_address_remembers_each_peer

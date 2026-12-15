@@ -1152,6 +1152,40 @@ return testResult
     srv~close
   end
 
+-- The same, a client on 127.0.0.1 (::1 for IPv6) of each other address,
+-- whose answers the system would send from 127.0.0.1 (Rony's B,
+-- 15/12/2026): its socket is connected, so an answer from elsewhere never
+-- reaches it, and its handshake fails. The certificate is for 127.0.0.1
+-- and ::1: the client is told the name of its family's loopback address.
+::method test_every_address_serves_from_there_a_client_elsewhere
+  if \dtlsAvailable() then return
+  srv = .DTLSServerSocket~new(0, serverOptions("server.pem"))
+  c = .nil
+  pairs = everyAddressPairs()
+  if pairs~items == 0 then say "  (no address but loopback ones here: this test checked nothing)"
+  do
+    srv~acceptTimeout = 15
+    do p over pairs
+      msg = .Client~new~start("echoFrom", p[1], srv~localPort, p[2], "to" p[1])
+      c = srv~accept
+      self~assertNotSame(.nil, c, "no client came to" p[1] "from" p[2] "(was the cookie answered from" p[1]"?)")
+      if c == .nil then do
+        msg~result
+        iterate
+      end
+      self~assertSame(p[1], c~localAddress)
+      c~receiveTimeout = 10
+      d = c~receive
+      self~assertSame("to" p[1], d~data)
+      c~send(d~data~upper)
+      self~assertSame("TO" p[1]~upper, msg~result)
+      c~close; c = .nil
+    end
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
+
 -- The server's end of Client's echoAt, on an accepted connection that came
 -- to address a. The test certificate is for 127.0.0.1 and ::1: a client of
 -- another address (127.0.0.2, OOSOCKETS_TEST_NAME) gets the certificate,
@@ -1250,6 +1284,28 @@ return testResult
   catch e = syntax
   end
   if e \== .nil then return e~additional[1]
+  do
+    s~receiveTimeout = 10
+    s~send(text)
+    return s~receive~data
+  finally
+    s~close
+  end
+-- As echoAt, from a socket on from (a local address), with the name from
+-- for the certificate.
+::method echoFrom
+  use arg host, port, from, text
+  e = .nil
+  u = .UDPSocket~new(0, from)
+  do
+    u~connect(host, port)
+    s = .DTLSSocket~adopt(u~detach, from, trustCA(), 10)
+  catch e = syntax
+  end
+  if e \== .nil then do
+    u~close
+    return e~additional[1]
+  end
   do
     s~receiveTimeout = 10
     s~send(text)
