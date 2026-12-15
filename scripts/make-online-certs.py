@@ -15,8 +15,9 @@
 #                    it has fetched (in CurrentUser\CA, for every process):
 #                    fetched.cer (CN=ooSockets online fetched intermediate),
 #                    fetchedp7.p7c (... fetched as PKCS 7 ..., certs-only
-#                    PKCS #7), unfetched.cer (... not fetched ...); and
-#                    "missing", which is nowhere
+#                    PKCS #7), unfetched.cer (... not fetched ...),
+#                    fetchedocsp.cer (... fetched for OCSP ..., aiaocsp.pem's
+#                    issuer); and "missing", which is nowhere
 # Servers (localhost, 127.0.0.1, ::1), each with its key, and with inter.pem
 # after them unless said:
 #   ok.pem           OCSP /ocsp/ok (good), list /inter.crl (not on it)
@@ -38,6 +39,14 @@
 #   aiap7.pem        the same with fetchedp7, /fetchedp7.p7c
 #   aiaoff.pem       the same with unfetched, /unfetched.cer
 #   aiamissing.pem   the same with missing, /missing.cer (HTTP 404)
+#   aiaocsp.pem      issued by fetchedocsp; caIssuers /fetchedocsp.cer, OCSP
+#                    /ocsp/aiaocsp (good, signed by fetchedocsp); alone: a
+#                    server with "fetch" fetches its issuer first (Rony's (d)
+#                    of step 4, 15/12/2026)
+#   printable.pem    OCSP /ocsp/printable (good), list /inter.crl; its issuer
+#                    field a PrintableString (inter's subject is a
+#                    UTF8String): the request's name hash is over the field
+#                    (RFC 6960 4.1.1; Rony's S4, 15/12/2026)
 #   crlf.pem         issued by an authority of its own, whose key is thrown
 #                    away; caIssuers with CR LF in it, which would write a
 #                    second request (Rony's F2, 13/12/2026); alone
@@ -73,12 +82,19 @@
 #   postonly.ocsp, clientok.ocsp, clientrevoked.ocsp, byrespok.ocsp,
 #   byresprevoked.ocsp, byrespnosource.ocsp, byrespnocheck.ocsp (each signed
 #   by its responder)
-#   ok.req           the OCSP request for ok.pem as cryptography makes it
-#                    (SHA-1, no nonce): the server checks ooSockets' against it
+#   aiaocsp.ocsp, printable.ocsp (its name hash over the issuer field)
+#   forged.ocsp      "good" for ok.pem, its CertID right, valid ten years,
+#                    signed by a key of its own: what anyone on the plain HTTP
+#                    path to a responder can send (Rony's S1, 15/12/2026)
+#   ok.req, printable.req  the OCSP requests for ok.pem and printable.pem as
+#                    cryptography makes them (SHA-1, no nonce, the name hash
+#                    over the certificate's issuer field): the server checks
+#                    ooSockets' against them
 import datetime, ipaddress, os, sys
 from cryptography import x509
 from cryptography.x509 import ocsp
 from cryptography.x509.oid import NameOID, ExtendedKeyUsageOID, AuthorityInformationAccessOID
+from cryptography.x509.name import _ASN1Type
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.hazmat.primitives.serialization import pkcs7
@@ -110,8 +126,9 @@ def keypem(k):
                            serialization.NoEncryption())
 
 def cert(cn, k, issuer, ikey, ca=False, ocsp_urls=(), ca_issuers=(), crls=(), start=None, end=None,
-         client=False, dp_uris=None, responder=False, nocheck=False):
-    b = (x509.CertificateBuilder().subject_name(name(cn)).issuer_name(issuer.subject if issuer else name(cn))
+         client=False, dp_uris=None, responder=False, nocheck=False, issuer_name=None):
+    b = (x509.CertificateBuilder().subject_name(name(cn))
+         .issuer_name(issuer_name or (issuer.subject if issuer else name(cn)))
          .public_key(k.public_key()).serial_number(x509.random_serial_number())
          .not_valid_before(start or NOW - datetime.timedelta(days=1)).not_valid_after(end or LATER))
     b = b.add_extension(x509.BasicConstraints(ca=ca, path_length=None), critical=True)
@@ -163,7 +180,7 @@ interk = key(); inter = cert("ooSockets online intermediate", interk, root, root
 # comes after another would find it.
 fetchers = {}
 for n, cn in [("fetched", "fetched"), ("fetchedp7", "fetched as PKCS 7"), ("unfetched", "not fetched"),
-              ("missing", "missing"), ("fetchedclient", "fetched client")]:
+              ("missing", "missing"), ("fetchedclient", "fetched client"), ("fetchedocsp", "fetched for OCSP")]:
     k = key()
     fetchers[n] = (cert("ooSockets online " + cn + " intermediate", k, root, rootk, ca=True,
                         crls=[URL + "root.crl"]), k)
@@ -172,6 +189,7 @@ write("fetched.cer", der(fetchers["fetched"][0]))
 write("fetchedp7.p7c", pkcs7.serialize_certificates([fetchers["fetchedp7"][0]], serialization.Encoding.DER))
 write("unfetched.cer", der(fetchers["unfetched"][0]))
 write("fetchedclient.cer", der(fetchers["fetchedclient"][0]))
+write("fetchedocsp.cer", der(fetchers["fetchedocsp"][0]))
 
 D = datetime.datetime
 servers = {
@@ -216,6 +234,15 @@ for n, by, url in [("aia", "fetched", URL + "fetched.cer"), ("aiap7", "fetchedp7
     k = key()
     c = cert("localhost", k, fetchers[by][0], fetchers[by][1], ca_issuers=[url])
     write(n + ".pem", pem(c) + keypem(k))             # alone: the intermediate is to be fetched
+k = key()
+aiaocsp = cert("localhost", k, fetchers["fetchedocsp"][0], fetchers["fetchedocsp"][1],
+               ca_issuers=[URL + "fetchedocsp.cer"], ocsp_urls=[URL + "ocsp/aiaocsp"])
+write("aiaocsp.pem", pem(aiaocsp) + keypem(k))        # alone: its issuer is to be fetched
+k = key()
+printable = cert("localhost", k, inter, interk, ocsp_urls=[URL + "ocsp/printable"], crls=[URL + "inter.crl"],
+                 issuer_name=x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "ooSockets online intermediate",
+                                                           _type=_ASN1Type.PrintableString)]))
+write("printable.pem", pem(printable) + keypem(k) + pem(inter))
 k = key()
 c = cert("ooSockets client", k, fetchers["fetchedclient"][0], fetchers["fetchedclient"][1],
          ca_issuers=[URL + "fetchedclient.cer"], client=True)
@@ -278,7 +305,25 @@ write("clientok.ocsp", answer(made["clientok"], inter, interk))
 write("clientrevoked.ocsp", answer(made["clientrevoked"], inter, interk, "revoked"))
 for n in ("respok", "resprevoked", "respnosource", "respnocheck"):
     write("by" + n + ".ocsp", answer(made["by" + n], inter, interk, signer=responders[n]))
+write("aiaocsp.ocsp", answer(aiaocsp, fetchers["fetchedocsp"][0], fetchers["fetchedocsp"][1]))
+write("printable.ocsp", answer(printable, inter, interk))
 write("ok.req", ocsp.OCSPRequestBuilder().add_certificate(made["ok"], inter, hashes.SHA1()).build()
       .public_bytes(serialization.Encoding.DER))
+printable_req = ocsp.OCSPRequestBuilder().add_certificate(printable, inter, hashes.SHA1()).build()
+write("printable.req", printable_req.public_bytes(serialization.Encoding.DER))
+# the test is of S4 only if the field's hash differs from the subject's
+h = hashes.Hash(hashes.SHA1()); h.update(inter.subject.public_bytes()); subj = h.finalize()
+if printable_req.issuer_name_hash == subj:
+    sys.exit("printable.req: its name hash is not over printable.pem's issuer field alone")
+# forged.ocsp: ok.pem's CertID, signed by a key of its own (Rony's S1)
+fk = key()
+fake = cert("ooSockets online forger", fk, None, None, ca=True)
+okreq = ocsp.OCSPRequestBuilder().add_certificate(made["ok"], inter, hashes.SHA1()).build()
+fb = (ocsp.OCSPResponseBuilder()
+      .add_response_by_hash(okreq.issuer_name_hash, okreq.issuer_key_hash, made["ok"].serial_number, hashes.SHA1(),
+                            ocsp.OCSPCertStatus.GOOD, naive(NOW - datetime.timedelta(hours=1)),
+                            naive(NOW + datetime.timedelta(days=3650)), None, None)
+      .responder_id(ocsp.OCSPResponderEncoding.NAME, fake))
+write("forged.ocsp", fb.sign(fk, hashes.SHA256()).public_bytes(serialization.Encoding.DER))
 print("made", len(only) if only else len(os.listdir(out)), "files in", os.path.normpath(out))
 sys.exit(0)

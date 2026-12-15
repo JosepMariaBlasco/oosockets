@@ -533,9 +533,17 @@ return testResult
   if c == .nil then self~fail("48.4 expected")
   else self~assertSame("OCSP stapling needs OpenSSL", c~additional[1])
 
--- DTLS: the same (OpenSSL's server everywhere).
+-- DTLS: the same (OpenSSL's server everywhere). Windows' own DTLS client
+-- (OOSOCKETS_TLS=schannel) is given no stapled response (measured,
+-- 14/12/2026): "require" fails at once there, and a must-staple
+-- certificate with "request" says so (Rony, 15/12/2026).
 ::method test_dtls_stapled
   if \dtlsAvailable() then return
+  parse source os .
+  if os~upper~pos("WINDOWS") > 0, value("OOSOCKETS_TLS", , "ENVIRONMENT") == "schannel" then do
+    self~windowsOwnDtlsStapling
+    return
+  end
   so = .TLSOptions~new~certificate(rev("good.pem"), , , rev("good.ocsp"))
   srv = .DTLSServerSocket~new(0, so, "127.0.0.1")
   s = .nil
@@ -564,6 +572,34 @@ return testResult
     end
     if c == .nil then self~fail("expected the handshake to fail")
     else self~assertSame("the server sent no OCSP response (localhost, port" srv~localPort")", c~additional[1])
+    msg~result
+  finally
+    if s \== .nil then s~close
+    srv~close
+  end
+
+::method windowsOwnDtlsStapling private
+  srv = .DTLSServerSocket~new(0, .TLSOptions~new~certificate(rev("muststaple.pem"), , , rev("muststaple.ocsp")), "127.0.0.1")
+  s = .nil
+  do
+    opts = trustRoot()
+    opts~ocspStapling = "require"
+    c = .nil
+    do
+      s = .DTLSSocket~new("localhost", srv~localPort, opts, 10)
+    catch c = syntax
+    end
+    if c == .nil then self~fail("48.4 expected")
+    else self~assertSame("DTLS with OCSP stapling needs OpenSSL's DTLS client (OOSOCKETS_TLS is schannel) (localhost, port" srv~localPort")", c~additional[1])
+    msg = .DtlsServer~new~start("receiveOnce", srv)
+    opts~ocspStapling = "request"
+    c = .nil
+    do
+      s = .DTLSSocket~new("localhost", srv~localPort, opts, 10)
+    catch c = syntax
+    end
+    if c == .nil then self~fail("expected the handshake to fail")
+    else self~assertSame("DTLS with OCSP stapling needs OpenSSL: Windows' own DTLS client is given no stapled response, and CN=localhost requires one (must-staple) (localhost, port" srv~localPort")", c~additional[1])
     msg~result
   finally
     if s \== .nil then s~close
@@ -809,11 +845,18 @@ return testResult
   if \staplingHere() then return
   -- A server whose OpenSSL is 3.6 or later staples no such response:
   -- OpenSSL itself (ossl_get_ocsp_response) sends one only if its name
-  -- hash is over the certificate's issuer field (measured, 14/12/2026)
+  -- hash is over the certificate's issuer field (measured, 14/12/2026); so
+  -- certificate refuses it there (Rony, 15/12/2026)
   if serverOpenSSLAtLeast36() then do
-    r = self~staple("printable.pem", "printable-subject.ocsp", "request")
-    self~assertSame("hello", r[1])
-    self~assertSame(.nil, r[5])
+    c = .nil
+    do
+      .TLSOptions~new~certificate(rev("printable.pem"), , , rev("printable-subject.ocsp"))
+    catch c = syntax
+    end
+    if c == .nil then self~fail("48.4 expected")
+    else self~assertSame("cannot use" rev("printable-subject.ocsp")": OpenSSL 3.6 and later staple no response whose" -
+                         "name hash is over the issuer's subject when the certificate's issuer field is encoded" -
+                         "otherwise; use one hashed over the field", c~additional[1])
   end
   else do
     r = self~staple("printable.pem", "printable-subject.ocsp", "require")

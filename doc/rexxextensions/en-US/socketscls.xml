@@ -1062,34 +1062,68 @@ srv = .TLSServerSocket~new(8443, srvOpts)    -- asks the responder now
 <para>The server asks when it is made (a <classname>TLSServerSocket</classname>,
 a <classname>DTLSServerSocket</classname>, <methodname>startTLSServer</methodname>),
 within <xref linkend="mthTLSOptionsOnlineRevocationTimeout"
-xrefstyle="select:title"/>, and staples what it got.  It asks again, in
-an activity of its own, when half of the response&apos;s validity has
-gone (from its <literal>thisUpdate</literal> to its
+xrefstyle="select:title"/> (or 10 seconds when that is
+<literal>.nil</literal>: a server&apos;s fetching always has a limit), and
+staples what it got.  It asks again when half of the response&apos;s
+validity has gone (from its <literal>thisUpdate</literal> to its
 <literal>nextUpdate</literal>, or <xref linkend="mthTLSOptionsOcspMaxAge"
 xrefstyle="select:title"/> seconds without one), but not sooner than a
-minute after the last, until it is closed; and at once when its
-certificate&apos;s file has been read again.  The new response is
-stapled from then on, also while the server waits in
-<methodname>accept</methodname>.  A response that cannot be fetched (the
-responder cannot be reached, does not answer in time, or answers with
-something that is not a successful, current response for the
-certificate) does not stop the server: the last good one is stapled while
-it is current, none after it, and <xref linkend="mthTLSOptionsProblems"
-xrefstyle="select:title"/> says why (<literal>cannot fetch the OCSP
-response for server.p12: http://ocsp.example.org/: timed out; none is
-stapled</literal>); it is asked again five minutes later.  What is fetched
-counts for every server with that <classname>TLSOptions</classname>.  With
-an <classname>Array</classname>, <literal>"fetch"</literal> may be given
-for the certificates of the chain too, each asking its own responder;
-asking needs the certificate of each one&apos;s issuer, in the file or
-trusted (<xref linkend="mthTLSOptionsTrust" xrefstyle="select:title"/>).
-<literal>"fetch"</literal> for a certificate that names no
-<literal>http://</literal> OCSP responder raises a
+minute after the last; and at once when its certificate&apos;s file has
+been read again.  It asks while it waits in
+<methodname>accept</methodname> (a <classname>TLSServerSocket</classname>&apos;s
+or a <classname>DTLSServerSocket</classname>&apos;s), in an activity that
+ends when the response has been fetched, and staples the new one from
+then on; nothing runs in between, so a program that ends without closing
+its server ends.  A server that does not call
+<methodname>accept</methodname> for longer than half a response&apos;s
+validity staples the old one until it expires, and none after it.  A
+response fetched is checked as a client checks one stapled: for the
+certificate, signed by its issuer or by a responder its issuer made for
+OCSP (whose certificate is checked against the revocation lists given),
+and current; a <literal>revoked</literal> one is stapled as it is.  So a
+response that anyone between the server and its responder could send
+(OCSP goes over plain HTTP) is not stapled.  A response that cannot be
+fetched (the responder cannot be reached, does not answer in time, or
+answers with something that is not a successful, current, signed response
+for the certificate) does not stop the server: the last good one is
+stapled while it is current, none after it, and <xref
+linkend="mthTLSOptionsProblems" xrefstyle="select:title"/> says why
+(<literal>cannot fetch the OCSP response for server.p12:
+http://ocsp.example.org/: not signed by CN=Example CA or a responder of its
+(CN=www.example.org); none is stapled</literal>); it is asked again five
+minutes later.  What is fetched counts for every server with that
+<classname>TLSOptions</classname>.  With an <classname>Array</classname>,
+<literal>"fetch"</literal> may be given for the certificates of the chain
+too, each asking its own responder.  Asking needs the certificate of each
+one&apos;s issuer: from the file, from those trusted (<xref
+linkend="mthTLSOptionsTrust" xrefstyle="select:title"/>), or else fetched
+from the certificate&apos;s <literal>caIssuers</literal> addresses
+(<literal>http://</literal>), when it is made; a certificate fetched so
+must have signed it.  <literal>"fetch"</literal> for a certificate that
+names no <literal>http://</literal> OCSP responder raises a
 <literal>SYNTAX</literal> condition, <literal>88.938</literal>
 (<literal>"fetch" cannot be used with CN=www.example.org, which names no
 OCSP responder; use a file or an OCSPResponse.</literal>); for one whose
-issuer&apos;s certificate is neither in the file nor trusted,
-<literal>48.4</literal>.</para>
+issuer&apos;s certificate is not there and cannot be fetched,
+<literal>48.4</literal> (<literal>TLS error: cannot use server.p12: cannot
+fetch its OCSP response: the certificate of its issuer, CN=Example CA, is
+neither in the file nor trusted, nor could it be fetched from
+http://ca.example.org/ca.cer: HTTP 404 Not Found</literal>).  The request
+names the certificate as RFC 6960 says: its issuer&apos;s name hashed as
+the certificate&apos;s issuer field writes it.</para>
+
+<para>OpenSSL 3.6 and later staple a response only if its name hash is
+over the certificate&apos;s issuer field.  One hashed over the
+issuer&apos;s own name (as OpenSSL&apos;s tools make them), where the two
+are written differently (a <literal>PrintableString</literal> and a
+<literal>UTF8String</literal>, say), would never reach a client: so where
+ooSockets&apos; OpenSSL is 3.6 or later,
+<methodname>certificate</methodname> refuses it, as a response for
+another certificate (<literal>48.4</literal>, <literal>TLS error: cannot
+use server.ocsp: OpenSSL 3.6 and later staple no response whose name hash
+is over the issuer&apos;s subject when the certificate&apos;s issuer field
+is encoded otherwise; use one hashed over the field</literal>).  Where the
+two are written alike, as is usual, the hashes are the same.</para>
 
 <para><emphasis role="bold">Windows.</emphasis>  Windows&apos; own TLS
 (Schannel) asks for stapling as a client, and ooSockets checks the
@@ -1101,7 +1135,17 @@ condition, <literal>48.4</literal>, <literal>TLS error: OCSP stapling
 needs OpenSSL</literal>.  With
 <envar>OOSOCKETS_TLS</envar> set to <literal>openssl</literal>, OpenSSL is
 used, and staples.  A <classname>DTLSServerSocket</classname>, always
-OpenSSL&apos;s, staples.</para>
+OpenSSL&apos;s, staples.  Windows&apos; own DTLS client, used when there is
+no OpenSSL or with <envar>OOSOCKETS_TLS</envar> set to
+<literal>schannel</literal>, asks for a stapled response but is never given
+one (measured): so with <literal>"require"</literal> it raises a
+<literal>SYNTAX</literal> condition at once (<literal>48.4</literal>,
+<literal>TLS error: DTLS with OCSP stapling needs OpenSSL&apos;s DTLS client
+(OOSOCKETS_TLS is schannel) (www.example.org, port 4433).</literal>), and a
+certificate that demands stapling fails with <literal>"request"</literal>
+for that reason (<literal>DTLS with OCSP stapling needs OpenSSL: Windows&apos;
+own DTLS client is given no stapled response, and CN=www.example.org
+requires one (must-staple)</literal>).</para>
 </section>
 
 <!-- ================================================================== -->
@@ -6010,10 +6054,15 @@ srv = .TLSServerSocket~new(443, opts)
  issuer&apos;s key), or has expired raises a
  <literal>SYNTAX</literal> condition (<literal>48.4</literal>, <literal>TLS
  error: cannot use server.ocsp: it is not for CN=www.example.org, serial
- 0A1B2C</literal>).  In place of a response,
+ 0A1B2C</literal>); so does, where ooSockets&apos; OpenSSL is 3.6 or
+ later, one whose name hash is over the issuer&apos;s name while the
+ certificate&apos;s issuer field is written otherwise, which that OpenSSL
+ would never staple.  In place of a response,
  <literal>"fetch"</literal>: the server fetches it itself from the
  certificate&apos;s OCSP responder, when it is made and again before it
- expires (see <xref linkend="socketsStapling" xrefstyle="select:title"/>).
+ expires, while it waits in <methodname>accept</methodname>, and checks it
+ before stapling it (see <xref linkend="socketsStapling"
+ xrefstyle="select:title"/>).
  Windows&apos; own TLS cannot staple (see <xref
  linkend="socketsStapling" xrefstyle="select:title"/>).  The default is
  none.  A client cannot staple: options with a response raise a
@@ -6248,7 +6297,11 @@ xrefstyle="select:title"/>.</para>
   (<xref linkend="mthTLSOptionsOnlineRevocation" xrefstyle="select:title"/>,
   <xref linkend="mthTLSOptionsFetchIntermediates"
   xrefstyle="select:title"/>), all of it together: <literal>10</literal> by
-  default; <literal>.nil</literal>, no limit of its own.</para></listitem></varlistentry>
+  default; <literal>.nil</literal>, no limit of its own.  It is also the
+  limit of a server&apos;s fetching of its own responses
+  (<methodname>certificate</methodname>&apos;s <literal>"fetch"</literal>),
+  for which <literal>.nil</literal> means 10 seconds: nothing else limits
+  a server&apos;s.</para></listitem></varlistentry>
   <varlistentry><term><emphasis role="bold">onlineRevocationTimeout set:</emphasis></term>
   <listitem><para>Sets it: a number of seconds (fractions allowed), or
   <literal>.nil</literal>.  A negative number raises a

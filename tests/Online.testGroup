@@ -634,8 +634,9 @@ return testResult
   end
 
 -- Fetched again when it is due (OOSOCKETS_TEST_STAPLE_REFRESH: every
--- second here), until the server is closed.
-::method test_fetched_again_until_closed
+-- second here), while the server waits in accept, and only then: no alarm,
+-- no activity of its own in between (Rony's S2, 15/12/2026).
+::method test_fetched_again_while_accepting
   expose http
   if \quiet() then return
   if \testSwitches() then return                -- OOSOCKETS_TEST_STAPLE_REFRESH: test builds only
@@ -643,16 +644,173 @@ return testResult
   do
     srv = quietServer(fetchOptions("ok.pem"))
     do
-      call SysSleep 2.6
-      self~assertTrue(http~hits("/ocsp/ok") >= 2, "asked" http~hits("/ocsp/ok") "times")
+      srv~acceptTimeout = 2.6
+      self~assertSame(.nil, srv~accept)
+      call SysSleep 0.5                           -- a fetch under way ends
+      self~assertTrue(http~hits("/ocsp/ok") >= 3, "asked" http~hits("/ocsp/ok") "times")
+      n = http~hits("/ocsp/ok")
+      call SysSleep 2
+      self~assertSame(n, http~hits("/ocsp/ok"))   -- not while it does not wait
     finally
       srv~close
     end
-    n = http~hits("/ocsp/ok")
-    call SysSleep 2
-    self~assertSame(n, http~hits("/ocsp/ok"))   -- no more once closed
   finally
     call value "OOSOCKETS_TEST_STAPLE_REFRESH", was, "ENVIRONMENT"
+  end
+
+-- A program that makes a server with "fetch" and ends without closing it
+-- ends (Rony's S2: an .Alarm kept its process for ever). A child process,
+-- here on Unix (its process id, kill), with a fetch due every second.
+::method test_a_program_that_does_not_close_ends
+  if windows() then return
+  if \quiet() then return
+  child = tempName("rex")
+  pidFile = tempName("pid")
+  call lineOut child, "o = .TLSOptions~new~certificate('" || online("ok.pem") || "', , , 'fetch')"
+  call lineOut child, "o~onlineRevocationTimeout = 2"
+  call lineOut child, "srv = .TLSServerSocket~new(0, o, '127.0.0.1')"
+  call lineOut child, "srv~acceptTimeout = 1.5"
+  call lineOut child, "srv~accept"
+  call lineOut child, "say 'made'"
+  call lineOut child, "::requires 'oosockets.cls'"
+  call lineOut child
+  was = value("OOSOCKETS_TEST_STAPLE_REFRESH", "1", "ENVIRONMENT")
+  pid = ""
+  do
+    address system "rexx" child "> /dev/null 2>&1 & echo $! >" pidFile
+    pid = lineIn(pidFile)~strip
+    call stream pidFile, "c", "close"
+    gone = .false
+    do 100 while \gone                         -- up to 20 seconds
+      call SysSleep 0.2
+      address system "kill -0" pid "2>/dev/null"
+      gone = rc \== 0
+    end
+    if \gone then self~fail("the program did not end")
+  finally
+    if pid \== "", \gone then address system "kill -9" pid "2>/dev/null"
+    call value "OOSOCKETS_TEST_STAPLE_REFRESH", was, "ENVIRONMENT"
+    call SysFileDelete child
+    call SysFileDelete pidFile
+  end
+
+-- A response fetched is checked as a client checks one stapled before it is
+-- stapled: a forged one (the right CertID, signed by a key of its own) is
+-- not, problems says why, and a good one fetched before stays (Rony's S1,
+-- 15/12/2026).
+::method test_a_forged_response_is_not_stapled
+  expose http
+  if \quiet() then return
+  http~mode = "forged"
+  o = fetchOptions("ok.pem")
+  srv = quietServer(o)
+  do
+    p = o~problems
+    self~assertSame(1, p~items)
+    if p~items > 0 then do
+      self~assertTrue(p[1]~startsWith("cannot fetch the OCSP response for" online("ok.pem")": http://127.0.0.1:39847/ocsp/ok: not signed by CN=ooSockets online intermediate or a responder of its (CN=localhost)"), p[1])
+      self~assertTrue(p[1]~endsWith("; none is stapled"), p[1])
+    end
+    co = trustRoot()
+    co~ocspStapling = "require"
+    r = acceptOnce(srv, co)
+    c = r[1]
+    if \c~isA(.Directory) then self~fail("expected the handshake to fail, got" c)
+    else self~assertTrue(c~additional[1]~startsWith("the server sent no OCSP response"), c~additional[1])
+  finally
+    srv~close
+  end
+  if \testSwitches() then return                -- OOSOCKETS_TEST_STAPLE_REFRESH: test builds only
+  http~mode = ""
+  was = value("OOSOCKETS_TEST_STAPLE_REFRESH", "1", "ENVIRONMENT")
+  o = fetchOptions("ok.pem")
+  srv = quietServer(o)
+  do
+    self~assertSame(0, o~problems~items)
+    http~mode = "forged"
+    srv~acceptTimeout = 1.6
+    srv~accept
+    call SysSleep 0.5                             -- a fetch under way ends
+    p = o~problems
+    self~assertSame(1, p~items)
+    if p~items > 0 then self~assertTrue(p[1]~pos("(still stapling the one fetched") > 0, p[1])
+    http~mode = ""
+    co = trustRoot()
+    co~ocspStapling = "require"
+    r = acceptOnce(srv, co)
+    self~assertSame("good", r[1])
+  finally
+    srv~close
+    call value "OOSOCKETS_TEST_STAPLE_REFRESH", was, "ENVIRONMENT"
+  end
+
+-- The issuer's certificate the request needs, neither in the file nor
+-- trusted: fetched from the certificate's caIssuers address (Rony's (d),
+-- 15/12/2026), and the response, signed by it, checked with it.
+::method test_a_server_fetches_its_issuer
+  expose http
+  if \quiet() then return
+  o = .TLSOptions~new~certificate(online("aiaocsp.pem"), , , "fetch")
+  srv = quietServer(o)
+  do
+    self~assertSame(1, http~hits("/fetchedocsp.cer"))
+    self~assertSame(1, http~hits("/ocsp/aiaocsp"))
+    self~assertSame(0, o~problems~items)
+  finally
+    srv~close
+  end
+  http~mode = "noCertificates"                  -- its caIssuers address answers 404
+  c = .nil
+  do
+    .TLSOptions~new~certificate(online("aiaocsp.pem"), , , "fetch")
+  catch c = syntax
+  end
+  if c == .nil then self~fail("48.4 expected")
+  else do
+    self~assertSame("48.4", c~code)
+    self~assertTrue(c~additional[1]~startsWith("cannot use" online("aiaocsp.pem")": cannot fetch its OCSP response: the certificate of its issuer, CN=ooSockets online fetched for OCSP intermediate, is neither in the file nor trusted, nor could it be fetched from http://127.0.0.1:39847/fetchedocsp.cer: HTTP 404"), c~additional[1])
+  end
+
+-- The request's name hash is over the certificate's issuer field (RFC 6960
+-- 4.1.1; Rony's S4, 15/12/2026): printable.pem's is a PrintableString,
+-- its issuer's subject a UTF8String; the HTTP server compares the request
+-- with cryptography's (printable.req), and the response is stapled.
+::method test_a_request_hashes_the_issuer_field
+  expose http
+  if \quiet() then return
+  o = fetchOptions("printable.pem")
+  srv = quietServer(o)
+  do
+    self~assertSame(1, http~hits("/ocsp/printable"))
+    self~assertSame(0, http~badRequests)
+    self~assertSame(0, o~problems~items)
+    co = trustRoot()
+    co~ocspStapling = "require"
+    r = acceptOnce(srv, co)
+    self~assertSame("good", r[1])
+  finally
+    srv~close
+  end
+
+-- A server's fetching always has a limit: onlineRevocationTimeout, 10
+-- seconds when it is .nil (Rony's S3, 15/12/2026): a responder that keeps
+-- sending holds the server's making no longer.
+::method test_a_server_fetching_has_a_limit
+  expose http
+  if \quiet() then return
+  http~mode = "trickleLonger"
+  o = fetchOptions("ok.pem")
+  o~onlineRevocationTimeout = .nil
+  t = .DateTime~new
+  srv = quietServer(o)
+  do
+    took = (.DateTime~new - t)~totalSeconds
+    self~assertTrue(took >= 9 & took < 14, "took" took "seconds")
+    p = o~problems
+    self~assertSame(1, p~items)
+    if p~items > 0 then self~assertTrue(p[1]~pos("timed out") > 0, p[1])
+  finally
+    srv~close
   end
 
 -- "fetch" for the chain too: each certificate's issuer must be in the file
@@ -691,8 +849,18 @@ return testResult
     -- response stapled (measured, the CI, 14/12/2026): "request" goes on
     -- without one there
     own = windows() & value("OOSOCKETS_TLS", , "ENVIRONMENT") == "schannel"
-    if own then opts~ocspStapling = "request"
-    else opts~ocspStapling = "require"
+    opts~ocspStapling = "require"
+    if own then do                              -- "require" fails at once there (Rony, 15/12/2026)
+      c = .nil
+      do
+        x = .DTLSSocket~new("localhost", srv~localPort, opts, 10)
+        x~close
+      catch c = syntax
+      end
+      if c == .nil then self~fail("48.4 expected")
+      else self~assertSame("DTLS with OCSP stapling needs OpenSSL's DTLS client (OOSOCKETS_TLS is schannel) (localhost, port" srv~localPort")", c~additional[1])
+      opts~ocspStapling = "request"
+    end
     s = .DTLSSocket~new("localhost", srv~localPort, opts, 10)
     s~send("hello")
     if own then self~assertSame(.nil, s~stapledResponse)
@@ -898,6 +1066,14 @@ return testResult
   call stream f, "c", "close"
   return t
 
+-- A name for a temporary file.
+::routine tempName
+  use arg ext
+  dir = value("TMPDIR", , "ENVIRONMENT")
+  if dir == "" then dir = value("TEMP", , "ENVIRONMENT")
+  if dir == "" then dir = "/tmp"
+  return dir || .file~separator || "oosockets-online-" || random(1, 999999) || "." || ext
+
 ::routine windows
   parse source os .
   return os~upper~pos("WINDOWS") > 0
@@ -1033,8 +1209,10 @@ return testResult
 
 -- How it misbehaves: "" (it does not), "badLocation" (a redirect's Location
 -- has a space), "trickle" (every answer's first header line comes 100 bytes
--- at a time, never ending), "longLine" (a header line of 20,000 bytes),
--- "headers" (2,000 headers of 60 bytes).
+-- at a time, for 8 seconds; "trickleLonger": 20), "longLine" (a header line of 20,000 bytes),
+-- "headers" (2,000 headers of 60 bytes), "forged" (/ocsp/ok answers with
+-- forged.ocsp, signed by a key of its own), "noCertificates" (a .cer is not
+-- found).
 ::attribute mode unguarded
 
 ::method count private
@@ -1083,9 +1261,11 @@ return testResult
     if first~right(4) == ".crl" | first~right(4) == ".cer" | first~right(4) == ".p7c" then key = "/" || first
     self~count(key)
     select
-      when mode == "trickle" then do
+      when mode == "trickle" | mode == "trickleLonger" then do
         c~charOut("HTTP/1.1 200 OK" || crlf || "X-Slow: ")
-        do 40
+        n = 40
+        if mode == "trickleLonger" then n = 100     -- 20 seconds
+        do n
           call SysSleep 0.2
           c~charOut("x"~copies(100))
         end
@@ -1102,16 +1282,18 @@ return testResult
       when first == "ocsp" then do
         if second == "broken" then call reply c, 500, "Internal Server Error", "broken"
         else do
-          if second == "ok" then do
+          if SysFileExists(online(second || ".req")) then do    -- the request as cryptography makes it
             if method == "POST" then req = body
             else req = rest~changeStr("%2B", "+")~changeStr("%2F", "/")~changeStr("%3D", "=")~decodeBase64
-            if req \== fileText(online("ok.req")) then do
+            if req \== fileText(online(second || ".req")) then do
               self~badRequest
               call reply c, 400, "Bad Request", ""
               return
             end
           end
-          call reply c, 200, "OK", fileText(online(second || ".ocsp")), "application/ocsp-response"
+          answer = second
+          if mode == "forged", second == "ok" then answer = "forged"
+          call reply c, 200, "OK", fileText(online(answer || ".ocsp")), "application/ocsp-response"
         end
       end
       when first == "postonly" then do            -- see make-online-certs.py
@@ -1127,6 +1309,7 @@ return testResult
                   || "Connection: close" || crlf || crlf)
       end
       when first == "slow" then call SysSleep 4
+      when mode == "noCertificates", first~right(4) == ".cer" then call reply c, 404, "Not Found", "no such file"
       when first == "chunked" then do
         data = fileText(online(second))
         c~charOut("HTTP/1.1 200 OK" || crlf || "Transfer-Encoding: chunked" || crlf || "Connection: close" || crlf || crlf)
