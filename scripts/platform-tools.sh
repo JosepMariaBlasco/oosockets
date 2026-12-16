@@ -26,6 +26,12 @@ elif command -v pacman > /dev/null 2>&1; then
     ${svn:+subversion ncurses}
 elif [ "$(uname -s)" = FreeBSD ]; then
   quiet pkg install -y cmake bash curl unzip ca_root_nss ${svn:+subversion}
+elif [ "$(uname -s)" = DragonFly ]; then
+  # (the system's own SSL is LibreSSL)
+  quiet pkg install -y cmake bash curl unzip ca_root_nss openssl ${svn:+subversion}
+elif [ "$(uname -s)" = OpenBSD ]; then
+  # %: any version of that branch (the system's own SSL is LibreSSL)
+  quiet pkg_add -I cmake bash curl unzip-- openssl%3.5 ${svn:+subversion}
 elif [ "$(uname -s)" = NetBSD ]; then
   PATH="/usr/pkg/bin:/usr/pkg/sbin:$PATH" quiet pkgin -y install cmake bash curl unzip mozilla-rootcerts-openssl \
     ${svn:+subversion-base}
