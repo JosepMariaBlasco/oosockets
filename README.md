@@ -648,8 +648,7 @@ s~close
   deliver them.
 - `.DTLSServerSocket~new(port, options [, address])`: `options` with the
   server's certificate. Each new client is first sent a cookie to send
-  back, so that a forged address costs the server nothing (DTLS 1.3: some
-  memory for ten seconds, at most 256 such clients at a time); `accept`
+  back, so that a forged address costs the server no memory; `accept`
   returns it then (`.nil` after `acceptTimeout`), and **its handshake ends
   on its first `receive` or `send`**, in the activity that serves it, as
   with `TLSServerSocket`. A client that fails the handshake makes that

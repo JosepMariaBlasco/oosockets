@@ -9662,7 +9662,8 @@ is always secure.</para>
 <para>Encrypts <emphasis role="italic">data</emphasis> and sends it to the
 peer as one datagram.  Up to 16,384 bytes can be sent at a time, or
 16,383 with DTLS 1.3 (see <xref linkend="mthDTLSSocketProtocol"
-xrefstyle="select:title"/>; OpenSSL 4.1 refuses a datagram of 16,384); more
+xrefstyle="select:title"/>; OpenSSL 4.1 refuses a datagram of 16,384, also
+from another implementation of DTLS 1.3, and ends the connection); more
 raises a <literal>SYNTAX</literal> condition (<literal>TLS error:
 message too long</literal>).  On a socket a
 <classname>DTLSServerSocket</classname> accepted, the first
@@ -9827,9 +9828,8 @@ stapledResponses</link>.</para>
 clients, each with its own handshake.  Its <methodname>accept</methodname>
 method returns a <xref linkend="clsDTLSSocket" xrefstyle="select:title"/>
 for each client.  A client is first sent a cookie that it must send back,
-so that a client with a forged address costs the server nothing (with
-DTLS 1.3, some memory for at most ten seconds; the server keeps at most 256
-such clients, and the oldest leaves its place to a new one);
+so that a client with a forged address costs the server no memory:
+it keeps nothing of a client until its cookie is back;
 <methodname>accept</methodname> returns it then, and its handshake ends on
 its first <methodname>receive</methodname> or
 <methodname>send</methodname>, in the activity that serves it, as for a
@@ -9845,7 +9845,11 @@ the clients that do, and DTLS 1.2 with the others;
 <xref linkend="mthTLSOptionsMinVersion" xrefstyle="select:title"/> and
 <xref linkend="mthTLSOptionsMaxVersion" xrefstyle="select:title"/> choose
 one of them.  A client that has no version in common with the server is told
-so, and <methodname>accept</methodname> does not return it.</para>
+so, and <methodname>accept</methodname> does not return it.  Under a flood of
+forged first messages, a cookie costs the server more work with DTLS 1.3 than
+with DTLS 1.2 (about 24,000 of them a second against 112,000, measured on one
+processor); <methodname>maxVersion</methodname> <literal>"1.2"</literal>
+keeps a server that must stand more than that open to its clients.</para>
 
 <para>The server answers the messages of the handshakes while something
 waits on it: an <methodname>accept</methodname>, or a
