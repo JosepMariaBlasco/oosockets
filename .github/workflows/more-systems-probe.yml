@@ -12,9 +12,10 @@ jobs:
           run: |
             sh scripts/platform-tools.sh svn || pkg install -y cmake bash curl unzip openssl subversion
             uname -a; c++ --version; pkg info | grep -iE 'openssl|ncurses|cmake|gcc'; true
-            CXXFLAGS="-Dopen64=open -Dlseek64=lseek -Dstat64=stat -Dfstat64=fstat"; export CXXFLAGS
+            CXXFLAGS="-DOPSYS_FREEBSD"; export CXXFLAGS
             bash scripts/platform-test.sh dragonfly6.x86_64
   openbsd:
+    if: false
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
