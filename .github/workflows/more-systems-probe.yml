@@ -1,0 +1,78 @@
+name: More systems probe
+on: push
+jobs:
+  dragonfly:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: vmactions/dragonflybsd-vm@v1
+        timeout-minutes: 40
+        with:
+          usesh: true
+          run: |
+            sh scripts/platform-tools.sh svn || pkg install -y cmake bash curl unzip openssl subversion
+            uname -a; c++ --version; pkg info | grep -iE 'openssl|ncurses|cmake|gcc'; ls /usr/local/lib/libssl* /usr/lib/libssl* /lib/libssl*; ls /usr/local/openssl* 2>/dev/null | head
+            bash scripts/platform-test.sh dragonfly6.x86_64
+  openbsd:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: vmactions/openbsd-vm@v1
+        timeout-minutes: 40
+        with:
+          usesh: true
+          run: |
+            sh scripts/platform-tools.sh svn || { pkg_info -Q openssl; pkg_info -Q subversion; pkg_add -I cmake bash curl unzip-- subversion; }
+            uname -a; c++ --version; pkg_info | grep -iE 'openssl|cmake|subver'; find /usr/local/lib /usr/lib -name 'libssl*'
+            bash scripts/platform-test.sh openbsd7.amd64
+  windows:
+    runs-on: windows-2022
+    defaults:
+      run:
+        shell: bash
+    env:
+      OOREXX_REV: 14115
+      OOREXX_TEST_REV: 14116
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/oorexx
+        with:
+          build: windows.x86_64
+      - name: Build
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DOOREXX_HOME="$OOREXX_HOME"
+          cmake --build build --config Release
+          scripts/get-oorexxunit.sh
+      - name: As it comes
+        run: scripts/test.sh "$PWD/build/Release" UDPSocket || true
+      - name: Weak host model
+        shell: powershell
+        run: |
+          Get-NetIPInterface | Format-Table -AutoSize ifIndex,InterfaceAlias,AddressFamily,WeakHostSend,WeakHostReceive,ConnectionState
+          Get-NetIPAddress | Format-Table -AutoSize ifIndex,IPAddress,PrefixLength,AddressState
+          foreach ($f in 'ipv4','ipv6') {
+            foreach ($i in (Get-NetIPInterface -AddressFamily $f)) {
+              netsh interface $f set interface $($i.ifIndex) weakhostsend=enabled weakhostreceive=enabled
+            }
+          }
+          Get-NetIPInterface | Format-Table -AutoSize ifIndex,InterfaceAlias,AddressFamily,WeakHostSend,WeakHostReceive
+      - name: Every pair
+        run: |
+          cat > pairs.py <<'P'
+          import socket,subprocess
+          a4=sorted({x[4][0] for x in socket.getaddrinfo(socket.gethostname(),None,socket.AF_INET)})+["127.0.0.1","127.0.0.2"]
+          a6=sorted({x[4][0] for x in socket.getaddrinfo(socket.gethostname(),None,socket.AF_INET6)})+["::1"]
+          for fam,l in ((socket.AF_INET,a4),(socket.AF_INET6,a6)):
+              for to in l:
+                  for fr in l:
+                      s=socket.socket(fam,socket.SOCK_DGRAM); c=socket.socket(fam,socket.SOCK_DGRAM)
+                      try:
+                          s.bind((to,0)); s.settimeout(.5); c.bind((fr,0)); c.sendto(b"x",(to,s.getsockname()[1]))
+                          try: r="arrives from "+s.recvfrom(9)[1][0]
+                          except socket.timeout: r="sent, does not arrive"
+                      except OSError as e: r=str(e)
+                      print("%-30s to %-30s %s"%(fr,to,r)); s.close(); c.close()
+          P
+          python pairs.py
+      - name: Tests with the weak host model
+        run: scripts/test.sh "$PWD/build/Release" UDPSocket MulticastSocket
