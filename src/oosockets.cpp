@@ -9904,6 +9904,9 @@ static int sniSelect(SSL *ssl, int *, void *arg)
     return SSL_TLSEXT_ERR_OK;
 }
 
+static int cookieMake(SSL *ssl, unsigned char *cookie, unsigned int *len);
+static int cookieCheck(SSL *ssl, const unsigned char *cookie, unsigned int len);
+
 // A server's TLS context for one of its certificates (id); and, if it asks
 // its clients for a certificate (t.clientCert), whose it takes (setTrust);
 // and the protocols it speaks (ALPN). nullptr and why if it cannot be.
@@ -9913,6 +9916,14 @@ static SSL_CTX *serverContextFor(RexxMethodContext *context, const TlsSettings &
     SSL_CTX *ctx = SSL_CTX_new(method);
     SSL_CTX_set_min_proto_version(ctx, minProto);
     setMaxVersion(ctx, minProto, t);
+    if ((minProto & 0xFF00) == 0xFE00)           // DTLS
+    {
+        // In every certificate's context: DTLS 1.3's cookie is made and
+        // checked after sniSelect has chosen one.
+        SSL_CTX_set_options(ctx, SSL_OP_COOKIE_EXCHANGE | SSL_OP_NO_RENEGOTIATION);
+        SSL_CTX_set_cookie_generate_cb(ctx, cookieMake);
+        SSL_CTX_set_cookie_verify_cb(ctx, cookieCheck);
+    }
 #ifdef SSL_OP_IGNORE_UNEXPECTED_EOF
     SSL_CTX_set_options(ctx, SSL_OP_IGNORE_UNEXPECTED_EOF);
 #endif
@@ -18875,9 +18886,6 @@ RexxMethod5(RexxArrayObject, dtls_listen, CSTRING, port, CSTRING, address, RexxA
     {
         return errorArray(context, why, "", 0);
     }
-    SSL_CTX_set_options(ctx, SSL_OP_COOKIE_EXCHANGE | SSL_OP_NO_RENEGOTIATION);
-    SSL_CTX_set_cookie_generate_cb(ctx, cookieMake);
-    SSL_CTX_set_cookie_verify_cb(ctx, cookieCheck);
     if (address[0] != '\0' && looked->rc != 0)
     {
         SSL_CTX_free(ctx);
@@ -18966,9 +18974,6 @@ RexxMethod2(RexxArrayObject, dtls_server_renew, CSELF, cself, RexxArrayObject, s
     {
         return errorArray(context, why, "", 0);
     }
-    SSL_CTX_set_options(ctx, SSL_OP_COOKIE_EXCHANGE | SSL_OP_NO_RENEGOTIATION);
-    SSL_CTX_set_cookie_generate_cb(ctx, cookieMake);
-    SSL_CTX_set_cookie_verify_cb(ctx, cookieCheck);
     DtlsEndpoint *ep = h->ep.get();
     std::lock_guard<std::mutex> guard(ep->mu);
     SSL_CTX *old = ep->ctx;

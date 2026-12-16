@@ -461,7 +461,7 @@ return testResult
     -- a client of DTLS 1.2 alone is refused before its address is known to
     -- be its own: accept does not return it, but the next one
     srv~acceptTimeout = 10
-    accepted = srv~start("accept")
+    accepted = .Server~new~start("acceptOrNot", srv)
     refused = .Client~new~start("connectOnly", srv~localPort, only12, 5)~result
     self~assertTrue(refused~startsWith("48.4 handshake failed: "), refused)
     self~assertEquals(0, refused~pos("timed out"), refused)    -- it was told
@@ -520,7 +520,7 @@ return testResult
   c = .nil
   do
     srv~acceptTimeout = 20
-    accepted = srv~start("accept")
+    accepted = .Server~new~start("acceptOrNot", srv)
     answers = 0
     do i = 1 to 300                          -- more than the server keeps (256)
       u = .UDPSocket~new(0, "127.0.0.1")
@@ -561,7 +561,7 @@ return testResult
   c = .nil
   do
     srv~acceptTimeout = 10
-    accepted = srv~start("accept")
+    accepted = .Server~new~start("acceptOrNot", srv)
     u = .UDPSocket~new(0, "127.0.0.1")
     u~connect("127.0.0.1", srv~localPort)
     do d over hello
@@ -1589,6 +1589,14 @@ return testResult
     c~close
   end
   return "closed"
+-- The client accepted; .nil if none came, or the server was closed.
+::method acceptOrNot
+  use arg srv
+  do
+    return srv~accept
+  catch syntax
+    return .nil
+  end
 ::method acceptAndWait
   use arg srv
   c = srv~accept
