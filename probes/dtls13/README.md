@@ -30,6 +30,15 @@ the oldest leaves when it is full.
 datagrams of either in the other order, one of them lost, the server's flight
 lost: the handshake ends in every case, with one cookie made and one checked.
 
+A ClientHello that comes again before OpenSSL's own timer (1 s) has expired
+gets no answer from the SSL that answered the first one. A client whose
+HelloRetryRequest was lost sends it again after 1 s, perhaps a little before
+that timer: it would wait for its next try, 3 s in all. So ooSockets begins
+anew with it (`test_a_client_hello_sent_again_is_answered_again`). Measured
+through a relay: with the first answer lost, 15 connections of 15 in 1.00 to
+1.01 s; with every datagram sent twice, 15 of 15 at once; with 15% of the
+datagrams lost each way, 15 of 15, in 0 to 10 s.
+
 `largest.rex`: in DTLS 1.3 a datagram of 16,384 bytes, the most a record may
 carry, ends the connection: OpenSSL 4.1.1's receiver counts the content type,
 which goes inside the record, as data (`dtls_process_record`, `rr->length >

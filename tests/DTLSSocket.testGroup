@@ -529,8 +529,14 @@ return testResult
           u~send(d, "127.0.0.1", srv~localPort)
         end
         if i // 50 == 0 then do              -- now and then, what comes back
-          u~receiveTimeout = 5
+          u~receiveTimeout = 2
           a = u~receive
+          do 4 while a == .nil               -- lost: the server's buffer was full
+            do d over hello
+              u~send(d, "127.0.0.1", srv~localPort)
+            end
+            a = u~receive
+          end
           self~assertFalse(a == .nil, "no answer to ClientHello" i)
           self~assertTrue(a~data~length < bytes, a~data~length "bytes for" bytes)
           u~receiveTimeout = 0.1
@@ -552,6 +558,30 @@ return testResult
     if c \== .nil then c~close
     srv~close
   end
+
+-- The server's first answer is lost, and the client sends its ClientHello
+-- again: it is answered again, however soon it does.
+::method test_a_client_hello_sent_again_is_answered_again
+  hello = firstFlight()
+  srv = newServer()
+  u = .UDPSocket~new(0, "127.0.0.1")
+  do
+    srv~acceptTimeout = 10
+    accepted = .Server~new~start("acceptOrNot", srv)
+    u~receiveTimeout = 0.7                   -- less than DTLS's first timer
+    do 3
+      do d over hello
+        u~send(d, "127.0.0.1", srv~localPort)
+      end
+      self~assertFalse(u~receive == .nil, "no answer")
+    end
+    u~receiveTimeout = 0.2
+    self~assertSame(.nil, u~receive)         -- one for each
+  finally
+    u~close
+    srv~close
+  end
+  self~assertSame(.nil, accepted~result)
 
 -- A client that began and went away, and another (or the same, restarted) on
 -- its port: the second one's handshake is not mixed with the first's.

@@ -16787,7 +16787,8 @@ struct DtlsConn : PeerCheck
     bool restarted = false;              // PEER_CLOSED: the peer began anew
     bool fetching = false;               // the client's handshake waits for PeerCheck::fetch
     Clock::time_point since;             // server, in DtlsEndpoint::waiting: from when,
-    std::string random;                  // and its ClientHello's random
+    std::string random;                  // its ClientHello's random,
+    bool answered = false;               // and whether something has been sent to it
 #ifdef _WIN32
     Sch *sch = nullptr;                  // the client's DTLS by Schannel, instead of ssl
 #endif
@@ -16953,6 +16954,7 @@ static int dtlsBioWrite(BIO *b, const char *data, int len)
                  : (long)send(fd, data, len, 0);
         if (n >= 0)
         {
+            c->answered = true;
             return len;
         }
         int e = lastError();
@@ -17993,10 +17995,15 @@ static DtlsConn *cookieFor(DtlsEndpoint *ep, const char *d, size_t n, const stru
     DtlsConn *c;
     std::string random = helloRandom(d, n);
     auto it = ep->waiting.find(key);
-    if (it != ep->waiting.end() && !random.empty() && !it->second->random.empty() && it->second->random != random)
+    bool first = !random.empty() && d[17] == 0 && d[18] == 0;     // message_seq 0: without the cookie
+    if (it != ep->waiting.end() && !random.empty() &&
+        ((!it->second->random.empty() && it->second->random != random) || (first && it->second->answered)))
     {
-        // Another ClientHello, not the same one again nor the one with the
-        // cookie: another client on that port, or the same one, restarted.
+        // Another ClientHello: another client on that port, or the same one,
+        // restarted. Or the same one again, our answer lost: OpenSSL would
+        // send it again only once its own timer (1 s) has expired, and the
+        // client's may be a little earlier; so, from the beginning (a cookie
+        // sent before is still good: all it takes is in it).
         freeConn(it->second);
         ep->waiting.erase(it);
         it = ep->waiting.end();
