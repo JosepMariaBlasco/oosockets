@@ -641,13 +641,15 @@ s~close
   `connectTimeout`, in seconds, bounds it: DTLS sends its messages again
   when they are lost, so without one a server that never answers makes
   `new` wait about a minute.
-- `send(data)`: one datagram, up to 16,384 bytes. `receive` returns a
+- `send(data)`: one datagram, up to 16,384 bytes (16,383 with DTLS 1.3:
+  OpenSSL 4.1 refuses a full one). `receive` returns a
   `Datagram` (`.nil` when `receiveTimeout` expires). Datagrams may be lost
   or arrive in another order, as with UDP; DTLS protects them, it does not
   deliver them.
 - `.DTLSServerSocket~new(port, options [, address])`: `options` with the
   server's certificate. Each new client is first sent a cookie to send
-  back, so that a forged address costs the server nothing; `accept`
+  back, so that a forged address costs the server nothing (DTLS 1.3: some
+  memory for ten seconds, at most 256 such clients at a time); `accept`
   returns it then (`.nil` after `acceptTimeout`), and **its handshake ends
   on its first `receive` or `send`**, in the activity that serves it, as
   with `TLSServerSocket`. A client that fails the handshake makes that
@@ -656,10 +658,10 @@ s~close
   the server goes on. The server answers handshakes while something waits
   on it: `accept`, or a `receive` or `send` on one of its clients.
 - `peek`, as `receive`, but the datagram stays for the next `receive`.
-- `protocol` (`DTLSv1.2`, or `DTLSv1.3` with an OpenSSL that has it,
-  OpenSSL 4), `cipher`. `minVersion "1.3"` on a client where the OpenSSL
-  taken has no DTLS 1.3 is 48.4 (`DTLS 1.3 is not supported (OpenSSL
-  3.0.13)`); a `DTLSServerSocket` does DTLS 1.2 only, for now.
+- `protocol` (`DTLSv1.2`, or `DTLSv1.3` where OpenSSL has it on both ends:
+  4.1 and later), `cipher`. `minVersion "1.3"` where the OpenSSL taken has no
+  DTLS 1.3 is 48.4 (`DTLS 1.3 is not supported (OpenSSL 3.0.13)`), for a
+  client and a server. A server speaks either version, as each client can.
 - Every error is a SYNTAX condition, 48.4: `TLS error: certificate has
   expired (localhost, port 4433)`; once the peer has closed, `receive`
   raises `TLS error: the peer closed the connection (localhost, port

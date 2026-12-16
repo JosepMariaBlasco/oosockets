@@ -6334,18 +6334,15 @@ xrefstyle="select:title"/>.</para>
   <literal>"1.3"</literal>, not above <xref linkend="mthTLSOptionsMaxVersion"
   xrefstyle="select:title"/> (else a <literal>SYNTAX</literal> condition,
   <literal>88.917</literal>).  For DTLS, version 1.3 needs an OpenSSL that
-  has it (OpenSSL 4 has, OpenSSL 3 has not; see
+  has it (OpenSSL 4.1 and later; 4.0 and 3 have not; see
   <xref linkend="mthTLSOptionsOpenSSLVersion" xrefstyle="select:title"/>):
-  a <classname>DTLSSocket</classname> made with <literal>"1.3"</literal>
+  a <classname>DTLSSocket</classname> or a
+  <classname>DTLSServerSocket</classname> made with <literal>"1.3"</literal>
   where the OpenSSL taken has no DTLS 1.3 raises a
   <literal>SYNTAX</literal> condition (<literal>48.4</literal>,
   <literal>TLS error: DTLS 1.3 is not supported (OpenSSL 3.0.13) (localhost,
-  port 4433).</literal>; on Windows without OpenSSL, <literal>(Schannel)</literal>).
-  A <classname>DTLSServerSocket</classname> cannot take DTLS 1.3 yet,
-  whatever the OpenSSL: made with <literal>"1.3"</literal>, it raises
-  <literal>48.4</literal>, <literal>TLS error: DTLS 1.3 is not supported by
-  DTLSServerSocket yet (port 4433).</literal>, and it agrees on DTLS 1.2
-  with every client.</para></listitem></varlistentry>
+  port 4433).</literal>; on Windows without OpenSSL, a client&apos;s says
+  <literal>(Schannel)</literal>).</para></listitem></varlistentry>
 </variablelist>
 </section>
 
@@ -9474,8 +9471,8 @@ handshake as <methodname>peerCertificate</methodname>.</para>
 </mediaobject>
 
 <para>Returns the protocol in use, <literal>DTLSv1.2</literal> or
-<literal>DTLSv1.3</literal> (a client with an OpenSSL that has DTLS 1.3,
-talking to a server that has it too).</para>
+<literal>DTLSv1.3</literal> (both ends have it: with ooSockets, where
+OpenSSL is 4.1 or later).</para>
 
 <para>On a socket that a <classname>DTLSServerSocket</classname> accepted,
 <methodname>protocol</methodname> waits for the handshake to end, as
@@ -9663,7 +9660,9 @@ is always secure.</para>
 </mediaobject>
 
 <para>Encrypts <emphasis role="italic">data</emphasis> and sends it to the
-peer as one datagram.  Up to 16,384 bytes can be sent at a time; more
+peer as one datagram.  Up to 16,384 bytes can be sent at a time, or
+16,383 with DTLS 1.3 (see <xref linkend="mthDTLSSocketProtocol"
+xrefstyle="select:title"/>; OpenSSL 4.1 refuses a datagram of 16,384); more
 raises a <literal>SYNTAX</literal> condition (<literal>TLS error:
 message too long</literal>).  On a socket a
 <classname>DTLSServerSocket</classname> accepted, the first
@@ -9828,7 +9827,9 @@ stapledResponses</link>.</para>
 clients, each with its own handshake.  Its <methodname>accept</methodname>
 method returns a <xref linkend="clsDTLSSocket" xrefstyle="select:title"/>
 for each client.  A client is first sent a cookie that it must send back,
-so that a client with a forged address costs the server nothing;
+so that a client with a forged address costs the server nothing (with
+DTLS 1.3, some memory for at most ten seconds; the server keeps at most 256
+such clients, and the oldest leaves its place to a new one);
 <methodname>accept</methodname> returns it then, and its handshake ends on
 its first <methodname>receive</methodname> or
 <methodname>send</methodname>, in the activity that serves it, as for a
@@ -9838,6 +9839,13 @@ or <methodname>send</methodname> raise a <literal>SYNTAX</literal>
 condition (<literal>48.4</literal>, <literal>TLS error: handshake
 failed: tlsv1 alert unknown ca (127.0.0.1, port 50123).</literal>), and the
 server goes on.</para>
+
+<para>Where OpenSSL has DTLS 1.3 (4.1 and later), the server speaks it with
+the clients that do, and DTLS 1.2 with the others;
+<xref linkend="mthTLSOptionsMinVersion" xrefstyle="select:title"/> and
+<xref linkend="mthTLSOptionsMaxVersion" xrefstyle="select:title"/> choose
+one of them.  A client that has no version in common with the server is told
+so, and <methodname>accept</methodname> does not return it.</para>
 
 <para>The server answers the messages of the handshakes while something
 waits on it: an <methodname>accept</methodname>, or a
