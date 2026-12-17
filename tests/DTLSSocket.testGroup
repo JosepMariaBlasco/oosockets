@@ -509,7 +509,10 @@ return testResult
 
 -- Forged addresses: many ClientHellos whose cookie never comes back. Each
 -- gets one answer, smaller than what it sent; accept returns none of them,
--- and a true client still gets in.
+-- and a true client still gets in. The sockets stay open until the server has
+-- answered them: the system could give a later one the port of one closed
+-- before its answer came, and then it would get that answer too (seen on
+-- CentOS, 17/12/2026).
 ::method test_clients_that_never_send_the_cookie
   hello = firstFlight()
   bytes = 0
@@ -518,34 +521,39 @@ return testResult
   end
   srv = newServer()
   c = .nil
+  open = .array~new
   do
     srv~acceptTimeout = 20
     accepted = .Server~new~start("acceptOrNot", srv)
     answers = 0
     do i = 1 to 300
       u = .UDPSocket~new(0, "127.0.0.1")
-      do
+      open~append(u)
+      do d over hello
+        u~send(d, "127.0.0.1", srv~localPort)
+      end
+      if i // 50 \== 0 then iterate
+      u~receiveTimeout = 2                   -- now and then, what comes back
+      sent = 1
+      a = u~receive
+      do 4 while a == .nil                   -- lost: the server's buffer was full
         do d over hello
           u~send(d, "127.0.0.1", srv~localPort)
         end
-        if i // 50 == 0 then do              -- now and then, what comes back
-          u~receiveTimeout = 2
-          a = u~receive
-          do 4 while a == .nil               -- lost: the server's buffer was full
-            do d over hello
-              u~send(d, "127.0.0.1", srv~localPort)
-            end
-            a = u~receive
-          end
-          self~assertFalse(a == .nil, "no answer to ClientHello" i)
-          self~assertTrue(a~data~length < bytes, a~data~length "bytes for" bytes)
-          u~receiveTimeout = 0.1
-          self~assertSame(.nil, u~receive)
-          answers += 1
-        end
-      finally
+        sent += 1
+        a = u~receive
+      end
+      self~assertFalse(a == .nil, "no answer to ClientHello" i)
+      self~assertTrue(a~data~length < bytes, a~data~length "bytes for" bytes)
+      u~receiveTimeout = 0.1
+      do sent - 1 while u~receive \== .nil   -- late, not lost: one for each sent
+      end
+      self~assertSame(.nil, u~receive)
+      answers += 1
+      do u over open                         -- it answers in order: all are answered
         u~close
       end
+      open~empty
     end
     self~assertSame(6, answers)
     msg = .Client~new~start("echoOnce", srv~localPort, "true")
@@ -555,6 +563,9 @@ return testResult
     c~send(c~receive~data~upper)
     self~assertSame("TRUE" dtlsVersion(), msg~result)
   finally
+    do u over open
+      u~close
+    end
     if c \== .nil then c~close
     srv~close
   end
