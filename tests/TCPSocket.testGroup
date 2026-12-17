@@ -951,6 +951,10 @@ noLine:
     say "  (no address refuses at once here: test_a_local_port_and_an_address_that_never_answers checked nothing)"
     return
   end
+  do i = 1 to 10
+    r = connectFrom("192.0.2.1" other, port, 1, freePort())
+    say "  PROBE" i":" r[2] "s:" r[1]~additional~makeString("L", " | ")
+  end
   r = connectFrom("192.0.2.1" other, port, 1, freePort())
   c = r[1]
   self~assertFalse(c~isA(oo:TCPSocket), "it connected:" r[1]~string)
