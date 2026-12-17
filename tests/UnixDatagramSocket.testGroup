@@ -522,8 +522,8 @@ return testResult
 
 -- P16's (e): a receiver whose buffer the program made small, on macOS and
 -- the BSDs: a datagram bigger than it waits until sendTimeout, and the text
--- names both causes (they cannot be told apart there). Linux and Solaris
--- deliver it.
+-- names both causes (they cannot be told apart there). Linux, Solaris and
+-- DragonFly deliver it.
 ::method test_a_receiver_with_a_small_buffer
   if \dgramHere("test_a_receiver_with_a_small_buffer") then return
   pb = socketPath("smallB")
@@ -680,20 +680,23 @@ return testResult
   parse source system .
   return system~upper~left(7) == "WINDOWS"
 
--- macOS, NetBSD, OpenBSD and DragonFly: the receiver's buffer limits a datagram, and a
+-- macOS, NetBSD and OpenBSD: the receiver's buffer limits a datagram, and a
 -- datagram bigger than it is ENOBUFS, as a full queue is (P16's (e)).
 ::routine receiverLimits
   parse source system .
   system = system~upper
-  return system == "DARWIN" | system~left(3) == "MAC" | system == "NETBSD" | system == "OPENBSD" -
-         | system == "DRAGONFLY"
+  return system == "DARWIN" | system~left(3) == "MAC" | system == "NETBSD" | system == "OPENBSD"
 
 -- Linux: the largest Unix datagram the test sends at once. The send buffer
 -- goes up to net.core.wmem_max, without root (212,992 on a stock system:
 -- P.O.'s Jenkins, 13/12/2026; the kernel doubles what is set), and a
 -- datagram never above what the system takes in one piece (4,263,616 on
 -- x86_64): wmem_max less 4,096, at most 4,000,000. Without /proc, 4,000,000.
+-- DragonFly: the largest send buffer, eight tenths of kern.ipc.maxsockbuf
+-- (524,288 as it comes); the receiver's does not count.
 ::routine sendLimit
+  parse source system .
+  if system~upper == "DRAGONFLY" then return 419430
   f = "/proc/sys/net/core/wmem_max"
   if stream(f, "c", "query exists") == "" then return 4000000
   v = linein(f)~strip

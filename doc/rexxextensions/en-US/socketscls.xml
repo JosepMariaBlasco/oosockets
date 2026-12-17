@@ -2655,7 +2655,10 @@ is given up for the next address, and the last address has all the time
 left.  If the last address fails, the addresses given up are tried again,
 one at a time and in the same order, each with its share of the time left
 (the last one with all of it), so that a server that is only slow to
-answer, far away or over a satellite or mobile link, is still reached.  A
+answer, far away or over a satellite or mobile link, is still reached.
+(Not on OpenBSD while its packet filter is on, as it is by default: it
+refuses a second attempt from the same port to the same address, and the
+error is the last address&apos;s.)  A
 local port that is in use raises <literal>Socket error: address
 already in use</literal>.  On Windows, a local port still held by an
 earlier connection that has just ended (in TIME_WAIT) cannot be used again
@@ -5109,8 +5112,8 @@ p[1]~close; p[2]~close
 
 <para>Returns the id of the process at the other end, a whole number, as
 the system tells it: that of the process that made the connection (or
-the pair), when it was made.  A system that does not tell it (FreeBSD
-before 13) raises a <literal>SYNTAX</literal> condition
+the pair), when it was made.  A system that does not tell it (DragonFly
+BSD, and FreeBSD before 13) raises a <literal>SYNTAX</literal> condition
 (<literal>48.3</literal>, <literal>Socket error: the peer&apos;s process is
 not known on this system</literal>); so does a closed socket
 (<literal>socket is closed</literal>).  It is answered after the peer has
@@ -5121,7 +5124,7 @@ the peer&apos;s process has ended</literal>).  Underneath:
 <literal>SO_PEERCRED</literal> on Linux and OpenBSD,
 <literal>LOCAL_PEERPID</literal> on macOS (read when the connection is
 made, since macOS forgets it once the peer has gone),
-<literal>LOCAL_PEERCRED</literal> on FreeBSD,
+<literal>LOCAL_PEERCRED</literal> on FreeBSD (and, the user only, DragonFly BSD),
 <literal>LOCAL_PEEREID</literal> on NetBSD,
 <literal>getpeerucred</literal> on Solaris and illumos,
 <literal>SIO_AF_UNIX_GETPEERPID</literal> on Windows.</para>
@@ -5436,8 +5439,8 @@ work as there.  The differences:</para>
  <link linkend="mthUnixDatagramSocketSendTimeout">sendTimeout</link>
  seconds at most.</para></listitem>
  <listitem><para>A datagram may be bigger than UDP&apos;s 64 KiB where the
- system takes it, and is received whole.  On Linux, macOS, NetBSD and
- OpenBSD the sender&apos;s buffer decides how big: when the system finds a
+ system takes it, and is received whole.  On Linux, macOS, NetBSD, OpenBSD
+ and DragonFly BSD the sender&apos;s buffer decides how big: when the system finds a
  datagram too long, <methodname>send</methodname> makes the socket&apos;s
  <methodname>sendBufferSize</methodname> large enough, if the system takes
  that, and sends it.  On macOS, NetBSD and OpenBSD the receiver&apos;s
@@ -5453,7 +5456,8 @@ work as there.  The differences:</para>
  piece); macOS, NetBSD and
  OpenBSD the largest buffer the system takes less 4,096 bytes (macOS
  <literal>kern.ipc.maxsockbuf</literal>, 6 or 8 MiB; OpenBSD 2 MiB; NetBSD
- 209,715 bytes); Solaris and illumos 65,536 and FreeBSD 8,192, which no
+ 209,715 bytes); DragonFly BSD 419,430, eight tenths of
+ <literal>kern.ipc.maxsockbuf</literal>; Solaris and illumos 65,536 and FreeBSD 8,192, which no
  buffer changes (FreeBSD&apos;s is
  <literal>net.local.dgram.maxdgram</literal>, which only the administrator
  can raise).  So every system takes 8,192 bytes.  Bigger than the system
@@ -10551,7 +10555,8 @@ normally make them: <methodname>receive</methodname> does.</para>
 number, as the system told it with the datagram: Linux
 (<literal>SO_PASSCRED</literal>, <literal>SCM_CREDENTIALS</literal>),
 FreeBSD (<literal>LOCAL_CREDS_PERSISTENT</literal>), NetBSD
-(<literal>LOCAL_CREDS</literal>), Solaris and illumos
+(<literal>LOCAL_CREDS</literal>), DragonFly BSD
+(<literal>SO_PASSCRED</literal>), Solaris and illumos
 (<literal>SO_RECVUCRED</literal>).  A
 <xref linkend="clsUnixDatagramSocket" xrefstyle="select:title"/> asks for it
 when it is made (or adopted), so that every datagram it receives, and

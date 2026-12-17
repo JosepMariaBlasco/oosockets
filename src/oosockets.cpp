@@ -14989,8 +14989,8 @@ RexxMethod5(RexxArrayObject, udp_send, CSELF, cself, RexxStringObject, data, CST
 }
 
 // What limits a Unix datagram (P16's (e), probes/unix-dgram-size/README.md):
-// the sender's SO_SNDBUF on Linux, macOS, NetBSD, OpenBSD and DragonFly, and
-// on the last four the receiver's SO_RCVBUF too (a datagram bigger than it is
+// the sender's SO_SNDBUF on Linux, DragonFly, macOS, NetBSD and OpenBSD, and
+// on the last three the receiver's SO_RCVBUF too (a datagram bigger than it is
 // ENOBUFS, as a full queue is: the sender cannot tell them apart). So there
 // a UnixDatagramSocket makes its receive buffer as large as the system takes
 // (Rony, 12/12/2026), and a send that the system finds too long
@@ -14998,11 +14998,11 @@ RexxMethod5(RexxArrayObject, udp_send, CSELF, cself, RexxStringObject, data, CST
 // UNIX_DGRAM_MARGIN of the largest: there a sender takes a datagram as large
 // as its buffer, and a receiver at its largest up to 106 bytes less than its
 // size, a band that would wait for ever.
-#if !defined(_WIN32) && (defined(__APPLE__) || defined(__NetBSD__) || defined(__OpenBSD__) || defined(__DragonFly__))
+#if !defined(_WIN32) && (defined(__APPLE__) || defined(__NetBSD__) || defined(__OpenBSD__))
   #define UNIX_DGRAM_RECEIVER_LIMITS 1
 #endif
 // Where ENOBUFS is both a full queue and a datagram bigger than the
-// receiver's whole buffer: those four, and FreeBSD (a receiver whose
+// receiver's whole buffer: those three, and FreeBSD (a receiver whose
 // buffer a program made smaller than 8,192 bytes).
 #if defined(UNIX_DGRAM_RECEIVER_LIMITS) || (!defined(_WIN32) && defined(__FreeBSD__))
   #define UNIX_DGRAM_ENOBUFS_EITHER 1
@@ -21270,7 +21270,7 @@ RexxMethod1(RexxArrayObject, unix_dgram_disconnect, CSELF, cself)
 /* Of a connected UnixSocket: the peer's process (its id) and its user, as    */
 /* the system tells them, from the time of the connection: Linux and OpenBSD  */
 /* SO_PEERCRED; macOS getpeereid and LOCAL_PEERPID; FreeBSD and DragonFly     */
-/* LOCAL_PEERCRED (the process from FreeBSD 13 on); NetBSD LOCAL_PEEREID;     */
+/* LOCAL_PEERCRED (the process from FreeBSD 13 on only); NetBSD LOCAL_PEEREID;*/
 /* Solaris and illumos getpeerucred; Windows SIO_AF_UNIX_GETPEERPID, and the  */
 /* user of that process (its token: a peer of another user may refuse it).    */
 /* A user's id is a number (uid) on Unix, a SID ("S-1-5-21-...") on Windows;  */

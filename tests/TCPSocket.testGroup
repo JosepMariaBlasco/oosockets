@@ -936,7 +936,10 @@ noLine:
 
 -- An address that never answers, tried again: the connection ends at the
 -- connectTimeout, as without a local port, where the attempt is still under
--- way when the other address fails.
+-- way when the other address fails. OpenBSD's packet filter, on as the
+-- system comes, refuses the second attempt from the same port at once
+-- (EACCES: it still has the first one's state; probes/bsd/again.c): there
+-- the error is the other address's.
 ::method test_a_local_port_and_an_address_that_never_answers
   if \unanswered() then do
     say "  (192.0.2.1 is refused at once here: test_a_local_port_and_an_address_that_never_answers checked nothing)"
@@ -952,6 +955,11 @@ noLine:
   c = r[1]
   self~assertFalse(c~isA(oo:TCPSocket), "it connected:" r[1]~string)
   self~assertSame(48.3, c~code)
+  parse source system .
+  if system~upper == "OPENBSD", c~additional[2] == "ECONNREFUSED" then do
+    say "  (the second attempt from the same port was refused at once here, by pf)"
+    return
+  end
   self~assertSame("ETIMEDOUT", c~additional[2])
   self~assertTrue(r[2] >= 0.9 & r[2] < 4, "timed out after" r[2] "s")
 
