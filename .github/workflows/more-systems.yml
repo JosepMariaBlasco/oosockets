@@ -1,0 +1,33 @@
+name: More systems
+on: push
+jobs:
+  dragonfly:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: vmactions/dragonflybsd-vm@v1
+        timeout-minutes: 40
+        with:
+          usesh: true
+          run: |
+            hostname dragonfly; hostname
+            cc probes/bsd/listening.c -o /tmp/l && /tmp/l
+            cc probes/bsd/again.c -o /tmp/a && (tcpdump -n -i any -c 60 host 192.0.2.1 > /tmp/dump 2>&1 || tcpdump -n -c 60 host 192.0.2.1 > /tmp/dump 2>&1) & sleep 2; /tmp/a; /tmp/a; sleep 2; pkill tcpdump; pfctl -s info | head -2; cat /tmp/dump
+            grep -n 'PASSCRED\|SCM_CREDS\|ACCEPTCONN' /usr/include/sys/socket.h; sysctl kern.ipc.maxsockbuf; true
+            sh scripts/platform-tools.sh svn
+            CXXFLAGS="-DOPSYS_FREEBSD"; export CXXFLAGS
+            bash scripts/platform-test.sh dragonfly6.x86_64
+  openbsd:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: vmactions/openbsd-vm@v1
+        timeout-minutes: 40
+        with:
+          usesh: true
+          run: |
+            cc probes/bsd/listening.c -o /tmp/l && /tmp/l
+            cc probes/bsd/again.c -o /tmp/a && (tcpdump -n -i any -c 60 host 192.0.2.1 > /tmp/dump 2>&1 || tcpdump -n -c 60 host 192.0.2.1 > /tmp/dump 2>&1) & sleep 2; /tmp/a; /tmp/a; sleep 2; pkill tcpdump; pfctl -s info | head -2; cat /tmp/dump
+            grep -n 'PASSCRED\|SCM_CREDS\|ACCEPTCONN' /usr/include/sys/socket.h; sysctl kern.ipc.maxsockbuf; true
+            sh scripts/platform-tools.sh svn
+            bash scripts/platform-test.sh openbsd.amd64
