@@ -938,8 +938,8 @@ noLine:
 -- connectTimeout, as without a local port, where the attempt is still under
 -- way when the other address fails. OpenBSD's packet filter, on as the
 -- system comes, refuses the second attempt from the same port at once
--- (EACCES: it still has the first one's state; probes/bsd/again.c): there
--- the error is the other address's.
+-- (EACCES: it still has the first one's state; probes/bsd/again.c): the
+-- error is the timeout there too, and says so (Rony, 17/12/2026).
 ::method test_a_local_port_and_an_address_that_never_answers
   if \unanswered() then do
     say "  (192.0.2.1 is refused at once here: test_a_local_port_and_an_address_that_never_answers checked nothing)"
@@ -955,13 +955,48 @@ noLine:
   c = r[1]
   self~assertFalse(c~isA(oo:TCPSocket), "it connected:" r[1]~string)
   self~assertSame(48.3, c~code)
+  self~assertSame("ETIMEDOUT", c~additional[2], c~additional[1])
   parse source system .
-  if system~upper == "OPENBSD", c~additional[2] == "ECONNREFUSED" then do
-    say "  (the second attempt from the same port was refused at once here, by pf)"
+  if system~upper == "OPENBSD", c~additional[1]~pos("a second attempt") > 0 then do
+    say "  (the second attempt from the same port was refused at once here, by pf:" c~additional[1]")"
     return
   end
-  self~assertSame("ETIMEDOUT", c~additional[2])
   self~assertTrue(r[2] >= 0.9 & r[2] < 4, "timed out after" r[2] "s")
+
+-- The second attempt refused at once by the system itself, as OpenBSD's
+-- packet filter does (OOSOCKETS_TEST_SECOND_REFUSED does it everywhere): the
+-- address did not answer the first time, so the error is that timeout, with
+-- the refusal, not the refusal alone nor the other address's error. The
+-- address that does not answer is a server whose queue is full.
+::method test_a_second_attempt_refused_at_once
+  if \testSwitches() then return                -- OOSOCKETS_TEST_SECOND_REFUSED: test builds only
+  srv = oo:TCPServerSocket~new(0, "127.0.0.1", 1)
+  fill = .array~new
+  do
+    if \fillQueue(srv, fill) then do
+      say "  (a full queue refuses at once here: test_a_second_attempt_refused_at_once checked nothing)"
+      return
+    end
+    other = refusingAddress(srv~localPort)
+    if other == .nil then do
+      say "  (no address refuses at once here: test_a_second_attempt_refused_at_once checked nothing)"
+      return
+    end
+    port = freePort()
+    call value "OOSOCKETS_TEST_SECOND_REFUSED", 1, "ENVIRONMENT"
+    r = connectFrom("127.0.0.1" other, srv~localPort, 10, port)
+    c = r[1]
+    self~assertFalse(c~isA(oo:TCPSocket), "it connected:" r[1]~string)
+    self~assertSame(48.3, c~code)
+    self~assertSame("timed out (a second attempt from port" port "was refused at once: permission denied)" -
+                    "(127.0.0.1," other", port" srv~localPort")", c~additional[1])
+    self~assertSame("ETIMEDOUT", c~additional[2])
+    self~assertTrue(r[2] < 5, "it ended after" r[2] "s")
+  finally
+    call value "OOSOCKETS_TEST_SECOND_REFUSED", "", "ENVIRONMENT"
+    do c over fill; c~close; end
+    srv~close
+  end
 
 -- A local address of the other family than the host's: nothing to try.
 ::method test_a_local_address_of_another_family
