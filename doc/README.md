@@ -44,6 +44,15 @@ its tree, its Rexx Parser 1.0): 18 blocks of the chapter highlighted, the
 PDF made (113 pages, the chapter is chapter 6), no warning that names the
 chapter.
 
+## The examples
+
+Every example is an `<example id="exa...">` with a title, so that it can be
+referred to. The examples of *The Classes at a Glance* are complete programs;
+since the highlighter takes no markup inside a listing, the links to the
+methods they use follow each one (*In the reference*).
+`probes/doc-examples/run.sh` runs all of them, taken from the XML: run it
+after changing one.
+
 ## The syntax diagrams
 
 Drawn with `docs/trunk/tools/RailRoadDiagrams/ebnf2svg.rex` (since

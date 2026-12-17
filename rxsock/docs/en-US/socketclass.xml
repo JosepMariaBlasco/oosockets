@@ -46,6 +46,10 @@
 <chapter><title>Socket Class Reference</title>
 <indexterm><primary>class, socket</primary></indexterm>
 <indexterm><primary>socket class</primary></indexterm>
+<note><title>New programs: use oosockets.cls</title>
+<para><classname>TCPSocket</classname> and <classname>TCPServerSocket</classname>, of
+the package <literal>oosockets.cls</literal>, are preferred to this class
+(see <xref linkend="whatisrxsock" xrefstyle="select:title"/>).</para></note>
 <para>The following sections describe the socket class supplied with ooRexx.
 This class encapsulates the rxsock external functions into several classes that
 improve the functionality if the external function library by extending the

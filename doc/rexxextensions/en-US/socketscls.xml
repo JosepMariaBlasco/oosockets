@@ -45,262 +45,580 @@
 <chapter id="socketscls"><title>Sockets (Package "oosockets.cls")</title>
 <indexterm><primary>oosockets.cls</primary></indexterm>
 
-<para>The <literal>oosockets.cls</literal> package provides TCP and UDP
-sockets for ooRexx, over IPv4 and IPv6, with TLS for TCP and DTLS for UDP.
-A TCP socket is a Rexx stream: it is read and written with
+<para>The <literal>oosockets.cls</literal> package is ooRexx&apos;s set of
+classes for network programming: TCP and UDP sockets over IPv4 and IPv6, TLS
+for TCP and DTLS for UDP, multicast, Unix domain sockets, and the lookup of
+names.  A TCP socket is a Rexx stream: it is read and written with
 <methodname>lineIn</methodname>, <methodname>lineOut</methodname>,
 <methodname>charIn</methodname>, <methodname>charOut</methodname> and the
 other stream methods, and it reports the end of the connection and its
 errors with the <literal>NOTREADY</literal> condition, as any stream does.
 A UDP socket sends and receives datagrams.</para>
 
+<note><para>These are the classes to use in new programs.  They are preferred
+to the RxSock functions (<literal>rxsock</literal>) and to the older classes
+built on them (<literal>socket.cls</literal>,
+<literal>streamsocket.cls</literal>), which know only IPv4 and have no TLS.
+Those go on working, unchanged, for the programs that use
+them; <xref linkend="socketsRxsock" xrefstyle="select:title"/> says how to
+move from one to the other.</para></note>
+
+<para>A program uses the package with the directive</para>
+
+<programlisting language="rexx">
+::requires "oosockets.cls"
+</programlisting>
+
+<para>If sockets are new to you, begin with <xref linkend="socketsOverview"
+xrefstyle="select:title"/>, which has a short server and a short client of
+every kind, ready to run.  <xref linkend="socketsConcepts"
+xrefstyle="select:title"/> and <xref linkend="socketsSecureConcepts"
+xrefstyle="select:title"/> explain what all the classes have in common, and
+the sections after them describe each class and each of its methods.</para>
+
 <para>The package consists of two files: <literal>oosockets.cls</literal>,
 and the native library it requires, <literal>oosockets</literal>
 (<filename>oosockets.dll</filename> on Windows,
 <filename>liboosockets.dylib</filename> on macOS,
 <filename>liboosockets.so</filename> on Linux and other Unix-like systems).
-A program uses it with the directive</para>
-
-<programlisting language="rexx">
-::requires "oosockets.cls"
-</programlisting>
-
-<para>TLS and DTLS are provided by the system&apos;s own TLS or by OpenSSL,
-version 3 or later, kept up to date by the system.  On Windows, TLS uses Schannel, Windows&apos;
-own TLS, and DTLS uses OpenSSL (Schannel&apos;s DTLS server cannot be made
-to work, and its DTLS client cannot send DTLS&apos;s closing message).
-ooRexx does not include OpenSSL: to use DTLS on Windows, put the DLLs of
-OpenSSL 3 or later (for OpenSSL 3, <filename>libssl-3-x64.dll</filename> and
-<filename>libcrypto-3-x64.dll</filename>; on 32-bit Windows,
-<filename>libssl-3.dll</filename> and <filename>libcrypto-3.dll</filename>;
-for a later version its number in place of the 3)
-next to <filename>oosockets.dll</filename>, or name their directory in the
-environment variable <envar>OOSOCKETS_OPENSSL</envar>; they are loaded only
-when OpenSSL is needed.  Without them everything else works,
-certificate files included (Windows reads them), the DTLS server raises a
-<literal>SYNTAX</literal> condition saying what is missing, and the DTLS
-client uses Schannel, so a server is not told when a
-<classname>DTLSSocket</classname> on Windows closes; Schannel&apos;s DTLS
-client cannot present a certificate of the client&apos;s own, so a
-<classname>DTLSSocket</classname> made with one raises the same condition.  Setting the
-environment variable <envar>OOSOCKETS_TLS</envar> to
-<literal>openssl</literal> makes Windows use OpenSSL for everything, and
-setting it to <literal>schannel</literal>, Schannel for everything it can,
-the DTLS client included.  Over TLS 1.2,
-Schannel shows the server&apos;s certificate only once the handshake is over,
-so a server whose certificate is refused sees its handshake made and then
-the refusal; nothing is sent to it.  A Schannel server needs its private
-key in the user&apos;s key store while its credentials are made: it is put
-there under the name
-<literal>oosockets-</literal><replaceable>processid</replaceable><literal>-</literal><replaceable>random</replaceable>
-and deleted right after; one left by a process killed in between is deleted
-by the next ooSockets server.  A Schannel client that has a certificate of
-its own has its key there in the same way, until its handshake is over.  On Linux and the other Unix-like systems the
-library uses the system&apos;s OpenSSL (<filename>libssl.so.</filename><replaceable>N</replaceable>,
-and the names FreeBSD and NetBSD give OpenSSL 3).  On OpenBSD, whose own
-library is LibreSSL, which does not fit, it uses the OpenSSL of the system&apos;s
-packages (<command>pkg_add openssl</command>), from their directories
-<filename>/usr/local/lib/eopenssl</filename><replaceable>NN</replaceable>.  On macOS,
-which has none that fits either, it uses the OpenSSL of Homebrew
-(<command>brew install openssl</command>, or
-<command>openssl@</command><replaceable>N</replaceable>) or MacPorts
-(<command>sudo port install openssl</command>).  Any OpenSSL from 3.0 on is
-taken if it has every function ooSockets calls, so that a later version
-works without a new ooSockets; where several are installed, the newest.
-<xref linkend="mthTLSOptionsOpenSSLVersion" xrefstyle="select:title"/>
-tells which one was taken.  On a system without
-OpenSSL 3 or later the plain
-sockets work, and the TLS and DTLS classes raise a
-<literal>SYNTAX</literal> condition saying what to install.  OpenSSL is
-loaded the first time it is needed; to use another OpenSSL, set the
-environment variable <envar>OOSOCKETS_OPENSSL</envar> to its directory (the
-one with <filename>libssl</filename>), and the library uses that one and
-no other, with the <filename>libcrypto</filename> of the same directory
-(where a <filename>libssl</filename> there does not load, the condition
-says why).  On every
-system, the operating system decides which certificates are trusted (see
-<xref linkend="socketsTrust" xrefstyle="select:title"/>).</para>
+TLS and DTLS are made by the system&apos;s own TLS or by OpenSSL, which
+some systems need installed: see <xref linkend="socketsTLSLibrary"
+xrefstyle="select:title"/>.  Everything else works without it.</para>
 
 <para>Strings are sequences of bytes, and so is what travels over a
 network: <literal>oosockets.cls</literal> sends and receives the bytes of the
 strings it is given, and converts nothing.</para>
 
-<para>The package defines the following public classes:</para>
+<!-- ================================================================== -->
+<!--  The Classes at a Glance                                           -->
+<!-- ================================================================== -->
 
-<variablelist>
- <varlistentry>
-  <term><xref linkend="clsTCPSocket" xrefstyle="select:title"/></term>
-  <listitem><para>A connected TCP socket, the client&apos;s end or the
-   server&apos;s, as an <classname>InputOutputStream</classname>.</para></listitem>
- </varlistentry>
- <varlistentry>
-  <term><xref linkend="clsTCPServerSocket" xrefstyle="select:title"/></term>
-  <listitem><para>A TCP socket that listens on a port and accepts
-   connections, returning a <classname>TCPSocket</classname> for each.</para></listitem>
- </varlistentry>
- <varlistentry>
-  <term><xref linkend="clsTLSSocket" xrefstyle="select:title"/></term>
-  <listitem><para>A <classname>TCPSocket</classname> over TLS, whose
-   server&apos;s certificate is always verified.</para></listitem>
- </varlistentry>
- <varlistentry>
-  <term><xref linkend="clsTLSServerSocket" xrefstyle="select:title"/></term>
-  <listitem><para>A <classname>TCPServerSocket</classname> whose connections
-   are TLS.</para></listitem>
- </varlistentry>
- <varlistentry>
-  <term><xref linkend="clsUnixSocket" xrefstyle="select:title"/></term>
-  <listitem><para>A connected Unix domain socket: a
-   <classname>TCPSocket</classname> on a path of the file system instead of
-   an address and a port, between programs on one machine.</para></listitem>
- </varlistentry>
- <varlistentry>
-  <term><xref linkend="clsUnixServerSocket" xrefstyle="select:title"/></term>
-  <listitem><para>A <classname>TCPServerSocket</classname> that listens on a
-   path, returning a <classname>UnixSocket</classname> for each
-   connection.</para></listitem>
- </varlistentry>
- <varlistentry>
-  <term><xref linkend="clsUnixDatagramSocket" xrefstyle="select:title"/></term>
-  <listitem><para>A <classname>UDPSocket</classname> on a path of the file
-   system: datagrams between programs on one machine (not on
-   Windows).</para></listitem>
- </varlistentry>
- <varlistentry>
-  <term><xref linkend="clsTLSOptions" xrefstyle="select:title"/></term>
-  <listitem><para>The settings of TLS and DTLS: the certificates trusted
-   explicitly, this end&apos;s own certificate, whether a server asks its
-   clients for one, the revocation lists the other end&apos;s certificates
-   are checked against, whether a client asks for stapled OCSP responses,
-   and the oldest version accepted.</para></listitem>
- </varlistentry>
- <varlistentry>
-  <term><xref linkend="clsCertificate" xrefstyle="select:title"/></term>
-  <listitem><para>A certificate: the one the other end of a TLS or DTLS
-   connection presented, as <methodname>peerCertificate</methodname>
-   returns it.</para></listitem>
- </varlistentry>
- <varlistentry>
-  <term><xref linkend="clsRevocationList" xrefstyle="select:title"/></term>
-  <listitem><para>A certificate revocation list, read: what its issuer has
-   revoked.</para></listitem>
- </varlistentry>
- <varlistentry>
-  <term><xref linkend="clsOCSPResponse" xrefstyle="select:title"/></term>
-  <listitem><para>An OCSP response, read: what an authority says of the
-   status of certificates, as a server staples it.</para></listitem>
- </varlistentry>
- <varlistentry>
-  <term><xref linkend="clsUDPSocket" xrefstyle="select:title"/></term>
-  <listitem><para>A UDP socket, which sends and receives
-   datagrams.</para></listitem>
- </varlistentry>
- <varlistentry>
-  <term><xref linkend="clsMulticastSocket" xrefstyle="select:title"/></term>
-  <listitem><para>A <classname>UDPSocket</classname> that joins multicast
-   groups.</para></listitem>
- </varlistentry>
- <varlistentry>
-  <term><xref linkend="clsDTLSSocket" xrefstyle="select:title"/></term>
-  <listitem><para>Datagrams over DTLS (TLS for UDP), between two ends that
-   have made a handshake.</para></listitem>
- </varlistentry>
- <varlistentry>
-  <term><xref linkend="clsDTLSServerSocket" xrefstyle="select:title"/></term>
-  <listitem><para>A DTLS server, which serves any number of clients on one
-   UDP port.</para></listitem>
- </varlistentry>
- <varlistentry>
-  <term><xref linkend="clsDatagram" xrefstyle="select:title"/></term>
-  <listitem><para>A datagram received, with the address and the port of
-   its sender.</para></listitem>
- </varlistentry>
- <varlistentry>
-  <term><xref linkend="clsNetwork" xrefstyle="select:title"/></term>
-  <listitem><para>Looking up names and addresses, this machine&apos;s
-   interfaces, and waiting on several sockets of any of the classes: class
-   methods only.</para></listitem>
- </varlistentry>
- <varlistentry>
-  <term><xref linkend="clsNetworkInterface" xrefstyle="select:title"/></term>
-  <listitem><para>One of this machine&apos;s network interfaces, as
-   <link linkend="mthNetworkInterfaces">Network&apos;s interfaces</link> returns
-   them.</para></listitem>
- </varlistentry>
-</variablelist>
+<section id="socketsOverview"><title>The Classes at a Glance</title>
+<indexterm><primary>oosockets.cls</primary><secondary>overview</secondary></indexterm>
+<indexterm><primary>oosockets.cls</primary><secondary>examples</secondary></indexterm>
 
-<para><emphasis role="bold">Example 1 &#x2013; A client:</emphasis></para>
+<para>A <emphasis role="italic">socket</emphasis> is one end of a
+conversation between two programs, on one machine or on two.  One of them,
+the <emphasis role="italic">server</emphasis>, waits at a known place, an
+address and a port; the other, the <emphasis
+role="italic">client</emphasis>, goes to it.  Which classes to use depends
+on what travels between them:</para>
+
+<table id="ooRexxSocketsAtAGlance" frame="all" pgwide="1">
+<title>Which classes to use</title>
+<tgroup cols="4" align="left" colsep="1" rowsep="1">
+<colspec colname="c1" colwidth="34*"/>
+<colspec colname="c2" colwidth="24*"/>
+<colspec colname="c3" colwidth="24*"/>
+<colspec colname="c4" colwidth="18*"/>
+<thead>
+<row><entry>For</entry><entry>The server</entry><entry>The client</entry><entry>See</entry></row>
+</thead>
+<tbody>
+<row><entry>A stream of bytes or lines</entry>
+<entry><link linkend="clsTCPServerSocket">TCPServerSocket</link></entry>
+<entry><link linkend="clsTCPSocket">TCPSocket</link></entry>
+<entry><xref linkend="exaSocketsTCPServer" xrefstyle="select:label"/></entry></row>
+<row><entry>The same, encrypted</entry>
+<entry><link linkend="clsTLSServerSocket">TLSServerSocket</link></entry>
+<entry><link linkend="clsTLSSocket">TLSSocket</link></entry>
+<entry><xref linkend="exaSocketsTLSServer" xrefstyle="select:label"/></entry></row>
+<row><entry>A stream within one machine</entry>
+<entry><link linkend="clsUnixServerSocket">UnixServerSocket</link></entry>
+<entry><link linkend="clsUnixSocket">UnixSocket</link></entry>
+<entry><xref linkend="exaSocketsUnixServer" xrefstyle="select:label"/></entry></row>
+<row><entry>Single messages (datagrams)</entry>
+<entry><link linkend="clsUDPSocket">UDPSocket</link></entry>
+<entry><link linkend="clsUDPSocket">UDPSocket</link></entry>
+<entry><xref linkend="exaSocketsUDPServer" xrefstyle="select:label"/></entry></row>
+<row><entry>The same, encrypted</entry>
+<entry><link linkend="clsDTLSServerSocket">DTLSServerSocket</link></entry>
+<entry><link linkend="clsDTLSSocket">DTLSSocket</link></entry>
+<entry><xref linkend="exaSocketsDTLSServer" xrefstyle="select:label"/></entry></row>
+<row><entry>One message to many receivers</entry>
+<entry><link linkend="clsMulticastSocket">MulticastSocket</link></entry>
+<entry><link linkend="clsMulticastSocket">MulticastSocket</link></entry>
+<entry><xref linkend="exaSocketsMulticastReceiver" xrefstyle="select:label"/></entry></row>
+<row><entry>Datagrams within one machine</entry>
+<entry><link linkend="clsUnixDatagramSocket">UnixDatagramSocket</link></entry>
+<entry><link linkend="clsUnixDatagramSocket">UnixDatagramSocket</link></entry>
+<entry><xref linkend="exaUnixDatagramSocket" xrefstyle="select:label"/></entry></row>
+</tbody>
+</tgroup>
+</table>
+
+<para>The servers below all do the same: they receive a text and send it back
+in upper case.  Each is a complete program.  Start the server, and then, in
+another window, the client, as many times as you like; Ctrl-C ends the
+server.  Both run on one machine (<literal>localhost</literal>); to run them
+on two, give the client the server&apos;s name or address instead.</para>
+
+<section id="socketsOverviewTCP"><title>TCP: TCPServerSocket and TCPSocket</title>
+
+<para>TCP connects two programs with a stream of bytes in each direction:
+everything arrives, once, and in the order in which it was sent, or the
+connection fails and both ends learn it.  The web, mail and most other
+services use it.  A <link
+linkend="clsTCPServerSocket">TCPServerSocket</link> listens on a port, and
+its <link linkend="mthTCPServerSocketAccept">accept</link> method returns a
+<link linkend="clsTCPSocket">TCPSocket</link> for each client that
+connects.  The client makes a <classname>TCPSocket</classname> itself, with
+the server&apos;s host and port.  From then on the two ends are alike: a
+<classname>TCPSocket</classname> is an
+<classname>InputOutputStream</classname>.</para>
+
+<example id="exaSocketsTCPServer"><title>A TCP server</title>
 <programlisting language="rexx">
-s = .TCPSocket~new("localhost", 8888) -- IPv6 or IPv4, whichever answers
-s~lineOut("Hello, this is from your ooRexx client!")
-say "Received from the server:" s~lineIn
+server = .TCPServerSocket~new(8888)     -- listens on port 8888
+loop
+  s = server~accept                     -- waits for a client
+  s~lineOut(s~lineIn~upper)             -- reads a line, sends it back in upper case
+  s~close
+end
+
+::requires "oosockets.cls"
+</programlisting>
+</example>
+<para>In the reference: <link linkend="mthTCPServerSocketNew">TCPServerSocket~new</link>,
+<link linkend="mthTCPServerSocketAccept">accept</link>,
+<link linkend="mthTCPSocketLineIn">lineIn</link>,
+<link linkend="mthTCPSocketLineOut">lineOut</link>,
+<link linkend="mthTCPSocketClose">close</link>.</para>
+
+<example id="exaSocketsTCPClient"><title>A TCP client</title>
+<programlisting language="rexx">
+s = .TCPSocket~new("localhost", 8888)   -- connects to the server
+s~lineOut("hello")                      -- sends a line
+say s~lineIn                            -- HELLO
 s~close
 
 ::requires "oosockets.cls"
 </programlisting>
+</example>
+<para>In the reference: <link linkend="mthTCPSocketNew">TCPSocket~new</link>,
+<link linkend="mthTCPSocketLineOut">lineOut</link>,
+<link linkend="mthTCPSocketLineIn">lineIn</link>,
+<link linkend="mthTCPSocketClose">close</link>.</para>
 
-<para><emphasis role="bold">Example 2 &#x2013; A server that serves each
-client in an activity of its own:</emphasis></para>
+<para>That server serves one client after another, and a client that
+connects and says nothing keeps the others waiting.  A server that is to be
+used in earnest serves each client in an activity of its own, and does not
+wait for a silent one for ever:</para>
+
+<example id="exaSocketsSession"><title>A TCP server that serves each client in an activity of its own</title>
 <programlisting language="rexx">
-srv = .TCPServerSocket~new(8888)      -- every address, IPv6 and IPv4
+server = .TCPServerSocket~new(8888)
 loop
-  .Session~new(srv~accept)~start("serve")
+  .Session~new(server~accept)~start("serve")
 end
 
 ::class Session
 ::method init
   expose s
   use strict arg s
-::method serve
+
+::method serve                          -- runs in an activity of its own
   expose s
-  s~readTimeout = 30
-  signal on notready                  -- the client went away, or was silent
+  s~readTimeout = 30                    -- no client is waited for longer
   loop
-    line = s~lineIn
-    if line = "bye" then leave
-    s~lineOut("You said:" line)
+    s~lineOut(s~lineIn~upper)
+  catch notready                        -- the client has gone, or was silent
+    say s "ended:" s~description
+  finally
+    s~close
   end
-notready:
-  s~close
 
 ::requires "oosockets.cls"
 </programlisting>
+</example>
+<para>In the reference: <link linkend="mthTCPSocketReadTimeout">readTimeout</link>,
+<link linkend="mthTCPSocketDescription">description</link>.</para>
 
-<para><emphasis role="bold">Example 3 &#x2013; An HTTPS request:</emphasis></para>
+<para>The block ends when a read raises <literal>NOTREADY</literal>, and
+<literal>FINALLY</literal> closes the socket however it ends (see <xref
+linkend="socketsErrors" xrefstyle="select:title"/>).  The same class
+<classname>Session</classname> serves the clients of a
+<classname>TLSServerSocket</classname> or of a
+<classname>UnixServerSocket</classname>.</para>
+</section>
+
+<section id="socketsOverviewUnix"><title>Unix Domain Sockets: UnixServerSocket and UnixSocket</title>
+
+<para>Two programs on the same machine need no network.  A <link
+linkend="clsUnixServerSocket">UnixServerSocket</link> listens on a path of
+the file system instead of a port, and a <link
+linkend="clsUnixSocket">UnixSocket</link> connects to that path.  No other
+machine can reach it, and the permissions of the file say which users may.
+They are subclasses of <classname>TCPServerSocket</classname> and
+<classname>TCPSocket</classname>, and used in the same way.  Windows has them
+too, since Windows 10 version 1803 (use there a path of a directory that
+exists).</para>
+
+<example id="exaSocketsUnixServer"><title>A Unix domain server</title>
 <programlisting language="rexx">
-s = .TLSSocket~new("www.example.com", 443)   -- the certificate is verified
-s~lineOut("HEAD / HTTP/1.1")
-s~lineOut("Host: www.example.com")
-s~lineOut("Connection: close")
-s~lineOut("")
-say s~lineIn                                 -- HTTP/1.1 200 OK
-s~close
-
-::requires "oosockets.cls"
-</programlisting>
-
-<para><emphasis role="bold">Example 4 &#x2013; A UDP server that answers
-each datagram, and a client:</emphasis></para>
-<programlisting language="rexx">
-s = .UDPSocket~new(5000)              -- every address, IPv6 and IPv4
+server = .UnixServerSocket~new("/tmp/hello.sock", .true)
 loop
-  d = s~receive                       -- waits; returns a Datagram
-  s~send(d~data~upper, d~address, d~port)
+  s = server~accept
+  s~lineOut(s~lineIn~upper)
+  s~close
 end
 
 ::requires "oosockets.cls"
 </programlisting>
+</example>
+<para>In the reference: <link linkend="mthUnixServerSocketNew">UnixServerSocket~new</link>,
+<link linkend="mthTCPServerSocketAccept">accept</link>,
+<link linkend="mthTCPSocketLineIn">lineIn</link>,
+<link linkend="mthTCPSocketLineOut">lineOut</link>,
+<link linkend="mthTCPSocketClose">close</link>.</para>
 
+<example id="exaSocketsUnixClient"><title>A Unix domain client</title>
 <programlisting language="rexx">
-c = .UDPSocket~new                    -- a port chosen by the system
-c~receiveTimeout = 2
-c~send("hello", "localhost", 5000)
-d = c~receive
-if d == .nil then say "No answer in 2 seconds"
-             else say d               -- HELLO
+s = .UnixSocket~new("/tmp/hello.sock")
+s~lineOut("hello")
+say s~lineIn                            -- HELLO
+s~close
 
 ::requires "oosockets.cls"
 </programlisting>
+</example>
+<para>In the reference: <link linkend="mthUnixSocketNew">UnixSocket~new</link>,
+<link linkend="mthTCPSocketLineOut">lineOut</link>,
+<link linkend="mthTCPSocketLineIn">lineIn</link>,
+<link linkend="mthTCPSocketClose">close</link>.</para>
+
+<para>The second argument of the server, <literal>.true</literal>, replaces
+the file that an earlier run of it may have left.</para>
+</section>
+
+<section id="socketsOverviewUDP"><title>UDP: UDPSocket, Datagram and MulticastSocket</title>
+
+<para>UDP has no connections: a program sends single messages,
+<emphasis role="italic">datagrams</emphasis>, each on its own.  A datagram
+arrives whole or not at all, nobody says which, and two of them may arrive in
+another order.  That suits short questions and answers, measurements, sound
+and games, where a late message is worth no more than a lost one.  There is
+one class for both ends, <link linkend="clsUDPSocket">UDPSocket</link>.  Its
+<link linkend="mthUDPSocketReceive">receive</link> method returns a <link
+linkend="clsDatagram">Datagram</link>: the data, and the address and the
+port of its sender, which is where an answer goes.</para>
+
+<example id="exaSocketsUDPServer"><title>A UDP server</title>
+<programlisting language="rexx">
+u = .UDPSocket~new(5000)                -- receives on port 5000
+loop
+  d = u~receive                         -- waits for a Datagram
+  u~send(d~data~upper, d~address, d~port)  -- answers its sender
+end
+
+::requires "oosockets.cls"
+</programlisting>
+</example>
+<para>In the reference: <link linkend="mthUDPSocketNew">UDPSocket~new</link>,
+<link linkend="mthUDPSocketReceive">receive</link>,
+<link linkend="mthDatagramData">data</link>,
+<link linkend="mthDatagramAddress">address</link>,
+<link linkend="mthDatagramPort">port</link>,
+<link linkend="mthUDPSocketSend">send</link>.</para>
+
+<example id="exaSocketsUDPClient"><title>A UDP client</title>
+<programlisting language="rexx">
+u = .UDPSocket~new                      -- on a port the system chooses
+u~receiveTimeout = 2                    -- a datagram may be lost: do not wait for ever
+u~send("hello", "localhost", 5000)
+d = u~receive
+if d == .nil then say "No answer"
+else say d~data                         -- HELLO
+u~close
+
+::requires "oosockets.cls"
+</programlisting>
+</example>
+<para>In the reference: <link linkend="mthUDPSocketNew">UDPSocket~new</link>,
+<link linkend="mthUDPSocketReceiveTimeout">receiveTimeout</link>,
+<link linkend="mthUDPSocketSend">send</link>,
+<link linkend="mthUDPSocketReceive">receive</link>,
+<link linkend="mthDatagramData">data</link>,
+<link linkend="mthUDPSocketClose">close</link>.</para>
+
+<para>A <link linkend="clsMulticastSocket">MulticastSocket</link> is a
+<classname>UDPSocket</classname> for sending one datagram to many receivers
+at once.  It is sent to a <emphasis role="italic">group</emphasis>, a special
+address, and every socket that has joined the group gets it.  Programs use it
+to find each other on a local network, or to announce something to all of
+them:</para>
+
+<example id="exaSocketsMulticastReceiver"><title>A receiver of multicast datagrams</title>
+<programlisting language="rexx">
+m = .MulticastSocket~new(5001)
+m~joinGroup("239.1.2.3")                -- from now on, a member of the group
+loop
+  d = m~receive
+  say d~address":" d~data               -- e.g. 192.168.1.10: hello, everybody
+end
+
+::requires "oosockets.cls"
+</programlisting>
+</example>
+<para>In the reference: <link linkend="mthMulticastSocketNew">MulticastSocket~new</link>,
+<link linkend="mthMulticastSocketJoinGroup">joinGroup</link>,
+<link linkend="mthUDPSocketReceive">receive</link>,
+<link linkend="mthDatagramAddress">address</link>,
+<link linkend="mthDatagramData">data</link>.</para>
+
+<example id="exaSocketsMulticastSender"><title>A sender of multicast datagrams</title>
+<programlisting language="rexx">
+m = .MulticastSocket~new
+m~send("hello, everybody", "239.1.2.3", 5001)
+m~close
+
+::requires "oosockets.cls"
+</programlisting>
+</example>
+<para>In the reference: <link linkend="mthMulticastSocketNew">MulticastSocket~new</link>,
+<link linkend="mthUDPSocketSend">send</link>,
+<link linkend="mthUDPSocketClose">close</link>.</para>
+
+<para>Within one machine, a <link
+linkend="clsUnixDatagramSocket">UnixDatagramSocket</link> (not on Windows)
+sends datagrams to a path, as a <classname>UnixSocket</classname> connects to
+one.</para>
+</section>
+
+<section id="socketsOverviewTLS"><title>TLS: TLSServerSocket and TLSSocket</title>
+
+<para>What travels over TCP can be read, and changed, by whoever is on the
+way.  TLS prevents it: the two ends encrypt all they send, and the client
+makes sure that the server is the one it meant to reach.  The server proves
+that with a <emphasis role="italic">certificate</emphasis>, a document that
+gives its names, signed by an authority that the client trusts, and with the
+<emphasis role="italic">private key</emphasis> that belongs to it, which the
+server keeps to itself.  This first exchange is the <emphasis
+role="italic">handshake</emphasis>.</para>
+
+<para>A <link linkend="clsTLSSocket">TLSSocket</link> is a
+<classname>TCPSocket</classname> over TLS, and a <link
+linkend="clsTLSServerSocket">TLSServerSocket</link> a
+<classname>TCPServerSocket</classname> whose connections are TLS.  To reach a
+public server nothing has to be prepared, since the operating system knows
+the authorities to trust:</para>
+
+<example id="exaSocketsHTTPS"><title>An HTTPS request</title>
+<programlisting language="rexx">
+s = .TLSSocket~new("www.example.com", 443)   -- its certificate is verified
+s~lineOut("HEAD / HTTP/1.1")
+s~lineOut("Host: www.example.com")
+s~lineOut("Connection: close")
+s~lineOut("")
+say s~lineIn                            -- HTTP/1.1 200 OK
+s~close
+
+::requires "oosockets.cls"
+</programlisting>
+</example>
+<para>In the reference: <link linkend="mthTLSSocketNew">TLSSocket~new</link>,
+<link linkend="mthTCPSocketLineOut">lineOut</link>,
+<link linkend="mthTCPSocketLineIn">lineIn</link>,
+<link linkend="mthTCPSocketClose">close</link>.</para>
+
+<para>A server needs a certificate of its own.  For a public server an
+authority issues it; to try things out, OpenSSL&apos;s
+<command>openssl</command> command makes one that is signed by itself.  The
+first command (on one line) writes <filename>server.pem</filename>, the
+certificate and its private key, for the server; the second,
+<filename>server-cert.pem</filename>, the certificate alone, for the
+clients:</para>
+
+<example id="exaSocketsMakeCertificate"><title>Making a certificate for the examples</title>
+<programlisting>
+openssl req -x509 -newkey rsa:2048 -nodes -days 365 -subj "/CN=localhost"
+        -addext "subjectAltName=DNS:localhost,IP:127.0.0.1,IP:::1"
+        -keyout server.pem -out server.pem
+
+openssl x509 -in server.pem -out server-cert.pem
+</programlisting>
+</example>
+<para>(Java&apos;s <command>keytool</command> does as well: see <xref
+linkend="exaSocketsKeytool"/>.)  What an end uses and accepts is said with a
+<link linkend="clsTLSOptions">TLSOptions</link> object: the server gives it
+its <link linkend="mthTLSOptionsCertificate">certificate</link>, and a client
+says which certificate it <link linkend="mthTLSOptionsTrust">trusts</link>,
+because no authority has signed this one:</para>
+
+<example id="exaSocketsTLSServer"><title>A TLS server</title>
+<programlisting language="rexx">
+options = .TLSOptions~new~certificate("server.pem")   -- who this server is
+server = .TLSServerSocket~new(9999, options)
+loop
+  s = server~accept
+  s~lineOut(s~lineIn~upper)             -- encrypted, both ways
+  s~close
+end
+
+::requires "oosockets.cls"
+</programlisting>
+</example>
+<para>In the reference: <link linkend="mthTLSOptionsNew">TLSOptions~new</link>,
+<link linkend="mthTLSOptionsCertificate">certificate</link>,
+<link linkend="mthTLSServerSocketNew">TLSServerSocket~new</link>,
+<link linkend="mthTCPServerSocketAccept">accept</link>,
+<link linkend="mthTCPSocketLineIn">lineIn</link>,
+<link linkend="mthTCPSocketLineOut">lineOut</link>,
+<link linkend="mthTCPSocketClose">close</link>.</para>
+
+<example id="exaSocketsTLSClient"><title>A TLS client</title>
+<programlisting language="rexx">
+options = .TLSOptions~new~trust("server-cert.pem")    -- whom this client trusts
+s = .TLSSocket~new("localhost", 9999, options)
+s~lineOut("hello")
+say s~lineIn                            -- HELLO
+s~close
+
+::requires "oosockets.cls"
+</programlisting>
+</example>
+<para>In the reference: <link linkend="mthTLSOptionsNew">TLSOptions~new</link>,
+<link linkend="mthTLSOptionsTrust">trust</link>,
+<link linkend="mthTLSSocketNew">TLSSocket~new</link>,
+<link linkend="mthTCPSocketLineOut">lineOut</link>,
+<link linkend="mthTCPSocketLineIn">lineIn</link>,
+<link linkend="mthTCPSocketClose">close</link>.</para>
+
+<para>Four classes help TLS and DTLS:</para>
+
+<variablelist>
+ <varlistentry>
+  <term><link linkend="clsTLSOptions">TLSOptions</link></term>
+  <listitem><para>The settings of one end: its own certificate, whom it
+   trusts, the versions of TLS it takes, and how it checks that certificates
+   have not been revoked.  A client of a public server needs none.</para></listitem>
+ </varlistentry>
+ <varlistentry>
+  <term><link linkend="clsCertificate">Certificate</link></term>
+  <listitem><para>A certificate that can be looked at: whom it is for, who
+   issued it, until when it is valid.  <link
+   linkend="mthTCPSocketPeerCertificate">peerCertificate</link> returns the
+   other end&apos;s.</para></listitem>
+ </varlistentry>
+ <varlistentry>
+  <term><link linkend="clsRevocationList">RevocationList</link></term>
+  <listitem><para>The list of the certificates that an authority has
+   withdrawn before their time, because a key was stolen, for example.  Given
+   to a <classname>TLSOptions</classname>, those are refused (see <xref
+   linkend="socketsRevocation" xrefstyle="select:title"/>).</para></listitem>
+ </varlistentry>
+ <varlistentry>
+  <term><link linkend="clsOCSPResponse">OCSPResponse</link></term>
+  <listitem><para>What an authority says of one certificate, good or revoked,
+   in a short signed answer that a server can send along with the certificate
+   (see <xref linkend="socketsStapling"
+   xrefstyle="select:title"/>).</para></listitem>
+ </varlistentry>
+</variablelist>
+</section>
+
+<section id="socketsOverviewDTLS"><title>DTLS: DTLSServerSocket and DTLSSocket</title>
+
+<para>DTLS is TLS for datagrams: the same certificates and the same <link
+linkend="clsTLSOptions">TLSOptions</link>, but messages that may be lost, as
+with UDP, instead of a stream.  A <link
+linkend="clsDTLSServerSocket">DTLSServerSocket</link> serves any number of
+clients on one UDP port, and its <link
+linkend="mthDTLSServerSocketAccept">accept</link> method returns a <link
+linkend="clsDTLSSocket">DTLSSocket</link> for each.  The two ends then
+<methodname>send</methodname> and <methodname>receive</methodname> without
+giving an address, since each knows the other.  The examples use the files
+of <xref linkend="exaSocketsMakeCertificate"/>.</para>
+
+<example id="exaSocketsDTLSServer"><title>A DTLS server</title>
+<programlisting language="rexx">
+options = .TLSOptions~new~certificate("server.pem")
+server = .DTLSServerSocket~new(4433, options)
+loop
+  s = server~accept                     -- a client: a DTLSSocket
+  s~send(s~receive~data~upper)          -- answers its datagram
+  s~close
+end
+
+::requires "oosockets.cls"
+</programlisting>
+</example>
+<para>In the reference: <link linkend="mthTLSOptionsNew">TLSOptions~new</link>,
+<link linkend="mthTLSOptionsCertificate">certificate</link>,
+<link linkend="mthDTLSServerSocketNew">DTLSServerSocket~new</link>,
+<link linkend="mthDTLSServerSocketAccept">accept</link>,
+<link linkend="mthDTLSSocketReceive">receive</link>,
+<link linkend="mthDatagramData">data</link>,
+<link linkend="mthDTLSSocketSend">send</link>,
+<link linkend="mthDTLSSocketClose">close</link>.</para>
+
+<example id="exaSocketsDTLSClient"><title>A DTLS client</title>
+<programlisting language="rexx">
+options = .TLSOptions~new~trust("server-cert.pem")
+s = .DTLSSocket~new("localhost", 4433, options, 10)   -- 10 seconds at most
+s~send("hello")
+say s~receive~data                      -- HELLO
+s~close
+
+::requires "oosockets.cls"
+</programlisting>
+</example>
+<para>In the reference: <link linkend="mthTLSOptionsNew">TLSOptions~new</link>,
+<link linkend="mthTLSOptionsTrust">trust</link>,
+<link linkend="mthDTLSSocketNew">DTLSSocket~new</link>,
+<link linkend="mthDTLSSocketSend">send</link>,
+<link linkend="mthDTLSSocketReceive">receive</link>,
+<link linkend="mthDatagramData">data</link>,
+<link linkend="mthDTLSSocketClose">close</link>.</para>
+</section>
+
+<section id="socketsOverviewNetwork"><title>Names and the Machine: Network, NetworkInterface and DNSRecord</title>
+
+<para>A socket looks up the names it is given by itself.  A program that
+wants to do it, or to know about its own machine, uses the class methods of
+<link linkend="clsNetwork">Network</link>: the addresses of a name, the name
+of an address, this machine&apos;s interfaces, each a <link
+linkend="clsNetworkInterface">NetworkInterface</link>, and what the domain
+name system has on a name, such as its mail servers, each a <link
+linkend="clsDNSRecord">DNSRecord</link>.  Its <link
+linkend="mthNetworkSelect">select</link> method waits on several sockets, of
+any of the classes, at once.</para>
+
+<example id="exaSocketsNetwork"><title>Looking up names, and this machine&apos;s interfaces</title>
+<programlisting language="rexx">
+say .Network~resolve("localhost")~toString(, " ")     -- e.g. ::1 127.0.0.1
+say .Network~hostName("127.0.0.1")      -- localhost
+do i over .Network~interfaces           -- NetworkInterface objects
+  say i~name":" i~addresses~toString(, " ")
+end
+do r over .Network~lookup("example.com", "MX")        -- DNSRecord objects
+  say r~preference r~host
+end
+
+::requires "oosockets.cls"
+</programlisting>
+</example>
+<para>In the reference: <link linkend="mthNetworkResolve">resolve</link>,
+<link linkend="mthNetworkHostName">hostName</link>,
+<link linkend="mthNetworkInterfaces">interfaces</link>,
+<link linkend="mthNetworkInterfaceName">name</link>,
+<link linkend="mthNetworkInterfaceAddresses">addresses</link>,
+<link linkend="mthNetworkLookup">lookup</link>,
+<link linkend="mthDNSRecordPreference">preference</link>,
+<link linkend="mthDNSRecordHost">host</link>.</para>
+</section>
+</section>
+
+<!-- ================================================================== -->
+<!--  Fundamental Concepts of Socket Programming -->
+<!-- ================================================================== -->
+
+<section id="socketsConcepts"><title>Fundamental Concepts of Socket Programming</title>
+<indexterm><primary>oosockets.cls</primary><secondary>concepts</secondary></indexterm>
+
+<para>What all the classes have in common: how the other end is named, how
+failures are told, and how a program waits for the network without being
+stopped by it.</para>
 
 <!-- ================================================================== -->
 <!--  Hosts, Addresses and Ports                                        -->
@@ -396,21 +714,23 @@ xrefstyle="select:title"/>) adds five items: its subject, its serial
 number, the reason, the date of its revocation and its place in the
 chain.</para>
 
+<example id="exaSocketsCatchSyntax"><title>What a connection that fails tells</title>
 <programlisting language="rexx">
-signal on syntax
-s = .TCPSocket~new("localhost", 1)
-...
-syntax:
-  say condition("O")~code   -- 48.3
-  info = condition("A")
+do
+  s = .TCPSocket~new("localhost", 1)
+catch c = syntax
+  say c~code       -- 48.3
+  info = c~additional
   say info[1]      -- connection refused (localhost, port 1)
   say info[2]      -- ECONNREFUSED
   say info[3]      -- 111 (on Linux)
   say info[4]      -- Connection refused (on Linux)
   say info[5]      -- SOCKET
+end
 
 ::requires "oosockets.cls"
 </programlisting>
+</example>
 
 <para>Every error of the UDP, multicast and DTLS classes, which are not
 streams, is such a <literal>SYNTAX</literal> condition too.</para>
@@ -501,15 +821,17 @@ happened:</para>
  <listitem><para>After <methodname>close</methodname>.</para></listitem></varlistentry>
 </variablelist>
 
+<example id="exaSocketsCatchNotready"><title>Reading until the connection ends</title>
 <programlisting language="rexx">
-signal on notready
 loop
   say s~lineIn
-end
-notready:
+catch notready
   say "The connection ended:" s~description     -- e.g. NOTREADY:EOF
+finally
   s~close
+end
 </programlisting>
+</example>
 </section>
 
 <!-- ================================================================== -->
@@ -569,7 +891,7 @@ error name is that of a failure that may be tried again later,
 
 <para><emphasis role="bold">Activities.</emphasis>  A method that waits
 blocks only the activity that called it.  A server can serve each client
-in an activity of its own (Example 2 above), and on one
+in an activity of its own (<xref linkend="exaSocketsSession"/>), and on one
 <classname>TCPSocket</classname> one activity can read while another writes.
 Reads of one <classname>TCPSocket</classname> are made one at a time, and so
 are writes, each in the order in which they come: a second read waits
@@ -625,6 +947,20 @@ part of its data; after an interrupted TLS handshake, the socket should be
 closed.  A waiting activity costs no measurable processor time.</para>
 </section>
 
+</section>
+
+<!-- ================================================================== -->
+<!--  Fundamental Concepts of Secure Socket Programming -->
+<!-- ================================================================== -->
+
+<section id="socketsSecureConcepts"><title>Fundamental Concepts of Secure Socket Programming</title>
+<indexterm><primary>oosockets.cls</primary><secondary>security</secondary></indexterm>
+
+<para>What the TLS and DTLS classes add.  The first section is what every
+program needs to know of certificates.  The next three are about revocation,
+certificates withdrawn before their time, and most programs can do without
+them.  The last says where TLS itself comes from on each system.</para>
+
 <!-- ================================================================== -->
 <!--  Certificates and Trust                                            -->
 <!-- ================================================================== -->
@@ -663,22 +999,27 @@ the system&apos;s roots do not: OpenSSL checks the certificate, with the
 host name, or, with Schannel on Windows, Windows does, with those
 certificates as its only anchors.</para>
 
+<example id="exaSocketsTrust"><title>Trusting a server&apos;s certificate explicitly</title>
 <programlisting language="rexx">
 opts = .TLSOptions~new~trust("mySrvKeystore.p12", "123456")
 s = .TLSSocket~new("localhost", 9999, opts)
 
 ::requires "oosockets.cls"
 </programlisting>
+</example>
 
 <para>Such a certificate can be made with Java&apos;s
-<command>keytool</command>.  On 26 October 2026, with the
+<command>keytool</command>, or with OpenSSL (see <xref
+linkend="exaSocketsMakeCertificate"/>).  On 26 October 2026, with the
 <command>keytool</command> of OpenJDK 21, the command</para>
 
+<example id="exaSocketsKeytool"><title>Making a certificate with keytool</title>
 <programlisting>
 keytool -genkeypair -alias mysrv -keyalg RSA -dname "CN=localhost"
         -ext "SAN=dns:localhost,ip:127.0.0.1,ip:::1" -ext EKU=serverAuth
         -validity 825 -keystore mySrvKeystore.p12 -storepass 123456
 </programlisting>
+</example>
 
 <para>(on one line) made a PKCS#12 keystore that worked both as the
 certificate of a <classname>TLSServerSocket</classname> and as the
@@ -732,8 +1073,8 @@ trusts, and the client reads those names with
 its certificates will do, or why the one it has did not.</para></listitem>
 </itemizedlist>
 
+<example id="exaSocketsClientCertificatesServer"><title>A server that asks its clients for a certificate</title>
 <programlisting language="rexx">
--- the server
 opts = .TLSOptions~new~certificate("server.p12", "secret")~trust("clients-ca.pem")
 opts~clientCertificate = "require"
 srv = .TLSServerSocket~new(9999, opts)
@@ -741,13 +1082,19 @@ c = srv~accept
 who = c~peerCertificate               -- the handshake is made here
 say who~subject                       -- CN=Ada,O=Example,C=AT
 
--- a client
+::requires "oosockets.cls"
+</programlisting>
+</example>
+
+<example id="exaSocketsClientCertificatesClient"><title>A client with a certificate of its own</title>
+<programlisting language="rexx">
 opts = .TLSOptions~new~trust("server-ca.pem")~certificate("ada.p12", "secret")
 s = .TLSSocket~new("server.example.org", 9999, opts)
 say s~acceptedIssuers~makeString("L", "; ")   -- CN=Example Clients CA,O=Example,C=AT
 
 ::requires "oosockets.cls"
 </programlisting>
+</example>
 
 <para>A server that takes only certain clients, and not every one its
 authority issued a certificate to, trusts those clients&apos; certificates
@@ -797,6 +1144,7 @@ for, and its fingerprint.  It has been verified already: the handshake
 fails otherwise.  <methodname>peerCertificates</methodname> returns it
 followed by the other certificates the other end sent.</para>
 
+<example id="exaSocketsPeerCertificate"><title>Looking at the server&apos;s certificate</title>
 <programlisting language="rexx">
 s = .TLSSocket~new("www.example.org", 443)
 c = s~peerCertificate
@@ -808,6 +1156,7 @@ say c~fingerprint                     -- 64 hexadecimal digits
 
 ::requires "oosockets.cls"
 </programlisting>
+</example>
 
 <para>A client that knows which certificate its server must have can
 insist on it with <xref linkend="mthTLSOptionsPin"
@@ -837,12 +1186,14 @@ that asks its clients for a certificate (<xref
 linkend="mthTLSOptionsClientCertificate" xrefstyle="select:title"/>) checks
 theirs.  DTLS is checked in the same way.</para>
 
+<example id="exaSocketsRevocation"><title>Giving revocation lists</title>
 <programlisting language="rexx">
 opts = .TLSOptions~new~revocationList("ca.crl")~revocationList("intermediate.crl")
 s = .TLSSocket~new("www.example.org", 443, opts)
 
 ::requires "oosockets.cls"
 </programlisting>
+</example>
 
 <para>A revoked certificate fails the handshake with a
 <literal>SYNTAX</literal> condition (<literal>48.4</literal>), as any
@@ -950,17 +1301,25 @@ linkend="mthTLSOptionsOcspStapling" xrefstyle="select:title"/>; a server
 is given the response to staple as the fourth argument of <xref
 linkend="mthTLSOptionsCertificate" xrefstyle="select:title"/>.</para>
 
+<example id="exaSocketsStaplingClient"><title>A client that requires a stapled response</title>
 <programlisting language="rexx">
 opts = .TLSOptions~new
 opts~ocspStapling = "require"
 s = .TLSSocket~new("www.example.org", 443, opts)
 say s~stapledResponse~statusOf(s~peerCertificate)~status   -- good
 
+::requires "oosockets.cls"
+</programlisting>
+</example>
+
+<example id="exaSocketsStaplingServer"><title>A server that staples a response</title>
+<programlisting language="rexx">
 srvOpts = .TLSOptions~new~certificate("server.p12", "secret", , "server.ocsp")
 srv = .TLSServerSocket~new(8443, srvOpts)
 
 ::requires "oosockets.cls"
 </programlisting>
+</example>
 
 <para>A client asks by default (<literal>"request"</literal>): asking
 costs a few bytes in the handshake, and makes nobody fetch anything, on any
@@ -1055,12 +1414,14 @@ asks the OCSP responder (an <literal>http://</literal> address, as for
 <link linkend="socketsOnline">online checking</link>) that the
 certificate names.</para>
 
+<example id="exaSocketsStaplingFetch"><title>A server that fetches the response it staples</title>
 <programlisting language="rexx">
 srvOpts = .TLSOptions~new~certificate("server.p12", "secret", , "fetch")
 srv = .TLSServerSocket~new(8443, srvOpts)    -- asks the responder now
 
 ::requires "oosockets.cls"
 </programlisting>
+</example>
 
 <para>The server asks when it is made (a <classname>TLSServerSocket</classname>,
 a <classname>DTLSServerSocket</classname>, <methodname>startTLSServer</methodname>),
@@ -1177,6 +1538,7 @@ handshake; a server, about its client&apos;s certificate, once the
 handshake has been made, before the connection is used (see
 <emphasis>Checks after the handshake</emphasis> below).</para>
 
+<example id="exaSocketsOnline"><title>Online revocation checking</title>
 <programlisting language="rexx">
 opts = .TLSOptions~new
 opts~onlineRevocation = "hard"
@@ -1185,6 +1547,7 @@ s = .TLSSocket~new("www.example.org", 443, opts)
 
 ::requires "oosockets.cls"
 </programlisting>
+</example>
 
 <para>The fetching is ooSockets&apos; own, the same on every system: plain
 HTTP over a <xref linkend="clsTCPSocket" xrefstyle="select:title"/>, to
@@ -1331,6 +1694,86 @@ after the handshake (see above).</para>
 </section>
 
 <!-- ================================================================== -->
+<!--  The TLS Library                                                   -->
+<!-- ================================================================== -->
+
+<section id="socketsTLSLibrary"><title>The TLS Library</title>
+<indexterm><primary>oosockets.cls</primary><secondary>OpenSSL</secondary></indexterm>
+<indexterm><primary>OpenSSL</primary></indexterm>
+<indexterm><primary>Schannel</primary></indexterm>
+
+<para>TLS and DTLS are provided by the system&apos;s own TLS or by OpenSSL,
+version 3 or later, kept up to date by the system.  ooRexx does not include
+OpenSSL.  On every system, the operating system decides which certificates
+are trusted (see <xref linkend="socketsTrust"
+xrefstyle="select:title"/>).</para>
+
+<para><emphasis role="bold">Linux and the other Unix-like systems.</emphasis>  The
+library uses the system&apos;s OpenSSL (<filename>libssl.so.</filename><replaceable>N</replaceable>,
+and the names FreeBSD and NetBSD give OpenSSL 3).  On OpenBSD, whose own
+library is LibreSSL, which does not fit, it uses the OpenSSL of the system&apos;s
+packages (<command>pkg_add openssl</command>), from their directories
+<filename>/usr/local/lib/eopenssl</filename><replaceable>NN</replaceable>.</para>
+
+<para><emphasis role="bold">macOS.</emphasis>  macOS
+has none that fits either: the library uses the OpenSSL of Homebrew
+(<command>brew install openssl</command>, or
+<command>openssl@</command><replaceable>N</replaceable>) or MacPorts
+(<command>sudo port install openssl</command>).</para>
+
+<para><emphasis role="bold">Windows.</emphasis>  TLS uses Schannel, Windows&apos;
+own TLS, and DTLS uses OpenSSL (Schannel&apos;s DTLS server cannot be made
+to work, and its DTLS client cannot send DTLS&apos;s closing message).
+To use DTLS on Windows, put the DLLs of
+OpenSSL 3 or later (for OpenSSL 3, <filename>libssl-3-x64.dll</filename> and
+<filename>libcrypto-3-x64.dll</filename>; on 32-bit Windows,
+<filename>libssl-3.dll</filename> and <filename>libcrypto-3.dll</filename>;
+for a later version its number in place of the 3)
+next to <filename>oosockets.dll</filename>, or name their directory in the
+environment variable <envar>OOSOCKETS_OPENSSL</envar>; they are loaded only
+when OpenSSL is needed.  Without them everything else works,
+certificate files included (Windows reads them), the DTLS server raises a
+<literal>SYNTAX</literal> condition saying what is missing, and the DTLS
+client uses Schannel, so a server is not told when a
+<classname>DTLSSocket</classname> on Windows closes; Schannel&apos;s DTLS
+client cannot present a certificate of the client&apos;s own, so a
+<classname>DTLSSocket</classname> made with one raises the same condition.</para>
+
+<para>Setting the
+environment variable <envar>OOSOCKETS_TLS</envar> to
+<literal>openssl</literal> makes Windows use OpenSSL for everything, and
+setting it to <literal>schannel</literal>, Schannel for everything it can,
+the DTLS client included.</para>
+
+<para>Over TLS 1.2,
+Schannel shows the server&apos;s certificate only once the handshake is over,
+so a server whose certificate is refused sees its handshake made and then
+the refusal; nothing is sent to it.  A Schannel server needs its private
+key in the user&apos;s key store while its credentials are made: it is put
+there under the name
+<literal>oosockets-</literal><replaceable>processid</replaceable><literal>-</literal><replaceable>random</replaceable>
+and deleted right after; one left by a process killed in between is deleted
+by the next ooSockets server.  A Schannel client that has a certificate of
+its own has its key there in the same way, until its handshake is over.</para>
+
+<para><emphasis role="bold">Which OpenSSL.</emphasis>  Any OpenSSL from 3.0 on is
+taken if it has every function ooSockets calls, so that a later version
+works without a new ooSockets; where several are installed, the newest.
+<xref linkend="mthTLSOptionsOpenSSLVersion" xrefstyle="select:title"/>
+tells which one was taken.  On a system other than Windows without
+OpenSSL 3 or later the plain
+sockets work, and the TLS and DTLS classes raise a
+<literal>SYNTAX</literal> condition saying what to install.  OpenSSL is
+loaded the first time it is needed; to use another OpenSSL, set the
+environment variable <envar>OOSOCKETS_OPENSSL</envar> to its directory (the
+one with <filename>libssl</filename>), and the library uses that one and
+no other, with the <filename>libcrypto</filename> of the same directory
+(where a <filename>libssl</filename> there does not load, the condition
+says why).</para>
+</section>
+</section>
+
+<!-- ================================================================== -->
 <!--  Using oosockets.cls with socket.cls                                 -->
 <!-- ================================================================== -->
 
@@ -1452,6 +1895,7 @@ which requires <literal>socket.cls</literal>), for example while it is
 moved from RxSock to <literal>oosockets.cls</literal> a part at a
 time:</para>
 
+<example id="exaSocketsRxsock"><title>The old and the new classes in one program</title>
 <programlisting language="rexx">
 old = .Socket~new                          -- socket.cls's Socket
 new = .TCPSocket~new("localhost", 8888)    -- oosockets.cls's TCPSocket
@@ -1459,6 +1903,7 @@ new = .TCPSocket~new("localhost", 8888)    -- oosockets.cls's TCPSocket
 ::requires "socket.cls"
 ::requires "oosockets.cls"
 </programlisting>
+</example>
 </section>
 
 <!-- ================================================================== -->
@@ -1740,10 +2185,12 @@ closed has no effect.</para>
 <literal>READY:</literal>.</para>
 
 <para><emphasis role="bold">Example:</emphasis></para>
+<example id="exaTCPSocketAbort"><title>Dropping a connection</title>
 <programlisting language="rexx">
 if \valid(request) then s~abort   -- not worth an answer, nor a wait
 else s~close
 </programlisting>
+</example>
 </section>
 
 
@@ -1777,12 +2224,14 @@ new array at every call.  The names are still there once the socket is
 closed.</para>
 
 <para><emphasis role="bold">Example:</emphasis></para>
+<example id="exaTCPSocketAcceptedIssuers"><title>Whose certificates a server takes</title>
 <programlisting language="rexx">
 s = .TLSSocket~new("server.example.org", 9999, opts)
 do name over s~acceptedIssuers
   say "the server takes certificates of" name
 end
 </programlisting>
+</example>
 </section>
 
 
@@ -1825,11 +2274,13 @@ connection by <link linkend="mthTLSSocketAdopt">TLSSocket~adopt</link> (or
 <para><emphasis role="bold">Returns:</emphasis> a <classname>TCPSocket</classname>.</para>
 
 <para><emphasis role="bold">Example:</emphasis></para>
+<example id="exaTCPSocketAdopt"><title>A service started by inetd</title>
 <programlisting language="rexx">
 -- started by inetd for each connection: the connection is handle 0
 s = .TCPSocket~adopt(0)
 s~lineOut("hello," s~remoteAddress)
 </programlisting>
+</example>
 </section>
 
 
@@ -1860,6 +2311,7 @@ raises a <literal>SYNTAX</literal> condition (<literal>48.4</literal>,
 reads <literal>NOTREADY</literal>, its description <literal>ERROR:TLS
 handshake failed: no application protocol in common</literal>.</para>
 
+<example id="exaTCPSocketApplicationProtocol"><title>Agreeing on an application protocol</title>
 <programlisting language="rexx">
 opts = .TLSOptions~new
 opts~protocols = .array~of("h2", "http/1.1")
@@ -1868,6 +2320,7 @@ say s~applicationProtocol          -- h2
 
 ::requires "oosockets.cls"
 </programlisting>
+</example>
 
 <para>On a socket that a <classname>TLSServerSocket</classname> accepted,
 whose handshake has not been made yet, <methodname>applicationProtocol</methodname>
@@ -1930,9 +2383,11 @@ does not count.</para>
 number.</para>
 
 <para><emphasis role="bold">Example:</emphasis></para>
+<example id="exaTCPSocketAvailable"><title>Reading what has arrived, without waiting</title>
 <programlisting language="rexx">
 if s~available > 0 then data = s~read      -- what there is, without waiting
 </programlisting>
+</example>
 </section>
 
 
@@ -2281,6 +2736,7 @@ two hours before the first probe (and on Linux nine probes 75 seconds
 apart after it).  A program that wants to know sooner sets them.</para>
 
 <para><emphasis role="bold">Example:</emphasis></para>
+<example id="exaTCPSocketKeepAlive"><title>Noticing a peer that is gone</title>
 <programlisting language="rexx">
 s = .TCPSocket~new("server.example.com", 7000)
 s~keepAlive = .true
@@ -2289,6 +2745,7 @@ s~keepAliveInterval = 10      -- the next ones 10 seconds apart,
 s~keepAliveCount = 5          -- and after 5 without an answer the connection ends:
                               -- a peer that is gone is noticed after 110 seconds
 </programlisting>
+</example>
 </section>
 
 
@@ -2545,11 +3002,13 @@ so that the peer loses what it has not read yet.</para>
 <methodname>abort</methodname>.</para>
 
 <para><emphasis role="bold">Example:</emphasis></para>
+<example id="exaTCPSocketLinger"><title>Waiting for the peer to read the last data</title>
 <programlisting language="rexx">
 s~linger = 5
 s~lineOut(lastWords)
 if s~close \== "READY:" then say "The peer may not have got everything."
 </programlisting>
+</example>
 </section>
 
 
@@ -2698,6 +3157,7 @@ address already in use</literal> on Windows.</para>
 <classname>TCPSocket</classname>.</para>
 
 <para><emphasis role="bold">Example:</emphasis></para>
+<example id="exaTCPSocketNew"><title>Connecting</title>
 <programlisting language="rexx">
 s = .TCPSocket~new("www.example.org", 80, 10)
 
@@ -2708,6 +3168,7 @@ say s~remoteAddress
 -- from this machine's address on the 192.168.1 network, port 40000
 s = .TCPSocket~new("server", 7000, 10, "192.168.1.10", 40000)
 </programlisting>
+</example>
 </section>
 
 
@@ -2877,11 +3338,13 @@ is the system&apos;s business and is described in its documentation:
 system answers.</para>
 
 <para><emphasis role="bold">Example:</emphasis></para>
+<example id="exaTCPSocketOption"><title>Setting and reading socket options</title>
 <programlisting language="rexx">
 s~option("SO_DONTROUTE", 1)          -- only to hosts on a network this machine is on
 say s~option("SO_RCVLOWAT")          -- 1
 say s~option("TCP_KEEPIDLE")         -- 7200 on Linux: the system's own
 </programlisting>
+</example>
 </section>
 
 
@@ -2918,6 +3381,7 @@ attributes have what the attributes are then, and the others
 <classname>StringTable</classname>.</para>
 
 <para><emphasis role="bold">Example:</emphasis></para>
+<example id="exaTCPSocketOptionsOfOne"><title>The options of a socket</title>
 <programlisting language="rexx">
 do with index name item value over s~options     -- this socket: every name and its value
   say name~left(18) value~string
@@ -2926,6 +3390,7 @@ if s~options["TCP_NODELAY"] == .nil then say "not for this socket"
 say s~options~so_rcvbuf                          -- a StringTable answers a name as a message
 say s~option("SO_RCVBUF")                        -- one option, by name
 </programlisting>
+</example>
 </section>
 
 
@@ -3096,6 +3561,7 @@ not in every older system: Windows has them by name since Windows 10
 (versions 1709 and 1703).</para>
 
 <para><emphasis role="bold">Example:</emphasis></para>
+<example id="exaTCPSocketOptions"><title>The options of this system</title>
 <programlisting language="rexx">
 do with index name item value over .TCPSocket~options   -- every name and its value
   say name~left(18) value~string
@@ -3110,6 +3576,7 @@ if \all~hasIndex(name) then say name "is not an option"       -- option(name) ra
 else if all[name] == .nil then say name "is not available on this system"
 say all~so_rcvbuf                                    -- the size of a new socket's buffer
 </programlisting>
+</example>
 </section>
 
 
@@ -3142,9 +3609,8 @@ xrefstyle="select:title"/>).  So a server can serve TLS and plain text on
 one port: a TLS handshake begins with the byte <literal>"16"x</literal>,
 which no text protocol begins with.</para>
 
-<example>
-<title>One port for TLS and plain text</title>
-<programlisting>
+<example id="exaTCPSocketPeek"><title>One port for TLS and plain text</title>
+<programlisting language="rexx">
 c = srv~accept
 if c~peek(1) == "16"x then c~startTLSServer(options)   -- a TLS client
 say c~lineIn                                           -- the first line, either way
@@ -3193,12 +3659,14 @@ ask who its client is before it reads anything.  If the handshake fails,
 <literal>NOTREADY</literal> is raised, as a read would raise it, and
 <literal>.nil</literal> returned.</para>
 
+<example id="exaTCPSocketPeerCertificate"><title>Who the client is</title>
 <programlisting language="rexx">
 c = srv~accept                        -- srv asks its clients for a certificate
 who = c~peerCertificate
 if who == .nil then say "a client without a certificate"
 else say "serving" who~subject
 </programlisting>
+</example>
 </section>
 
 
@@ -3319,10 +3787,12 @@ returns (or raises <literal>NOTREADY</literal>) at once.</para>
 if the socket is ready, <literal>.false</literal> if
 <emphasis role="italic">timeout</emphasis> expired first.</para>
 
+<example id="exaTCPSocketReadable"><title>Reading a line only if it is there</title>
 <programlisting language="rexx">
 if s~readable(0, "L") then say s~lineIn      -- a line is there: no wait
 else say "nothing yet"
 </programlisting>
+</example>
 </section>
 
 
@@ -3430,10 +3900,12 @@ effect.  For the connections a server accepts, the sizes are those of the
 attribute of the <classname>TCPServerSocket</classname> class.</para>
 
 <para><emphasis role="bold">Example:</emphasis></para>
+<example id="exaTCPSocketReceiveBufferSize"><title>Setting the size of a buffer</title>
 <programlisting language="rexx">
 s~receiveBufferSize = 1048576     -- 1 MiB
 say s~receiveBufferSize           -- what the system made of it
 </programlisting>
+</example>
 </section>
 
 
@@ -3577,10 +4049,12 @@ raised (the socket&apos;s <methodname>description</methodname> says why)
 and <literal>1</literal> is returned.</para>
 
 <para><emphasis role="bold">Example:</emphasis></para>
+<example id="exaTCPSocketSendUrgent"><title>Telnet&apos;s interrupt</title>
 <programlisting language="rexx">
 s~charOut("ff f4"x)       -- Telnet: IAC IP, interrupt the process
 s~sendUrgent("f2"x)       -- and DM, the data mark, as urgent data
 </programlisting>
+</example>
 </section>
 
 
@@ -3757,6 +4231,7 @@ would otherwise be taken as if they had come over TLS.</para>
 <para><emphasis role="bold">Returns:</emphasis> the socket, which is still
 a <classname>TCPSocket</classname> and now <methodname>secure</methodname>.</para>
 
+<example id="exaTCPSocketStartTLS"><title>STARTTLS with a mail server</title>
 <programlisting language="rexx">
 s = .TCPSocket~new("smtp.example.com", 587)
 say s~lineIn                          -- 220 smtp.example.com ESMTP
@@ -3771,6 +4246,7 @@ s~startTLS
 
 ::requires "oosockets.cls"
 </programlisting>
+</example>
 </section>
 
 
@@ -4055,11 +4531,13 @@ TLS server by <link linkend="mthTLSServerSocketAdopt">TLSServerSocket~adopt</lin
 <para><emphasis role="bold">Returns:</emphasis> a <classname>TCPServerSocket</classname>.</para>
 
 <para><emphasis role="bold">Example:</emphasis></para>
+<example id="exaTCPServerSocketAdopt"><title>A server started by systemd</title>
 <programlisting language="rexx">
 -- started by systemd's socket activation, with one socket
 if value("LISTEN_FDS", , "ENVIRONMENT") == 1 then srv = .TCPServerSocket~adopt(3)
 else srv = .TCPServerSocket~new(8080)
 </programlisting>
+</example>
 </section>
 
 
@@ -4193,12 +4671,14 @@ empty.  (The <classname>Network</classname> class&apos;s
 <link linkend="mthNetworkLocalAddresses">localAddresses</link> is
 another thing: the addresses of the machine.)</para>
 
+<example id="exaTCPServerSocketLocalAddresses"><title>The addresses a server listens on</title>
 <programlisting language="rexx">
 server = .TCPServerSocket~new(8080, "localhost")
 say "listening on" server~localAddresses~toString(, " ")  -- e.g. ::1 127.0.0.1
 
 ::requires "oosockets.cls"
 </programlisting>
+</example>
 </section>
 
 
@@ -4441,10 +4921,12 @@ for a <classname>TCPSocket</classname>, leaving the sizes alone is usually
 best.</para>
 
 <para><emphasis role="bold">Example:</emphasis></para>
+<example id="exaTCPServerSocketReceiveBufferSize"><title>A buffer size for every client</title>
 <programlisting language="rexx">
 server = .TCPServerSocket~new(7000)
 server~receiveBufferSize = 1048576     -- for every client from now on
 </programlisting>
+</example>
 </section>
 
 
@@ -4663,13 +5145,18 @@ socket raises <literal>NOTREADY</literal>, and its
 <methodname>description</methodname> says why (<literal>ERROR:TLS handshake
 failed: tlsv1 alert unknown ca</literal>).</para>
 
+<example id="exaTLSServerSocket"><title>A TLS server with a PKCS#12 keystore</title>
 <programlisting language="rexx">
 opts = .TLSOptions~new~certificate("mySrvKeystore.p12", "123456")
 srv = .TLSServerSocket~new(9999, opts)
 loop
-  .Session~new(srv~accept)~start("serve")   -- as in Example 2
+  .Session~new(srv~accept)~start("serve")   -- the class Session of the TCP server
 end
 </programlisting>
+</example>
+
+<para>(<classname>Session</classname> is the class of <xref
+linkend="exaSocketsSession"/>.)</para>
 
 <para>A server whose <classname>TLSOptions</classname> have
 <xref linkend="mthTLSOptionsClientCertificate" xrefstyle="select:title"/>
@@ -4895,6 +5382,7 @@ with a <literal>SYNTAX</literal> condition (<literal>48.3</literal>):</para>
  Windows has none.</para></listitem>
 </itemizedlist>
 
+<example id="exaUnixSocket"><title>Both ends of a Unix domain connection</title>
 <programlisting language="rexx">
 srv = .UnixServerSocket~new("/tmp/myapp.sock")
 -- in another program:
@@ -4907,6 +5395,7 @@ srv~close                                  -- and the file is removed
 
 ::requires "oosockets.cls"
 </programlisting>
+</example>
 
 <table id="ooRexxUnixSocketClass" frame="all" pgwide="1">
 <title>UnixSocket Class</title>
@@ -5088,6 +5577,7 @@ at most, then a <literal>SYNTAX</literal> condition, <literal>48.3</literal>,
 <classname>Array</classname> of two <classname>UnixSocket</classname>s.</para>
 
 <para><emphasis role="bold">Example:</emphasis></para>
+<example id="exaUnixSocketPair"><title>A pair of connected sockets</title>
 <programlisting language="rexx">
 p = .UnixSocket~pair
 p[1]~lineOut("over the pair")
@@ -5096,6 +5586,7 @@ p[1]~close; p[2]~close
 
 ::requires "oosockets.cls"
 </programlisting>
+</example>
 </section>
 
 
@@ -5132,6 +5623,7 @@ made, since macOS forgets it once the peer has gone),
 <para><emphasis role="bold">Returns:</emphasis> a whole number.</para>
 
 <para><emphasis role="bold">Example:</emphasis></para>
+<example id="exaUnixSocketPeerProcess"><title>Serving one user only</title>
 <programlisting language="rexx">
 s = srv~accept
 if s~peerUser \== "backup" then do         -- only that account may
@@ -5139,6 +5631,7 @@ if s~peerUser \== "backup" then do         -- only that account may
 end
 else say "a client: process" s~peerProcess
 </programlisting>
+</example>
 </section>
 
 
@@ -5500,6 +5993,7 @@ system</literal>).  Every failure is <literal>48.3</literal>, and names
 the path: <literal>Socket error: no such file
 (/tmp/myapp.dgram).</literal></para>
 
+<example id="exaUnixDatagramSocket"><title>Datagrams between two paths</title>
 <programlisting language="rexx">
 srv = .UnixDatagramSocket~new("/tmp/myapp.dgram")
 -- in another program:
@@ -5513,6 +6007,7 @@ srv~close                                  -- and the file is removed
 
 ::requires "oosockets.cls"
 </programlisting>
+</example>
 
 <table id="ooRexxUnixDatagramSocketClass" frame="all" pgwide="1">
 <title>UnixDatagramSocket Class</title>
@@ -5906,12 +6401,14 @@ methods <methodname>trust</methodname>,
 return the <classname>TLSOptions</classname> object, so that they can be
 chained:</para>
 
+<example id="exaTLSOptions"><title>Options for a client</title>
 <programlisting language="rexx">
 opts = .TLSOptions~new~trust("ca.pem")
 opts~minVersion = "1.3"
 
 ::requires "oosockets.cls"
 </programlisting>
+</example>
 
 <para>Nothing in a <classname>TLSOptions</classname> object turns the
 verification of certificates off.</para>
@@ -6017,6 +6514,7 @@ own TLS does not show a client the names of a TLS 1.3 server: there
 the first one is presented (<literal>OOSOCKETS_TLS=openssl</literal> shows
 them).</para>
 
+<example id="exaTLSOptionsCertificate"><title>A server with several certificates</title>
 <programlisting language="rexx">
 opts = .TLSOptions~new
 opts~certificate("www.example.org.p12", "secret")    -- also the default
@@ -6026,6 +6524,7 @@ srv = .TLSServerSocket~new(443, opts)
 
 ::requires "oosockets.cls"
 </programlisting>
+</example>
 
 <para><emphasis role="bold">Arguments:</emphasis></para>
 <variablelist>
@@ -6387,6 +6886,7 @@ xrefstyle="select:title"/>.</para>
   number.</para></listitem></varlistentry>
 </variablelist>
 
+<example id="exaTLSOptionsMaxVersion"><title>Connecting with TLS 1.2</title>
 <programlisting language="rexx">
 opts = .TLSOptions~new
 opts~maxVersion = "1.2"
@@ -6395,6 +6895,7 @@ say s~protocol                  -- TLSv1.2
 
 ::requires "oosockets.cls"
 </programlisting>
+</example>
 </section>
 
 
@@ -6438,11 +6939,13 @@ newest found).  On Windows, TLS is Schannel&apos;s whatever this method
 returns, unless <envar>OOSOCKETS_TLS</envar> is
 <literal>openssl</literal>: OpenSSL is used for DTLS.</para>
 
+<example id="exaTLSOptionsOpenSSLVersion"><title>Which OpenSSL is used</title>
 <programlisting language="rexx">
 say .TLSOptions~openSSLVersion     -- e.g. OpenSSL 3.5.1 1 Jul 2025
 
 ::requires "oosockets.cls"
 </programlisting>
+</example>
 </section>
 
 
@@ -6491,12 +6994,14 @@ certificates themselves, with <methodname>trust</methodname>.  A
 <para><emphasis role="bold">Returns:</emphasis> the
 <classname>TLSOptions</classname> object.</para>
 
+<example id="exaTLSOptionsPin"><title>Pinning a server&apos;s certificate</title>
 <programlisting language="rexx">
 pin = "6B:6B:8D:97:F8:4B:45:58:80:5C:E2:98:E3:93:7D:27:57:0C:F3:DD:E1:AC:98:5B:62:CE:55:D9:2F:6F:2E:A7"
 s = .TLSSocket~new("www.example.org", 443, .TLSOptions~new~pin(pin))
 
 ::requires "oosockets.cls"
 </programlisting>
+</example>
 </section>
 
 
@@ -6749,16 +7254,16 @@ every system, whichever TLS made the connection.  A
 <classname>Certificate</classname> object says what a certificate holds;
 it does not verify it: the handshake does.</para>
 
+<example id="exaCertificate"><title>Reading a certificate&apos;s file</title>
 <programlisting language="rexx">
-f = .stream~new("server.pem")
-c = .Certificate~new(f~charIn(1, f~chars))
-f~close
+c = .Certificate~new(.file~readChars("server.pem"))
 say c                                 -- CN=localhost
 say c~notAfter                        -- 2126-10-02T10:59:38.000000
 say c~fingerprint                     -- for TLSOptions~pin
 
 ::requires "oosockets.cls"
 </programlisting>
+</example>
 
 <table id="ooRexxCertificateClass" frame="all" pgwide="1">
 <title>Certificate Class</title>
@@ -6956,10 +7461,12 @@ raises a <literal>SYNTAX</literal> condition
 <classname>DateTime</classname> object, in UTC.  This is a read-only
 attribute.</para>
 
+<example id="exaCertificateNotAfter"><title>The days a certificate has left</title>
 <programlisting language="rexx">
 days = (s~peerCertificate~notAfter - .DateTime~new)~days
 say "the server's certificate expires in" days "days"
 </programlisting>
+</example>
 </section>
 
 
@@ -7119,6 +7626,7 @@ a list holds.  Its header is read by <literal>oosockets.cls</literal>, as a
 native code, once (see <xref linkend="socketsRevocation"
 xrefstyle="select:title"/>).</para>
 
+<example id="exaRevocationList"><title>Reading a revocation list</title>
 <programlisting language="rexx">
 l = .RevocationList~read("ca.crl")
 say l~issuer                    -- CN=Example CA,O=Example
@@ -7129,6 +7637,7 @@ opts = .TLSOptions~new~revocationList(l)
 
 ::requires "oosockets.cls"
 </programlisting>
+</example>
 
 <table id="ooRexxRevocationListClass" frame="all" pgwide="1">
 <title>RevocationList Class</title>
@@ -7493,15 +8002,17 @@ xrefstyle="select:title"/>).  It is read by
 <literal>oosockets.cls</literal>, as a <classname>Certificate</classname>
 is, and reads the same on every system.</para>
 
+<example id="exaOCSPResponse"><title>Reading an OCSP response</title>
 <programlisting language="rexx">
 r = .OCSPResponse~read("server.ocsp")
 say r~status                    -- successful
 say r~responder                 -- CN=Example CA,O=Example
-d = r~statusOf(.Certificate~new(certificateBytes))
+d = r~statusOf(.Certificate~new(.file~readChars("server.pem")))
 say d~status d~nextUpdate       -- good 2026-12-20T12:00:00.000000
 
 ::requires "oosockets.cls"
 </programlisting>
+</example>
 
 <table id="ooRexxOCSPResponseClass" frame="all" pgwide="1">
 <title>OCSPResponse Class</title>
@@ -8088,6 +8599,7 @@ again.  So on FreeBSD <methodname>disconnect</methodname> raises a
 program that needs it makes another <classname>UDPSocket</classname>.</para>
 
 <para><emphasis role="bold">Example:</emphasis></para>
+<example id="exaUDPSocketDisconnect"><title>Connecting and disconnecting a UDP socket</title>
 <programlisting language="rexx">
 u = .UDPSocket~new
 u~connect("192.0.2.10", 5000)
@@ -8095,6 +8607,7 @@ u~send("to 192.0.2.10 only")
 u~disconnect
 u~send("anywhere", "192.0.2.11", 5000)
 </programlisting>
+</example>
 </section>
 
 
@@ -8179,12 +8692,14 @@ order in which the system returned them, the first of them being what
 <methodname>localAddress</methodname> returns of a socket that is not
 connected.  Once the socket is closed, the array is empty.</para>
 
+<example id="exaUDPSocketLocalAddresses"><title>The addresses a UDP socket receives on</title>
 <programlisting language="rexx">
 u = .UDPSocket~new(5000, "localhost")
 say "receiving on" u~localAddresses~toString(, " ")  -- e.g. ::1 127.0.0.1
 
 ::requires "oosockets.cls"
 </programlisting>
+</example>
 </section>
 
 
@@ -8686,6 +9201,7 @@ sends to IPv4 and IPv6 groups on every system, and can choose how far the
 datagram goes (<methodname>timeToLive</methodname>) and from which
 interface it leaves (<methodname>networkInterface</methodname>).</para>
 
+<example id="exaMulticastSocketReceive"><title>Receiving what is sent to a group</title>
 <programlisting language="rexx">
 m = .MulticastSocket~new(5000)
 m~joinGroup("239.1.2.3")
@@ -8696,13 +9212,16 @@ end
 
 ::requires "oosockets.cls"
 </programlisting>
+</example>
 
+<example id="exaMulticastSocketSend"><title>Sending to a group</title>
 <programlisting language="rexx">
 s = .MulticastSocket~new
 s~send("hello, everybody", "239.1.2.3", 5000)
 
 ::requires "oosockets.cls"
 </programlisting>
+</example>
 
 <para>An <emphasis role="italic">interface</emphasis> is a network
 interface of the machine, given by its name (<literal>eth0</literal>,
@@ -9003,8 +9522,9 @@ error:</literal>; the fifth item of its additional information says
 whether TLS or the socket failed (see <xref linkend="socketsErrors"
 xrefstyle="select:title"/>).</para>
 
+<example id="exaDTLSSocket"><title>A DTLS client with a time limit</title>
 <programlisting language="rexx">
-opts = .TLSOptions~new~trust("server.p12", "secret")
+opts = .TLSOptions~new~trust("server-cert.pem")
 s = .DTLSSocket~new("localhost", 4433, opts, 10)
 s~send("hello")
 say s~receive                         -- HELLO
@@ -9012,6 +9532,7 @@ s~close
 
 ::requires "oosockets.cls"
 </programlisting>
+</example>
 
 <table id="ooRexxDTLSSocketClass" frame="all" pgwide="1">
 <title>DTLSSocket Class</title>
@@ -9878,8 +10399,9 @@ clients for a certificate, as a <classname>TLSServerSocket</classname>
 does, and reads it with
 <link linkend="mthDTLSSocketPeerCertificate">peerCertificate</link>.</para>
 
+<example id="exaDTLSServerSocket"><title>Answering the clients of a DTLS server</title>
 <programlisting language="rexx">
-opts = .TLSOptions~new~certificate("server.p12", "secret")
+opts = .TLSOptions~new~certificate("server.pem")
 srv = .DTLSServerSocket~new(4433, opts)
 loop
   c = srv~accept                      -- a client: its handshake ends on first use
@@ -9890,6 +10412,7 @@ end
 
 ::requires "oosockets.cls"
 </programlisting>
+</example>
 
 <table id="ooRexxDTLSServerSocketClass" frame="all" pgwide="1">
 <title>DTLSServerSocket Class</title>
@@ -10480,6 +11003,7 @@ where the system does not tell, <literal>::</literal> or
 sender leaves from this address (see <xref linkend="mthUDPSocketSend"
 xrefstyle="select:title"/>).  This is a read-only attribute.</para>
 
+<example id="exaDatagramLocalAddress"><title>Where a datagram was sent to</title>
 <programlisting language="rexx">
 u = .UDPSocket~new(5000, "localhost")
 d = u~receive
@@ -10492,6 +11016,7 @@ u~send("pong", d~address, d~port)          -- leaves from 127.0.0.2
 
 ::requires "oosockets.cls"
 </programlisting>
+</example>
 </section>
 
 
@@ -10574,11 +11099,13 @@ program made with <methodname>new</methodname>, has no such sender:
 <para><emphasis role="bold">Returns:</emphasis> a whole number.</para>
 
 <para><emphasis role="bold">Example:</emphasis></para>
+<example id="exaDatagramPeerProcess"><title>Taking the datagrams of one user only</title>
 <programlisting language="rexx">
 d = srv~receive
 if d~peerUser \== "backup" then iterate     -- only that account may
 say d~data "from process" d~peerProcess
 </programlisting>
+</example>
 </section>
 
 
@@ -10751,6 +11278,7 @@ written so.</para>
 </tgroup>
 </table>
 
+<example id="exaDNSRecord"><title>The mail servers of a domain</title>
 <programlisting language="rexx">
 do r over .Network~lookup("example.com", "MX")
   say r~preference r~host        -- e.g. 10 mail.example.com
@@ -10758,6 +11286,7 @@ end
 
 ::requires "oosockets.cls"
 </programlisting>
+</example>
 
 
 <!-- address attribute -->
@@ -10932,6 +11461,7 @@ that answered had compressed it, so that the bytes are the record&apos;s
 own, the same whichever server sent them (RFC 3597, section 4).  This is a
 read-only attribute.</para>
 
+<example id="exaDNSRecordRdata"><title>Reading a type of record that has no attributes of its own</title>
 <programlisting language="rexx">
 do r over .Network~lookup("example.com", 257)     -- CAA (RFC 8659)
   parse value r~rdata with flags +1 n +1 rest
@@ -10941,6 +11471,7 @@ end
 
 ::requires "oosockets.cls"
 </programlisting>
+</example>
 </section>
 
 
@@ -11122,14 +11653,16 @@ xrefstyle="select:title"/>).</para>
 </tgroup>
 </table>
 
+<example id="exaNetwork"><title>Names, records and ready sockets</title>
 <programlisting language="rexx">
 say .Network~resolve("localhost")~toString(, " ")  -- e.g. ::1 127.0.0.1
 say .Network~hostName("127.0.0.1")   -- localhost
-say .Network~lookup("example.com", "MX")[1]~host  -- its mail server
+say .Network~lookup("example.com", "MX")[1]~host  -- one of its mail servers
 ready = .Network~select(.array~of(server, udp), 5)  -- whichever is ready
 
 ::requires "oosockets.cls"
 </programlisting>
+</example>
 
 
 <!-- canonicalName method -->
@@ -11166,11 +11699,13 @@ them.</para>
 <para><emphasis role="bold">Returns:</emphasis> the canonical name, a
 string.</para>
 
+<example id="exaNetworkCanonicalName"><title>The canonical name of a host</title>
 <programlisting language="rexx">
 say .Network~canonicalName("www.example.org")
 
 ::requires "oosockets.cls"
 </programlisting>
+</example>
 </section>
 
 
@@ -11206,12 +11741,14 @@ answer, raises a <literal>SYNTAX</literal> condition
 <para><emphasis role="bold">Returns:</emphasis> the name, or the
 address.</para>
 
+<example id="exaNetworkHostName"><title>The name of an address</title>
 <programlisting language="rexx">
 say .Network~hostName("127.0.0.1")   -- localhost
 say .Network~hostName("192.0.2.1")   -- 192.0.2.1: it has no name
 
 ::requires "oosockets.cls"
 </programlisting>
+</example>
 </section>
 
 
@@ -11234,6 +11771,7 @@ Its name, its index and its addresses are what
 <link linkend="mthMulticastSocketNetworkInterface">networkInterface</link>
 take.</para>
 
+<example id="exaNetworkInterfaces"><title>This machine&apos;s interfaces</title>
 <programlisting language="rexx">
 do i over .Network~interfaces
   say i~name i~index i~up i~addresses~toString(, " ")
@@ -11241,6 +11779,7 @@ end
 
 ::requires "oosockets.cls"
 </programlisting>
+</example>
 </section>
 
 
@@ -11262,6 +11801,7 @@ interfaces (<literal>127.0.0.1</literal>, <literal>::1</literal>) last.
 An IPv6 link-local address has its zone, the interface it belongs to
 (<literal>fe80::1%eth0</literal>).</para>
 
+<example id="exaNetworkLocalAddresses"><title>This machine&apos;s addresses</title>
 <programlisting language="rexx">
 do a over .Network~localAddresses
   say a
@@ -11269,6 +11809,7 @@ end
 
 ::requires "oosockets.cls"
 </programlisting>
+</example>
 </section>
 
 
@@ -11286,11 +11827,13 @@ end
 <para>Returns the name of this machine, as the system has it (the name
 the command <command>hostname</command> shows).</para>
 
+<example id="exaNetworkLocalHostName"><title>This machine&apos;s name</title>
 <programlisting language="rexx">
 say .Network~localHostName
 
 ::requires "oosockets.cls"
 </programlisting>
+</example>
 </section>
 
 
@@ -11404,6 +11947,7 @@ of the type.  Their order says nothing: an <literal>MX</literal> or
 <literal>SRV</literal> record&apos;s own values say which to try
 first.</para>
 
+<example id="exaNetworkLookup"><title>Records of several types</title>
 <programlisting language="rexx">
 mx = .Network~lookup("example.com", "MX")
 -- the mail servers, the one to try first (the lowest preference) first
@@ -11426,6 +11970,7 @@ end
   use arg a, b
   return (a~preference - b~preference)~sign
 </programlisting>
+</example>
 </section>
 
 
@@ -11476,6 +12021,7 @@ looked up in time and goes on with the others.</para>
   begun from then on, in every activity.</para></listitem></varlistentry>
 </variablelist>
 
+<example id="exaNetworkLookupTimeout"><title>A limit for every lookup</title>
 <programlisting language="rexx">
 .Network~lookupTimeout = 5           -- no name is waited for longer
 u = .UDPSocket~new
@@ -11487,6 +12033,7 @@ end
 
 ::requires "oosockets.cls"
 </programlisting>
+</example>
 </section>
 
 
@@ -11565,6 +12112,7 @@ resolver.</para>
   were.</para></listitem></varlistentry>
 </variablelist>
 
+<example id="exaNetworkNameServers"><title>Asking other name servers</title>
 <programlisting language="rexx">
 say .Network~nameServers~toString(, ", ")      -- e.g. 192.168.1.1
 .Network~nameServers = .array~of("1.1.1.1", "2606:4700:4700::1111")
@@ -11573,6 +12121,7 @@ say .Network~lookup("example.com", "TXT")[1]~text
 
 ::requires "oosockets.cls"
 </programlisting>
+</example>
 </section>
 
 
@@ -11610,6 +12159,7 @@ still limits the whole lookup.</para>
   (<literal>88.917</literal>).</para></listitem></varlistentry>
 </variablelist>
 
+<example id="exaNetworkNameServerTimeout"><title>How long name servers are waited for</title>
 <programlisting language="rexx">
 .Network~nameServerTimeout = 1       -- a second for each server
 .Network~nameServerAttempts = 3      -- three rounds
@@ -11617,6 +12167,7 @@ say .Network~lookup("example.com", "A")[1]~address
 
 ::requires "oosockets.cls"
 </programlisting>
+</example>
 </section>
 
 
@@ -11659,6 +12210,7 @@ additional information being <literal>ETIMEDOUT</literal>).  A
 <classname>Array</classname> of the addresses of the host, as strings,
 IPv6 and IPv4.</para>
 
+<example id="exaNetworkResolve"><title>The addresses of a name</title>
 <programlisting language="rexx">
 say .Network~resolve("localhost")~toString(, " ")  -- e.g. ::1 127.0.0.1
 
@@ -11670,6 +12222,7 @@ end
 
 ::requires "oosockets.cls"
 </programlisting>
+</example>
 </section>
 
 
@@ -11761,6 +12314,7 @@ collection, an item of it that is not a socket, or an unknown
 <emphasis role="italic">mode</emphasis> raises a <literal>SYNTAX</literal>
 condition, <literal>88.917</literal> or <literal>88.916</literal>.</para>
 
+<example id="exaNetworkSelect"><title>One activity that serves every client</title>
 <programlisting language="rexx">
 /* One activity serves every client: it sends each line back in upper case */
 server = .TCPServerSocket~new(8888)
@@ -11781,6 +12335,7 @@ end
 
 ::requires "oosockets.cls"
 </programlisting>
+</example>
 </section>
 </section>
 <!-- End of Network class -->
@@ -11839,6 +12394,7 @@ Its string value is its name.</para>
 </tgroup>
 </table>
 
+<example id="exaNetworkInterface"><title>The interfaces that are up</title>
 <programlisting language="rexx">
 do i over .Network~interfaces
   if i~up, \i~loopback then say i "("i~index"):" i~addresses~toString(, " ")
@@ -11846,6 +12402,7 @@ end
 
 ::requires "oosockets.cls"
 </programlisting>
+</example>
 
 
 <!-- addresses attribute -->

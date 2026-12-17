@@ -46,6 +46,10 @@
 <chapter><title>Function Reference</title>
 <indexterm><primary>functions, list of</primary></indexterm>
 <indexterm><primary>list of functions</primary></indexterm>
+<note><title>New programs: use oosockets.cls</title>
+<para>The classes of the package <literal>oosockets.cls</literal> are preferred to
+these functions
+(see <xref linkend="whatisrxsock" xrefstyle="select:title"/>).</para></note>
 <para>The following sections describe how the individual functions contained in RxSock
 are invoked from the Rexx programming environment:
 <itemizedlist>

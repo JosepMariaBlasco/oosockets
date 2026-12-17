@@ -1,0 +1,81 @@
+<?xml version='1.0' encoding='utf-8' ?>
+<!DOCTYPE chapter PUBLIC "-//OASIS//DTD DocBook XML V4.5//EN" "http://www.oasis-open.org/docbook/xml/4.5/docbookx.dtd" [
+<!ENTITY % BOOK_ENTITIES SYSTEM "rxsock.ent">
+%BOOK_ENTITIES;
+]>
+<!--#########################################################################
+    #
+    # Description: Open Object Rexx: RxSock TCP/IP Socket Functions Reference
+    #
+    # Copyright (c) 2005-2026, Rexx Language Association. All rights reserved.
+    # Portions Copyright (c) 2004, IBM Corporation. All rights reserved.
+    #
+    # This program and the accompanying materials are made available under
+    # the terms of the Common Public License v1.0 which accompanies this
+    # distribution. A copy is also available at the following address:
+    # http://www.oorexx.org/license.html
+    #
+    # Redistribution and use in source and binary forms, with or
+    # without modification, are permitted provided that the following
+    # conditions are met:
+    #
+    # Redistributions of source code must retain the above copyright
+    # notice, this list of conditions and the following disclaimer.
+    # Redistributions in binary form must reproduce the above copyright
+    # notice, this list of conditions and the following disclaimer in
+    # the documentation and/or other materials provided with the distribution.
+    #
+    # Neither the name of Rexx Language Association nor the names
+    # of its contributors may be used to endorse or promote products
+    # derived from this software without specific prior written permission.
+    #
+    # THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+    # "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+    # LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS
+    # FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+    # OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+    # SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED
+    # TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA,
+    # OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY
+    # OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+    # NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+    # SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+    #
+    #########################################################################
+-->
+<chapter id="whatisrxsock"><title>What is RxSock?</title>
+<indexterm><primary>RxSock description</primary></indexterm>
+<indexterm><primary>description, RxSock</primary></indexterm>
+<note><title>New programs: use oosockets.cls</title>
+<para>Since ooRexx 5.3.0 there is a newer and more powerful implementation of
+sockets, the package <literal>oosockets.cls</literal>, and it is the one to
+use in new programs.  It has IPv4 and IPv6, timeouts, TLS, UDP, multicast,
+DTLS and Unix domain sockets, and it treats a TCP connection as a Rexx
+stream.  It is described, with a short example of every kind of server and
+client, in the chapter <citetitle>Sockets (Package
+"oosockets.cls")</citetitle> of <citetitle pubwork="book">Open Object Rexx:
+Rexx Extensions Library Reference</citetitle>
+(<filename>rexxextensions.pdf</filename>), whose section
+<citetitle>oosockets.cls and RxSock</citetitle> says how to move a program to
+it.  What this book describes goes on working as it is.</para></note>
+<para>RxSock is a Rexx function package providing access to the TCP/IP socket APIs
+available to the C programming environment. Most of the functions described in
+this reference are similar to the corresponding C functions available in the TCP/IP
+socket library.</para>
+<para>In addition, there are several classes supplied that encapsulate and extend
+the functionality of the function package. These classes can reduce the amount
+of programming necessary to incorporate TCP/IP protocols in your projects.
+</para>
+<para>It is assumed that you are familiar with the basic socket APIs and can reference
+those specific to the system. For more information, refer to the book
+<indexterm><primary>socket, definition of a</primary></indexterm>
+<indexterm><primary>definition of a socket</primary></indexterm>
+<indexterm><primary>TCP/IP</primary></indexterm>
+<citetitle>Internetworking
+with TCP/IP, Volume I: Principles, Protocols and Architecture</citetitle>
+by Douglas Comer (Prentice Hall PTR).</para>
+
+<para>The RxSock package requires TCP/IP support to be active on your system.
+</para>
+</chapter>
+

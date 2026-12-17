@@ -2,7 +2,7 @@
 
 A working copy of files that are ooRexx's, not ooSockets': `socket.cls`,
 `streamsocket.cls` and `smtp.cls` (`main/trunk/extensions/rxsock`), their
-test groups (`test/trunk/ooRexx/extensions/rxsock`) and five files of the
+test groups (`test/trunk/ooRexx/extensions/rxsock`) and files of the
 RxSock book (`docs/trunk/rxsock/en-US`). The first commit of this
 directory has them as in SVN r13733; the later ones fix the bugs Rony G.
 Flatscher's analysis of 1 December 2026 lists as S1 to S13, each confirmed
@@ -23,6 +23,10 @@ by running it first.
 | S11 | `Socket~ioctl('FIONREAD', ...)` lost the count | returns it |
 | S12 | `HostInfo~name` was the string given | the host's name |
 | S13 | `charIn` looped for ever when the connection ended early | returns what came, NOTREADY |
+
+Since 17 December 2026 the book's chapters on RxSock, its functions and its
+classes begin by pointing to `oosockets.cls` (`whatis.xml` joined the working
+copy then).
 
 `scripts/check-svn-drift.sh` (and the workflow *SVN drift*) says whether
 these files are still the same as SVN's. `rexx rxsock/run.rex` runs the test groups against these classes (with

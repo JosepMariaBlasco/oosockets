@@ -46,6 +46,10 @@
 <chapter><title>StreamSocket Class Reference</title>
 <indexterm><primary>class, StreamSocket</primary></indexterm>
 <indexterm><primary>StreamSocket class</primary></indexterm>
+<note><title>New programs: use oosockets.cls</title>
+<para><classname>TCPSocket</classname>, of the package
+<literal>oosockets.cls</literal>, is preferred to this class
+(see <xref linkend="whatisrxsock" xrefstyle="select:title"/>).</para></note>
 <para>The following sections describe the <classname>StreamSocket</classname> class supplied with ooRexx.
 This class encapsulates the rxsock external functions into a class that
 treats the socket as a standard ooRexx input/output stream. It improves
