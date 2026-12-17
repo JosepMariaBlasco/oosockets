@@ -470,8 +470,19 @@ return testResult
     c = oo:UnixSocket~new(p, 5)
     s = srv~accept
     pid = SysQueryProcess("PID")
-    self~assertSame(pid, s~peerProcess)
-    self~assertSame(pid, c~peerProcess)
+    if tellsPeerProcess() then do
+      self~assertSame(pid, s~peerProcess)
+      self~assertSame(pid, c~peerProcess)
+    end
+    else do
+      r = .nil
+      do
+        x = c~peerProcess
+      catch r = syntax
+      end
+      self~assertNotSame(.nil, r, "peerProcess:" x)
+      self~assertSame("48.3 EOPNOTSUPP", r~code r~additional[2])
+    end
     id = s~peerUserId
     if windows() then self~assertTrue(id~left(4) == "S-1-", id)
     else self~assertTrue(id~verify("0123456789") == 0, id)
@@ -546,6 +557,11 @@ return testResult
           self~assertNotSame(.nil, r, "macOS cannot tell an ended peer's process:" x)
           self~assertSame(48.3, r~code)
           self~assertTrue(r~additional[1]~startsWith("the peer's process has ended"), r~additional[1])
+          iterate
+        end
+        if what == "peerProcess", \tellsPeerProcess() then do
+          self~assertNotSame(.nil, r, "peerProcess:" x)
+          self~assertSame("48.3 EOPNOTSUPP", r~code r~additional[2])
           iterate
         end
         if r \== .nil then
@@ -701,3 +717,9 @@ return testResult
   line = s~lineIn
   s~lineOut("got" line)
   return "served"
+
+-- Whether this system tells a connection's peer process: not DragonFly (its
+-- LOCAL_PEERCRED has the user only, as FreeBSD's before 13).
+::routine tellsPeerProcess
+  parse source system .
+  return system~upper \== "DRAGONFLY"

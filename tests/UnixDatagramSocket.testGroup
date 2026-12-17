@@ -680,12 +680,13 @@ return testResult
   parse source system .
   return system~upper~left(7) == "WINDOWS"
 
--- macOS, NetBSD and OpenBSD: the receiver's buffer limits a datagram, and a
+-- macOS, NetBSD, OpenBSD and DragonFly: the receiver's buffer limits a datagram, and a
 -- datagram bigger than it is ENOBUFS, as a full queue is (P16's (e)).
 ::routine receiverLimits
   parse source system .
   system = system~upper
-  return system == "DARWIN" | system~left(3) == "MAC" | system == "NETBSD" | system == "OPENBSD"
+  return system == "DARWIN" | system~left(3) == "MAC" | system == "NETBSD" | system == "OPENBSD" -
+         | system == "DRAGONFLY"
 
 -- Linux: the largest Unix datagram the test sends at once. The send buffer
 -- goes up to net.core.wmem_max, without root (212,992 on a stock system:

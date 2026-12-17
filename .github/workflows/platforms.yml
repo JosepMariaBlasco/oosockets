@@ -2,8 +2,8 @@ name: Platforms
 
 # ooSockets on the platforms ooRexx is built for, besides those of the CI
 # (ci.yml: Ubuntu, macOS arm64 and x86_64, Windows 64 and 32 bit): other
-# Linuxes, 32-bit Linux, ARM (64 and 32 bit), FreeBSD, NetBSD, OpenIndiana
-# and Solaris. Each job: scripts/platform-test.sh (ooRexx's main/trunk built
+# Linuxes, 32-bit Linux, ARM (64 and 32 bit), FreeBSD, NetBSD, OpenBSD,
+# DragonFly BSD, OpenIndiana and Solaris. Each job: scripts/platform-test.sh (ooRexx's main/trunk built
 # from SVN at the run's revision; the library built; every test).
 on:
   workflow_dispatch:
@@ -176,6 +176,47 @@ jobs:
             OOREXX_CMAKE_FLAGS="-DCURSES_INCLUDE_PATH=/usr/pkg/include/ncurses -DCURSES_LIBRARY=/usr/pkg/lib/libncurses.so -DCMAKE_CXX_FLAGS=-I/usr/pkg/include"
             export OOREXX_CMAKE_FLAGS
             bash scripts/platform-test.sh netbsd11.x86_64
+
+  # OpenBSD and DragonFly (Rony, 16/12/2026): no socket takes IPv6 and IPv4, so every
+  # server on every address is two sockets. OpenBSD's OpenSSL: the package's.
+  openbsd:
+    name: openbsd
+    needs: revisions
+    env:
+      OOREXX_REV: ${{ needs.revisions.outputs.main }}
+      OOREXX_TEST_REV: ${{ needs.revisions.outputs.test }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: vmactions/openbsd-vm@v1
+        timeout-minutes: 40
+        with:
+          usesh: true
+          envs: 'OOREXX_REV OOREXX_TEST_REV'
+          prepare: sh scripts/platform-tools.sh svn
+          run: bash scripts/platform-test.sh openbsd.amd64
+
+  # ooRexx does not know DragonFly: built as FreeBSD (OPSYS_FREEBSD).
+  dragonfly:
+    name: dragonfly
+    needs: revisions
+    env:
+      OOREXX_REV: ${{ needs.revisions.outputs.main }}
+      OOREXX_TEST_REV: ${{ needs.revisions.outputs.test }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: vmactions/dragonflybsd-vm@v1
+        timeout-minutes: 40
+        with:
+          usesh: true
+          envs: 'OOREXX_REV OOREXX_TEST_REV'
+          prepare: sh scripts/platform-tools.sh svn
+          # (the image has no host name, and localHostName's test wants one)
+          run: |
+            hostname dragonfly
+            CXXFLAGS="-DOPSYS_FREEBSD"; export CXXFLAGS
+            bash scripts/platform-test.sh dragonfly6.x86_64
 
   openindiana:
     name: openindiana

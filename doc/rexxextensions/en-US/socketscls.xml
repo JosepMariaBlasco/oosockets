@@ -97,8 +97,11 @@ and deleted right after; one left by a process killed in between is deleted
 by the next ooSockets server.  A Schannel client that has a certificate of
 its own has its key there in the same way, until its handshake is over.  On Linux and the other Unix-like systems the
 library uses the system&apos;s OpenSSL (<filename>libssl.so.</filename><replaceable>N</replaceable>,
-and the names FreeBSD and NetBSD give OpenSSL 3).  On macOS,
-which has none that fits, it uses the OpenSSL of Homebrew
+and the names FreeBSD and NetBSD give OpenSSL 3).  On OpenBSD, whose own
+library is LibreSSL, which does not fit, it uses the OpenSSL of the system&apos;s
+packages (<command>pkg_add openssl</command>), from their directories
+<filename>/usr/local/lib/eopenssl</filename><replaceable>NN</replaceable>.  On macOS,
+which has none that fits either, it uses the OpenSSL of Homebrew
 (<command>brew install openssl</command>, or
 <command>openssl@</command><replaceable>N</replaceable>) or MacPorts
 (<command>sudo port install openssl</command>).  Any OpenSSL from 3.0 on is
@@ -4117,7 +4120,8 @@ its file where it is.</para>
 <para>Returns the system&apos;s socket the server listens on, a whole
 number (a file descriptor, or on Windows a <literal>SOCKET</literal>), or
 <literal>.nil</literal> if it is closed; on a name with several addresses,
-the first address&apos;s (see
+the first address&apos;s, and on every address on OpenBSD and DragonFly BSD,
+IPv6&apos;s (see
 <link linkend="mthTCPServerSocketHandles">handles</link>).  The server
 still has it, and closes it.</para>
 
@@ -4139,8 +4143,9 @@ still has it, and closes it.</para>
 <para>Returns an <classname>Array</classname> of the system&apos;s
 sockets the server listens on: one, or on a name with several addresses
 one for each, in the order of
-<link linkend="mthTCPServerSocketLocalAddresses">localAddresses</link>;
-none if it is closed.</para>
+<link linkend="mthTCPServerSocketLocalAddresses">localAddresses</link>; or,
+on OpenBSD and DragonFly BSD, two for every address, IPv6&apos;s and
+IPv4&apos;s; none if it is closed.</para>
 
 <para><emphasis role="bold">Returns:</emphasis> an <classname>Array</classname>; a new one at every call.</para>
 </section>
@@ -4235,7 +4240,10 @@ it), a <literal>SYNTAX</literal> condition is raised
  <varlistentry><term><emphasis role="italic">address</emphasis></term>
  <listitem><para>The address to listen on, one of the machine&apos;s, for
  example <literal>"127.0.0.1"</literal> to accept connections from this
- machine only.  If omitted or empty, every address, IPv6 and IPv4.  A name
+ machine only.  If omitted or empty, every address, IPv6 and IPv4 (on
+ OpenBSD and DragonFly BSD, where no socket takes both, it is two sockets
+ on one port; a program sees one, except in
+ <link linkend="mthTCPServerSocketHandles">handles</link>).  A name
  is looked up, and the socket listens on every address it has, on the same
  port: <literal>"localhost"</literal> is usually <literal>::1</literal> and
  <literal>127.0.0.1</literal>, and a server on it is reached by clients of
@@ -4350,7 +4358,8 @@ on this system: <literal>SO_LINGER</literal> <literal>&quot;0 0&quot;</literal>,
 <literal>1</literal> and <literal>SO_REUSEPORT</literal>
 <literal>0</literal>, <literal>SO_TYPE</literal>
 <literal>STREAM</literal>, <literal>IPV6_V6ONLY</literal> <literal>0</literal> where there is
-IPv6 (the socket takes IPv4 and IPv6); for the other names, the
+IPv6 (the socket takes IPv4 and IPv6; <literal>1</literal> on OpenBSD and
+DragonFly BSD, where its IPv6 and IPv4 are two sockets); for the other names, the
 system&apos;s values for a new TCP socket.</para>
 
 <para><emphasis role="bold">Returns:</emphasis> a
@@ -8101,7 +8110,7 @@ descriptor, or on Windows a <literal>SOCKET</literal>), or
 <literal>.nil</literal> if it is closed.  Of a
 <classname>UDPSocket</classname> on a name with several addresses, or of
 a <classname>UDPSocket</classname> or <classname>MulticastSocket</classname>
-on every address on NetBSD, macOS, FreeBSD, DragonFly BSD, Solaris or
+on every address on NetBSD, macOS, FreeBSD, OpenBSD, DragonFly BSD, Solaris or
 illumos (two sockets, IPv6 and IPv4), the first one&apos;s: see <link linkend="mthUDPSocketHandles">handles</link>.  The
 <classname>UDPSocket</classname> still has it, and closes it.</para>
 
@@ -8122,7 +8131,7 @@ illumos (two sockets, IPv6 and IPv4), the first one&apos;s: see <link linkend="m
 
 <para>Returns an <classname>Array</classname> of the system&apos;s
 sockets: one; or one for each address of a name; or, on NetBSD, macOS,
-FreeBSD, DragonFly BSD, Solaris and illumos, two for every address; none
+FreeBSD, OpenBSD, DragonFly BSD, Solaris and illumos, two for every address; none
 once it is closed.</para>
 
 <para><emphasis role="bold">Returns:</emphasis> an <classname>Array</classname>; a new one at every call.</para>
@@ -8254,9 +8263,10 @@ address leaves from the address the system chooses, and so does one the
 system will not send from: Windows receives what is sent to any
 <literal>127.<replaceable>x</replaceable>.<replaceable>y</replaceable>.<replaceable>z</replaceable></literal>
 address, but sends from <literal>127.0.0.1</literal> alone.  On NetBSD,
-macOS, FreeBSD, DragonFly BSD, Solaris and illumos such a socket is two,
+macOS, FreeBSD, OpenBSD, DragonFly BSD, Solaris and illumos such a socket is two,
 one for IPv6 and one for IPv4, on the same port: there a socket of IPv6
-that takes IPv4 is not told where an IPv4 datagram was sent to (NetBSD),
+cannot take IPv4 (OpenBSD, DragonFly BSD), or
+is not told where an IPv4 datagram was sent to (NetBSD),
 or does not answer from the address it is told to answer from, but from
 the one its routes choose (the others).  A program sees one socket, except
 in <link linkend="mthUDPSocketHandles">handles</link>.</para>
@@ -8363,7 +8373,7 @@ on this system: <literal>SO_LINGER</literal> <literal>&quot;0 0&quot;</literal>,
 <classname>MulticastSocket</classname>, whose port is shared),
 <literal>SO_TYPE</literal> <literal>DGRAM</literal>, <literal>IPV6_V6ONLY</literal> <literal>0</literal> where there is
 IPv6 (the socket takes IPv4 and IPv6; <literal>1</literal> on every
-address on NetBSD, macOS, FreeBSD, DragonFly BSD, Solaris and illumos,
+address on NetBSD, macOS, FreeBSD, OpenBSD, DragonFly BSD, Solaris and illumos,
 where its IPv6 and IPv4 are two sockets); for the
 other names, the values of a new UDP socket of ooSockets
 (<literal>.nil</literal> for the options of TCP; <literal>SO_RCVBUF</literal>
@@ -10016,7 +10026,7 @@ server&apos;s.  The conditions are those of
 
 <para>Returns the system&apos;s socket the server receives on, a whole
 number, or <literal>.nil</literal> once closed; on a name with several
-addresses, or on every address on NetBSD, macOS, FreeBSD, DragonFly BSD,
+addresses, or on every address on NetBSD, macOS, FreeBSD, OpenBSD, DragonFly BSD,
 Solaris or illumos, the first one&apos;s (see
 <link linkend="mthDTLSServerSocketHandles">handles</link>).  Its clients
 share it.</para>
@@ -10038,7 +10048,7 @@ share it.</para>
 
 <para>Returns an <classname>Array</classname> of the system&apos;s
 sockets the server receives on: one, one for each address of a name, or
-two for every address on NetBSD, macOS, FreeBSD, DragonFly BSD, Solaris
+two for every address on NetBSD, macOS, FreeBSD, OpenBSD, DragonFly BSD, Solaris
 and illumos; none once closed.</para>
 
 <para><emphasis role="bold">Returns:</emphasis> an <classname>Array</classname>; a new one at every call.</para>

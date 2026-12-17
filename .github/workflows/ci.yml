@@ -204,6 +204,21 @@ jobs:
           OOSOCKETS_TLS: schannel
         run: scripts/test.sh "$PWD/build/Release" DTLSSocket Online Revocation
 
+      # Windows, as it comes, sends nothing from an address of one interface
+      # to one of another (its strong host model), so the tests of a server
+      # on every address can make no client elsewhere (everyAddressPairs).
+      # With the weak one they can, over the runner's two adapters: an answer
+      # must leave from the address the client sent to (Rony, 16/12/2026).
+      - name: Every address, with the weak host model (Windows)
+        if: runner.os == 'Windows'
+        timeout-minutes: 10
+        run: |
+          powershell -NoProfile -File scripts/windows-weak-host.ps1
+          set -o pipefail
+          scripts/test.sh "$PWD/build/Release" UDPSocket MulticastSocket DTLSSocket | tee weak.log
+          grep 'clients elsewhere' weak.log ||
+            { echo "no client elsewhere could be made: nothing was checked"; exit 1; }
+
       # Windows without OpenSSL (OOSOCKETS_OPENSSL naming a directory without
       # it): everything Schannel does works, certificate files included, and
       # the DTLS client is Schannel's; the DTLS server and
