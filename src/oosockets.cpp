@@ -406,6 +406,10 @@ struct Sock : PeerCheck
     // the name's first address, these to the others (see "UDPSocket on a
     // name"). A socket's index is 0 for fd and k for listeners[k - 1].
     std::vector<sock_t> listeners;
+    // TCPServerSocket on every address where no socket takes IPv6 and IPv4
+    // (OpenBSD, DragonFly: server_listen): fd is IPv6's, listeners[0] IPv4's;
+    // a program sees one, but in handles.
+    bool everyPair = false;
     // where accept (one at a time) or receive (several may) looks first
     std::atomic<size_t> nextListener{0};
     // UDP on a name: once connected, the index of the socket the peer is
@@ -562,8 +566,13 @@ static void rememberPeer(Sock *s)
 // IP_SENDSRCADDR), which holds. Linux answers from the address given
 // (measured: the same test); Windows cannot be asked (see the tests'
 // everyAddressPairs).
+//
+// OpenBSD and DragonFly have no socket of both at all: IPV6_V6ONLY is always
+// 1 there (measured on OpenBSD 8.0; DragonFly 6.4's in6_pcb.c refuses a
+// mapped address). A TCPServerSocket on every address is two sockets there
+// too (server_listen, which asks the system).
 #if defined(__NetBSD__) || defined(__APPLE__) || defined(__FreeBSD__) || defined(__DragonFly__) || defined(__sun) \
-    || defined(OOSOCKETS_MCAST_SPLIT)
+    || defined(__OpenBSD__) || defined(OOSOCKETS_MCAST_SPLIT)
   #define MCAST_SPLIT 1
 #endif
 #if defined(MCAST_SPLIT) || defined(__FreeBSD__)
@@ -12985,7 +12994,10 @@ RexxMethod2(RexxArrayObject, sock_address, CSELF, cself, CSTRING, which)
         // on (P15: a name's), its localAddress first.
         RexxArrayObject all = context->NewArray(1 + s->listeners.size());
         std::vector<sock_t> fds(1, s->fd);
-        fds.insert(fds.end(), s->listeners.begin(), s->listeners.end());
+        if (!s->everyPair)                   // "::" alone, as where one socket takes both
+        {
+            fds.insert(fds.end(), s->listeners.begin(), s->listeners.end());
+        }
         for (sock_t fd : fds)
         {
             struct sockaddr_storage a;
@@ -13324,7 +13336,7 @@ static int bindOnEvery(const std::vector<Found> &found, int portNumber, int back
 }
 
 static RexxArrayObject listenOnEvery(RexxMethodContext *context, const std::vector<Found> &found, int portNumber,
-                                     int backlog)
+                                     int backlog, bool everyPair = false)
 {
     std::vector<sock_t> fds;
     int err = bindOnEvery(found, portNumber, backlog, false, fds);
@@ -13338,12 +13350,28 @@ static RexxArrayObject listenOnEvery(RexxMethodContext *context, const std::vect
     }
     Sock *s = new Sock(fds[0]);
     s->listeners.assign(fds.begin() + 1, fds.end());
+    s->everyPair = everyPair && fds.size() > 1;
     setCself(context, s);
     return statusResult(context, "OK");
 }
 
+// Whether a socket of IPv6 takes IPv4 too, once asked to (IPV6_V6ONLY 0):
+// OpenBSD and DragonFly have none that does.
+static bool takesIPv4(sock_t fd)
+{
+#ifdef OOSOCKETS_MCAST_SPLIT
+    (void)fd;
+    return false;
+#else
+    int only6 = 0;
+    socklen_type len = sizeof(only6);
+    return getsockopt(fd, IPPROTO_IPV6, IPV6_V6ONLY, (char *)&only6, &len) != 0 || only6 == 0;
+#endif
+}
+
 // nListen(port, address, backlog): address "" means every address, IPv6
-// and IPv4 on one socket (IPv4 only where there is no IPv6).
+// and IPv4 on one socket (IPv4 only where there is no IPv6), or on two, on
+// one port, where no socket takes both.
 RexxMethod4(RexxArrayObject, server_listen, CSTRING, port, CSTRING, address, int, backlog, double, left)
 {
     if (backlog <= 0)
@@ -13364,6 +13392,28 @@ RexxMethod4(RexxArrayObject, server_listen, CSTRING, port, CSTRING, address, int
             sa.sin6_family = AF_INET6;
             sa.sin6_addr = in6addr_any;
             sa.sin6_port = htons((unsigned short)portNumber);
+            if (!takesIPv4(fd))
+            {
+                closesock(fd);
+                std::vector<Found> both(2);
+                both[0].family = AF_INET6;
+                both[0].len = sizeof(sa);
+                memcpy(&both[0].addr, &sa, sizeof(sa));
+                struct sockaddr_in any4;
+                memset(&any4, 0, sizeof(any4));
+                any4.sin_family = AF_INET;
+                any4.sin_addr.s_addr = htonl(INADDR_ANY);
+                any4.sin_port = sa.sin6_port;
+                both[1].family = AF_INET;
+                both[1].len = sizeof(any4);
+                memcpy(&both[1].addr, &any4, sizeof(any4));
+                for (Found &f : both)
+                {
+                    f.socktype = SOCK_STREAM;
+                    f.protocol = IPPROTO_TCP;
+                }
+                return listenOnEvery(context, both, portNumber, backlog, true);
+            }
             int err = bindAndListen(fd, (struct sockaddr *)&sa, sizeof(sa), backlog);
             if (err == 0)
             {
@@ -14645,7 +14695,7 @@ RexxMethod4(RexxArrayObject, udp_connect, CSELF, cself, CSTRING, host, CSTRING, 
         struct sockaddr none;
         memset(&none, 0, sizeof(none));
         none.sa_family = AF_UNSPEC;
-  #if defined(__NetBSD__) || defined(__APPLE__) || defined(__FreeBSD__) || defined(__DragonFly__)
+  #if defined(__NetBSD__) || defined(__APPLE__) || defined(__FreeBSD__) || defined(__DragonFly__) || defined(__OpenBSD__)
         none.sa_len = sizeof(none);
   #endif
         connect(v4 ? s->fd : s->helper, &none, sizeof(none));

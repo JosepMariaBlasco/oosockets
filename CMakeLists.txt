@@ -17,6 +17,19 @@ find_library(OOREXX_REXX_LIB NAMES rexx
              PATHS "${OOREXX_HOME}/lib" NO_DEFAULT_PATH)
 find_library(OOREXX_REXXAPI_LIB NAMES rexxapi
              PATHS "${OOREXX_HOME}/lib" NO_DEFAULT_PATH)
+# OpenBSD: no librexx.so, but librexx.so.4 (and librexx.so.3, a link to the
+# librexx.so that is not there); find_library wants librexx.so.4.0.
+foreach(lib rexx rexxapi)
+  string(TOUPPER "OOREXX_${lib}_LIB" var)
+  if(NOT ${var})
+    file(GLOB found "${OOREXX_HOME}/lib/lib${lib}.so*")
+    foreach(f ${found})
+      if(EXISTS "${f}")
+        set(${var} "${f}" CACHE FILEPATH "ooRexx's ${lib}" FORCE)
+      endif()
+    endforeach()
+  endif()
+endforeach()
 if(NOT OOREXX_INCLUDE_DIR OR NOT OOREXX_REXX_LIB OR NOT OOREXX_REXXAPI_LIB)
   message(FATAL_ERROR "ooRexx not found under OOREXX_HOME=${OOREXX_HOME} "
                       "(include/oorexxapi.h, lib/rexx, lib/rexxapi)")

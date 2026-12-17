@@ -743,7 +743,9 @@ return testResult
     self~assertSame("0 0", u~options["SO_REUSEADDR"] u~options["SO_REUSEPORT"])
     -- a closed socket: the names that are attributes, as the attributes
     -- are then; .nil for the others
-    s~keepAliveIdle = 60
+    idle = 60                                -- .nil on a system without TCP_KEEPIDLE (OpenBSD)
+    if oo:TCPSocket~options["TCP_KEEPIDLE"] == .nil then idle = .nil
+    else s~keepAliveIdle = idle
     do o over .array~of(s, srv, u)
       o~close
       all = o~options
@@ -759,7 +761,7 @@ return testResult
     self~assertSame(1500, all["SO_RCVTIMEO"])
     self~assertSame(0, all["SO_KEEPALIVE"])
     self~assertSame(0, all["TCP_NODELAY"])
-    self~assertSame(60, all["TCP_KEEPIDLE"])
+    self~assertSame(idle, all["TCP_KEEPIDLE"])
     self~assertSame(.nil, all["TCP_KEEPCNT"])
     self~assertSame(0, u~options["SO_BROADCAST"])
     self~assertSame(.nil, srv~options["SO_KEEPALIVE"])
@@ -968,7 +970,16 @@ return testResult
     self~assertSame(0, s~option("TCP_NODELAY"))
     self~assertSame(0, s~option("SO_RCVBUF"))
     self~assertSame(0, s~option("so_sndbuf"))
-    self~assertSame(.nil, s~option("TCP_KEEPIDLE"))
+    if oo:TCPSocket~options["TCP_KEEPIDLE"] \== .nil then self~assertSame(.nil, s~option("TCP_KEEPIDLE"))
+    else do                                  -- not an option of this system (OpenBSD): so says a closed socket too
+      c = .nil
+      do
+        s~option("TCP_KEEPIDLE")
+      catch c = syntax
+      end
+      if c == .nil then self~fail("TCP_KEEPIDLE, which this system has not, was read")
+      self~assertSame("ENOPROTOOPT", c~additional[2])
+    end
     self~assertSame("0 0", s~option("SO_LINGER"))
     self~assertSame("UNKNOWN", s~state)
     u~close

@@ -28,8 +28,9 @@ return testResult
   do
     client = .Client~new
     msg = client~start("connect", "127.0.0.1", srv~localPort)
+    srv~acceptTimeout = 20                   -- a client refused: fail, do not wait for ever
     c = srv~accept
-    self~assertTrue(c~isA(oo:TCPSocket))
+    self~assertTrue(c~isA(oo:TCPSocket), "no client of IPv4 came")
     self~assertSame("127.0.0.1", c~remoteAddress)   -- not ::ffff:127.0.0.1
     self~assertSame("hello", c~lineIn)
     c~close
@@ -49,13 +50,43 @@ return testResult
   do
     client = .Client~new
     msg = client~start("connect", "::1", srv~localPort)
+    srv~acceptTimeout = 20
     c = srv~accept
+    self~assertTrue(c~isA(oo:TCPSocket), "no client of IPv6 came")
     self~assertSame("::1", c~remoteAddress)
     self~assertSame("hello", c~lineIn)
     c~close
     msg~result
   finally
     if c \== .nil then c~close
+    srv~close
+  end
+
+-- Two sockets underneath where no socket takes IPv6 and IPv4 (OpenBSD,
+-- DragonFly), which only handles shows: a port in use over IPv4 fails the
+-- server, one port for both, and close gives both back.
+::method test_every_address_is_one_server
+  srv = .TCPServerSocket~new(0)
+  other = .nil
+  do
+    port = srv~localPort
+    self~assertSame(1, srv~localAddresses~items)
+    self~assertTrue(srv~handles~items == 1 | srv~handles~items == 2, srv~handles~items "handles")
+    self~assertSame(srv~handle, srv~handles[1])
+    do a over .array~of("", "0.0.0.0")
+      c = .nil
+      do
+        other = .TCPServerSocket~new(port, a)
+      catch c = syntax
+      end
+      if c == .nil then self~fail("the port was free for" a)
+      self~assertSame("EADDRINUSE", c~additional[2])
+    end
+    srv~close
+    other = .TCPServerSocket~new(port)
+    self~assertSame(port, other~localPort)
+  finally
+    if other \== .nil then other~close
     srv~close
   end
 

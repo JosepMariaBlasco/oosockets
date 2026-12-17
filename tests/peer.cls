@@ -322,24 +322,52 @@
 -- the loopback address of its family (127.0.0.1, ::1) to send from. macOS
 -- ignores a source given with a mapped IPV6_PKTINFO when routing would
 -- choose another (probe 3, 15/12/2026: from 127.0.0.1 to 127.0.0.2, the
--- answer came from 127.0.0.1). None on Windows: there a socket on a
--- loopback address sends to no other address, nor one on an address of one
--- network to an address of another (WSAENETUNREACH: measured, 15/12/2026;
--- its strong host model), so a client that sent to one address and would
--- be answered from another cannot be made. An Array of Arrays (to, from).
+-- answer came from 127.0.0.1). Windows, as it comes, sends nothing from a
+-- loopback address to another, nor from an address of one network to one of
+-- another (WSAENETUNREACH: measured, 15/12/2026; its strong host model), so
+-- there only the pairs where a datagram does arrive, from any of its
+-- addresses: none, unless its interfaces have weakhostsend and
+-- weakhostreceive enabled (netsh; Rony, 16/12/2026: the CI does it). An
+-- Array of Arrays (to, from). Found once, then kept.
 ::routine everyAddressPairs public
+  if .local~hasEntry("OOSOCKETS.TESTS.EVERYPAIR") then
+    return .local["OOSOCKETS.TESTS.EVERYPAIR"]
   all = everyAddressHere()
   pairs = .array~new
   parse source system .
-  if system~upper~left(7) == "WINDOWS" then return pairs
+  windows = system~upper~left(7) == "WINDOWS"
   do a over all
     if a == "127.0.0.1" | a == "::1" then iterate
-    if a~pos(":") > 0 then do
+    if windows then do
+      do b over all
+        if b == a | (b~pos(":") > 0) \== (a~pos(":") > 0) then iterate
+        if reaches(a, b) then pairs~append(.array~of(a, b))
+      end
+    end
+    else if a~pos(":") > 0 then do
       if all~hasItem("::1") then pairs~append(.array~of(a, "::1"))
     end
     else pairs~append(.array~of(a, "127.0.0.1"))
   end
+  .local["OOSOCKETS.TESTS.EVERYPAIR"] = pairs
   return pairs
+
+-- Whether a datagram from a socket bound to from gets to one bound to to.
+::routine reaches
+  use strict arg to, from
+  u = .nil; c = .nil
+  do
+    u = oo:UDPSocket~new(0, to)
+    u~receiveTimeout = 0.5
+    c = oo:UDPSocket~new(0, from)
+    c~send("here?", to, u~localPort)
+    return u~receive \== .nil
+  catch syntax
+    return .false
+  finally
+    if u \== .nil then u~close
+    if c \== .nil then c~close
+  end
 
 -- The addresses everyAddressHere left out, each with why ("address: why").
 ::routine everyAddressLeftOut public

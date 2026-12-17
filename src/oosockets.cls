@@ -4039,14 +4039,16 @@ halted:
 
 /** handle: the system's socket the server listens on, a whole number (a
     file descriptor; on Windows, a SOCKET); .nil once closed. On a name
-    with several addresses, the first one's: see handles. */
+    with several addresses, or on every address where that is two sockets
+    (OpenBSD, DragonFly), the first one's: see handles. */
 ::method handle unguarded
   h = self~nHandles
   if h~items == 0 then return .nil
   return h[1]
 
 /** handles: an Array of the system's sockets it listens on: one, or one
-    for each address of a name; empty once closed. */
+    for each address of a name (or two for every address on OpenBSD and
+    DragonFly, where no socket takes IPv6 and IPv4); empty once closed. */
 ::method handles unguarded
   return self~nHandles
 
@@ -4825,7 +4827,8 @@ halted:
 /** handle: the system's socket, a whole number (a file descriptor; on
     Windows, a SOCKET); .nil once closed. Of a UDPSocket on a name with
     several addresses, or one on every address in two (NetBSD, macOS,
-    FreeBSD, DragonFly, Solaris, illumos), the first one's: see handles. */
+    FreeBSD, OpenBSD, DragonFly, Solaris, illumos), the first one's: see
+    handles. */
 ::method handle unguarded
   h = self~nHandles
   if h~items == 0 then return .nil
@@ -4833,7 +4836,7 @@ halted:
 
 /** handles: an Array of the system's sockets: one, or one for each address
     of a name (or two for every address on NetBSD, macOS, FreeBSD,
-    DragonFly, Solaris and illumos); empty once closed. */
+    OpenBSD, DragonFly, Solaris and illumos); empty once closed. */
 ::method handles unguarded
   return self~nHandles
 
