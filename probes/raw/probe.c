@@ -37,6 +37,7 @@ typedef SOCKET sock_t;
 #include <fcntl.h>
 #include <errno.h>
 #include <grp.h>
+#include <signal.h>
 #define ERR errno
 #define CLOSE close
 typedef int sock_t;
@@ -256,6 +257,38 @@ static void icmpApi(const char *host, int ms)
 }
 #endif
 
+#ifndef _WIN32
+/* the system's own ping, run by a user without rights: its result, and      */
+/* whether it can be stopped from here                                       */
+static void systemPing(const char *host, int ms)
+{
+    int v6 = strchr(host, ':') != NULL, st = 0, k; double t = MS(); pid_t p;
+    const char *a[8]; int n = 0;
+#if defined(__sun)
+    a[n++] = "/usr/sbin/ping"; a[n++] = "-n"; if (v6) { a[n++] = "-A"; a[n++] = "inet6"; }
+    a[n++] = host; a[n++] = "1";
+#else
+#if defined(__linux__)
+    a[n++] = "/bin/ping";
+#else
+    a[n++] = v6 ? "/sbin/ping6" : "/sbin/ping";
+#endif
+    a[n++] = "-n"; a[n++] = "-c"; a[n++] = "1"; a[n++] = host;
+#endif
+    a[n] = NULL;
+    p = fork();
+    if (p == 0)
+    { int z = open("/dev/null", O_RDWR); dup2(z, 0); dup2(z, 1); dup2(z, 2);
+      execv(a[0], (char **) a); _exit(127); }
+    while ((k = waitpid(p, &st, WNOHANG)) == 0 && MS() - t < ms) usleep(1000);
+    if (k == p) printf("    %s %s: ended by itself, %s %d, %.1f ms\n", a[0], host,
+                       WIFEXITED(st) ? "exit code" : "signal", WIFEXITED(st) ? WEXITSTATUS(st) : WTERMSIG(st), MS() - t);
+    else
+    { k = kill(p, SIGKILL); printf("    %s %s: running after %d ms; kill: %s\n", a[0], host, ms, k ? why(errno) : "taken");
+      if (!k) waitpid(p, &st, 0); }
+}
+#endif
+
 static void unprivileged(int n, char **hosts)
 {
     int i;
@@ -275,7 +308,11 @@ static void unprivileged(int n, char **hosts)
     pingWith(SOCK_DGRAM, "192.0.2.1", 1000);
     for (i = 0; i < n; i++) pingWith(SOCK_DGRAM, hosts[i], 1000);
     twoSockets();
-#ifdef _WIN32
+#ifndef _WIN32
+    systemPing("127.0.0.1", 1500); systemPing("::1", 1500); systemPing("192.0.2.1", 1500);
+    for (i = 0; i < n; i++) systemPing(hosts[i], 1500);
+#else
+    pingWith(SOCK_RAW, "127.0.0.1", 300); pingWith(SOCK_RAW, "::1", 300);
     icmpApi("127.0.0.1", 1000); icmpApi("::1", 1000); icmpApi("192.0.2.1", 1000);
     for (i = 0; i < n; i++) icmpApi(hosts[i], 1000);
 #endif
@@ -298,7 +335,7 @@ static sock_t rawSock(int family, int proto, const char *bindTo)
 
 static void between(const char *host)
 {
-    addr_t a; sock_t r, s; int size, lo, hi;
+    addr_t a; sock_t r, s; int size, lo, hi, round, buf = 200000;
     static char big[65536];
     address(host, 0, &a);
     printf("  protocol 253, \"hello\" to %s\n", host);
@@ -306,13 +343,17 @@ static void between(const char *host)
     if (BAD(r) || BAD(s)) return;
     if (sendto(s, "hello", 5, 0, (struct sockaddr *) &a.a, a.n) < 0) printf("      sendto: %s\n", why(ERR));
     show(r, 300, "receiver"); show(s, 100, "sender, not bound");
-    for (lo = 0, hi = 65536; hi - lo > 1; )
+    for (round = 0; round < 2; round++)
     {
-        size = (lo + hi) / 2;
-        if (sendto(s, big, size, 0, (struct sockaddr *) &a.a, a.n) == size) lo = size; else hi = size;
+        for (lo = 0, hi = 65536; hi - lo > 1; )
+        {
+            size = (lo + hi) / 2;
+            if (sendto(s, big, size, 0, (struct sockaddr *) &a.a, a.n) == size) lo = size; else hi = size;
+        }
+        sendto(s, big, hi, 0, (struct sockaddr *) &a.a, a.n);
+        printf("      the largest taken%s: %d bytes (one more: %s)\n", round ? ", SO_SNDBUF 200000" : "", lo, why(ERR));
+        if (setsockopt(s, SOL_SOCKET, SO_SNDBUF, (char *) &buf, sizeof buf)) printf("      SO_SNDBUF: %s\n", why(ERR));
     }
-    sendto(s, big, hi, 0, (struct sockaddr *) &a.a, a.n);
-    printf("      the largest taken: %d bytes (one more: %s)\n", lo, why(ERR));
     CLOSE(r); CLOSE(s);
 }
 
