@@ -1,0 +1,15 @@
+name: OpenBSD second attempt
+on:
+  push:
+    branches: [openbsd-second-attempt-probe]
+jobs:
+  openbsd:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: vmactions/openbsd-vm@v1
+        timeout-minutes: 40
+        with:
+          usesh: true
+          prepare: sh scripts/platform-tools.sh svn
+          run: OOSOCKETS_GROUPS=TCPSocket bash scripts/platform-test.sh openbsd.amd64
