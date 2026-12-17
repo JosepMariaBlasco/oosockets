@@ -6802,7 +6802,7 @@ halted:
 
 /** peerProcess: the id of the process that sent a datagram a
     UnixDatagramSocket received, as the system told it with the datagram
-    (Linux, FreeBSD, NetBSD, Solaris, illumos). A system that tells no
+    (Linux, FreeBSD, NetBSD, DragonFly, Solaris, illumos). A system that tells no
     datagram's sender (macOS, OpenBSD): a SYNTAX condition, 48.3. A datagram
     of IP, or one a program made: 88.938. */
 ::method peerProcess unguarded
