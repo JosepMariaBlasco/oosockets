@@ -73,14 +73,18 @@ return testResult
     self~assertSame(1, srv~localAddresses~items)
     self~assertTrue(srv~handles~items == 1 | srv~handles~items == 2, srv~handles~items "handles")
     self~assertSame(srv~handle, srv~handles[1])
-    do a over .array~of("", "0.0.0.0")
+    -- (IPv4's half too, where there are two; illumos lets a socket on
+    -- 0.0.0.0 beside one of both)
+    taken = .array~of("")
+    if srv~handles~items == 2 then taken~append("0.0.0.0")
+    do a over taken
       c = .nil
       do
         other = .TCPServerSocket~new(port, a)
       catch c = syntax
       end
       if c == .nil then self~fail("the port was free for" a)
-      self~assertSame("EADDRINUSE", c~additional[2])
+      self~assertTrue(c~additional[2] == "EADDRINUSE" | c~additional[2] == "EACCES", c~additional[2])   -- Windows: EACCES
     end
     srv~close
     other = .TCPServerSocket~new(port)

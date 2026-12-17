@@ -290,7 +290,8 @@ s~close
 - Underneath, OpenSSL does the TLS, kept up to date by the system: on
   Linux, the system's; on macOS, the OpenSSL of **Homebrew** (`brew
   install openssl`, or `openssl@3`) or **MacPorts** (`sudo port install
-  openssl`), since macOS has none that fits and ooSockets ships none. Any
+  openssl`), since macOS has none that fits and ooSockets ships none; on
+  OpenBSD, whose own is LibreSSL, the package's (`pkg_add openssl`). Any
   OpenSSL from 3.0 on is taken if it has every function ooSockets calls
   (OpenSSL 4 too, and a later one without a new ooSockets); with several,
   the newest. `.TLSOptions~openSSLVersion` says which one it took. The

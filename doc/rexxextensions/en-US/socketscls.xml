@@ -2657,8 +2657,8 @@ one at a time and in the same order, each with its share of the time left
 (the last one with all of it), so that a server that is only slow to
 answer, far away or over a satellite or mobile link, is still reached.
 (Not on OpenBSD while its packet filter is on, as it is by default: it
-refuses a second attempt from the same port to the same address, and the
-error is the last address&apos;s.)  A
+usually refuses a second attempt from the same port to the same address, and
+then the error is the last address&apos;s.)  A
 local port that is in use raises <literal>Socket error: address
 already in use</literal>.  On Windows, a local port still held by an
 earlier connection that has just ended (in TIME_WAIT) cannot be used again
