@@ -77,3 +77,12 @@ To run them: `cert.pem` and `key.pem` (self-signed, for 127.0.0.1) and
 `both.pem` (the two together) in the current directory;
 `gcc -I<openssl>/include cookie.c -L<openssl>/lib -lssl -lcrypto`;
 `OOSOCKETS_OPENSSL=<openssl>/lib` for the Rexx programs.
+
+## OpenSSL, 17/12/2026
+
+- The full record (`full-record.c`): OpenSSL has a fix under review, pull
+  request 34268 (7/12/2026), still open; `master` and 4.1 have the fault.
+  Raise `DTLS13_MAX_DATA` once a version has it.
+- `SSL_stateless` over DTLS 1.3 (`stateless.c`): OpenSSL removed it on purpose
+  before 4.1 (pull request 31364, approved 22/7/2026); its manual says TLS 1.3
+  only, and `SSL_new_listener` for DTLS 1.3. ooSockets does not use either.
