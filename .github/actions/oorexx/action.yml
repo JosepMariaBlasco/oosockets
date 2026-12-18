@@ -57,8 +57,7 @@ runs:
             s=""; command -v sudo > /dev/null && s=sudo
             $s apt-get update -qq
             DEBIAN_FRONTEND=noninteractive $s apt-get install -y -qq subversion g++ cmake make libncurses-dev > /dev/null ;;
-          macOS)
-            command -v svn > /dev/null || brew install subversion > /dev/null ;;
+          macOS) ;;   # the sources over HTTP (scripts/svn-fetch.py): see there
           Windows)
             command -v svn > /dev/null || choco install -y --no-progress sliksvn > /dev/null
             echo "C:\\Program Files\\SlikSvn\\bin" >> "$GITHUB_PATH" ;;

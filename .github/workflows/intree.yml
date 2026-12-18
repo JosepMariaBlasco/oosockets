@@ -76,8 +76,7 @@ jobs:
             Linux)
               sudo apt-get update -qq
               sudo apt-get install -y -qq subversion g++ cmake make libncurses-dev openssl > /dev/null ;;
-            macOS)
-              command -v svn > /dev/null || brew install subversion > /dev/null ;;
+            macOS) ;;   # the sources over HTTP (scripts/svn-fetch.py): see there
             Windows)
               command -v svn > /dev/null || choco install -y --no-progress sliksvn > /dev/null
               echo "C:\\Program Files\\SlikSvn\\bin" >> "$GITHUB_PATH" ;;
@@ -110,14 +109,24 @@ jobs:
           # as an ooRexx just installed: the DTLS group leaves itself out.
           . scripts/oorexx-version.sh
           t="$RUNNER_TEMP/test-trunk"
-          svn checkout -q --depth immediates -r "$OOREXX_TEST_REV" https://svn.code.sf.net/p/oorexx/code-0/test/trunk "$t"
-          svn update -q -r "$OOREXX_TEST_REV" --set-depth infinity "$t/framework"
-          svn update -q -r "$OOREXX_TEST_REV" --set-depth immediates "$t/ooRexx" "$t/ooRexx/extensions"
+          if command -v svn > /dev/null; then
+            svn checkout -q --depth immediates -r "$OOREXX_TEST_REV" https://svn.code.sf.net/p/oorexx/code-0/test/trunk "$t"
+            svn update -q -r "$OOREXX_TEST_REV" --set-depth infinity "$t/framework"
+            svn update -q -r "$OOREXX_TEST_REV" --set-depth immediates "$t/ooRexx" "$t/ooRexx/extensions"
+          else
+            scripts/svn-fetch.py --immediates test/trunk "$OOREXX_TEST_REV" "$t"
+            scripts/svn-fetch.py test/trunk/framework "$OOREXX_TEST_REV" "$t/framework"
+            scripts/svn-fetch.py --immediates test/trunk/ooRexx "$OOREXX_TEST_REV" "$t/ooRexx"
+            scripts/svn-fetch.py --immediates test/trunk/ooRexx/extensions "$OOREXX_TEST_REV" "$t/ooRexx/extensions"
+            scripts/svn-fetch.py test/trunk/ooRexx/extensions/rxsock "$OOREXX_TEST_REV" "$t/ooRexx/extensions/rxsock"
+          fi
           # RxSock's groups too, run before ooSockets' in the same process, as in
           # ooRexx's Jenkins (there .Socket is RxSock's class, socket.cls; it
           # was also ooSockets' until 6/12/2026, and a test that wrote .Socket
           # failed: Select.testGroup, test/trunk r13779 to r13817).
-          svn update -q -r "$OOREXX_TEST_REV" --set-depth infinity "$t/ooRexx/extensions/rxsock"
+          if command -v svn > /dev/null; then
+            svn update -q -r "$OOREXX_TEST_REV" --set-depth infinity "$t/ooRexx/extensions/rxsock"
+          fi
           integration/apply-tests.sh "$t"
           # RxSock's groups as this repository has them (rxsock/test, the
           # working copy), not as the pinned test/trunk revision had them.

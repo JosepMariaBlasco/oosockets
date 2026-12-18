@@ -3,8 +3,8 @@
 #   scripts/get-oorexx.sh <version> <build> <dest>
 #   version: "trunk" (or "svn"): main/trunk at its newest revision, or
 #            OOREXX_REV's (scripts/oorexx-version.sh), checked out from
-#            SourceForge's SVN and built here (needs svn, cmake and a C++
-#            compiler; Linux, also ncurses' headers; Windows, the MSVC
+#            SourceForge's SVN and built here (needs svn, or python3 in its
+#            place: scripts/svn-fetch.py; cmake and a C++ compiler; Linux, also ncurses' headers; Windows, the MSVC
 #            environment, as from vcvars64.bat). Not SourceForge's builds:
 #            it keeps only its five newest (the family's rule, 7/12/2026);
 #            "intree": as svn, with ooSockets put into ooRexx's tree first
@@ -51,10 +51,15 @@ from_svn() {
   if [ -x "$home/bin/rexx" ] || [ -f "$home/bin/rexx.exe" ]; then own_only "$home"; echo "$home"; return; fi
   mkdir -p "$dest"
   echo "ooRexx: main/trunk r$rev from SourceForge's SVN, built for $build" >&2
-  for i in 1 2 3; do
+  # No svn client (the CI's Macs): the files over HTTP, and the revision told
+  # to the build, which cannot ask a working copy for it.
+  if ! command -v svn > /dev/null; then
+    "$here/svn-fetch.py" main/trunk "$rev" "$src" || exit 1
+    extra+=("-DORX_BLD_LVL=$rev")
+  else for i in 1 2 3; do
     svn checkout -q -r "$rev" "https://svn.code.sf.net/p/oorexx/code-0/main/trunk" "$src" >&2 && break
     echo "svn checkout failed ($i), retrying" >&2; svn cleanup "$src" >&2 2>/dev/null || true; sleep 10
-  done
+  done; fi
   [ -f "$src/CMakeLists.txt" ] || { echo "no ooRexx source from SVN" >&2; exit 1; }
   [ -z "$intree" ] || "$here/../integration/apply.sh" "$src"
   # The messages ooSockets adds to rexxmsg.xml, while SVN does not have them
@@ -64,10 +69,10 @@ from_svn() {
     cp -R "$here/../integration/messages/r$rev/." "$src/"
   fi
   case "$(uname -s)" in
-    Darwin) extra=(-DBUILD_OSX_UNIVERSAL_BINARIES=ON) ;;
+    Darwin) extra+=(-DBUILD_OSX_UNIVERSAL_BINARIES=ON) ;;
     # OpenIndiana's make (dmake) takes no "-j 4": GNU make's
-    SunOS) if command -v gmake > /dev/null; then extra=(-DCMAKE_MAKE_PROGRAM="$(command -v gmake)"); fi ;;
-    MINGW*|MSYS*|CYGWIN*) extra=(-G "NMake Makefiles"); prefix="$dest/install-r$rev" ;;
+    SunOS) if command -v gmake > /dev/null; then extra+=(-DCMAKE_MAKE_PROGRAM="$(command -v gmake)"); fi ;;
+    MINGW*|MSYS*|CYGWIN*) extra+=(-G "NMake Makefiles"); prefix="$dest/install-r$rev" ;;
   esac
   # OOREXX_CMAKE_FLAGS: more arguments for ooRexx's own build (32 bit on a
   # 64-bit Linux: "-DCMAKE_C_FLAGS=-m32 -DCMAKE_CXX_FLAGS=-m32").
