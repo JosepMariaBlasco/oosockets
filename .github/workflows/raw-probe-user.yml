@@ -1,0 +1,36 @@
+name: Raw sockets probe, a standard user of Windows
+
+# Rony's question of 18/12/2026 (P12, (f)): probes/raw/probe.c run by a user
+# outside the administrators' group, not only with a token without it.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/raw-probe-user.yml
+
+jobs:
+  windows:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+      - shell: cmd
+        run: |
+          mkdir C:\rawprobe
+          cl /nologo /W3 /MT /D_WIN32_WINNT=0x0A00 /FeC:\rawprobe\probe.exe probes\raw\probe.c ws2_32.lib iphlpapi.lib advapi32.lib
+          icacls C:\rawprobe /grant *S-1-5-32-545:(OI)(CI)M
+      - shell: pwsh
+        run: |
+          $p = [guid]::NewGuid().ToString('N').Substring(0, 12) + 'aA1!'
+          $s = ConvertTo-SecureString $p -AsPlainText -Force
+          New-LocalUser -Name rawprobe -Password $s | Out-Null
+          Add-LocalGroupMember -SID S-1-5-32-545 -Member rawprobe
+          $c = [pscredential]::new("$env:COMPUTERNAME\rawprobe", $s)
+          Start-Process cmd.exe -Credential $c -WorkingDirectory C:\rawprobe -Wait -ArgumentList '/c whoami /groups > C:\rawprobe\out.txt 2>&1 & C:\rawprobe\probe.exe 1.1.1.1 >> C:\rawprobe\out.txt 2>&1'
+          Get-Content C:\rawprobe\out.txt
