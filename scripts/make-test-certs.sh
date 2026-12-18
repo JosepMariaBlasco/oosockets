@@ -33,11 +33,14 @@
 # For a server with several certificates (SNI, TLSOptions~certificate):
 #   sni.pem           *.example.test and exact.test, self-signed (the tests
 #                     trust it as it is), with its key
+#   idn.pem           the same, for two internationalized names, as certificates
+#                     have them (xn--mller-kva.example, *.xn--bcher-kva.example)
 #
 #   scripts/make-test-certs.sh            all of them, anew
 #   scripts/make-test-certs.sh clients    only the four for clients (the
 #                                         others are left as they are)
 #   scripts/make-test-certs.sh sni        only sni.pem
+#   scripts/make-test-certs.sh idn        only idn.pem
 #   scripts/make-test-certs.sh revocation only rev/, the revocation tests'
 #                                         certificates and lists
 #                                         (scripts/make-revocation-certs.py:
@@ -162,6 +165,13 @@ openssl req -x509 -newkey rsa:2048 -nodes -keyout "$w/sni.key" -out "$w/sni.crt"
   -addext extendedKeyUsage=serverAuth -addext keyUsage=critical,digitalSignature,keyEncipherment 2>/dev/null
 cat "$w/sni.crt" "$w/sni.key" > sni.pem
 fi   # sni
+
+if [ "$only" = all ] || [ "$only" = idn ]; then
+openssl req -x509 -newkey rsa:2048 -nodes -keyout "$w/idn.key" -out "$w/idn.crt" -days $days \
+  -subj "/CN=xn--mller-kva.example" -addext "subjectAltName=DNS:xn--mller-kva.example,DNS:*.xn--bcher-kva.example" \
+  -addext extendedKeyUsage=serverAuth -addext keyUsage=critical,digitalSignature,keyEncipherment 2>/dev/null
+cat "$w/idn.crt" "$w/idn.key" > idn.pem
+fi   # idn
 
 rm -f ca.srl clientca.srl
 ls -l

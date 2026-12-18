@@ -723,12 +723,24 @@ may take time, when the name servers do not answer: it is a wait like any
 other, which a <literal>HALT</literal> interrupts and which the timeout of
 the method that makes it, where it has one, limits (see
 <xref linkend="socketsActivities" xrefstyle="select:title"/>).  An address
-is never looked up.  A name with characters that are not ASCII (an
-internationalized domain name) must be given in its ASCII form, the one
-that begins with <literal>xn--</literal>
-(<literal>"xn--mnchen-3ya.example"</literal> for
-<literal>m&#252;nchen.example</literal>): the package does not convert it,
-and the name as written is simply not found.</para>
+is never looked up.</para>
+
+<para id="socketsIDN">A host name may have characters that are not ASCII
+(an internationalized domain name): <literal>"m&#252;nchen.example"</literal>.
+The DNS, and the certificates, have such a name in an ASCII form whose
+labels begin with <literal>xn--</literal>
+(<literal>"xn--mnchen-3ya.example"</literal>), and ooSockets converts it
+wherever a name is given, the same on every system, by Unicode&apos;s UTS
+#46, as web browsers do; messages show the name as it was given.  The name
+must be in UTF-8: a program that has it in a literal string must be saved in
+UTF-8.  A name that has no such form (it is not in UTF-8, or has a character
+no host name may have) raises a <literal>SYNTAX</literal> condition, as a
+name that is not found does (<literal>48.3</literal>, <literal>Socket error:
+not a host name: ...</literal>).  A name that is ASCII already is used as it
+is.  The <link linkend="clsNetwork">Network</link> class&apos;s
+<link linkend="mthNetworkToASCII">toASCII</link> and
+<link linkend="mthNetworkToUnicode">toUnicode</link> convert a name without
+looking it up.</para>
 
 <para>A <emphasis role="italic">port</emphasis> is a whole number from 0 to
 65535.  Where a socket connects or sends, a service name such as
@@ -6731,7 +6743,9 @@ srv = .TLSServerSocket~new(443, opts)
  <literal>www.example.org</literal>, not for
  <literal>a.b.example.org</literal> nor for
  <literal>example.org</literal>.  Names are compared without regard to
- case, and a dot at the end is ignored.  The default is the DNS names among
+ case, and a dot at the end is ignored.  A name with characters that are not
+ ASCII is taken in its ASCII form (see
+ <link linkend="mthNetworkToASCII">toASCII</link>).  The default is the DNS names among
  the certificate&apos;s own subject alternative names (see
  <link linkend="mthCertificateNames">names</link>).  Anything that is not
  a DNS name raises a <literal>SYNTAX</literal> condition
@@ -11906,6 +11920,10 @@ read-only attribute.</para>
 <secondary>resolve method</secondary></indexterm>
 <indexterm><primary>Network class</primary>
 <secondary>select method</secondary></indexterm>
+<indexterm><primary>Network class</primary>
+<secondary>toASCII method</secondary></indexterm>
+<indexterm><primary>Network class</primary>
+<secondary>toUnicode method</secondary></indexterm>
 
 <para>What is not a socket&apos;s own: looking up names and addresses,
 and the other records of the DNS, this machine&apos;s name, addresses and interfaces, and waiting on
@@ -11941,6 +11959,8 @@ xrefstyle="select:title"/>).</para>
    <member><xref linkend="mthNetworkNameServerTimeout" xrefstyle="select:title"/></member>
    <member><xref linkend="mthNetworkResolve" xrefstyle="select:title"/></member>
    <member><xref linkend="mthNetworkSelect" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthNetworkToASCII" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthNetworkToUnicode" xrefstyle="select:title"/></member>
   </simplelist>
  </entry></row>
 </tbody>
@@ -12202,12 +12222,12 @@ wait at the caller&apos;s line.</para>
  <literal>PTR</literal>, an IPv4 or IPv6 address can be given: its
  reverse name is asked for (<literal>192.0.2.1</literal> is
  <literal>1.2.0.192.in-addr.arpa</literal>).  A name with characters that
- are not ASCII must be given in its ASCII form (<literal>xn--...</literal>;
- see <xref linkend="socketsAddresses" xrefstyle="select:title"/>).  In a
+ are not ASCII is converted to its ASCII form, as
+ <link linkend="mthNetworkToASCII">toASCII</link> does.  In a
  label, <literal>\.</literal> is a dot, <literal>\\</literal> a backslash
  and <literal>\DDD</literal> the byte of that decimal value, as a
- <classname>DNSRecord</classname> writes
- them.</para></listitem></varlistentry>
+ <classname>DNSRecord</classname> writes them: so a byte that is not ASCII
+ can be asked for as it is.</para></listitem></varlistentry>
  <varlistentry><term><emphasis role="italic">type</emphasis></term>
  <listitem><para>One of <literal>"A"</literal>, <literal>"AAAA"</literal>,
  <literal>"CNAME"</literal>, <literal>"MX"</literal>,
@@ -12627,6 +12647,94 @@ loop
     end
   end
 end
+
+::requires "oosockets.cls"
+</programlisting>
+</example>
+</section>
+
+
+<!-- toASCII method -->
+<section id="mthNetworkToASCII"><title>&added53; toASCII (Class Method)</title>
+<indexterm><primary>toASCII method</primary>
+<secondary>of Network class</secondary></indexterm>
+<indexterm><primary>Internationalized domain names</primary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/socket_toASCII.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns a host name in the form the DNS and the certificates have it.
+A name with characters that are not ASCII, in UTF-8, is converted as
+Unicode&apos;s UTS #46 says: in lowercase, and each label that needs it as
+<literal>xn--</literal> and its Punycode (RFC 3492).  A name that is ASCII
+already is returned as it is, and is not checked.  Every method that takes a
+host name converts it so (see <xref linkend="socketsAddresses"
+xrefstyle="select:title"/>); this method is for a program that needs the name
+itself, to write it in the headers of a protocol or to compare it with
+another.  Nothing is looked up.</para>
+
+<para><emphasis role="bold">Arguments:</emphasis></para>
+<variablelist>
+ <varlistentry><term><emphasis role="italic">name</emphasis></term>
+ <listitem><para>A host name.  One that has no ASCII form raises a
+ <literal>SYNTAX</literal> condition (<literal>88.917</literal>), and the
+ message says why: it is not in UTF-8; it has a character no host name may
+ have, or an ASCII one that is not a letter, a digit, <literal>-</literal> or
+ <literal>_</literal>; a label is empty, or longer than 63 bytes once
+ converted; or right-to-left and left-to-right characters are mixed as they
+ cannot be.</para></listitem></varlistentry>
+</variablelist>
+
+<para><emphasis role="bold">Returns:</emphasis> the name, a string.</para>
+
+<example id="exaNetworkToASCII"><title>The ASCII form of a host name</title>
+<programlisting language="rexx">
+say .Network~toASCII("M&#252;nchen.example")      -- xn--mnchen-3ya.example
+say .Network~toASCII("www.example.org")      -- www.example.org
+
+::requires "oosockets.cls"
+</programlisting>
+</example>
+</section>
+
+
+<!-- toUnicode method -->
+<section id="mthNetworkToUnicode"><title>&added53; toUnicode (Class Method)</title>
+<indexterm><primary>toUnicode method</primary>
+<secondary>of Network class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/socket_toUnicode.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns a host name as people read it, in UTF-8: its
+<literal>xn--</literal> labels as the characters they stand for.  It is the
+opposite of <link linkend="mthNetworkToASCII">toASCII</link>.</para>
+
+<para><emphasis role="bold">Arguments:</emphasis></para>
+<variablelist>
+ <varlistentry><term><emphasis role="italic">name</emphasis></term>
+ <listitem><para>A host name, such as one that
+ <link linkend="mthNetworkHostName">hostName</link> or a certificate
+ gives.</para></listitem></varlistentry>
+</variablelist>
+
+<para><emphasis role="bold">Returns:</emphasis> the name, a string.  A name
+without such labels, or with one that is not valid, is returned as it is: no
+condition is raised.</para>
+
+<note><para>Characters of different scripts can look the same: a name shown
+in Unicode may be taken for another.  To decide whether a name is the one
+expected, compare the ASCII forms.</para></note>
+
+<example id="exaNetworkToUnicode"><title>A host name to show</title>
+<programlisting language="rexx">
+say .Network~toUnicode("xn--mnchen-3ya.example")  -- m&#252;nchen.example
 
 ::requires "oosockets.cls"
 </programlisting>

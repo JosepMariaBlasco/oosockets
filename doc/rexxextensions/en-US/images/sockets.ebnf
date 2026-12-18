@@ -60,6 +60,12 @@ socket_hostName
 socket_canonicalName
          ::= 'canonicalName(' host ( ',' timeout )? ')'
 
+socket_toASCII
+         ::= 'toASCII(' name ')'
+
+socket_toUnicode
+         ::= 'toUnicode(' name ')'
+
 socket_lookup
          ::= 'lookup(' name ',' type ( ',' timeout )? ')'
 

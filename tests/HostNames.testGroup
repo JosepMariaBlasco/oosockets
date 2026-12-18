@@ -1,0 +1,248 @@
+#!/usr/bin/env rexx
+/* Internationalized host names (R3): Network~toASCII and toUnicode, and the
+   names every other method takes, converted on the way to the resolver, to
+   the DNS, to SNI and to the certificate's check.
+
+   The names are written in hexadecimal where they are not ASCII, so that
+   this file is ASCII whatever it goes through. The conversion itself is
+   checked against all of Unicode's own tests by the repository's
+   probes/idna; here, one name for each rule.                              */
+
+  parse source . . fileSpec
+  group = .TestGroup~new(fileSpec)
+  group~add(.HostNames.testGroup)
+  if group~isAutomatedTest then return group
+  testResult = group~suite~execute~~print
+return testResult
+
+::requires 'ooTest.frm'
+::requires 'oosockets.cls' namespace oo
+::requires 'peer.cls'
+
+::class "HostNames.testGroup" subclass ooTestCase public
+
+-- "m", u umlaut, "ller.example"
+::constant mueller ("m" || "C3BC"x || "ller.example")
+
+-- What raises, and its condition, or .nil if it raised none.
+::method failure private
+  use arg object, message, args
+  c = .nil
+  do
+    x = object~sendWith(message, args)
+  catch c = syntax
+  end
+  return c
+
+/* ---- toASCII -------------------------------------------------------------- */
+
+::method test_to_ascii
+  net = oo:Network
+  -- name -> its ASCII form
+  cases = .array~of( -
+    self~mueller,                                     "xn--mller-kva.example", -
+    "M" || "C39C"x || "LLER.Example",             "xn--mller-kva.example", -  -- lowercase
+    "mu" || "CC88"x || "ller.example",            "xn--mller-kva.example", -  -- u and a combining diaeresis
+    "fa" || "C39F"x || ".example",                "xn--fa-hia.example", -     -- sharp s is kept
+    "E697A5E69CACE8AA9E"x || "E38082"x || "jp",   "xn--wgv71a119e.jp", -      -- the ideographic full stop
+    "EFBC91EFBC92"x || ".example",                "12.example", -             -- fullwidth digits
+    "e" || "C2AD"x || "x.example",                "ex.example", -             -- a soft hyphen is left out
+    "_sip._tcp." || self~mueller,                     "_sip._tcp.xn--mller-kva.example", -
+    self~mueller".",                                  "xn--mller-kva.example.", -
+    "D7A9D79CD795D79D"x || ".example",            "xn--9dbne9b.example", -    -- right to left
+    "xn--mller-kva." || "C3BC"x,                  "xn--mller-kva.xn--tda")
+  do i = 1 to cases~items by 2
+    self~assertSame(cases[i + 1], net~toASCII(cases[i]))
+  end
+
+::method test_to_ascii_leaves_ascii_as_it_is
+  do name over .array~of("localhost", "WWW.Example.ORG", "127.0.0.1", "::1", "fe80::1%eth0", "a b", "a..b", -
+                         "XN--MLLER-KVA.example", "xn--", "-a-.example", "_ldap._tcp.example.org.")
+    self~assertSame(name, oo:Network~toASCII(name))
+  end
+
+::method test_to_ascii_refuses
+  long = "C3BC"x~copies(60)
+  -- name, and what is said of it
+  cases = .array~of( -
+    "m" || "FC"x || "ller.example",               "it is not in UTF-8", -
+    "C3BC"x || " b",                              'only letters, digits, "-" and "_" may be in a label', -
+    "E28480"x || ".example",                      'only letters, digits, "-" and "_" may be in a label', -   -- "a/c"
+    "EFBFBD"x || ".example",                      "it has a character no host name may have", -
+    "C3BC"x || "..example",                       "it has an empty label", -
+    "CC88"x || "a.example",                       "a label begins with a combining mark", -
+    "a" || "E2808D"x || "b.example",              "a joiner is out of its place", -
+    "a" || "D7A9"x || ".example",                 "its right-to-left and left-to-right characters cannot be mixed so", -
+    "xn--99999999." || "C3BC"x,                          'a label that begins with "xn--" is not valid', -
+    long,                                         "it is too long (63 bytes a label, 253 in all, in its ASCII form)")
+  do i = 1 to cases~items by 2
+    c = self~failure(oo:Network, "toASCII", .array~of(cases[i]))
+    if c == .nil then self~fail("accepted:" cases[i]~c2x)
+    self~assertSame("88.917", c~code)
+    self~assertSame("Argument name must be a host name:" cases[i + 1]"; found" cases[i]".", c~message)
+  end
+  c = self~failure(oo:Network, "toASCII", .array~of(""))
+  self~assertSame("88.908", c~code)
+  c = self~failure(oo:Network, "toASCII", .array~new)
+  self~assertSame("93.901", c~code)
+
+/* ---- toUnicode ------------------------------------------------------------ */
+
+::method test_to_unicode
+  net = oo:Network
+  self~assertSame(self~mueller, net~toUnicode("xn--mller-kva.example"))
+  self~assertSame(self~mueller, net~toUnicode("XN--MLLER-KVA.Example"))
+  self~assertSame(self~mueller, net~toUnicode(self~mueller))
+  self~assertSame("www." || self~mueller".", net~toUnicode("www.xn--mller-kva.example."))
+  -- no label to convert, or one that is not valid: as it is
+  do name over .array~of("localhost", "WWW.Example.ORG", "127.0.0.1", "::1", "", "xn--a.example", "xn--.example", -
+                         "xn--99999999.example")
+    self~assertSame(name, net~toUnicode(name))
+  end
+
+/* ---- The names every method takes ------------------------------------------ */
+
+-- A name that cannot be one is said by each class, as a lookup that fails.
+::method test_a_bad_name
+  bad = "C3BC"x || "/b"
+  why = 'not a host name: only letters, digits, "-" and "_" may be in a label' "("bad
+  udp = oo:UDPSocket~new
+  mc = oo:MulticastSocket~new
+  do
+    cases = .array~of( -
+      .array~of(oo:Network, "resolve", .array~of(bad), "48.3", why")"), -
+      .array~of(oo:Network, "canonicalName", .array~of(bad), "48.3", why")"), -
+      .array~of(oo:TCPSocket, "new", .array~of(bad, 80), "48.3", why", port 80)"), -
+      .array~of(oo:TCPSocket, "new", .array~of(.array~of(bad), 80), "48.3", why", port 80)"), -
+      .array~of(oo:TLSSocket, "new", .array~of(bad, 80), "48.4", why", port 80)"), -
+      .array~of(oo:DTLSSocket, "new", .array~of(bad, 80), "48.4", why", port 80)"), -
+      .array~of(oo:TCPServerSocket, "new", .array~of(0, bad), "48.3", why", port 0)"), -
+      .array~of(oo:UDPSocket, "new", .array~of(0, bad), "48.3", why", port 0)"), -
+      .array~of(udp, "send", .array~of("x", bad, 80), "48.3", why", port 80)"), -
+      .array~of(udp, "connect", .array~of(bad, 80), "48.3", why", port 80)"))
+    do case over cases
+      c = self~failure(case[1], case[2], case[3])
+      if c == .nil then self~fail("accepted:" case[2])
+      self~assertSame(case[4], c~code, case[2] case[1] c~message)
+      self~assertSame(case[5], c~additional[1], case[2])
+      self~assertSame("EAI_NONAME", c~additional[2], case[2])
+      self~assertSame("NAME", c~additional[6], case[2])
+    end
+    c = self~failure(mc, "joinGroup", .array~of(bad))
+    if c == .nil then self~fail("accepted: joinGroup")
+    self~assertSame("48.3", c~code)
+    c = self~failure(oo:Network, "lookup", .array~of(bad, "A"))
+    if c == .nil then self~fail("accepted: lookup")
+    self~assertSame("88.917", c~code)
+    self~assertSame('Argument name must be a domain name: only letters, digits, "-" and "_" may be in a label; found' bad".", c~message)
+  finally
+    udp~close; mc~close
+  end
+
+-- What is asked of the system's resolver is the ASCII form: fullwidth
+-- digits and stops are an address, and no name server is asked.
+::method test_the_resolver_is_given_the_ascii_form
+  fullwidth = "EFBC91EFBC92EFBC97"x || "EFBC8E"x || "EFBC90"x || ".0." || "EFBC91"x     -- 127.0.0.1
+  self~assertSame("127.0.0.1", oo:Network~resolve(fullwidth)~toString(, " "))
+  srv = oo:TCPServerSocket~new(0, "127.0.0.1")
+  s = .nil
+  do
+    s = oo:TCPSocket~new(fullwidth, srv~localPort)
+    self~assertSame("127.0.0.1", s~remoteAddress)
+  finally
+    if s \== .nil then s~close
+    srv~close
+  end
+
+-- Network~lookup asks for the ASCII form; "\DDD" is the byte itself.
+::method test_lookup_asks_for_the_ascii_form
+  net = oo:Network
+  dns = oo:UDPSocket~new(0, "127.0.0.1")
+  dns~receiveTimeout = 10
+  do
+    net~nameServers = .array~of("127.0.0.1" dns~localPort)
+    net~nameServerTimeout = 0.2; net~nameServerAttempts = 1
+    c = self~failure(net, "lookup", .array~of("_sip._tcp." || self~mueller, "SRV"))
+    self~assertSame("48.3", c~code)                  -- no answer
+    q = dns~receive~data
+    self~assertTrue(q~pos("04"x || "_sip" || "04"x || "_tcp" || "0D"x || "xn--mller-kva" || "07"x || "example" || "00"x) > 0, q~c2x)
+    c = self~failure(net, "lookup", .array~of("m\195\188ller.example", "TXT"))
+    self~assertSame("48.3", c~code)
+    q = dns~receive~data
+    self~assertTrue(q~pos("07"x || "m" || "C3BC"x || "ller" || "07"x || "example" || "00"x) > 0, q~c2x)
+  finally
+    net~nameServers = .nil; net~nameServerTimeout = .nil; net~nameServerAttempts = .nil
+    dns~close
+  end
+
+/* ---- TLS ------------------------------------------------------------------- */
+
+-- The name goes to the server (SNI) and is looked for in its certificate in
+-- its ASCII form; certificate's names take either form.
+::method test_tls
+  if \tlsAvailable() then return
+  opts = serverOptions("server.pem")~certificate(certFile("idn.pem"), "", .array~of(self~mueller, "*.b" || "C3BC"x || "cher.example"))
+  srv = oo:TLSServerSocket~new(0, opts, "127.0.0.1")
+  do
+    -- the client's name, as the server sees it, whether it is right
+    cases = .array~of( -
+      self~mueller, "xn--mller-kva.example", .true, -
+      "M" || "C39C"x || "LLER.example.", "xn--mller-kva.example", .true, -
+      "xn--mller-kva.example", "xn--mller-kva.example", .true, -
+      "www.b" || "C3BC"x || "cher.example", "www.xn--bcher-kva.example", .true, -
+      "m" || "C3B6"x || "ller.example", "xn--mller-jua.example", .false)
+    do i = 1 to cases~items by 3
+      c = .nil
+      do
+        msg = .IdnClient~new~start("run", srv~localPort, cases[i])
+        c = srv~accept
+        c~readTimeout = 10
+        if cases[i + 2] then do
+          self~assertSame(cases[i + 1], c~serverName)
+          self~assertSame("ok", msg~result)
+        end
+        else do
+          signal off notready
+          call off notready
+          c~lineIn
+          self~assertTrue(msg~result~startsWith("48.4"), msg~result)
+        end
+      finally
+        if c \== .nil then c~close
+      end
+    end
+  finally
+    srv~close
+  end
+
+-- startTLS and adopt look nothing up: a bad name is refused by them.
+::method test_tls_bad_name
+  if \tlsAvailable() then return
+  bad = "C3BC"x || "/b"
+  srv = oo:TCPServerSocket~new(0, "127.0.0.1")
+  s = oo:TCPSocket~new("127.0.0.1", srv~localPort)
+  do
+    c = self~failure(s, "startTLS", .array~of(bad))
+    if c == .nil then self~fail("accepted")
+    self~assertSame("48.4", c~code)
+    self~assertTrue(c~message~pos("not a host name: only letters") > 0, c~message)
+    self~assertSame("NAME", c~additional[6])
+  finally
+    s~close; srv~close
+  end
+
+::class IdnClient
+::method run
+  use arg port, name
+  s = .nil
+  do
+    s = oo:TCPSocket~new("127.0.0.1", port)
+    s~readTimeout = 10
+    s~startTLS(name, oo:TLSOptions~new~trust(certFile("idn.pem")))
+    r = "ok"
+  catch c = syntax
+    r = c~code c~message
+  finally
+    if s \== .nil then s~close
+  end
+  return r
