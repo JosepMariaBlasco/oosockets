@@ -142,7 +142,7 @@ on what travels between them:</para>
 <row><entry>Datagrams within one machine</entry>
 <entry><link linkend="clsUnixDatagramSocket">UnixDatagramSocket</link></entry>
 <entry><link linkend="clsUnixDatagramSocket">UnixDatagramSocket</link></entry>
-<entry><xref linkend="exaUnixDatagramSocket" xrefstyle="select:label"/></entry></row>
+<entry><xref linkend="exaSocketsUnixDatagramServer" xrefstyle="select:label"/></entry></row>
 </tbody>
 </tgroup>
 </table>
@@ -291,7 +291,7 @@ s~close
 the file that an earlier run of it may have left.</para>
 </section>
 
-<section id="socketsOverviewUDP"><title>UDP: UDPSocket, Datagram and MulticastSocket</title>
+<section id="socketsOverviewUDP"><title>Datagrams: UDPSocket, MulticastSocket and UnixDatagramSocket</title>
 
 <para>UDP has no connections: a program sends single messages,
 <emphasis role="italic">datagrams</emphasis>, each on its own.  A datagram
@@ -380,9 +380,52 @@ m~close
 <link linkend="mthUDPSocketClose">close</link>.</para>
 
 <para>Within one machine, a <link
-linkend="clsUnixDatagramSocket">UnixDatagramSocket</link> (not on Windows)
-sends datagrams to a path, as a <classname>UnixSocket</classname> connects to
-one.</para>
+linkend="clsUnixDatagramSocket">UnixDatagramSocket</link> sends datagrams to
+a path, as a <classname>UnixSocket</classname> connects to one.  It is a
+<classname>UDPSocket</classname> too, with a path in place of the host and
+the port, and no datagram is lost on the way: a send waits while the
+receiver&apos;s queue is full.  That suits many programs that report to one,
+as they do to a system&apos;s log.  Windows does not have these
+sockets.</para>
+
+<example id="exaSocketsUnixDatagramServer"><title>A server of Unix datagrams</title>
+<programlisting language="rexx">
+path = "/tmp/hello.dgram"
+call SysFileDelete path                 -- an earlier run may have left it
+u = .UnixDatagramSocket~new(path)       -- receives on this path
+loop
+  d = u~receive                         -- waits for a Datagram
+  u~send(d~data~upper, d~address)       -- answers its sender, also a path
+end
+
+::requires "oosockets.cls"
+</programlisting>
+</example>
+<para>In the reference: <link linkend="mthUnixDatagramSocketNew">UnixDatagramSocket~new</link>,
+<link linkend="mthUDPSocketReceive">receive</link>,
+<link linkend="mthDatagramData">data</link>,
+<link linkend="mthDatagramAddress">address</link>,
+<link linkend="mthUnixDatagramSocketSend">send</link>.</para>
+
+<example id="exaSocketsUnixDatagramClient"><title>A client of Unix datagrams</title>
+<programlisting language="rexx">
+u = .UnixDatagramSocket~new             -- on a path the system chooses
+u~receiveTimeout = 2                    -- the server may have ended meanwhile
+u~send("hello", "/tmp/hello.dgram")
+d = u~receive
+if d == .nil then say "No answer"
+else say d~data                         -- HELLO
+u~close
+
+::requires "oosockets.cls"
+</programlisting>
+</example>
+<para>In the reference: <link linkend="mthUnixDatagramSocketNew">UnixDatagramSocket~new</link>,
+<link linkend="mthUDPSocketReceiveTimeout">receiveTimeout</link>,
+<link linkend="mthUnixDatagramSocketSend">send</link>,
+<link linkend="mthUDPSocketReceive">receive</link>,
+<link linkend="mthDatagramData">data</link>,
+<link linkend="mthUDPSocketClose">close</link>.</para>
 </section>
 
 <section id="socketsOverviewTLS"><title>TLS: TLSServerSocket and TLSSocket</title>
