@@ -12692,7 +12692,7 @@ another.  Nothing is looked up.</para>
 
 <example id="exaNetworkToASCII"><title>The ASCII form of a host name</title>
 <programlisting language="rexx">
-say .Network~toASCII("M&#252;nchen.example")      -- xn--mnchen-3ya.example
+say .Network~toASCII("München.example")      -- xn--mnchen-3ya.example
 say .Network~toASCII("www.example.org")      -- www.example.org
 
 ::requires "oosockets.cls"
@@ -12734,7 +12734,7 @@ expected, compare the ASCII forms.</para></note>
 
 <example id="exaNetworkToUnicode"><title>A host name to show</title>
 <programlisting language="rexx">
-say .Network~toUnicode("xn--mnchen-3ya.example")  -- m&#252;nchen.example
+say .Network~toUnicode("xn--mnchen-3ya.example")  -- münchen.example
 
 ::requires "oosockets.cls"
 </programlisting>
