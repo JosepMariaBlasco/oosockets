@@ -1,0 +1,49 @@
+name: Raw sockets probe, desktop Windows
+
+# P12 (f) and (g), Rony's answer of 18/12/2026: what desktop Windows (the
+# client edition: windows-11-arm) allows of raw sockets, which the Windows
+# Servers of 17/12 do not show (Microsoft documents limits for the client
+# editions), with Windows Server 2025 to compare; and the part without rights
+# of probes/raw/probe.c run by a real standard user, besides its restricted
+# token. probes/raw-desktop/. Branch rony/p12-desktop-windows only.
+on:
+  workflow_dispatch:
+  push:
+    branches: [rony/p12-desktop-windows]
+    paths:
+      - probes/raw-desktop/**
+      - .github/workflows/raw-probe-desktop.yml
+
+jobs:
+  windows:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-11-arm
+            arch: arm64
+          - os: windows-2025
+            arch: x64
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: Compile
+        shell: cmd
+        run: |
+          ver
+          cl /nologo /W3 /D_WIN32_WINNT=0x0A00 probes\raw\probe.c ws2_32.lib iphlpapi.lib advapi32.lib
+          cl /nologo /W3 /D_WIN32_WINNT=0x0A00 probes\raw-desktop\desktop.c ws2_32.lib
+      - name: The documented limits of the client editions, as administrator
+        shell: cmd
+        run: desktop.exe
+      - name: probe.exe as administrator, then with its restricted token (as on 17/12)
+        shell: cmd
+        run: probe.exe 1.1.1.1
+      - name: probe.exe as a standard user
+        shell: pwsh
+        run: probes/raw-desktop/desktop.ps1
