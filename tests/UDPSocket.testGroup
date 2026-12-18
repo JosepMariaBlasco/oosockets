@@ -14,6 +14,64 @@ return testResult
 
 ::class "UDPSocket.testGroup" subclass ooTestCase public
 
+-- sendTimeout (Rony's R2, 18/12/2026): how long send waits while the
+-- system's buffer is full (OOSOCKETS_TEST_SEND_FULL makes it so: on a
+-- machine's own addresses it never is), then 48.3 "timed out"; HALT ends
+-- a wait without a limit.
+::method test_send_timeout
+  u = .UDPSocket~new(0, "127.0.0.1")
+  do
+    self~assertSame(.nil, u~sendTimeout)
+    self~assertSame(0, u~option("SO_SNDTIMEO"))
+    u~sendTimeout = 0.4
+    self~assertSame(0.4, u~sendTimeout)
+    self~assertSame(400, u~option("SO_SNDTIMEO"))
+    c = .nil
+    do
+      u~sendTimeout = -1
+    catch c = syntax
+    end
+    self~assertSame(88.925, c~code)
+    c = .nil
+    do
+      u~option("SO_SNDTIMEO", 100)
+    catch c = syntax
+    end
+    self~assertSame(88.937, c~code)
+    u~send("x", "127.0.0.1", u~localPort)
+    self~assertSame("x", u~receive~data)
+    if \testSwitches() then return
+    do limit over 0.4, 0
+      u~sendTimeout = limit
+      call value "OOSOCKETS_TEST_SEND_FULL", 1, "ENVIRONMENT"
+      c = .nil
+      call time "R"
+      do
+        u~send("x", "127.0.0.1", u~localPort)
+      catch c = syntax
+      end
+      took = time("E")
+      call value "OOSOCKETS_TEST_SEND_FULL", "", "ENVIRONMENT"
+      self~assertNotSame(.nil, c, limit)
+      self~assertSame(48.3, c~code)
+      self~assertSame("timed out (127.0.0.1, port" u~localPort")", c~additional[1])
+      self~assertSame("ETIMEDOUT TIMEOUT", c~additional[2] c~additional[6])
+      self~assertTrue(took >= limit - 0.05 & took < limit + 3, "the send took" took "s")
+    end
+    -- no limit: it goes as soon as there is room
+    u~sendTimeout = .nil
+    call value "OOSOCKETS_TEST_SEND_FULL", 1, "ENVIRONMENT"
+    msg = u~start("send", "late", "127.0.0.1", u~localPort)
+    call SysSleep 0.5
+    self~assertFalse(msg~completed)
+    call value "OOSOCKETS_TEST_SEND_FULL", "", "ENVIRONMENT"
+    self~assertTrue(u~readable(5))
+    self~assertSame("late", u~receive~data)
+  finally
+    call value "OOSOCKETS_TEST_SEND_FULL", "", "ENVIRONMENT"
+    u~close
+  end
+
 ::method test_port_zero_gives_a_free_port
   s = .UDPSocket~new(0, "127.0.0.1")
   do

@@ -475,6 +475,14 @@ return testResult
          "SO_LINGER SO_OOBINLINE SO_RCVBUF SO_RCVLOWAT SO_RCVTIMEO SO_REUSEADDR SO_REUSEPORT SO_SNDBUF SO_SNDLOWAT"       -
          "SO_SNDTIMEO SO_TYPE SO_USELOOPBACK TCP_KEEPCNT TCP_KEEPIDLE TCP_KEEPINTVL TCP_NODELAY"
 
+-- Those of a socket: all of them, or, for a datagram socket, without TCP's
+-- and those of a stream's connection (Rony's R2, 18/12/2026).
+::method namesOf private
+  use arg o
+  if o~isA(oo:TCPSocket) | o~isA(oo:TCPServerSocket) then return self~allNames
+  return "IPV6_TCLASS IPV6_UNICAST_HOPS IPV6_V6ONLY IP_TOS IP_TTL SO_BROADCAST SO_DEBUG SO_DONTROUTE SO_ERROR SO_RCVBUF" -
+         "SO_RCVLOWAT SO_RCVTIMEO SO_REUSEADDR SO_REUSEPORT SO_SNDBUF SO_SNDLOWAT SO_SNDTIMEO SO_TYPE SO_USELOOPBACK"
+
 -- .TCPSocket~options: a StringTable with those names as its indexes, on every
 -- system, and the value the option of a new TCPSocket has here; .nil for what
 -- this system has not, and for SO_ERROR. A new table at every call.
@@ -663,7 +671,6 @@ return testResult
 -- so IPV6_V6ONLY is not compared for it, nor the buffer sizes, which the
 -- system changes once connected (Linux: 16384 before, 3939840 after).
 ::method test_options_of_every_class
-  expected = self~allNames
   made = .array~new
   do
     made~append(oo:TCPServerSocket~new(0))
@@ -675,6 +682,7 @@ return testResult
     do o over made
       cls = o~class~options
       all = o~options
+      expected = self~namesOf(o)
       self~assertSame(expected, cls~allIndexes~sort~makeString("L", " "), o~class~id)
       do name over expected~makeArray(" ")
         if o~isA(oo:TCPSocket), "IPV6_V6ONLY SO_RCVBUF SO_SNDBUF"~wordPos(name) > 0 then iterate
@@ -682,7 +690,7 @@ return testResult
       end
     end
     self~assertSame("DGRAM", oo:UDPSocket~options["SO_TYPE"])
-    self~assertSame(.nil, oo:UDPSocket~options["TCP_NODELAY"])
+    self~assertFalse(oo:UDPSocket~options~hasIndex("TCP_NODELAY"))
     self~assertSame("1 1", oo:MulticastSocket~options["SO_REUSEADDR"] oo:MulticastSocket~options["SO_REUSEPORT"])
     self~assertSame("1 0", oo:TCPServerSocket~options["SO_REUSEADDR"] oo:TCPServerSocket~options["SO_REUSEPORT"])
     self~assertSame("STREAM", oo:TLSServerSocket~options["SO_TYPE"])
@@ -706,12 +714,11 @@ return testResult
     s = p~mine
     s~linger = 5
     s~readTimeout = 1.5
-    expected = self~allNames
     do o over .array~of(s, srv, u)
       known = o~class~options
       all = o~options
       self~assertTrue(all~isA(.StringTable), o~string)
-      self~assertSame(expected, all~allIndexes~sort~makeString("L", " "), o~string)
+      self~assertSame(self~namesOf(o), all~allIndexes~sort~makeString("L", " "), o~string)
       do name over all~allIndexes
         value = all[name]
         if known[name] == .nil, name \== "TCP_KEEPIDLE" then self~assertSame(.nil, value, o~string name)
@@ -734,7 +741,7 @@ return testResult
     self~assertSame(s~receiveBufferSize, all~so_rcvbuf)
     self~assertSame(0, all["TCP_NODELAY"])
     self~assertSame("DGRAM", u~options~so_type)
-    self~assertSame(.nil, u~options["TCP_NODELAY"])
+    self~assertFalse(u~options~hasIndex("TCP_NODELAY"))
     self~assertSame("0 0", srv~options["SO_LINGER"])
     self~assertSame(.nil, s~options["SO_ERROR"])
     self~assertTrue(s~options~hasIndex("SO_ERROR"))
@@ -749,7 +756,7 @@ return testResult
     do o over .array~of(s, srv, u)
       o~close
       all = o~options
-      self~assertSame(expected, all~allIndexes~sort~makeString("L", " "), o~string)
+      self~assertSame(self~namesOf(o), all~allIndexes~sort~makeString("L", " "), o~string)
       self~assertSame(0, all["SO_RCVBUF"], o~string)
       self~assertSame(0, all["SO_SNDBUF"], o~string)
       self~assertSame(.nil, all["SO_TYPE"], o~string)

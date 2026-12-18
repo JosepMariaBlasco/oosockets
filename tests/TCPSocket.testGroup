@@ -963,6 +963,89 @@ noLine:
   end
   self~assertTrue(r[2] >= 0.9 & r[2] < 4, "timed out after" r[2] "s")
 
+-- A socket is read with DO OVER as a file is (Rony's R4, 18/12/2026):
+-- makeArray, every line until the peer closes; supplier, line by line, as
+-- they come.
+::method test_do_over
+  srv = oo:TCPServerSocket~new(0, "127.0.0.1")
+  c = .nil; s = .nil
+  do
+    do round = 1 to 3
+      c = oo:TCPSocket~new("127.0.0.1", srv~localPort)
+      s = srv~accept
+      s~lineOut("one"); s~lineOut("two")
+      got = .array~new
+      select case round
+        when 1 then do
+          s~charOut("three")                 -- a last line without its end
+          s~close
+          do line over c
+            got~append(line)
+          end
+          self~assertSame("one two three", got~makeString("L", " "))
+        end
+        when 2 then do
+          s~close
+          self~assertSame("one two", c~makeArray~makeString("L", " "))
+        end
+        otherwise                            -- the connection stays open
+          c~readTimeout = 10
+          do with index n item line over c~supplier
+            got~append(n line)
+            if n == 2 then s~lineOut("three")
+            if n == 3 then s~close
+          end
+          self~assertSame("1 one,2 two,3 three", got~makeString("L", ","))
+      end
+      c~close; s~close
+    end
+    -- nothing sent: no line at all
+    c = oo:TCPSocket~new("127.0.0.1", srv~localPort)
+    s = srv~accept
+    s~close
+    self~assertFalse(c~supplier~available)
+    x = .nil
+    do
+      y = c~supplier~item
+    catch x = syntax
+    end
+    self~assertSame(93.937, x~code)
+  finally
+    if c \== .nil then c~close
+    if s \== .nil then s~close
+    srv~close
+  end
+
+-- The kind of a failure, the sixth additional item, one of a few words,
+-- the same on every system (Rony's R7, 18/12/2026).
+::method test_the_kind_of_failure
+  port = freePort()
+  do t over .array~of(.array~of("REFUSED", "127.0.0.1", port), .array~of("NAME", "no-such-host.invalid", 80))
+    c = .nil
+    do
+      x = oo:TCPSocket~new(t[2], t[3], 20)
+    catch c = syntax
+    end
+    self~assertNotSame(.nil, c, t[1])
+    self~assertSame(6, c~additional~items, t[1])
+    if t[1] == "NAME" & c~additional[6] == "TIMEOUT" then say "  (the name server did not answer:" c~additional[1]")"
+    else self~assertSame(t[1], c~additional[6], c~additional[1])
+  end
+  srv = oo:TCPServerSocket~new(0, "127.0.0.1")
+  srv~close
+  c = .nil
+  do
+    s = srv~accept
+  catch c = syntax
+  end
+  self~assertSame("CLOSED", c~additional[6], c~additional[1])
+  c = .nil
+  do
+    x = oo:TCPServerSocket~new(0, "192.0.2.9")
+  catch c = syntax
+  end
+  self~assertSame("EADDRNOTAVAIL OTHER", c~additional[2] c~additional[6])
+
 -- The second attempt refused at once by the system itself, as OpenBSD's
 -- packet filter does (OOSOCKETS_TEST_SECOND_REFUSED does it everywhere): the
 -- address did not answer the first time, so the error is that timeout, with

@@ -660,8 +660,29 @@ return testResult
 ::method test_a_bad_mode
   u = .UDPSocket~new(0, "127.0.0.1")
   do
-    self~expectSyntax(.array~of(88.916, "mode", '"R", "L", "W", "U"', "X"))
+    self~expectSyntax(.array~of(88.916, "mode", '"Read", "Line", "Write", "Urgent"', "x"))
     u~readable(0, "x")
+  finally
+    u~close
+  end
+
+-- A mode is a word, of which the first letter counts, in any case, as in
+-- Rexx's own functions (Rony's R1, 18/12/2026).
+::method test_modes_are_words
+  u = .UDPSocket~new(0, "127.0.0.1")
+  do
+    do mode over "R", "read", "Read", "READY"
+      self~assertFalse(u~readable(0, mode), mode)
+      self~assertSame(0, oo:Network~select(.array~of(u), 0, mode)~items, mode)
+    end
+    do mode over "W", "write", "Write"
+      self~assertSame(1, oo:Network~select(.array~of(u), 0, mode)~items, mode)
+    end
+    u~send("a", "127.0.0.1", u~localPort)
+    self~assertTrue(u~readable(5, "Read"))
+    self~assertTrue(u~readable(5, "line"))
+    self~expectSyntax(.array~of(88.916, "mode", '"Read", "Line", "Write", "Urgent"', ""))
+    u~readable(0, "")
   finally
     u~close
   end

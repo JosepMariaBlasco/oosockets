@@ -66,6 +66,82 @@ return testResult
     srv~close
   end
 
+-- new's localAddress and localPort, as TCPSocket~new's (Rony's R2,
+-- 18/12/2026).
+::method test_the_client_from_a_local_address_and_port
+  srv = newServer()
+  s = .nil; taken = .nil
+  do
+    free = .UDPSocket~new(0, "127.0.0.1")
+    port = free~localPort
+    free~close
+    msg = .Server~new~start("echoAll", srv)
+    s = .DTLSSocket~new("localhost", srv~localPort, trustCA(), 10, "127.0.0.1", port)
+    self~assertSame("127.0.0.1" port, s~localAddress s~localPort)
+    s~receiveTimeout = 10
+    s~send("bye")
+    d = s~receive
+    self~assertSame("BYE", d~data)
+    msg~result
+    -- a port that is taken; an address that is not this machine's; another
+    -- family; no such name; not a port
+    taken = .UDPSocket~new(0, "127.0.0.1")
+    do t over .array~of(.array~of("127.0.0.1", taken~localPort, 48.4, "EADDRINUSE"), .array~of("192.0.2.9", 0, 48.4, "EADDRNOTAVAIL"), -
+                        .array~of("no-such-host.invalid", 0, 48.4, ""), .array~of("", 70000, 88.907, ""), .array~of("", "x", 88.903, ""))
+      c = .nil
+      do
+        x = .DTLSSocket~new("127.0.0.1", srv~localPort, trustCA(), 5, t[1], t[2])
+        x~close
+      catch c = syntax
+      end
+      self~assertNotSame(.nil, c, t[1] t[2])
+      self~assertSame(t[3], c~code, t[1] t[2])
+      if t[4] \== "" then self~assertSame(t[4], c~additional[2], c~additional[1])
+      if t[1]~startsWith("no-") then self~assertTrue(c~additional[1]~startsWith("local address no-such-host.invalid: "), c~additional[1])
+    end
+  finally
+    if s \== .nil then s~close
+    if taken \== .nil then taken~close
+    srv~close
+  end
+
+-- sendTimeout (Rony's R2): the system's buffer full, as
+-- OOSOCKETS_TEST_SEND_FULL makes it, is waited for that long.
+::method test_send_timeout
+  srv = newServer()
+  s = .nil
+  do
+    msg = .Server~new~start("echoAll", srv)
+    s = .DTLSSocket~new("localhost", srv~localPort, trustCA(), 10)
+    s~receiveTimeout = 10
+    self~assertSame(.nil, s~sendTimeout)
+    s~sendTimeout = 0.4
+    self~assertSame(400, s~option("SO_SNDTIMEO"))
+    if testSwitches() then do
+      call value "OOSOCKETS_TEST_SEND_FULL", 1, "ENVIRONMENT"
+      c = .nil
+      call time "R"
+      do
+        s~send("full")
+      catch c = syntax
+      end
+      took = time("E")
+      call value "OOSOCKETS_TEST_SEND_FULL", "", "ENVIRONMENT"
+      self~assertNotSame(.nil, c)
+      self~assertSame(48.4, c~code)
+      self~assertSame("timed out (localhost, port" srv~localPort")", c~additional[1])
+      self~assertSame("ETIMEDOUT TIMEOUT", c~additional[2] c~additional[6])
+      self~assertTrue(took >= 0.35 & took < 3, "the send took" took "s")
+    end
+    s~send("bye")                            -- the connection goes on
+    self~assertSame("BYE", s~receive~data)
+    msg~result
+  finally
+    call value "OOSOCKETS_TEST_SEND_FULL", "", "ENVIRONMENT"
+    if s \== .nil then s~close
+    srv~close
+  end
+
 ::method test_two_clients_on_one_port
   srv = newServer()
   a = .nil; b = .nil
@@ -232,7 +308,8 @@ return testResult
     self~assertSame(48.4, co~code)
     self~assertTrue(co~additional[1]~startsWith("handshake failed: timed out ("), co~additional[1])
     self~assertSame("ETIMEDOUT", co~additional[2])
-    self~assertSame(5, co~additional~items)
+    self~assertSame(6, co~additional~items)
+    self~assertSame("TIMEOUT", co~additional[6])
     self~assertSame("TLS", co~additional[5])
     relay~close
     forwarding~result
@@ -823,7 +900,8 @@ return testResult
     self~assertTrue(s~sendBufferSize >= 60000, "SO_SNDBUF:" s~sendBufferSize)
     self~assertSame(s~sendBufferSize, s~option("SO_SNDBUF"))
     all = s~options
-    names = oo:TCPSocket~options~allIndexes~sortWith(.CaselessComparator~new)
+    names = oo:UDPSocket~options~allIndexes~sortWith(.CaselessComparator~new)
+    self~assertFalse(all~hasIndex("TCP_NODELAY"))
     self~assertSame(names~makeString("L", " "), all~allIndexes~sortWith(.CaselessComparator~new)~makeString("L", " "))
     self~assertSame("DGRAM", all["SO_TYPE"])
     self~assertSame(s~receiveBufferSize, all["SO_RCVBUF"])

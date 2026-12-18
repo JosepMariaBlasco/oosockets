@@ -478,6 +478,64 @@ return testResult
   opts~trust(certFile("ca.pem"))~trust(certFile("server.p12"), "test")  -- the server's and the CA's
   self~assertSame(3, opts~trusted~items)
 
+-- What protocol says can be given back (Rony's R1, 18/12/2026).
+::method test_versions_as_protocol_says_them
+  opts = oo:TLSOptions~new
+  do v over "1.3", "TLSv1.3", "tls1.3", "DTLSv1.3"
+    opts~minVersion = "1.2"
+    opts~minVersion = v
+    self~assertSame("1.3", opts~minVersion, v)
+  end
+  opts~minVersion = "TLSv1.2"
+  opts~maxVersion = "TLSv1.2"
+  self~assertSame("1.2 1.2", opts~minVersion opts~maxVersion)
+  do v over "TLSv1.1", "SSLv3", "v1.3", "TLSv", ""
+    c = .nil
+    do
+      opts~maxVersion = v
+    catch c = syntax
+    end
+    self~assertNotSame(.nil, c, v)
+    self~assertSame(88.916, c~code, v)
+    self~assertTrue(c~message~pos('found "'v'"') > 0, c~message)
+  end
+
+-- A TLSOptions says what it is, without its files or passwords (Rony's R2).
+::method test_options_string
+  o = oo:TLSOptions~new
+  self~assertSame("TLS 1.2-1.3, trust: system, stapling: request", o~string)
+  o~trust(certFile("ca.pem"))~certificate(certFile("server.p12"), "test")
+  o~minVersion = "1.3"
+  o~onlineRevocation = "soft"
+  o~ocspStapling = "none"
+  o~protocols = .array~of("h2", "http/1.1")
+  o~pin("ab"~copies(32))~pin("cd"~copies(32))
+  self~assertSame("TLS 1.3, trust: 1 certificate, own: 1 certificate, revocation: soft, stapling: none, 2 pins," -
+                  "protocols: h2 http/1.1", o~string)
+
+-- The kind of failure (Rony's R7) of a certificate that is not trusted,
+-- and of a file that cannot be used.
+::method test_the_kind_of_failure
+  srv = oo:TLSServerSocket~new(0, serverOptions("server.p12"), "127.0.0.1")
+  do
+    c = .nil
+    do
+      s = oo:TLSSocket~new("127.0.0.1", srv~localPort, .nil, 0.3)   -- nobody accepts
+      s~close
+    catch c = syntax
+    end
+    self~assertNotSame(.nil, c)
+    self~assertSame("TIMEOUT", c~additional[6], c~additional[1])
+  finally
+    srv~close
+  end
+  c = .nil
+  do
+    o = oo:TLSOptions~new~trust(certFile("no-such-file.pem"))
+  catch c = syntax
+  end
+  self~assertSame("OTHER", c~additional[6], c~additional[1])
+
 ::method test_minVersion_values
   opts = .TLSOptions~new
   self~assertSame("1.2", opts~minVersion)

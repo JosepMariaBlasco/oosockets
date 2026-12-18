@@ -266,7 +266,8 @@ return testResult
       serial = .Certificate~new(certText("revoked.pem"))~serial
       self~assertSame("48.4", c~code)
       self~assertSame("certificate has been revoked: CN=localhost, serial" serial "(keyCompromise, 2026-12-01) (localhost, port" srv~localPort")", c~additional[1])
-      self~assertSame(10, c~additional~items)
+      self~assertSame(11, c~additional~items)
+      self~assertSame("REVOKED", c~additional[6])
     end
     msg~result
   finally
@@ -1056,21 +1057,22 @@ return testResult
   serial = cert~serial
   self~assertSame("48.4", c~code)
   a = c~additional
-  if a~items < 10 then do
+  if a~items < 11 then do
     self~fail("expected a revoked certificate; got" a[1])
     return
   end
-  if date == .nil then date = a[9]~left(10)
+  if date == .nil then date = a[10]~left(10)
   self~assertSame("certificate has been revoked:" subject", serial" serial "("reason"," date") (localhost, port" r[3]")", a[1])
   self~assertSame("CERT_REVOKED", a[2])
   self~assertSame("TLS", a[5])
-  self~assertSame(10, a~items)
-  self~assertSame(subject, a[6])
-  self~assertSame(serial, a[7])
-  self~assertSame(reason, a[8])
-  self~assertSame(date, a[9]~left(10))
-  self~assertTrue(a[9]~endsWith("Z"), a[9])
-  self~assertSame(place, a[10])
+  self~assertSame(11, a~items)
+  self~assertSame("REVOKED", a[6])           -- the kind of failure (Rony's R7)
+  self~assertSame(subject, a[7])
+  self~assertSame(serial, a[8])
+  self~assertSame(reason, a[9])
+  self~assertSame(date, a[10]~left(10))
+  self~assertTrue(a[10]~endsWith("Z"), a[10])
+  self~assertSame(place, a[11])
   -- the server got the alert
   self~assertTrue(r[2]~startsWith("ERROR:TLS handshake failed:"), r[2])
 

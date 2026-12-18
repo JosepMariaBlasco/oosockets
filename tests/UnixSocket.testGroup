@@ -267,7 +267,8 @@ return testResult
     self~assertSame("STREAM", c~option("SO_TYPE"))
     all = c~options
     self~assertSame(.nil, all["TCP_NODELAY"])
-    self~assertSame(oo:TCPSocket~options~items, all~items)
+    self~assertFalse(all~hasIndex("TCP_NODELAY"))          -- only those that apply (Rony's R2)
+    self~assertTrue(all~hasIndex("SO_LINGER"))
   finally
     if c \== .nil then c~close
     if s \== .nil then s~close
@@ -286,7 +287,9 @@ return testResult
     do o over srv, c, s
       cls = o~class~options
       all = o~options
-      self~assertSame(oo:TCPSocket~options~allIndexes~sort~makeString("L", " "), cls~allIndexes~sort~makeString("L", " "))
+      self~assertSame("SO_DEBUG SO_ERROR SO_LINGER SO_RCVBUF SO_RCVLOWAT SO_RCVTIMEO SO_REUSEADDR SO_REUSEPORT" -
+                      "SO_SNDBUF SO_SNDLOWAT SO_SNDTIMEO SO_TYPE", cls~allIndexes~sort~makeString("L", " "))
+      self~assertSame(cls~items, all~items)
       do name over cls~allIndexes
         if "SO_RCVBUF SO_SNDBUF"~wordPos(name) > 0 then iterate
         self~assertSame(cls[name], all[name], o~class~id name)

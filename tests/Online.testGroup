@@ -907,7 +907,8 @@ return testResult
   self~assertSame("48.4", c~code)
   self~assertSame("certificate has been revoked: CN=localhost, serial" serial "(keyCompromise, 2026-12-01) (localhost, port" r[3]")", c~additional[1])
   self~assertSame("CERT_REVOKED", c~additional[2])
-  self~assertSame(10, c~additional~items)
+  self~assertSame(11, c~additional~items)
+  self~assertSame("REVOKED", c~additional[6])
 
 ::method assertInvalid private
   use arg r, text
@@ -919,6 +920,7 @@ return testResult
   self~assertSame("48.4", c~code)
   self~assertSame("OCSP response is not valid:" text "(localhost, port" r[3]")", c~additional[1])
   self~assertSame("OCSP_INVALID", c~additional[2])
+  self~assertSame("CERTIFICATE", c~additional[6])
 
 ::method assertUnknown private
   use arg r, text
@@ -931,6 +933,7 @@ return testResult
   want = "revocation status not known:" text
   self~assertTrue(c~additional[1]~startsWith(want), c~additional[1])
   self~assertSame("REVOCATION_UNKNOWN", c~additional[2])
+  self~assertSame("CERTIFICATE", c~additional[6])
 
 ::method assertCode private
   use arg code, o, name, value
