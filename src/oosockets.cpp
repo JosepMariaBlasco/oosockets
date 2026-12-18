@@ -1937,6 +1937,9 @@ static std::string alpnChoose(const std::vector<std::string> &ours, const std::v
     return "";
 }
 
+// Whether host is an IP address, not a name.
+static bool isAddress(const std::string &host);
+
 // A host name as SNI sends it and a certificate has it: in its ASCII form
 // (R3), and without the dot a fully qualified name may end with
 // ("www.example.org."), which RFC 6066 (3) leaves out of SNI and
@@ -5977,7 +5980,6 @@ static void windowsTrustError(DWORD code, TrustError &why)
     }
 }
 
-static bool isAddress(const std::string &host);
 
 // Whether the certificate names the IP address host among its alternative
 // names (Windows' SSL policy only matches DNS names).
