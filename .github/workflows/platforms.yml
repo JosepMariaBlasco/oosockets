@@ -196,7 +196,6 @@ jobs:
           prepare: sh scripts/platform-tools.sh svn
           run: bash scripts/platform-test.sh openbsd.amd64
 
-  # ooRexx does not know DragonFly: built as FreeBSD (OPSYS_FREEBSD).
   dragonfly:
     name: dragonfly
     needs: revisions
@@ -215,7 +214,6 @@ jobs:
           # (the image has no host name, and localHostName's test wants one)
           run: |
             hostname dragonfly
-            CXXFLAGS="-DOPSYS_FREEBSD"; export CXXFLAGS
             bash scripts/platform-test.sh dragonfly6.x86_64
 
   openindiana:
