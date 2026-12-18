@@ -42,6 +42,9 @@
 /* TCPSocket class (and Network: resolve, hostName, ... select)             */
 /* ======================================================================== */
 
+socket_makeArray
+         ::= 'makeArray'
+
 socket_new
          ::= 'new(' host ',' port ( ',' connectTimeout? ( ',' localAddress? ( ',' localPort )? )? )? ')'
 
@@ -249,6 +252,9 @@ socket_state
 socket_string
          ::= 'string'
 
+socket_supplier
+         ::= 'supplier'
+
 socket_writeTimeout
          ::= 'writeTimeout' ( '=' seconds )?
 
@@ -408,6 +414,9 @@ tlsOptions_revocationLists
 
 tlsOptions_trusted
          ::= 'trusted'
+
+tlsOptions_string
+         ::= 'string'
 
 /* ======================================================================== */
 /* RevocationList class                                                     */
@@ -633,6 +642,9 @@ udpSocket_send
 udpSocket_sendBufferSize
          ::= 'sendBufferSize' ( '=' bytes )?
 
+udpSocket_sendTimeout
+         ::= 'sendTimeout' ( '=' seconds )?
+
 udpSocket_string
          ::= 'string'
 
@@ -666,7 +678,7 @@ multicastSocket_timeToLive
 /* ======================================================================== */
 
 dtlsSocket_new
-         ::= 'new(' host ',' port ( ',' options? ( ',' connectTimeout )? )? ')'
+         ::= 'new(' host ',' port ( ',' options? ( ',' connectTimeout? ( ',' localAddress? ( ',' localPort )? )? )? )? ')'
 
 dtlsSocket_adopt
          ::= 'adopt(' handle ( ',' host? ( ',' options? ( ',' connectTimeout )? )? )? ')'
@@ -739,6 +751,9 @@ dtlsSocket_send
 
 dtlsSocket_sendBufferSize
          ::= 'sendBufferSize' ( '=' bytes )?
+
+dtlsSocket_sendTimeout
+         ::= 'sendTimeout' ( '=' seconds )?
 
 dtlsSocket_serverName
          ::= 'serverName'

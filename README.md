@@ -124,7 +124,7 @@ client~close; srv~close
   one activity can read while another writes on the same socket.
 - Or one activity waits on several sockets: `.Network~select(sockets
   [, timeout [, mode]])` returns those that are ready (data to read, or
-  with mode `"L"` a whole line; a client to accept; a datagram), of any
+  with mode `"Line"` a whole line; a client to accept; a datagram), of any
   of the classes, and `socket~readable([timeout [, mode]])` asks one.
 - The system's socket of any object is `handle` (a whole number: a file
   descriptor, a Windows `SOCKET`; `handles`, an Array, for one on several

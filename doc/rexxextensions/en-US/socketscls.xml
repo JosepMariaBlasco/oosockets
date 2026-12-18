@@ -153,6 +153,46 @@ another window, the client, as many times as you like; Ctrl-C ends the
 server.  Both run on one machine (<literal>localhost</literal>); to run them
 on two, give the client the server&apos;s name or address instead.</para>
 
+<para>What <methodname>new</methodname> takes follows one rule: first the
+place (a client&apos;s host and port, a server&apos;s port), then, for the
+TLS and DTLS classes, the <link linkend="clsTLSOptions">TLSOptions</link>,
+and then the rest.  Only the arguments in bold must be given.</para>
+
+<table id="ooRexxSocketsNew" frame="all" pgwide="1">
+<title>The arguments of new</title>
+<tgroup cols="2" align="left" colsep="1" rowsep="1">
+<colspec colname="c1" colwidth="28*"/>
+<colspec colname="c2" colwidth="72*"/>
+<thead>
+<row><entry>Class</entry><entry>Arguments</entry></row>
+</thead>
+<tbody>
+<row><entry><link linkend="mthTCPSocketNew">TCPSocket</link></entry>
+<entry><emphasis role="bold">host</emphasis>, <emphasis role="bold">port</emphasis>, connectTimeout, localAddress, localPort</entry></row>
+<row><entry><link linkend="mthTLSSocketNew">TLSSocket</link></entry>
+<entry><emphasis role="bold">host</emphasis>, <emphasis role="bold">port</emphasis>, options, connectTimeout, localAddress, localPort</entry></row>
+<row><entry><link linkend="mthDTLSSocketNew">DTLSSocket</link></entry>
+<entry><emphasis role="bold">host</emphasis>, <emphasis role="bold">port</emphasis>, options, connectTimeout, localAddress, localPort</entry></row>
+<row><entry><link linkend="mthTCPServerSocketNew">TCPServerSocket</link></entry>
+<entry><emphasis role="bold">port</emphasis>, address, backlog</entry></row>
+<row><entry><link linkend="mthTLSServerSocketNew">TLSServerSocket</link></entry>
+<entry><emphasis role="bold">port</emphasis>, <emphasis role="bold">options</emphasis>, address, backlog</entry></row>
+<row><entry><link linkend="mthDTLSServerSocketNew">DTLSServerSocket</link></entry>
+<entry><emphasis role="bold">port</emphasis>, <emphasis role="bold">options</emphasis>, address</entry></row>
+<row><entry><link linkend="mthUDPSocketNew">UDPSocket</link></entry>
+<entry>port, address</entry></row>
+<row><entry><link linkend="mthMulticastSocketNew">MulticastSocket</link></entry>
+<entry>port, address</entry></row>
+<row><entry><link linkend="mthUnixSocketNew">UnixSocket</link></entry>
+<entry><emphasis role="bold">path</emphasis>, connectTimeout</entry></row>
+<row><entry><link linkend="mthUnixServerSocketNew">UnixServerSocket</link></entry>
+<entry><emphasis role="bold">path</emphasis>, replace, backlog</entry></row>
+<row><entry><link linkend="mthUnixDatagramSocketNew">UnixDatagramSocket</link></entry>
+<entry>path, replace</entry></row>
+</tbody>
+</tgroup>
+</table>
+
 <section id="socketsOverviewTCP"><title>TCP: TCPServerSocket and TCPSocket</title>
 
 <para>TCP connects two programs with a stream of bytes in each direction:
@@ -390,9 +430,7 @@ sockets.</para>
 
 <example id="exaSocketsUnixDatagramServer"><title>A server of Unix datagrams</title>
 <programlisting language="rexx">
-path = "/tmp/hello.dgram"
-call SysFileDelete path                 -- an earlier run may have left it
-u = .UnixDatagramSocket~new(path)       -- receives on this path
+u = .UnixDatagramSocket~new("/tmp/hello.dgram", .true)  -- receives on this path
 loop
   d = u~receive                         -- waits for a Datagram
   u~send(d~data~upper, d~address)       -- answers its sender, also a path
@@ -426,6 +464,9 @@ u~close
 <link linkend="mthUDPSocketReceive">receive</link>,
 <link linkend="mthDatagramData">data</link>,
 <link linkend="mthUDPSocketClose">close</link>.</para>
+
+<para>The second argument of the server, <literal>.true</literal>, replaces
+the file that an earlier run of it may have left.</para>
 </section>
 
 <section id="socketsOverviewTLS"><title>TLS: TLSServerSocket and TLSSocket</title>
@@ -741,21 +782,48 @@ for the common errors; when the system&apos;s own reason says more than
 that, it follows after a colon (<literal>self-signed certificate</literal>
 above).</para>
 
-<para>The additional information of the condition is an array of five
+<para>The additional information of the condition is an array of six
 items: what follows <literal>Socket error:</literal> or <literal>TLS
 error:</literal> in the message; the name of the system&apos;s error
 (<literal>ECONNREFUSED</literal>, <literal>EAI_NONAME</literal>, the name of
 a Windows, macOS or OpenSSL error); its number; the system&apos;s own text
 for it; and where it failed, <literal>SOCKET</literal>,
 <literal>TLS</literal> or, for an answer of a name server to
-<link linkend="mthNetworkLookup">lookup</link>, <literal>DNS</literal>.
+<link linkend="mthNetworkLookup">lookup</link>, <literal>DNS</literal>;
+and the kind of failure, one of the words below.
 The name, the number and the text are the system&apos;s own (for
 <literal>DNS</literal>, the name and number of the DNS&apos;s answer
 code, <literal>NXDOMAIN</literal> and 3).  A certificate refused because a
 revocation list names it (see <xref linkend="socketsRevocation"
-xrefstyle="select:title"/>) adds five items: its subject, its serial
-number, the reason, the date of its revocation and its place in the
-chain.</para>
+xrefstyle="select:title"/>) adds five items, the seventh to the eleventh:
+its subject, its serial number, the reason, the date of its revocation and
+its place in the chain.</para>
+
+<para>The kind of failure is the same on every system, for a program that
+does one thing after some failures and another after the rest (try again
+after a timeout, but not after a certificate that is not trusted):</para>
+
+<variablelist>
+ <varlistentry><term><literal>TIMEOUT</literal></term>
+ <listitem><para>The time given, or the system&apos;s own, was over.</para></listitem></varlistentry>
+ <varlistentry><term><literal>REFUSED</literal></term>
+ <listitem><para>The other machine answered that nobody listens there.</para></listitem></varlistentry>
+ <varlistentry><term><literal>UNREACHABLE</literal></term>
+ <listitem><para>There is no way to the machine, or to its network.</para></listitem></varlistentry>
+ <varlistentry><term><literal>NAME</literal></term>
+ <listitem><para>A name could not be looked up.</para></listitem></varlistentry>
+ <varlistentry><term><literal>CLOSED</literal></term>
+ <listitem><para>The connection, or this socket, is closed.</para></listitem></varlistentry>
+ <varlistentry><term><literal>CERTIFICATE</literal></term>
+ <listitem><para>The other end&apos;s certificate is not good, or
+ could not be checked as asked.</para></listitem></varlistentry>
+ <varlistentry><term><literal>REVOKED</literal></term>
+ <listitem><para>The other end&apos;s certificate has been revoked.</para></listitem></varlistentry>
+ <varlistentry><term><literal>PERMISSION</literal></term>
+ <listitem><para>The system does not allow it.</para></listitem></varlistentry>
+ <varlistentry><term><literal>OTHER</literal></term>
+ <listitem><para>Anything else; the second item, the name, says more.</para></listitem></varlistentry>
+</variablelist>
 
 <example id="exaSocketsCatchSyntax"><title>What a connection that fails tells</title>
 <programlisting language="rexx">
@@ -769,6 +837,7 @@ catch c = syntax
   say info[3]      -- 111 (on Linux)
   say info[4]      -- Connection refused (on Linux)
   say info[5]      -- SOCKET
+  say info[6]      -- REFUSED
 end
 
 ::requires "oosockets.cls"
@@ -1247,7 +1316,7 @@ TLS error: certificate has been revoked: CN=www.example.org, serial 0A1B2C (keyC
 </programlisting>
 
 <para>The condition&apos;s additional information has, after its usual
-five items, the certificate&apos;s subject, its serial number, the reason
+six items (the sixth is <literal>REVOKED</literal>), the certificate&apos;s subject, its serial number, the reason
 (<literal>keyCompromise</literal>, <literal>certificateHold</literal>, ...;
 <literal>unspecified</literal> if the list gives none), the date of its
 revocation (<literal>2026-12-01T10:00:00Z</literal>), and its place in the
@@ -2009,6 +2078,8 @@ new = .TCPSocket~new("localhost", 8888)    -- oosockets.cls's TCPSocket
 <indexterm><primary>TCPSocket class</primary>
 <secondary>localPort method</secondary></indexterm>
 <indexterm><primary>TCPSocket class</primary>
+<secondary>makeArray method</secondary></indexterm>
+<indexterm><primary>TCPSocket class</primary>
 <secondary>new method</secondary></indexterm>
 <indexterm><primary>TCPSocket class</primary>
 <secondary>noDelay attribute</secondary></indexterm>
@@ -2060,6 +2131,8 @@ new = .TCPSocket~new("localhost", 8888)    -- oosockets.cls's TCPSocket
 <secondary>state method</secondary></indexterm>
 <indexterm><primary>TCPSocket class</primary>
 <secondary>string method</secondary></indexterm>
+<indexterm><primary>TCPSocket class</primary>
+<secondary>supplier method</secondary></indexterm>
 <indexterm><primary>TCPSocket class</primary>
 <secondary>urgentInline attribute</secondary></indexterm>
 <indexterm><primary>TCPSocket class</primary>
@@ -2165,6 +2238,7 @@ methods it inherits read and write lines with
    <member><xref linkend="mthTCPSocketLinger" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPSocketLocalAddress" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPSocketLocalPort" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthTCPSocketMakeArray" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPSocketNew" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPSocketNoDelay" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPSocketOption" xrefstyle="select:title"/></member>
@@ -2194,6 +2268,7 @@ methods it inherits read and write lines with
    <member><xref linkend="mthTCPSocketStartTLSServer" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPSocketState" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPSocketString" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthTCPSocketSupplier" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPSocketUrgentInline" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPSocketWriteTimeout" xrefstyle="select:title"/></member>
   </simplelist>
@@ -3087,6 +3162,38 @@ string if the socket is closed.</para>
 </section>
 
 
+<!-- makeArray method -->
+<section id="mthTCPSocketMakeArray"><title>&added53; makeArray</title>
+<indexterm><primary>makeArray method</primary>
+<secondary>of TCPSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/socket_makeArray.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns an <classname>Array</classname> of the lines that arrive
+until the peer closes its side of the connection, as
+<methodname>arrayIn</methodname> does, so that <literal>DO ... OVER</literal>
+reads a connection to its end, as it reads a file.  A last line without its
+line end counts too.  If <methodname>readTimeout</methodname> expires, the
+array has what arrived until then.</para>
+
+<para>Nothing is given before the connection ends.  For one that stays
+open, use <xref linkend="mthTCPSocketSupplier" xrefstyle="select:title"/>.</para>
+
+<example id="exaTCPSocketMakeArray"><title>Reading a connection to its end</title>
+<programlisting language="rexx">
+s = .TCPSocket~new("localhost", 5000)
+do line over s
+  say line
+end
+</programlisting>
+</example>
+</section>
+
+
 <!-- new method -->
 <section id="mthTCPSocketNew"><title>&added53; new (Class Method)</title>
 <indexterm><primary>new method</primary>
@@ -3454,11 +3561,13 @@ say s~option("SO_RCVBUF")                        -- one option, by name
 
 <para>Returns a <classname>StringTable</classname> whose indexes are
 the names that the <link linkend="mthTCPSocketOption">option</link> method
-knows, the same on every system and for every socket class.  The item of
+knows, the same on every system.  The item of
 each is the value the option has for a new <classname>TCPSocket</classname>
 on this system, so that a program can find out, without a socket, what a
 system offers.  A new table is returned at every call.  Every socket class
-has this class method, and answers for a new socket of its own kind: see
+has this class method, and answers for a new socket of its own kind, with
+only the names that apply to it (a <classname>UDPSocket</classname> has none of
+TCP&apos;s): see
 <link linkend="mthTCPServerSocketOptionsClass">TCPServerSocket</link>,
 <link linkend="mthUDPSocketOptionsClass">UDPSocket</link> (and
 <classname>MulticastSocket</classname>),
@@ -3515,9 +3624,8 @@ option.</para></listitem>
 </itemizedlist>
 
 <para>Whether the system has an option for a given socket
-(TCP&apos;s for a UDP socket) is what the
-<link linkend="mthTCPSocketOptionsOfOne">options</link> method of that
-socket tells, in a table with the same indexes.
+is what the <link linkend="mthTCPSocketOptionsOfOne">options</link> method
+of that socket tells, in a table with the names that apply to its class.
 <xref linkend="ooRexxSocketsOptionsByClass"/> shows what the options are
 for, whatever the system.</para>
 
@@ -3822,11 +3930,12 @@ returns (or raises <literal>NOTREADY</literal>) at once.</para>
  takes; <literal>0</literal> means no wait at all: the answer says what is
  ready now.</para></listitem></varlistentry>
  <varlistentry><term><emphasis role="italic">mode</emphasis></term>
- <listitem><para><literal>"R"</literal>, the default: any data counts.
- <literal>"L"</literal>: only a whole line does, so that
- <methodname>lineIn</methodname> will not wait.  <literal>"W"</literal>:
+ <listitem><para>A word, of which only the first letter counts, in upper
+ or lower case.  <literal>"Read"</literal>, the default: any data counts.
+ <literal>"Line"</literal>: only a whole line does, so that
+ <methodname>lineIn</methodname> will not wait.  <literal>"Write"</literal>:
  the socket is ready when it takes more data without
- waiting.  <literal>"U"</literal>: urgent data has arrived (see
+ waiting.  <literal>"Urgent"</literal>: urgent data has arrived (see
  <link linkend="mthTCPSocketReadUrgent">readUrgent</link>).</para></listitem></varlistentry>
 </variablelist>
 
@@ -3836,7 +3945,7 @@ if the socket is ready, <literal>.false</literal> if
 
 <example id="exaTCPSocketReadable"><title>Reading a line only if it is there</title>
 <programlisting language="rexx">
-if s~readable(0, "L") then say s~lineIn      -- a line is there: no wait
+if s~readable(0, "Line") then say s~lineIn      -- a line is there: no wait
 else say "nothing yet"
 </programlisting>
 </example>
@@ -4362,6 +4471,33 @@ bytes that arrived in clear and were not read are refused.</para>
 <para>Returns the host and the port, as given to
 <methodname>new</methodname> or, for an accepted socket, the peer&apos;s:
 <literal>localhost:8888</literal>, <literal>[::1]:8888</literal>.</para>
+</section>
+
+
+<!-- supplier method -->
+<section id="mthTCPSocketSupplier"><title>&added53; supplier</title>
+<indexterm><primary>supplier method</primary>
+<secondary>of TCPSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/socket_supplier.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns a <classname>Supplier</classname> that gives the lines one by
+one, as they arrive, each with its number, from 1, as its index.  It reads a
+line when it is asked for the next one, so a program can work on each line
+while the connection goes on.  It ends when the peer closes its side, or when
+<methodname>readTimeout</methodname> expires.</para>
+
+<example id="exaTCPSocketSupplier"><title>Reading lines as they arrive</title>
+<programlisting language="rexx">
+do with index n item line over s~supplier
+  say n":" line
+end
+</programlisting>
+</example>
 </section>
 
 
@@ -5558,15 +5694,14 @@ it, and a program meets the same on all of them.</para>
 
 <para>Returns a <classname>StringTable</classname> with the names that the
 <link linkend="mthTCPSocketOptions">options</link> class method of the
-<classname>TCPSocket</classname> class returns, and as items the values
+<classname>TCPSocket</classname> class returns, less those of TCP and IP (see
+<xref linkend="clsUnixSocket" xrefstyle="select:title"/>), and as items the values
 of a new <classname>UnixSocket</classname> on this system:
 <literal>SO_LINGER</literal> <literal>&quot;0 0&quot;</literal>,
 <literal>SO_RCVTIMEO</literal> and <literal>SO_SNDTIMEO</literal>
 <literal>0</literal>, <literal>SO_REUSEADDR</literal> and
 <literal>SO_REUSEPORT</literal> <literal>0</literal>,
-<literal>SO_TYPE</literal> <literal>STREAM</literal>, and
-<literal>.nil</literal> for the names of TCP and IP (see
-<xref linkend="clsUnixSocket" xrefstyle="select:title"/>); for the other
+<literal>SO_TYPE</literal> <literal>STREAM</literal>; for the other
 names, the system&apos;s values for a new Unix domain socket.</para>
 
 <para><emphasis role="bold">Returns:</emphasis> a
@@ -5883,7 +6018,7 @@ than the system takes is <literal>ENAMETOOLONG</literal>, as for
 
 <para>As <link linkend="mthTCPServerSocketOptionsClass">TCPServerSocket&apos;s</link>,
 with the values of a new <classname>UnixServerSocket</classname> on this
-system: <literal>.nil</literal> for TCP&apos;s and IP&apos;s own.</para>
+system, and without the names of TCP and IP.</para>
 
 <para><emphasis role="bold">Returns:</emphasis> a
 <classname>StringTable</classname>; a new one at every call.</para>
@@ -6196,9 +6331,9 @@ anything else, <literal>EEXIST</literal>, and left as it is.</para>
 
 <para>As <link linkend="mthUnixSocketOptionsClass">UnixSocket~options</link>,
 with the values of a new <classname>UnixDatagramSocket</classname>:
-<literal>SO_TYPE</literal> <literal>DGRAM</literal>, and
-<literal>.nil</literal> for the names of TCP and IP
-(<literal>SO_BROADCAST</literal> among them).</para>
+<literal>SO_TYPE</literal> <literal>DGRAM</literal>, and without
+<literal>SO_LINGER</literal> (<literal>SO_BROADCAST</literal> is one of the
+names of IP, which it has not either).</para>
 
 <para><emphasis role="bold">Returns:</emphasis> a
 <classname>StringTable</classname>; a new one at every call.</para>
@@ -6430,6 +6565,8 @@ of a pair, <literal>a UnixDatagramSocket without a path</literal>.</para>
 <indexterm><primary>TLSOptions class</primary>
 <secondary>revocationLists method</secondary></indexterm>
 <indexterm><primary>TLSOptions class</primary>
+<secondary>string method</secondary></indexterm>
+<indexterm><primary>TLSOptions class</primary>
 <secondary>trust method</secondary></indexterm>
 <indexterm><primary>TLSOptions class</primary>
 <secondary>trusted method</secondary></indexterm>
@@ -6508,6 +6645,7 @@ and the problem&apos;s text is added to the message.</para>
    <member><xref linkend="mthTLSOptionsProtocols" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTLSOptionsRevocationList" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTLSOptionsRevocationLists" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthTLSOptionsString" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTLSOptionsTrust" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTLSOptionsTrusted" xrefstyle="select:title"/></member>
   </simplelist>
@@ -6890,7 +7028,9 @@ xrefstyle="select:title"/>.</para>
   <literal>"1.3"</literal>.</para></listitem></varlistentry>
   <varlistentry><term><emphasis role="bold">minVersion set:</emphasis></term>
   <listitem><para>Sets it to <literal>"1.2"</literal> or
-  <literal>"1.3"</literal>, not above <xref linkend="mthTLSOptionsMaxVersion"
+  <literal>"1.3"</literal> (also as
+  <link linkend="mthTCPSocketProtocol">protocol</link> says it,
+  <literal>"TLSv1.3"</literal>), not above <xref linkend="mthTLSOptionsMaxVersion"
   xrefstyle="select:title"/> (else a <literal>SYNTAX</literal> condition,
   <literal>88.917</literal>).  For DTLS, version 1.3 needs an OpenSSL that
   has it (OpenSSL 4.1 and later; 4.0 and 3 have not; see
@@ -6924,7 +7064,8 @@ xrefstyle="select:title"/>.</para>
   has) or <literal>"1.2"</literal>.</para></listitem></varlistentry>
   <varlistentry><term><emphasis role="bold">maxVersion set:</emphasis></term>
   <listitem><para>Sets it to <literal>"1.3"</literal> or
-  <literal>"1.2"</literal>, on every system (OpenSSL, Windows&apos; own
+  <literal>"1.2"</literal> (or <literal>"TLSv1.2"</literal>, as for
+  <methodname>minVersion</methodname>), on every system (OpenSSL, Windows&apos; own
   TLS), for a client and a server: <literal>"1.2"</literal> for a peer
   whose TLS 1.3 does not work, or to test TLS 1.2.  Anything else raises a
   <literal>SYNTAX</literal> condition (<literal>88.916</literal>); below
@@ -7195,6 +7336,34 @@ handshake, with its issuer&apos;s certificate from the chain.</para>
 <classname>Array</classname> of <classname>RevocationList</classname>
 objects: those given, and for each file, those last read well from it.
 The array is empty when no list was given.</para>
+</section>
+
+
+<!-- string method -->
+<section id="mthTLSOptionsString"><title>&added53; string</title>
+<indexterm><primary>string method</primary>
+<secondary>of TLSOptions class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/tlsOptions_string.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns the settings in a line, for a message or a log: the versions,
+whom it trusts and the stapling always, and the rest where it is set.  It
+names no file and no password.</para>
+
+<example id="exaTLSOptionsString"><title>What a TLSOptions says</title>
+<programlisting language="rexx">
+opts = .TLSOptions~new
+say opts                      -- TLS 1.2-1.3, trust: system, stapling: request
+opts~onlineRevocation = "soft"
+say opts                      -- TLS 1.2-1.3, trust: system, revocation: soft, stapling: request
+
+::requires "oosockets.cls"
+</programlisting>
+</example>
 </section>
 
 
@@ -8369,6 +8538,8 @@ its status.</para>
 <indexterm><primary>UDPSocket class</primary>
 <secondary>sendBufferSize attribute</secondary></indexterm>
 <indexterm><primary>UDPSocket class</primary>
+<secondary>sendTimeout attribute</secondary></indexterm>
+<indexterm><primary>UDPSocket class</primary>
 <secondary>string method</secondary></indexterm>
 
 <para>A UDP socket.  It is not a stream: each
@@ -8420,6 +8591,7 @@ sent.</para>
    <member><xref linkend="mthUDPSocketRemotePort" xrefstyle="select:title"/></member>
    <member><xref linkend="mthUDPSocketSend" xrefstyle="select:title"/></member>
    <member><xref linkend="mthUDPSocketSendBufferSize" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthUDPSocketSendTimeout" xrefstyle="select:title"/></member>
    <member><xref linkend="mthUDPSocketString" xrefstyle="select:title"/></member>
   </simplelist>
  </entry></row>
@@ -8864,8 +9036,8 @@ conditions raised are those of the
 <itemizedlist>
 <listitem><para><literal>SO_RCVTIMEO</literal> is the
 <methodname>receiveTimeout</methodname> attribute in milliseconds, and
-<literal>SO_SNDTIMEO</literal> is <literal>0</literal>; neither can be
-set.</para></listitem>
+<literal>SO_SNDTIMEO</literal> is the <methodname>sendTimeout</methodname>
+attribute; neither can be set by this name.</para></listitem>
 <listitem><para><literal>SO_LINGER</literal> is
 <literal>&quot;0 0&quot;</literal> and cannot be set: there is no
 connection to close.</para></listitem>
@@ -8929,10 +9101,13 @@ has no such option for it, as the
 
 <para>Returns a <classname>StringTable</classname> with the names that the
 <link linkend="mthTCPSocketOptions">options</link> class method of the
-<classname>TCPSocket</classname> class returns, and as items the values
+<classname>TCPSocket</classname> class returns, less those of TCP and of a connection
+(<literal>TCP_NODELAY</literal>, <literal>TCP_KEEPIDLE</literal>,
+<literal>TCP_KEEPINTVL</literal>, <literal>TCP_KEEPCNT</literal>,
+<literal>SO_KEEPALIVE</literal>, <literal>SO_OOBINLINE</literal> and
+<literal>SO_LINGER</literal>), and as items the values
 of a new <classname>UDPSocket</classname> made without an address
-on this system: <literal>SO_LINGER</literal> <literal>&quot;0 0&quot;</literal>,
-<literal>SO_RCVTIMEO</literal> and <literal>SO_SNDTIMEO</literal>
+on this system: <literal>SO_RCVTIMEO</literal> and <literal>SO_SNDTIMEO</literal>
 <literal>0</literal>, <literal>SO_REUSEADDR</literal> and
 <literal>SO_REUSEPORT</literal> <literal>0</literal>
 (<literal>1</literal> and <literal>1</literal> for
@@ -8942,7 +9117,7 @@ IPv6 (the socket takes IPv4 and IPv6; <literal>1</literal> on every
 address on NetBSD, macOS, FreeBSD, OpenBSD, DragonFly BSD, Solaris and illumos,
 where its IPv6 and IPv4 are two sockets); for the
 other names, the values of a new UDP socket of ooSockets
-(<literal>.nil</literal> for the options of TCP; <literal>SO_RCVBUF</literal>
+(<literal>SO_RCVBUF</literal>
 and <literal>SO_SNDBUF</literal> as ooSockets sets them, large enough for
 a datagram of 64 KiB).</para>
 
@@ -9190,6 +9365,35 @@ address the system chooses.</para>
 
 <para>As <link linkend="mthUDPSocketReceiveBufferSize">receiveBufferSize</link>.
 On some systems (macOS) a datagram cannot be bigger than this buffer.</para>
+</section>
+
+
+<!-- sendTimeout attribute -->
+<section id="mthUDPSocketSendTimeout"><title>&added53; sendTimeout (Attribute)</title>
+<indexterm><primary>sendTimeout attribute</primary>
+<secondary>of UDPSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/udpSocket_sendTimeout.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<variablelist>
+  <varlistentry><term><emphasis role="bold">sendTimeout get:</emphasis></term>
+  <listitem><para>Returns the seconds a <methodname>send</methodname> may
+  wait, or <literal>.nil</literal> (the default), as long as it
+  takes.</para></listitem></varlistentry>
+  <varlistentry><term><emphasis role="bold">sendTimeout set:</emphasis></term>
+  <listitem><para>Sets it: seconds (fractions are allowed),
+  <literal>0</literal> for no wait, or <literal>.nil</literal>.</para></listitem></varlistentry>
+</variablelist>
+
+<para>A send waits only while the system&apos;s buffer for what is sent is
+full.  The buffer empties at the pace of the network, so this is rare, and
+short.  When the time is over, a <literal>SYNTAX</literal> condition
+is raised (<literal>48.3</literal>, <literal>Socket error: timed
+out</literal>), and the datagram is not sent.</para>
 </section>
 
 
@@ -9545,6 +9749,8 @@ port 5000</literal>.</para>
 <indexterm><primary>DTLSSocket class</primary>
 <secondary>sendBufferSize attribute</secondary></indexterm>
 <indexterm><primary>DTLSSocket class</primary>
+<secondary>sendTimeout attribute</secondary></indexterm>
+<indexterm><primary>DTLSSocket class</primary>
 <secondary>serverName method</secondary></indexterm>
 <indexterm><primary>DTLSSocket class</primary>
 <secondary>string method</secondary></indexterm>
@@ -9619,6 +9825,7 @@ s~close
    <member><xref linkend="mthDTLSSocketSecure" xrefstyle="select:title"/></member>
    <member><xref linkend="mthDTLSSocketSend" xrefstyle="select:title"/></member>
    <member><xref linkend="mthDTLSSocketSendBufferSize" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthDTLSSocketSendTimeout" xrefstyle="select:title"/></member>
    <member><xref linkend="mthDTLSSocketServerName" xrefstyle="select:title"/></member>
    <member><xref linkend="mthDTLSSocketStapledResponse" xrefstyle="select:title"/></member>
    <member><xref linkend="mthDTLSSocketStapledResponses" xrefstyle="select:title"/></member>
@@ -9852,6 +10059,14 @@ expired (localhost, port 4433).</literal>).</para>
  messages again when they are lost, so without a timeout a server that
  never answers makes <methodname>new</methodname> wait for about a minute
  before it fails.</para></listitem></varlistentry>
+ <varlistentry><term><emphasis role="italic">localAddress</emphasis></term>
+ <listitem><para>An address of this machine, or a name of it, to send
+ from.  Only the host&apos;s addresses of the same family are used.  If
+ omitted, <literal>""</literal> or <literal>.nil</literal>, the system
+ chooses.</para></listitem></varlistentry>
+ <varlistentry><term><emphasis role="italic">localPort</emphasis></term>
+ <listitem><para>The port to send from.  If omitted, <literal>0</literal> or
+ <literal>.nil</literal>, the system chooses.</para></listitem></varlistentry>
 </variablelist>
 
 <para><emphasis role="bold">Returns:</emphasis> a new
@@ -9877,7 +10092,8 @@ conditions raised are those of the
 <link linkend="mthUDPSocketOption">option</link> method of the
 <classname>UDPSocket</classname> class, except that a message begins with
 <literal>TLS error:</literal>.  <literal>SO_RCVTIMEO</literal> is the
-<methodname>receiveTimeout</methodname> attribute in milliseconds;
+<methodname>receiveTimeout</methodname> attribute in milliseconds, and
+<literal>SO_SNDTIMEO</literal> the <methodname>sendTimeout</methodname> one;
 <literal>SO_RCVBUF</literal> and <literal>SO_SNDBUF</literal> are the
 <methodname>receiveBufferSize</methodname> and
 <methodname>sendBufferSize</methodname> attributes.</para>
@@ -9946,15 +10162,15 @@ has no such option for it, as the
 
 <para>Returns a <classname>StringTable</classname> with the names that the
 <link linkend="mthTCPSocketOptions">options</link> class method of the
-<classname>TCPSocket</classname> class returns, and as items the values
+<classname>TCPSocket</classname> class returns, less those that a
+<link linkend="mthUDPSocketOptionsClass">UDPSocket</link> has not, and as items the values
 of a new <classname>DTLSSocket</classname> made with
-<methodname>new</methodname> on this system: <literal>SO_LINGER</literal> <literal>&quot;0 0&quot;</literal>,
+<methodname>new</methodname> on this system:
 <literal>SO_RCVTIMEO</literal> and <literal>SO_SNDTIMEO</literal>
 <literal>0</literal>, <literal>SO_REUSEADDR</literal> and
 <literal>SO_REUSEPORT</literal> <literal>0</literal>,
 <literal>SO_TYPE</literal> <literal>DGRAM</literal>; for the other names,
-the values of a new UDP socket of ooSockets (<literal>.nil</literal> for
-the options of TCP; <literal>SO_RCVBUF</literal> and
+the values of a new UDP socket of ooSockets (<literal>SO_RCVBUF</literal> and
 <literal>SO_SNDBUF</literal> as ooSockets sets them, large enough for a
 datagram of 64 KiB).</para>
 
@@ -10286,6 +10502,36 @@ condition (<literal>48.4</literal>, <literal>TLS error: handshake failed:
 
 <para>As <link linkend="mthDTLSSocketReceiveBufferSize">receiveBufferSize</link>,
 also on an accepted <classname>DTLSSocket</classname>.</para>
+</section>
+
+
+<!-- sendTimeout attribute -->
+<section id="mthDTLSSocketSendTimeout"><title>&added53; sendTimeout (Attribute)</title>
+<indexterm><primary>sendTimeout attribute</primary>
+<secondary>of DTLSSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/dtlsSocket_sendTimeout.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<variablelist>
+  <varlistentry><term><emphasis role="bold">sendTimeout get:</emphasis></term>
+  <listitem><para>Returns the seconds a <methodname>send</methodname> may
+  wait, or <literal>.nil</literal> (the default), as long as it
+  takes.</para></listitem></varlistentry>
+  <varlistentry><term><emphasis role="bold">sendTimeout set:</emphasis></term>
+  <listitem><para>Sets it: seconds (fractions are allowed),
+  <literal>0</literal> for no wait, or <literal>.nil</literal>.</para></listitem></varlistentry>
+</variablelist>
+
+<para>As <link linkend="mthUDPSocketSendTimeout">UDPSocket~sendTimeout</link>: how
+long a send waits while the system&apos;s buffer is full.  (The wait for the
+handshake of an accepted client is
+<methodname>receiveTimeout</methodname>&apos;s.)  When the time is over, a <literal>SYNTAX</literal> condition
+is raised (<literal>48.4</literal>, <literal>TLS error: timed
+out</literal>), and the datagram is not sent.</para>
 </section>
 
 
@@ -10807,16 +11053,17 @@ the system has no such option for it, as the
 
 <para>Returns a <classname>StringTable</classname> with the names that the
 <link linkend="mthTCPSocketOptions">options</link> class method of the
-<classname>TCPSocket</classname> class returns, and as items the values
+<classname>TCPSocket</classname> class returns, less those that a
+<link linkend="mthUDPSocketOptionsClass">UDPSocket</link> has not, and as items the values
 of a new <classname>DTLSServerSocket</classname> made without an
-address on this system: <literal>SO_LINGER</literal> <literal>&quot;0 0&quot;</literal>,
+address on this system:
 <literal>SO_RCVTIMEO</literal> and <literal>SO_SNDTIMEO</literal>
 <literal>0</literal>, <literal>SO_REUSEADDR</literal> and
 <literal>SO_REUSEPORT</literal> <literal>0</literal>,
 <literal>SO_TYPE</literal> <literal>DGRAM</literal>, <literal>IPV6_V6ONLY</literal> <literal>0</literal> where there is
 IPv6 (the socket takes IPv4 and IPv6); for the
 other names, the values of a new UDP socket of ooSockets
-(<literal>.nil</literal> for the options of TCP; <literal>SO_RCVBUF</literal>
+(<literal>SO_RCVBUF</literal>
 and <literal>SO_SNDBUF</literal> as ooSockets sets them, large enough for
 a datagram of 64 KiB).</para>
 
@@ -12318,9 +12565,10 @@ return.  Nor does it wait for a write that is under way.</para>
  takes; <literal>0</literal> means no wait at all: the answer says what is
  ready now.</para></listitem></varlistentry>
  <varlistentry><term><emphasis role="italic">mode</emphasis></term>
- <listitem><para>What makes a socket ready:</para>
+ <listitem><para>What makes a socket ready, a word of which only the first
+ letter counts, in upper or lower case:</para>
  <variablelist>
-  <varlistentry><term><literal>"R"</literal></term>
+  <varlistentry><term><literal>"Read"</literal></term>
   <listitem><para>The default: it can be read without waiting.  A
   <classname>TCPSocket</classname> (a <classname>TLSSocket</classname> too) has
   data that has arrived, or its connection has ended, has failed or has
@@ -12333,15 +12581,15 @@ return.  Nor does it wait for a write that is under way.</para>
   <methodname>receive</methodname> will return at once; a
   <classname>DTLSSocket</classname> is ready, too, once its connection has
   ended.</para></listitem></varlistentry>
-  <varlistentry><term><literal>"L"</literal></term>
-  <listitem><para>As <literal>"R"</literal>, but a
+  <varlistentry><term><literal>"Line"</literal></term>
+  <listitem><para>As <literal>"Read"</literal>, but a
   <classname>TCPSocket</classname> is ready only when a whole line has arrived
   (or its connection has ended, has failed or has been closed), so that
   <methodname>lineIn</methodname> will not wait.</para></listitem></varlistentry>
-  <varlistentry><term><literal>"W"</literal></term>
+  <varlistentry><term><literal>"Write"</literal></term>
   <listitem><para>A connected socket is ready when it takes more data
   without waiting.</para></listitem></varlistentry>
-  <varlistentry><term><literal>"U"</literal></term>
+  <varlistentry><term><literal>"Urgent"</literal></term>
   <listitem><para>A <classname>TCPSocket</classname> is ready when urgent
   data has arrived that <link linkend="mthTCPSocketReadUrgent">readUrgent</link>
   will return (or its connection has ended, has failed or has been
@@ -12367,7 +12615,7 @@ condition, <literal>88.917</literal> or <literal>88.916</literal>.</para>
 server = .TCPServerSocket~new(8888)
 clients = .array~new
 loop
-  ready = .Network~select(clients~copy~~append(server), , "L")
+  ready = .Network~select(clients~copy~~append(server), , "Line")
   do s over ready
     select
       when s == server then clients~append(server~accept)
