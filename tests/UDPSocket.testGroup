@@ -348,8 +348,8 @@ return testResult
   s = .nil
   do
     port = gone~localPort
+    s = .UDPSocket~new(0, "127.0.0.1")       -- before gone's port is free: it must not get it
     gone~close
-    s = .UDPSocket~new(0, "127.0.0.1")
     s~receiveTimeout = 0.5
     s~send("anyone?", "127.0.0.1", port)
     self~assertSame(.nil, s~receive)
@@ -1076,8 +1076,8 @@ return testResult
   c = .nil
   do
     port = gone~localPort
+    c = .UDPSocket~new(0, "127.0.0.1")       -- before gone's port is free: it must not get it
     gone~close
-    c = .UDPSocket~new(0, "127.0.0.1")
     c~receiveTimeout = 5
     c~connect("127.0.0.1", srv~localPort)
     if \disconnectsHere() then do
