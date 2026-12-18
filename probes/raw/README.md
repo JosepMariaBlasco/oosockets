@@ -9,6 +9,9 @@ DragonFly 6.4.2, OpenIndiana, Solaris 11.4. The outputs: `runs/`.
 ## Without administrator's rights
 
 On Windows: the same user with a token without the administrators' group.
+Repeated on 18/12/2026 with a new local user, in Users only and not elevated
+(`raw-probe-user.yml`, run 50309522044): the same; ICMP and ICMPv6 open, send
+and receive the answer, and 253 is refused.
 
 | | raw socket | ICMP through `SOCK_DGRAM` | another way to an echo |
 |---|---|---|---|
