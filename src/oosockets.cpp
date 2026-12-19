@@ -7471,6 +7471,27 @@ static SECURITY_STATUS certificateAlert(const unsigned char *body, size_t size)
     return (body[1] >= 42 && body[1] <= 46) || body[1] == 48 || body[1] == 116 ? 1000 + body[1] : SEC_E_OK;
 }
 
+// The same for an encrypted one that DecryptMessage has just failed with:
+// Schannel decrypts in place, and the two bytes are there (measured, CI,
+// 19/12/2026). Its status says the same for most of them, but not for
+// certificate_required, which it does not know ("the message received was
+// unexpected or badly formatted"). TLS 1.3: the two bytes and the record's
+// real type, 21; TLS 1.2 with GCM: after the nonce's eight. Anything else
+// (CBC): Schannel's status is the answer.
+static SECURITY_STATUS certificateAlertRead(const std::string &in)
+{
+    const unsigned char *r = (const unsigned char *)in.data();
+    if (in.size() >= 24 && r[0] == 21 && r[3] == 0 && r[4] == 19 && r[7] == 21)
+    {
+        return certificateAlert(r + 5, 2);
+    }
+    if (in.size() >= 31 && r[0] == 21 && r[3] == 0 && r[4] == 26)
+    {
+        return certificateAlert(r + 13, 2);
+    }
+    return SEC_E_OK;
+}
+
 static const char *certificateAlertText(SECURITY_STATUS st)
 {
     switch (st)
@@ -7774,6 +7795,24 @@ static std::string schAlert(Sch *c, DWORD number)
     t.dwAlertType = TLS1_ALERT_FATAL;
     t.dwAlertNumber = number;
     return schControl(c, &t, sizeof(t));
+}
+
+// The alert for a handshake that we refuse with our last flight (tok) made
+// and not sent: Schannel's keys are already the ones that come after it, so
+// the other end could not read Schannel's alert (measured, CI, 19/12/2026:
+// "the token supplied to the function is invalid", "the specified data could
+// not be decrypted"). It has had no ChangeCipherSpec or Finished from us:
+// the alert goes in clear. (Not the flight and then the alert: that would
+// end the handshake, and show our certificate to a server we refuse.)
+static std::string schRefusal(Sch *c, DWORD number, const std::string &tok)
+{
+    if (tok.empty() || (c->server && tok[0] != 0x14))
+    {
+        return schAlert(c, number);
+    }
+    std::string alert("\x15\x03\x03\x00\x02\x02", 6);
+    alert += (char)number;
+    return alert;
 }
 
 static std::string schCloseNotify(Sch *c)
@@ -8130,7 +8169,7 @@ static SchWant schHandshake(Sock *s, Sch *c, SchOutcome &o)
                 CertFreeCertificateContext(leaf);
                 if (ok == 0)
                 {
-                    c->out += schAlert(c, alertFor(s->trust));
+                    c->out += schRefusal(c, alertFor(s->trust), tok);
                     c->failed = SEC_E_CERT_UNKNOWN;
                     continue;
                 }
@@ -8140,7 +8179,7 @@ static SchWant schHandshake(Sock *s, Sch *c, SchOutcome &o)
                 s->trust.set = true;
                 s->trust.name = "SEC_E_CERT_UNKNOWN";
                 s->trust.text = "the server sent no certificate";
-                c->out += schAlert(c, TLS1_ALERT_BAD_CERTIFICATE);
+                c->out += schRefusal(c, TLS1_ALERT_BAD_CERTIFICATE, tok);
                 c->failed = SEC_E_CERT_UNKNOWN;
                 continue;
             }
@@ -8160,7 +8199,7 @@ static SchWant schHandshake(Sock *s, Sch *c, SchOutcome &o)
                 CertFreeCertificateContext(leaf);
                 if (!ok)
                 {
-                    c->out += schAlert(c, alertFor(s->trust));
+                    c->out += schRefusal(c, alertFor(s->trust), tok);
                     c->failed = SEC_E_CERT_UNKNOWN;
                     continue;
                 }
@@ -8171,10 +8210,11 @@ static SchWant schHandshake(Sock *s, Sch *c, SchOutcome &o)
                 s->trust.name = "SEC_E_NO_CREDENTIALS";
                 s->trust.code = (long long)(DWORD)SEC_E_NO_CREDENTIALS;
                 s->trust.text = NO_CLIENT_CERT;
-                // certificate_required (116) is TLS 1.3's; before it, and
-                // if Schannel does not make that one, handshake_failure
-                std::string alert = schAlert(c, 116);
-                c->out += alert.empty() ? schAlert(c, 40) : alert;
+                // certificate_required (116) is TLS 1.3's; before it (a
+                // flight of ours is left), and if Schannel does not make
+                // that one, handshake_failure
+                std::string alert = tok.empty() ? schAlert(c, 116) : std::string();
+                c->out += alert.empty() ? schRefusal(c, 40, tok) : alert;
                 c->failed = SEC_E_NO_CREDENTIALS;
                 continue;
             }
@@ -8212,7 +8252,7 @@ static SchWant schHeld(Sock *s, Sch *c)
         s->trust.set = true;
         s->trust.name = "SEC_E_CERT_UNKNOWN";
         s->trust.text = "the server sent no certificate";
-        c->out += schAlert(c, TLS1_ALERT_BAD_CERTIFICATE);
+        c->out += schRefusal(c, TLS1_ALERT_BAD_CERTIFICATE, c->heldTok);
         c->failed = SEC_E_CERT_UNKNOWN;
         return SCH_DONE;
     }
@@ -8228,7 +8268,7 @@ static SchWant schHeld(Sock *s, Sch *c)
     CertFreeCertificateContext(leaf);
     if (ok == 0)
     {
-        c->out += schAlert(c, alertFor(s->trust));
+        c->out += schRefusal(c, alertFor(s->trust), c->heldTok);
         c->failed = SEC_E_CERT_UNKNOWN;
         return SCH_DONE;
     }
@@ -8349,7 +8389,11 @@ static SchWant schRecv(Sock *s, Sch *c, size_t max, std::string &got, SchOutcome
             }
             if (st != SEC_E_OK && st != SEC_I_RENEGOTIATE && st != SEC_I_CONTEXT_EXPIRED)
             {
-                return schFail(o, st);
+                // The other end refuses our certificate, once the handshake
+                // is over for us: a failed handshake, as OpenSSL says too.
+                SECURITY_STATUS alert = certificateAlertRead(c->in);
+                o.handshaking = alert != SEC_E_OK;
+                return schFail(o, alert != SEC_E_OK ? alert : st);
             }
             if (st == SEC_I_CONTEXT_EXPIRED)
             {
