@@ -14951,6 +14951,19 @@ static void forgetError(Sock *s)
             int e = 0;
             socklen_type len = sizeof(e);
             getsockopt(fd, SOL_SOCKET, SO_ERROR, (char *)&e, &len);
+#ifdef _WIN32
+            // Windows has it in the queue, among the datagrams: those at the
+            // head go; a datagram (WSAEMSGSIZE: one byte does not hold it) stays.
+            char c;
+            for (int i = 0; i < 64; i++)
+            {
+                if (recv(fd, &c, 1, MSG_PEEK) != SOCKET_ERROR || WSAGetLastError() != WSAECONNRESET)
+                {
+                    break;
+                }
+                recv(fd, &c, 1, 0);
+            }
+#endif
         }
     }
 }
