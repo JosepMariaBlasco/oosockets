@@ -1,0 +1,74 @@
+# Packet capture, for raw sockets of TCP and UDP (P12 (e))
+
+macOS, the BSDs, Solaris and illumos give a raw socket none of the machine's
+TCP and UDP packets (`probes/raw/`). Rony, 18/12/2026: packet capture is built
+as part of P12. What it gives, measured on 19/12/2026 on GitHub (`runs/`;
+runs 50504571924 and the next of *Packet capture probe*, and 50506693757 of
+*SIO_RCVALL probe*). `probe.c` as root, `rcvall.c` as administrator.
+
+## What gives the packets
+
+| | the device | loopback's link header | another interface's |
+|---|---|---|---|
+| macOS | `/dev/bpf0`... (no `/dev/bpf`) | 4 bytes, the machine's order (DLT 0) | Ethernet, 14 |
+| FreeBSD, NetBSD, DragonFly | `/dev/bpf` | 4 bytes, the machine's order (DLT 0) | Ethernet, 14 |
+| OpenBSD | `/dev/bpf` | 4 bytes, network order (DLT 12, its `DLT_LOOP`) | Ethernet, 14 |
+| Solaris 11.4, OpenIndiana | `ipnet`, through `libdlpi` (`DLPI_DEVIPNET \| DLPI_RAW`) | none: the IP packet | none: the IP packet |
+| Windows 11 and Server | `SIO_RCVALL` on a raw socket of IPv4 bound to an address | none: the IP packet | none: the IP packet |
+
+- One descriptor sees **one interface**, in both directions: a program's own
+  packets to other machines too. `select` and `poll` work on it.
+- On loopback each packet comes **once** (Linux's `PF_PACKET`: twice).
+- A packet to the machine's own address (not 127.0.0.1): on `lo0` on macOS and
+  the BSDs; on the address's own interface on Solaris and OpenIndiana.
+- **IP fragments come as fragments** (a raw socket gets the whole datagram):
+  on every network interface, and on the loopback of FreeBSD and DragonFly
+  over 16,384 bytes.
+- The checksums of loopback packets, and of those sent, may not be filled in.
+- Without rights: refused everywhere (EACCES).
+- BPF on Solaris 11.4 saw nothing on `net0`, promiscuous or not, and
+  `PF_PACKET` there and on OpenIndiana cannot be bound to the interface:
+  `ipnet` is the way on both. (The text of `ipnet` in `runs/` says "not IP":
+  the probe skipped 24 bytes of a header that does not come.)
+- **Windows 11**: a raw socket of TCP gets nothing
+  (`rony/p12-desktop-windows`), but `SIO_RCVALL` gives TCP's packets over
+  IPv4, sent and received, with the firewall on or off. On `::1` it gave
+  nothing, on Windows Server either; another IPv6 address was not measured
+  (the machines have none).
+
+## `IP_HDRINCL`: `ip_len` and `ip_off`
+
+| | wanted | a raw socket receives |
+|---|---|---|
+| Linux | `ip_len` either, `ip_off` network order | as on the wire |
+| FreeBSD, OpenBSD | both in network order | as on the wire |
+| macOS, NetBSD, DragonFly | both in the machine's order | both in the machine's order, `ip_len` without the header |
+| Solaris, OpenIndiana | `ip_len` either, `ip_off` network order | `ip_len` without the header, `ip_off` as on the wire |
+
+With `ip_off` in the wrong order the send succeeds and the packet goes out as
+a fragment, without DF. Solaris and OpenIndiana keep DF but **clear MF**: a
+fragment made by hand goes out as a whole packet, without an error.
+
+## The IPv6 header by RFC 3542
+
+There is no `IPV6_HDRINCL` on these systems (Linux and Windows have it).
+
+| | hop limit | traffic class | source, ours | source, not ours | flow label (`sin6_flowinfo`) |
+|---|---|---|---|---|---|
+| macOS | yes | yes | yes | yes | ignored |
+| FreeBSD, NetBSD, OpenBSD | yes | yes | yes | EADDRNOTAVAIL | ignored |
+| DragonFly | yes | **ignored** | yes | yes | ignored |
+| Solaris, OpenIndiana | yes | yes | yes | yes | yes |
+
+"Ignored": the send succeeds and the field goes out as 0.
+
+## The system's ping, one echo, 3 seconds
+
+| | an answer | silence | an ICMP "unreachable" or "time exceeded" |
+|---|---|---|---|
+| Linux | 0 | 1 | 1 (at once) |
+| macOS, FreeBSD, NetBSD, DragonFly | 0 | 2 | 2 |
+| OpenBSD | 0 | 1 | 1 |
+| Solaris, OpenIndiana | 0 | 1 | not measured (the probe did not see the echo it had to answer) |
+
+So 0 means an answer, wherever it was measured.
