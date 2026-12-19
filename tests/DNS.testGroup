@@ -88,13 +88,15 @@ return testResult
     rr("@", 28, 60, "20010DB8000000000001000000000001"x), -
     rr("@", 28, 60, "20010DB800000001000100010001000A"x), -
     rr("@", 28, 60, "00000000000000000000000000000001"x), -
-    rr("@", 28, 60, "20010DB8000000010000000000000000"x))
+    rr("@", 28, 60, "20010DB8000000010000000000000000"x), -
+    rr("@", 28, 60, "00000000000000000000FFFF01020304"x))
   r = oo:Network~lookup("example.test", "AAAA")
   self~assertSame("2001:db8::1", r[1]~address)
   self~assertSame("2001:db8::1:0:0:1", r[2]~address)      -- the first of two runs of equal length
   self~assertSame("2001:db8:0:1:1:1:1:a", r[3]~address)   -- one zero group is not ::
   self~assertSame("::1", r[4]~address)
   self~assertSame("2001:db8:0:1::", r[5]~address)
+  self~assertSame("::ffff:1.2.3.4", r[6]~address)         -- IPv4-mapped (section 5)
 
 -- MX, with the mail server's name compressed: "mail" and a pointer to the
 -- name of the question.
@@ -259,11 +261,40 @@ return testResult
 -- Only the type asked for, as with a name.
 ::method test_a_number_gets_only_its_type
   s = self~server
-  s~answer("example.test 6", rr("@", 5, 60, dnsName("other.example.test")), rr("@", 6, 60, "0102"x))
-  r = oo:Network~lookup("example.test", "6")
+  s~answer("example.test 257", rr("@", 5, 60, dnsName("other.example.test")), rr("@", 257, 60, "0102"x))
+  r = oo:Network~lookup("example.test", "257")
   self~assertSame(1, r~items)
-  self~assertSame("TYPE6", r[1]~type)
+  self~assertSame("TYPE257", r[1]~type)
   self~assertSame("\# 2 0102", r[1]~data)
+
+-- A type with names in it, asked for by its number: they are written in
+-- full, as a server may have compressed them (RFC 3597, 4).
+::method test_the_names_of_a_type_asked_for_by_its_number
+  s = self~server
+  q = "07"x"example" || "04"x"test" || "00"x                -- the question's name
+  p = "C00C"x                                              -- a pointer to it
+  m = "01"x"m"                                             -- "m", and what follows
+  numbers = "0000000100000002000000030000000400000005"x
+  do x over .array~of( -
+      (3, p, q), (4, m || p, m || q), (7, p, q), (8, p, q), (9, p, q), -
+      (6, p || m || p || numbers, q || m || q || numbers), -
+      (14, p || p, q || q), (17, m || p || p, m || q || q), -
+      (18, "0001"x || p, "0001"x || q), (21, "000A"x || p, "000A"x || q), -
+      (24, "01"x~copies(18) || p || "ABCD"x, "01"x~copies(18) || q || "ABCD"x), -
+      (26, "000A"x || p || p, "000A"x || q || q), (30, p || "62"x, q || "62"x), -
+      (35, "00010002"x || "01"x"s" || "03"x"SIP" || "00"x || p, "00010002"x || "01"x"s" || "03"x"SIP" || "00"x || q))
+    s~answer("example.test" x[1], rr("@", x[1], 60, x[2]))
+    r = oo:Network~lookup("example.test", x[1])[1]
+    self~assertSame(x[3]~c2x, r~rdata~c2x, "type" x[1])
+    self~assertSame("\#" x[3]~length x[3]~c2x, r~data, "type" x[1])
+  end
+  -- what cannot be one: no second name, a string that goes beyond the end
+  do x over .array~of((6, p), (6, ""), (18, "00"x), (35, "00010002"x || "FF"x"s"))
+    s~answer("example.test" x[1], rr("@", x[1], 60, x[2]))
+    c = self~lookupFails("example.test", x[1])
+    self~assertNotSame(.nil, c, "type" x[1])
+    self~assertSame("BADANSWER", c~additional[2], "type" x[1])
+  end
 
 /* ---- Labels with a dot, a backslash, or bytes that are not visible ASCII ---- */
 
@@ -459,6 +490,19 @@ return testResult
   self~assertSame("the name server failed (example.test)", c~additional[1])
   self~assertSame("SERVFAIL", c~additional[2])
 
+-- The other answer codes, by the names IANA gives them; those without one,
+-- by their number.
+::method test_the_names_of_the_answer_codes
+  s = self~server
+  names = .array~of("YXDOMAIN", "YXRRSET", "NXRRSET", "NOTAUTH", "NOTZONE", "DSOTYPENI", "RCODE 12")
+  do i = 1 to names~items
+    s~answer("example.test A", "rcode" i + 5)
+    c = self~lookupFails("example.test", "A")
+    self~assertSame(names[i], c~additional[2])
+    self~assertSame(i + 5, c~additional[3])
+    self~assertSame("DNS", c~additional[5])
+  end
+
 -- No server there: the socket's own error, which says where.
 ::method test_no_server_there
   u = .UDPSocket~new(0, "127.0.0.1")
@@ -486,6 +530,7 @@ return testResult
   self~assertSame(48.3, c~code)
   self~assertSame("timed out (slow.example.test)", c~additional[1])
   self~assertSame("ETIMEDOUT", c~additional[2])
+  self~assertSame("SOCKET", c~additional[5], "no name server said it")
   self~assertTrue(took >= 0.4 & took < 2, "took" took)
 
 -- Without a timeout, the servers' own (here 0.3 seconds, two rounds).
@@ -634,7 +679,8 @@ return testResult
   x = oo:Network~lookup("", "A")
 
 ::method test_a_name_that_is_not_one
-  do name over .array~of("a..example.test", "x"~copies(64)".example.test", ("x"~copies(63)".")~copies(4)"test")
+  do name over .array~of("a..example.test", "x"~copies(64)".example.test", ("x"~copies(63)".")~copies(4)"test", -
+                         "a\12.example.test", "a\1", "a\256.example.test", "a\")
     c = .nil
     do
       x = oo:Network~lookup(name, "A")

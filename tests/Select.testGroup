@@ -32,6 +32,50 @@ return testResult
     p~close; q~close
   end
 
+-- The items of a collection with indexes, not the indexes.
+::method test_a_directory_and_a_stem
+  srv = oo:TCPServerSocket~new(0, "127.0.0.1")
+  s = .nil
+  do
+    s = oo:TCPSocket~new("127.0.0.1", srv~localPort)
+    d = .directory~of(("client", s), ("server", srv))
+    r = oo:Network~select(d, 5, "R")
+    self~assertSame(1, r~items)
+    self~assertSame(srv, r[1])
+    st.client = s
+    r = oo:Network~select(st., 5, "W")
+    self~assertSame(1, r~items)
+    self~assertSame(s, r[1])
+    c = oo:TCPSocket~new(.directory~of(("here", "127.0.0.1")), srv~localPort)   -- a list of hosts
+    c~close
+  finally
+    if s \== .nil then s~close
+    srv~close
+  end
+
+-- A connection that failed: ready, and the read that follows says the
+-- error, whoever looked first.
+::method test_a_reset_is_still_said_by_the_read
+  srv = oo:TCPServerSocket~new(0, "127.0.0.1")
+  do
+    do how over .array~of("select", "chars", "available")
+      s = oo:TCPSocket~new("127.0.0.1", srv~localPort)
+      c = srv~accept
+      do
+        s~abort
+        call sysSleep 0.5
+        if how == "select" then self~assertSame(1, oo:Network~select(.array~of(c), 5)~items)
+        else x = c~sendWith(how, .array~new)
+        x = c~read
+        self~assertTrue(c~description~startsWith("ERROR:ECONN"), how c~description)
+      finally
+        c~close
+      end
+    end
+  finally
+    srv~close
+  end
+
 ::method test_the_order_given
   p = .Pair~new; q = .Pair~new
   do

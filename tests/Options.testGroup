@@ -325,7 +325,7 @@ return testResult
     call sysSleep 0.5                          -- the read is waiting
     started = time("E")
     p~mine~abort
-    self~assertTrue(msg~result~startsWith("ERROR:"), msg~result)
+    self~assertSame("NOTREADY:closed", msg~result)
     self~assertTrue(time("E") - started < 5)
     self~assertTrue(reset(p~theirs), p~theirs~description)
   finally
@@ -870,6 +870,7 @@ return testResult
     self~assertSame(5, s~linger)
     s~linger = 2.5
     self~assertSame("1 2.5", s~option("SO_LINGER"))
+    self~assertSame("1 2.5", s~option("SO_LINGER", s~option("SO_LINGER")), "what is read can be set")
     self~assertSame("0 0", s~option("SO_LINGER", "0 30"))
     self~assertSame(.nil, s~linger)
 

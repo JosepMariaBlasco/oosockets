@@ -401,6 +401,158 @@ done:
     peer~close
   end
 
+-- The read that waited says that this program closed the socket.
+::method test_a_read_whose_socket_is_closed_here
+  srv = oo:TCPServerSocket~new(0, "127.0.0.1")
+  s = .nil; c = .nil
+  do
+    s = oo:TCPSocket~new("127.0.0.1", srv~localPort)
+    c = srv~accept
+    msg = .Waiting~new~start("lineIn", c)
+    call sysSleep 0.5                              -- the read is waiting
+    c~close
+    self~assertSame("NOTREADY:closed", msg~result)
+  finally
+    if s \== .nil then s~close
+    if c \== .nil then c~close
+    srv~close
+  end
+
+/* ---- read and peek: all that has arrived ---------------------------------- */
+
+-- What came after the bytes already in the buffer is returned too, up to
+-- max; peek says what read returns.
+::method test_read_returns_what_has_arrived_since
+  srv = oo:TCPServerSocket~new(0, "127.0.0.1")
+  s = .nil; c = .nil
+  do
+    s = oo:TCPSocket~new("127.0.0.1", srv~localPort)
+    c = srv~accept
+    c~readTimeout = 10
+    s~charOut("12345")
+    self~assertSame("123", c~charIn(, 3))
+    s~charOut("6789")
+    call sysSleep 0.5
+    self~assertSame("456", c~peek(3))
+    self~assertSame("456789", c~peek)
+    self~assertSame("456", c~read(3))
+    self~assertSame("789", c~read)
+    -- nothing more has come: what there is, without waiting
+    s~charOut("ab")
+    self~assertSame("a", c~charIn)
+    call time "R"
+    self~assertSame("b", c~read)
+    self~assertTrue(time("E") < 5)
+    -- the end of the stream comes after the bytes before it
+    s~charOut("cd")
+    self~assertSame("c", c~charIn)
+    s~close
+    call sysSleep 0.5
+    self~assertSame("d", c~read)
+    self~assertSame("READY:", c~description)
+    x = c~read
+    self~assertSame("NOTREADY:EOF", c~description)
+  finally
+    if s \== .nil then s~close
+    if c \== .nil then c~close
+    srv~close
+  end
+
+-- An error met while looking for more is the next read's, not lost.
+::method test_read_then_the_reset_that_came_after
+  do how over .array~of("read", "peek")
+    srv = oo:TCPServerSocket~new(0, "127.0.0.1")
+    s = .nil; c = .nil
+    do
+      s = oo:TCPSocket~new("127.0.0.1", srv~localPort)
+      c = srv~accept
+      c~readTimeout = 10
+      s~charOut("ab")
+      self~assertSame("a", c~charIn)
+      s~abort
+      call sysSleep 0.5
+      self~assertSame("b", c~sendWith(how, .array~new), how)
+      if how == "peek" then self~assertSame("b", c~read, how)
+      self~assertSame("READY:", c~description, how)
+      self~assertTrue(c~readable(0), how)
+      x = c~read
+      self~assertTrue(c~description~startsWith("ERROR:ECONN"), how c~description)
+    finally
+      if c \== .nil then c~close
+      if s \== .nil then s~close
+      srv~close
+    end
+  end
+
+-- A maximum or a length that is not even a string.
+::method test_a_maximum_that_is_not_a_number
+  srv = oo:TCPServerSocket~new(0, "127.0.0.1")
+  c = .nil
+  do
+    c = oo:TCPSocket~new("127.0.0.1", srv~localPort)
+    do what over .array~of(("read", .nil), ("peek", .nil), ("read", .array~new), ("charIn", .nil))
+      e = .nil
+      args = .array~new
+      if what[1] == "charIn" then args[2] = what[2]
+      else args[1] = what[2]
+      do
+        x = c~sendWith(what[1], args)
+      catch e = syntax
+      end
+      if e == .nil then self~fail(what[1] "took it")
+      if what[1] == "charIn" then self~assertSame(93.906, e~code)
+      else self~assertSame(93.907, e~code)
+    end
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
+
+/* ---- arguments a method does not have ------------------------------------- */
+
+-- 93.902 from every public method, as ooRexx's own: called with more
+-- arguments than any of them takes, none of them does anything.
+::method test_too_many_arguments
+  srv = oo:TCPServerSocket~new(0, "127.0.0.1")
+  objects = .array~of(srv, oo:TCPSocket~new("127.0.0.1", srv~localPort), oo:UDPSocket~new(0, "127.0.0.1"), -
+                      oo:MulticastSocket~new(0, "127.0.0.1"), oo:TLSOptions~new)
+  many = .array~of(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12)
+  do
+    do o over objects
+      do scope over .array~of(oo:TCPSocket, oo:TCPServerSocket, oo:UDPSocket, oo:MulticastSocket, oo:TLSOptions)
+        if \o~isA(scope) then iterate
+        all = o~instanceMethods(scope)
+        do while all~available
+          name = all~index; m = all~item
+          all~next
+          if m~isPrivate | m~isPackage | "INIT UNINIT"~wordPos(name) > 0 then iterate
+          e = .nil
+          do
+            x = o~sendWith(name, many)
+          catch e = syntax
+          catch notready
+          end
+          if e == .nil then self~fail(scope~id"~"name "took twelve arguments")
+          self~assertSame(93.902, e~code, scope~id"~"name)
+        end
+      end
+      do name over .array~of("OPTIONS", "ADOPT")
+        if \o~class~hasMethod(name) then iterate
+        e = .nil
+        do
+          x = o~class~sendWith(name, many)
+        catch e = syntax
+        end
+        if e == .nil then self~fail(o~class~id"~"name "took twelve arguments")
+        self~assertSame(93.902, e~code, o~class~id"~"name)
+      end
+    end
+  finally
+    do o over objects
+      if o~hasMethod("close") then o~close
+    end
+  end
+
 /* ---- peek (P6) ----------------------------------------------------------- */
 
 ::method test_peek_then_read_returns_the_same
@@ -677,6 +829,10 @@ done:
   self~assertTrue(addrs~isA(.Array))
   self~assertTrue(addrs~items > 0)
   self~assertTrue(addrs~hasItem("127.0.0.1") | addrs~hasItem("::1"))
+
+::method test_resolve_an_empty_name
+  self~expectSyntax(88.908)
+  x = oo:Network~resolve("")
 
 ::method test_resolve_a_literal
   self~assertSame("192.0.2.1", oo:Network~resolve("192.0.2.1")[1])
@@ -1686,8 +1842,15 @@ noLine:
     msg = peer~start("acceptAndClose")
     s = oo:TCPSocket~new("127.0.0.1", peer~port)
     msg~result
-    self~expectSyntax(88.917)
-    s~bufferOutput = -5
+    do value over .array~of(-5, "big", .nil, .array~new)
+      c = .nil
+      do
+        s~bufferOutput = value
+      catch c = syntax
+      end
+      if c == .nil then self~fail("bufferOutput =" value~string "was taken")
+      self~assertSame(88.917, c~code, value~string)
+    end
   finally
     if s \== .nil then s~close
     peer~close
@@ -1736,7 +1899,8 @@ noLine:
     end
     if c == .nil then self~fail("noDelay= on a closed socket raised nothing")
     self~assertSame(s, c~additional)
-    self~assertSame("ERROR", s~state)
+    self~assertSame("NOTREADY", s~state)
+    self~assertSame("NOTREADY:closed", s~description)
   finally
     if s \== .nil then s~close
     peer~close
@@ -1938,3 +2102,14 @@ noLine:
     return c~code
   end
   return .nil
+
+-- A read in another activity: the description when it ends.
+::class Waiting
+::method lineIn
+  use arg s
+  do
+    x = s~lineIn
+  catch notready
+    return s~description
+  end
+  return "read" x

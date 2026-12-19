@@ -863,7 +863,8 @@ streams, is such a <literal>SYNTAX</literal> condition too.</para>
 argument that is not valid raises a <literal>SYNTAX</literal> condition
 with one of ooRexx&apos;s own codes for it, the same on every system
 (<literal>Argument port must be in the range 0 to 65535; found
-"70000".</literal>), and a missing one <literal>93.901</literal>:</para>
+"70000".</literal>), a missing one <literal>93.901</literal>, and one that
+the method does not have <literal>93.902</literal>:</para>
 
 <variablelist>
  <varlistentry><term><literal>88.903</literal>, <literal>88.904</literal>, <literal>88.905</literal></term>
@@ -936,7 +937,8 @@ happened:</para>
  <methodname>writeTimeout</methodname> expired.  The socket can still be
  used.</para></listitem></varlistentry>
  <varlistentry><term><literal>NOTREADY:closed</literal></term>
- <listitem><para>The socket was closed by this program.</para></listitem></varlistentry>
+ <listitem><para>The socket was closed by this program, perhaps in another
+ activity while this one waited.</para></listitem></varlistentry>
  <varlistentry><term><literal>ERROR:</literal><emphasis role="italic">name</emphasis> <emphasis role="italic">text</emphasis></term>
  <listitem><para>The connection failed: <literal>ERROR:ECONNRESET
  connection reset by peer</literal>, <literal>ERROR:TLS handshake failed:
@@ -3447,7 +3449,8 @@ a whole number (which is not always the number that was set: see
  <literal>0</literal> for the others.</para></listitem></varlistentry>
 <varlistentry><term><literal>SO_LINGER</literal></term>
  <listitem><para>Two numbers, as in the system&apos;s structure: on or off
- and the seconds, <literal>&quot;1 5&quot;</literal> or
+ and the seconds, <literal>&quot;1 5&quot;</literal>,
+ <literal>&quot;1 0.5&quot;</literal> or
  <literal>&quot;0 0&quot;</literal>.  It is the
  <link linkend="mthTCPSocketLinger">linger</link> attribute, with its wait:
  the system&apos;s own option is not used.  On with 0 seconds, which for
@@ -9160,6 +9163,12 @@ but the datagram is not taken: the next <methodname>receive</methodname>
 not joined is not seen, as <methodname>receive</methodname> does not
 return it.</para>
 
+<para>While another activity waits in <methodname>receive</methodname>, the
+two compete for the next datagram: if <methodname>receive</methodname> takes
+it first, <methodname>peek</methodname> waits for the one after it.  A
+program in which both can happen sets
+<methodname>receiveTimeout</methodname>.</para>
+
 <para><emphasis role="bold">Returns:</emphasis> a
 <xref linkend="clsDatagram" xrefstyle="select:title"/>, or
 <literal>.nil</literal> if <methodname>receiveTimeout</methodname>
@@ -12225,8 +12234,8 @@ wait at the caller&apos;s line.</para>
  are not ASCII is converted to its ASCII form, as
  <link linkend="mthNetworkToASCII">toASCII</link> does.  In a
  label, <literal>\.</literal> is a dot, <literal>\\</literal> a backslash
- and <literal>\DDD</literal> the byte of that decimal value, as a
- <classname>DNSRecord</classname> writes them: so a byte that is not ASCII
+ and <literal>\DDD</literal>, always three digits, the byte of that decimal
+ value, as a <classname>DNSRecord</classname> writes them: so a byte that is not ASCII
  can be asked for as it is.</para></listitem></varlistentry>
  <varlistentry><term><emphasis role="italic">type</emphasis></term>
  <listitem><para>One of <literal>"A"</literal>, <literal>"AAAA"</literal>,
@@ -12239,7 +12248,9 @@ wait at the caller&apos;s line.</para>
  of the eight is the same as its name.  A record of any other type has
  <literal>TYPE</literal> and the number as its type, its bytes in
  <link linkend="mthDNSRecordRdata">rdata</link>, and RFC 3597&apos;s
- generic form of them as its data.  Four numbers are not types of
+ generic form of them as its data; the names that a server may compress
+ (those of an <literal>SOA</literal> record, for example) are in
+ full.  Four numbers are not types of
  records to ask for and are refused (<literal>88.917</literal>): 41
  (<literal>OPT</literal>), 251 and 252 (the transfer of a zone) and 255
  (<literal>ANY</literal>).</para></listitem></varlistentry>
@@ -12578,7 +12589,9 @@ return.  Nor does it wait for a write that is under way.</para>
 <variablelist>
  <varlistentry><term><emphasis role="italic">sockets</emphasis></term>
  <listitem><para>An <classname>Array</classname>, or any other collection,
- of sockets.  It is not changed.</para></listitem></varlistentry>
+ of sockets: of a <classname>Directory</classname>, a
+ <classname>Stem</classname> or another collection with indexes of its own,
+ its items.  It is not changed.</para></listitem></varlistentry>
  <varlistentry><term><emphasis role="italic">timeout</emphasis></term>
  <listitem><para>The longest time to wait, in seconds (fractions are
  allowed).  The default, <literal>.nil</literal>, means as long as it
