@@ -7736,6 +7736,14 @@ static DWORD alertFor(const TrustError &t)
     return TLS1_ALERT_BAD_CERTIFICATE;
 }
 
+static void trace(const Sch *c, const char *what, const std::string &b, SECURITY_STATUS st)
+{
+    std::string h; char x[8];
+    for (size_t i = 0; i < b.size() && i < 60; i++) { snprintf(x, sizeof x, "%02x", (unsigned char)b[i]); h += x; }
+    fprintf(stderr, "  [%s %s st=%08lx size=%u %s]\n", c->server ? "S" : "C", what, (unsigned long)st, (unsigned)b.size(), h.c_str());
+    fflush(stderr);
+}
+
 // What Schannel makes after ApplyControlToken (an alert, close_notify).
 static std::string schControl(Sch *c, void *token, unsigned long size)
 {
@@ -7773,7 +7781,9 @@ static std::string schAlert(Sch *c, DWORD number)
     t.dwTokenType = SCHANNEL_ALERT;
     t.dwAlertType = TLS1_ALERT_FATAL;
     t.dwAlertNumber = number;
-    return schControl(c, &t, sizeof(t));
+    std::string m = schControl(c, &t, sizeof(t));
+    trace(c, "alert made", m, number);
+    return m;
 }
 
 static std::string schCloseNotify(Sch *c)
@@ -7932,6 +7942,7 @@ static SECURITY_STATUS schInitialize(Sch *c, std::string &tok)
     // An alert in clear has two bytes of data; encrypted, it has more (TLS
     // 1.2) or is not a record of type 21 (1.3).
     SECURITY_STATUS alert = SEC_E_OK;
+    trace(c, "in", c->in, 0);
     if (c->in.size() >= 7 && (unsigned char)c->in[0] == 21 && c->in[3] == 0 && c->in[4] == 2)
     {
         alert = certificateAlert((const unsigned char *)c->in.data() + 5, 2);
@@ -7986,6 +7997,7 @@ static SECURITY_STATUS schInitialize(Sch *c, std::string &tok)
             c->in.clear();
         }
     }
+    trace(c, "out", tok, st);
     if (alert != SEC_E_OK && st != SEC_E_INCOMPLETE_MESSAGE)
     {
         return alert;
@@ -8130,6 +8142,8 @@ static SchWant schHandshake(Sock *s, Sch *c, SchOutcome &o)
                 CertFreeCertificateContext(leaf);
                 if (ok == 0)
                 {
+                    trace(c, "flight dropped", tok, st);
+                    if (getenv("FLIGHT") != nullptr) c->out += tok;
                     c->out += schAlert(c, alertFor(s->trust));
                     c->failed = SEC_E_CERT_UNKNOWN;
                     continue;
@@ -8160,6 +8174,8 @@ static SchWant schHandshake(Sock *s, Sch *c, SchOutcome &o)
                 CertFreeCertificateContext(leaf);
                 if (!ok)
                 {
+                    trace(c, "flight dropped", tok, st);
+                    if (getenv("FLIGHT") != nullptr) c->out += tok;
                     c->out += schAlert(c, alertFor(s->trust));
                     c->failed = SEC_E_CERT_UNKNOWN;
                     continue;
@@ -8341,7 +8357,10 @@ static SchWant schRecv(Sock *s, Sch *c, size_t max, std::string &got, SchOutcome
                                { 0, SECBUFFER_EMPTY, nullptr }, { 0, SECBUFFER_EMPTY, nullptr },
                                { 0, SECBUFFER_EMPTY, nullptr } };
             SecBufferDesc d = { SECBUFFER_VERSION, 4, b };
+            trace(c, "decrypt", c->in, 0);
             SECURITY_STATUS st = DecryptMessage(&c->ctx, &d, 0, nullptr);
+            trace(c, "decrypted", c->in, st);
+            for (int i = 0; i < 4; i++) fprintf(stderr, "    [type %lu size %lu at %ld]\n", b[i].BufferType, b[i].cbBuffer, b[i].pvBuffer ? (long)((char*)b[i].pvBuffer - &c->in[0]) : -1L);
             if (st == SEC_E_INCOMPLETE_MESSAGE)
             {
                 c->needMore = true;
