@@ -1118,7 +1118,8 @@ return testResult
   do
     s = .TLSSocket~new("localhost", port, options, 20)
     s~readTimeout = 10
-    s~lineOut("hello")
+    -- Nothing written first: it would reach a TLS 1.3 server that has refused
+    -- and closed, whose reset makes Windows drop the alert (CI, 19/12/2026).
     return s~lineIn
   catch c = syntax
     return c~additional
