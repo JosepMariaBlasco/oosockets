@@ -1203,6 +1203,7 @@ return testResult
   do version over .array~of("1.2", "1.3")
     asking = askingOptions("require"); asking~maxVersion = version
     plain = serverOptions("server.pem"); plain~maxVersion = version
+    if version == "1.2" then wrong = .array~new
     cases = .array~of( -
       ("a client's", asking, trustCA()~certificate(certFile("otherclient.pem")), "client"), -
       ("a server's", plain, .TLSOptions~new~trust(certFile("clientca.pem")), "server"))
@@ -1227,15 +1228,18 @@ return testResult
         client = msg~result
         if x[4] == "client" then got = client
         what = "DTLS" version":" x[1]
-        self~assertTrue(got~isA(.Array), what got~string)
-        if \got~isA(.Array) then iterate
+        if \got~isA(.Array) then do
+          wrong~append(what":" got~string)
+          iterate
+        end
         say "  ("what":" got~makeString("L", " | ")")"
-        self~assertSame("CERTIFICATE", got[6], what "|" got~makeString("L", " | "))
+        if got[6] \== "CERTIFICATE" then wrong~append(what":" got~makeString("L", " | "))
       finally
         srv~close
       end
     end
   end
+  self~assertSame("", wrong~makeString("L", "; "))
 
 -- A server that asks says whose certificates it takes (as TLSServerSocket).
 ::method test_a_server_that_asks_must_trust

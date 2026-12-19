@@ -2431,7 +2431,7 @@ static RexxArrayObject tlsIoResult(RexxMethodContext *context, const TlsOutcome 
             }
             if (o.handshaking && o.verifyResult != X509_V_OK && o.verifyResult != X509_V_ERR_APPLICATION_VERIFICATION)
             {
-                TrustError t = opensslTrustError(o.verifyResult);
+                TrustError t = o.trust.set ? o.trust : opensslTrustError(o.verifyResult);
                 t.name = "TLS";
                 return trustResult(context, t);
             }
@@ -6250,6 +6250,27 @@ static std::string derOf(X509 *x)
     return d;
 }
 
+// The error of OpenSSL's for a certificate that we refused ourselves: it
+// makes the alert that tells the other end why, the same as alertFor's
+// with Schannel (X509_V_ERR_APPLICATION_VERIFICATION: "handshake failure",
+// which says nothing).
+static int verifyErrorFor(const TrustError &t)
+{
+    if (t.name == "CERT_REVOKED" || t.text == CERT_REVOKED)
+    {
+        return X509_V_ERR_CERT_REVOKED;              // certificate_revoked
+    }
+    if (t.text == CERT_EXPIRED || t.text == CERT_NOT_YET)
+    {
+        return X509_V_ERR_CERT_HAS_EXPIRED;          // certificate_expired
+    }
+    if (t.text == CERT_UNTRUSTED)
+    {
+        return X509_V_ERR_UNABLE_TO_GET_ISSUER_CERT_LOCALLY;     // unknown_ca
+    }
+    return X509_V_ERR_CERT_REJECTED;                 // bad_certificate
+}
+
 #if defined(__APPLE__) || defined(_WIN32)
 // The system's verification in place of OpenSSL's (when nothing is trusted
 // explicitly), inside the handshake; built: the chain it built.
@@ -6280,7 +6301,7 @@ static int systemVerify(X509_STORE_CTX *store, PeerCheck *s, std::vector<std::st
     }
     if (!systemTrust(chain, s->host, s->peerIsClient, s->trust, built, noFetch))
     {
-        X509_STORE_CTX_set_error(store, X509_V_ERR_APPLICATION_VERIFICATION);
+        X509_STORE_CTX_set_error(store, verifyErrorFor(s->trust));
         return 0;
     }
     return 1;
@@ -6454,7 +6475,7 @@ static int peerVerify(X509_STORE_CTX *store, void *arg)
     }
     if (way->rev && s != nullptr && !revocationCheck(*way->rev, built, s->trust))
     {
-        X509_STORE_CTX_set_error(store, X509_V_ERR_CERT_REVOKED);
+        X509_STORE_CTX_set_error(store, verifyErrorFor(s->trust));
         return 0;
     }
     if (server && way->online.mode > 0)
@@ -6482,8 +6503,7 @@ static int peerVerify(X509_STORE_CTX *store, void *arg)
         }
         if (r == ONLINE_FAIL)
         {
-            X509_STORE_CTX_set_error(store, s->trust.name == "CERT_REVOKED" ? X509_V_ERR_CERT_REVOKED
-                                                                             : X509_V_ERR_APPLICATION_VERIFICATION);
+            X509_STORE_CTX_set_error(store, verifyErrorFor(s->trust));
             return 0;
         }
         if (part == ONLINE_NOT_LEAF)
@@ -7437,6 +7457,35 @@ static SECURITY_STATUS schCredentials(ULONG direction, DWORD flags, DWORD enable
     return st;
 }
 
+// The other end's alert about our certificate, where it comes in clear (TLS
+// 1.2, DTLS 1.2): Schannel has for it a status that says nothing
+// (SEC_E_INVALID_TOKEN for unknown_ca: measured, CI, 19/12/2026), or drops
+// it. Read before Schannel does, it is the failure in place of Schannel's
+// status, with OpenSSL's number: 1000 and the alert's. 0: not one of them.
+static SECURITY_STATUS certificateAlert(const unsigned char *body, size_t size)
+{
+    if (size != 2 || body[0] != 2)
+    {
+        return SEC_E_OK;
+    }
+    return (body[1] >= 42 && body[1] <= 46) || body[1] == 48 || body[1] == 116 ? 1000 + body[1] : SEC_E_OK;
+}
+
+static const char *certificateAlertText(SECURITY_STATUS st)
+{
+    switch (st)
+    {
+        case 1042: return "alert bad certificate";
+        case 1043: return "alert unsupported certificate";
+        case 1044: return "alert certificate revoked";
+        case 1045: return "alert certificate expired";
+        case 1046: return "alert certificate unknown";
+        case 1048: return "alert unknown ca";
+        case 1116: return "alert certificate required";
+    }
+    return nullptr;
+}
+
 // Schannel's names for the statuses a program may meet.
 static const char *secName(SECURITY_STATUS st)
 {
@@ -7497,6 +7546,11 @@ static std::string secText(SECURITY_STATUS st)
 static RexxArrayObject secResult(RexxMethodContext *context, SECURITY_STATUS st, const char *prefix,
                                  const char *name)
 {
+    if (certificateAlertText(st) != nullptr)
+    {
+        return errorArray(context, std::string(prefix) + certificateAlertText(st), "TLS", (long long)st,
+                          "TLS alert " + std::to_string((int)st - 1000), "TLS");
+    }
     std::string sys = secText(st);
     if (st == SEC_E_APPLICATION_PROTOCOL_MISMATCH)
     {
@@ -7875,6 +7929,13 @@ static SECURITY_STATUS schInitialize(Sch *c, std::string &tok)
     {
         alpn.clear();
     }
+    // An alert in clear has two bytes of data; encrypted, it has more (TLS
+    // 1.2) or is not a record of type 21 (1.3).
+    SECURITY_STATUS alert = SEC_E_OK;
+    if (c->in.size() >= 7 && (unsigned char)c->in[0] == 21 && c->in[3] == 0 && c->in[4] == 2)
+    {
+        alert = certificateAlert((const unsigned char *)c->in.data() + 5, 2);
+    }
     std::vector<unsigned char> ap = schAlpnBuffer(alpn);
     SecBuffer inb[3] = { { (unsigned long)c->in.size(), SECBUFFER_TOKEN, c->in.empty() ? nullptr : &c->in[0] },
                          { 0, SECBUFFER_EMPTY, nullptr },
@@ -7924,6 +7985,10 @@ static SECURITY_STATUS schInitialize(Sch *c, std::string &tok)
         {
             c->in.clear();
         }
+    }
+    if (alert != SEC_E_OK && st != SEC_E_INCOMPLETE_MESSAGE)
+    {
+        return alert;
     }
     return st;
 }
@@ -17951,6 +18016,13 @@ static void schDtlsStep(DtlsEndpoint *ep, DtlsConn *c, std::string *d)
             && r[13] == 2 && r[14] == 120)
         {
             schDtlsFail(ep, c, SEC_E_APPLICATION_PROTOCOL_MISMATCH);
+            return;
+        }
+        // and one about our certificate
+        if (d->size() >= 15 && r[0] == 21 && r[3] == 0 && r[4] == 0 && getN(r + 11, 2) == 2
+            && certificateAlert(r + 13, 2) != SEC_E_OK)
+        {
+            schDtlsFail(ep, c, certificateAlert(r + 13, 2));
             return;
         }
     }

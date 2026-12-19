@@ -55,7 +55,7 @@ return testResult
     waiting = .Waiting~new~start("lineIn", s)
     call sysSleep 0.5                              -- the read is waiting
     s~close
-    self~assertSame("NOTREADY:closed", waiting~result)
+    self~assertSame("EBADF", waiting~result)
     x = msg~result
   finally
     if s \== .nil then s~close
@@ -800,6 +800,6 @@ return testResult
   do
     x = s~lineIn
   catch notready
-    return s~description
+    return s~failure[2]                        -- not the description: the close sets it too
   end
   return "read" x

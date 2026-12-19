@@ -325,7 +325,7 @@ return testResult
     call sysSleep 0.5                          -- the read is waiting
     started = time("E")
     p~mine~abort
-    self~assertSame("NOTREADY:closed", msg~result)
+    self~assertSame("EBADF", msg~result)
     self~assertTrue(time("E") - started < 5)
     self~assertTrue(reset(p~theirs), p~theirs~description)
   finally
@@ -1281,7 +1281,7 @@ return testResult
   do
     return s~lineIn
   catch notready
-    return s~description
+    return s~failure[2]                        -- not the description: the close sets it too
   end
 
 -- Says hello over TLS, waits for the answer and aborts. Returns 45.
