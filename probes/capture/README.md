@@ -60,7 +60,8 @@ There is no `IPV6_HDRINCL` on these systems (Linux and Windows have it).
 | DragonFly | yes | **ignored** | yes | yes | ignored |
 | Solaris, OpenIndiana | yes | yes | yes | yes | yes |
 
-"Ignored": the send succeeds and the field goes out as 0.
+"Ignored": the send succeeds and the field goes out as 0 (the flow label of
+macOS, as one that the system chooses).
 
 ## The system's ping, one echo, 3 seconds
 
