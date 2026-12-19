@@ -1,0 +1,201 @@
+#!/usr/bin/env rexx
+/* Network~isReachable (P12): an ICMP echo to every address of a host, by
+   each of the ways there are to send one: the program's own, the system's
+   ping, and TCP to port 7. The ways after the first are asked for with
+   OOSOCKETS_TEST_ECHO, in test builds only: 1, where a program may not send
+   an echo; 2, and there is no ping; 3, and the ping there is cannot send.
+
+   203.0.113.1 is nobody's (RFC 5737): silence, or a router's "unreachable",
+   which is not the host's answer.                                          */
+
+  parse source . . fileSpec
+  group = .TestGroup~new(fileSpec)
+  group~add(.IsReachable.testGroup)
+  if group~isAutomatedTest then return group
+  testResult = group~suite~execute~~print
+return testResult
+
+::requires 'ooTest.frm'
+::requires 'oosockets.cls' namespace oo
+::requires 'peer.cls'
+
+::class "IsReachable.testGroup" subclass ooTestCase public
+
+::constant nobody "203.0.113.1"
+
+::method setWay private
+  use arg way
+  call value "OOSOCKETS_TEST_ECHO", way, "ENVIRONMENT"
+
+::method tearDown
+  self~setWay("")
+
+-- The result, or the condition's additional.
+::method ask private
+  use arg host, timeout
+  do
+    return oo:Network~isReachable(host, timeout)
+  catch c = syntax
+    return c~additional
+  end
+
+::method test_this_machine
+  do way over self~ways
+    self~setWay(way)
+    do host over .array~of("127.0.0.1", "localhost")
+      self~assertSame(.true, self~ask(host, 10), "way" way host)
+    end
+    -- IPv6's, where this machine has it
+    if oo:Network~localAddresses~hasItem("::1") then
+      self~assertSame(.true, self~ask("::1", 10), "way" way "::1")
+  end
+
+::method ways private
+  if testSwitches() then return .array~of("", 1, 2, 3)
+  return .array~of("")
+
+::method test_the_timeout_may_be_left_out
+  self~assertSame(.true, oo:Network~isReachable("127.0.0.1"))
+  self~assertSame(.true, oo:Network~isReachable("127.0.0.1", .nil))
+
+-- Nobody answers: .false, when the time is over (or before, if this machine
+-- has no way there), and not much later.
+::method test_silence
+  started = time("E")
+  r = self~ask(self~nobody, 1.5)
+  took = time("E") - started
+  self~assertSame(.false, r)
+  self~assertTrue(took < 4, "took" took)
+
+-- The system's ping says the same; where there is none, or it cannot send,
+-- TCP's silence is no answer: the program is told that it cannot know.
+::method test_silence_without_an_echo_of_our_own
+  if \testSwitches() then return
+  if self~portSevenAnswers then return
+  do way over .array~of(1, 2, 3)
+    self~setWay(way)
+    r = self~ask(self~nobody, 2)
+    if way == 1, self~hasPing then self~assertSame(.false, r, "way" way)
+    else do
+      self~assertTrue(r~isA(.Array), "way" way r~string)
+      if \r~isA(.Array) then iterate
+      self~assertSame("PERMISSION", r[6], "way" way r~makeString("L", " | "))
+      self~assertTrue(r[1]~startsWith("cannot send an echo here"), r[1])
+      self~assertTrue(r[1]~pos(self~nobody) > 0, r[1])
+    end
+  end
+
+::method hasPing private
+  parse source os .
+  if os~upper~startsWith("WINDOWS") then return .false
+  do d over .array~of("/sbin", "/usr/sbin", "/bin", "/usr/bin")
+    if sysFileExists(d"/ping") then return .true
+  end
+  return .false
+
+-- A network that answers for every address (a proxy's).
+::method portSevenAnswers private
+  do
+    x = oo:TCPSocket~new(self~nobody, 7, 2)~close
+    say "  (a network that connects to" self~nobody": not tested)"
+    return .true
+  catch c = syntax
+    return c~additional[6] == "REFUSED"
+  end
+
+::method test_an_unknown_host
+  r = self~ask("nosuch.invalid", 10)
+  self~assertTrue(r~isA(.Array), r~string)
+  if r~isA(.Array) then self~assertTrue("NAME TIMEOUT"~wordPos(r[6]) > 0, r~makeString("L", " | "))
+
+::method test_no_host
+  self~expectSyntax(88.908)
+  x = oo:Network~isReachable("")
+
+::method test_no_time
+  self~expectSyntax(88.917)
+  x = oo:Network~isReachable("127.0.0.1", 0)
+
+::method test_a_negative_time
+  self~expectSyntax(88.925)
+  x = oo:Network~isReachable("127.0.0.1", -1)
+
+::method test_a_time_that_is_no_number
+  self~expectSyntax(88.917)
+  x = oo:Network~isReachable("127.0.0.1", "soon")
+
+-- Two activities at once: one's silence does not keep the other waiting.
+::method test_two_activities
+  do way over self~ways
+    if way > 1 then iterate
+    self~setWay(way)
+    msg = .Asker~new~start("ask", self~nobody, 3)
+    call sysSleep 0.3
+    started = time("E")
+    self~assertSame(.true, self~ask("127.0.0.1", 10), "way" way)
+    self~assertTrue(time("E") - started < 2.5, "way" way)
+    x = msg~result
+  end
+
+::method test_halt
+  do way over self~ways
+    if way > 1 then iterate
+    self~setWay(way)
+    msg = .Asker~new~start("ask", self~nobody, 20)
+    call sysSleep 0.7
+    if msg~completed then do                   -- no way there from here
+      self~assertSame(.false, msg~result, "way" way)
+      iterate
+    end
+    started = time("E")
+    msg~halt
+    do 100 while \msg~completed                -- 5 s at most
+      call sysSleep 0.05
+    end
+    self~assertTrue(msg~completed, "way" way "the HALT did not stop the wait")
+    self~assertTrue(time("E") - started < 2, "way" way)
+    if msg~completed then self~assertSame("HALT", msg~result, "way" way)
+  end
+
+-- Nothing is left behind: no socket, no ended child (Linux, which shows them).
+::method test_nothing_is_left
+  if \sysFileExists("/proc/self/fd") then return
+  do way over self~ways
+    self~setWay(way)
+    x = self~ask("127.0.0.1", 10)
+    before = self~open
+    do 20
+      x = self~ask("127.0.0.1", 10)
+    end
+    x = self~ask(self~nobody, 0.5)
+    self~assertTrue(self~open <= before, "way" way":" before "handles, then" self~open)
+    self~assertSame(0, self~zombies, "way" way)
+  end
+
+::method open private
+  call sysFileTree "/proc/self/fd/*", "f.", "O"
+  return f.0
+
+-- Ended children of this process that nobody has waited for.
+::method zombies private
+  n = 0
+  call sysFileTree "/proc/*", "d.", "DO"
+  do i = 1 to d.0
+    pid = filespec("name", d.i)
+    if \pid~dataType("W") then iterate
+    s = .stream~new(d.i"/stat")
+    if s~open("READ") \== "READY:" then iterate
+    line = s~lineIn
+    s~close
+    parse var line "(" name ")" state parent .
+    if parent == sysQueryProcess("PID"), state == "Z" then n += 1
+  end
+  return n
+
+::class Asker
+::method ask
+  signal on halt
+  use arg host, timeout
+  return oo:Network~isReachable(host, timeout)
+halt:
+  return "HALT"

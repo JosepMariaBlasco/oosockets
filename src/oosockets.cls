@@ -6793,6 +6793,38 @@ halted:
 halted:
   raise propagate
 
+/** isReachable(host [, timeout]) (P12; Rony, 18/12/2026): .true as soon as
+    one of the host's addresses answers an ICMP echo, as ping's; .false when
+    none has in timeout seconds (5 if it is not given, or .nil), the lookup
+    included: no answer, which is not "switched off", since many firewalls
+    drop echoes. All the addresses are asked at once, once a second. Where
+    the program may not send an echo, the system's own ping does; where
+    there is none that can, a TCP connection to port 7 is tried, and only its
+    answer counts (connected or refused: .true); without one, 48.3 "cannot
+    send an echo here". An unknown host: 48.3, as resolve. */
+::method isReachable class unguarded
+  signal on halt name halted
+  use strict arg host, timeout = 5
+  if timeout == .nil then timeout = 5
+  timeout = checkTimeout(timeout, "Network~isReachable", "timeout")
+  if timeout = 0 then
+    raise syntax 88.917 array("timeout", "must be .nil or a number of seconds above 0; found" timeout)
+  numeric digits 20
+  started = .DateTime~new~fullDate
+  echoes = .Echoes~new
+  addresses = self~resolve(host, timeout)
+  left = timeout - (.DateTime~new~fullDate - started) / 1000000
+  echoes~nStart(addresses, min(timeout, max(left, 0.001)))
+  do until r[1] \== "AGAIN"
+    r = echoes~nWait
+  end
+  echoes~nEnd
+  if r[1] == "ERROR" then self~raiseLookup(r, host)
+  return r[1] == "YES"
+halted:
+  if var("echoes") then echoes~nEnd
+  raise propagate
+
 ::method nDnsSetup class private unguarded external "LIBRARY oosockets network_dns_setup"
 
 /** nameServers: an Array of the name servers lookup asks, in the order it
@@ -7169,6 +7201,15 @@ halted:
 halted:
   raise propagate
 
+
+-- The echoes of one isReachable (see "Is a host reachable?" in
+-- oosockets.cpp): their sockets, and the children that run ping.
+::class Echoes private
+::method nStart external "LIBRARY oosockets echo_start"
+::method nWait  external "LIBRARY oosockets echo_wait"
+::method nEnd   external "LIBRARY oosockets echo_end"
+::method uninit
+  self~nEnd
 
 /*============================================================================*/
 /* NetworkInterface: one of this machine's interfaces (Network~interfaces)    */
