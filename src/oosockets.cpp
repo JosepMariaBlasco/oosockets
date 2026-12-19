@@ -11917,7 +11917,7 @@ RexxMethod1(RexxObjectPtr, socket_adopt, POINTER, p)
 // the seconds left after SLICE_MS. nPeek(max, timeout): the same, but the
 // bytes stay where they are, for the next read (MSG_PEEK; over TLS,
 // SSL_peek_ex or Schannel's decrypted bytes): P6.
-static RexxArrayObject recvOrPeek(RexxMethodContext *context, Sock *s, size_t max, double timeout, bool peek)
+static RexxArrayObject recvOrPeekStep(RexxMethodContext *context, Sock *s, size_t max, double timeout, bool peek)
 {
     if (s == nullptr || s->fd == BAD_SOCKET)
     {
@@ -11974,6 +11974,24 @@ static RexxArrayObject recvOrPeek(RexxMethodContext *context, Sock *s, size_t ma
             return errorResult(context, err);
         }
     }
+}
+
+// The same, but a wait that ended because this program closed the socket in
+// another activity says so, over TLS too: the shutdown before the close wakes
+// it with the end of the stream on macOS and the BSDs (measured, CI,
+// 19/12/2026), and with other errors elsewhere.
+static RexxArrayObject recvOrPeek(RexxMethodContext *context, Sock *s, size_t max, double timeout, bool peek)
+{
+    RexxArrayObject r = recvOrPeekStep(context, s, max, timeout, peek);
+    if (s != nullptr && s->closing)
+    {
+        RexxObjectPtr status = context->ArrayAt(r, 1);
+        if (status == NULLOBJECT || strcmp(context->ObjectToStringValue(status), "OK") != 0)
+        {
+            return closedResult(context);
+        }
+    }
+    return r;
 }
 
 RexxMethod3(RexxArrayObject, socket_recv, CSELF, cself, size_t, max, double, timeout)

@@ -42,6 +42,26 @@ return testResult
   self~assertSame(v, oo:TLSOptions~openSSLVersion)     -- loaded once
   say "  ("v")"
 
+-- A read that waits while this program closes the socket in another
+-- activity says so, on every system.
+::method test_a_read_whose_socket_is_closed_here
+  peer = .Peer~new
+  s = .nil
+  do
+    msg = peer~start("tlsEcho")
+    s = .TLSSocket~new("localhost", peer~port, trustCA())
+    s~lineOut("one")
+    self~assertSame("one", s~lineIn)
+    waiting = .Waiting~new~start("lineIn", s)
+    call sysSleep 0.5                              -- the read is waiting
+    s~close
+    self~assertSame("NOTREADY:closed", waiting~result)
+    x = msg~result
+  finally
+    if s \== .nil then s~close
+    peer~close
+  end
+
 ::method test_echo_trusting_the_ca
   peer = .Peer~new
   s = .nil
@@ -729,3 +749,14 @@ return testResult
   port = srv~localPort
   srv~close
   return port
+
+-- A read in another activity: the description when it ends.
+::class Waiting
+::method lineIn
+  use arg s
+  do
+    x = s~lineIn
+  catch notready
+    return s~description
+  end
+  return "read" x
