@@ -664,7 +664,8 @@ wants to do it, or to know about its own machine, uses the class methods of
 of an address, this machine&apos;s interfaces, each a <link
 linkend="clsNetworkInterface">NetworkInterface</link>, and what the domain
 name system has on a name, such as its mail servers, each a <link
-linkend="clsDNSRecord">DNSRecord</link>.  Its <link
+linkend="clsDNSRecord">DNSRecord</link>; or whether a host answers (<link
+linkend="mthNetworkIsReachable">isReachable</link>).  Its <link
 linkend="mthNetworkSelect">select</link> method waits on several sockets, of
 any of the classes, at once.</para>
 
@@ -11985,6 +11986,8 @@ read-only attribute.</para>
 <indexterm><primary>Network class</primary>
 <secondary>interfaces method</secondary></indexterm>
 <indexterm><primary>Network class</primary>
+<secondary>isReachable method</secondary></indexterm>
+<indexterm><primary>Network class</primary>
 <secondary>localAddresses method</secondary></indexterm>
 <indexterm><primary>Network class</primary>
 <secondary>localHostName method</secondary></indexterm>
@@ -12008,7 +12011,7 @@ read-only attribute.</para>
 <secondary>toUnicode method</secondary></indexterm>
 
 <para>What is not a socket&apos;s own: looking up names and addresses,
-and the other records of the DNS, this machine&apos;s name, addresses and interfaces, and waiting on
+and the other records of the DNS, this machine&apos;s name, addresses and interfaces, whether a host answers, and waiting on
 several sockets, of any of the classes, at once.  It has only class
 methods; it makes no instances.  None of them makes another activity
 wait: one activity can look a name up, or wait on its sockets, while
@@ -12032,6 +12035,7 @@ xrefstyle="select:title"/>).</para>
    <member><xref linkend="mthNetworkCanonicalName" xrefstyle="select:title"/></member>
    <member><xref linkend="mthNetworkHostName" xrefstyle="select:title"/></member>
    <member><xref linkend="mthNetworkInterfaces" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthNetworkIsReachable" xrefstyle="select:title"/></member>
    <member><xref linkend="mthNetworkLocalAddresses" xrefstyle="select:title"/></member>
    <member><xref linkend="mthNetworkLocalHostName" xrefstyle="select:title"/></member>
    <member><xref linkend="mthNetworkLookup" xrefstyle="select:title"/></member>
@@ -12172,6 +12176,76 @@ take.</para>
 do i over .Network~interfaces
   say i~name i~index i~up i~addresses~toString(, " ")
 end
+
+::requires "oosockets.cls"
+</programlisting>
+</example>
+</section>
+
+
+<!-- isReachable method -->
+<section id="mthNetworkIsReachable"><title>&added53; isReachable (Class Method)</title>
+<indexterm><primary>isReachable method</primary>
+<secondary>of Network class</secondary></indexterm>
+<indexterm><primary>ping</primary></indexterm>
+<indexterm><primary>ICMP echo</primary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/socket_isReachable.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Asks a host whether it is there, as the command
+<command>ping</command> does: it sends an ICMP echo to all the
+host&apos;s addresses at once, every second, until one of them answers.
+It needs no administrator&apos;s rights.</para>
+
+<variablelist>
+  <varlistentry><term><emphasis role="bold">Arguments:</emphasis></term>
+  <listitem><para><emphasis role="italic">host</emphasis>: a name, or an
+  IPv4 or IPv6 address.</para>
+  <para><emphasis role="italic">timeout</emphasis>: the seconds it may take,
+  the lookup of the name included, a number above 0.  If it is not given,
+  or is <literal>.nil</literal>, 5.</para></listitem></varlistentry>
+  <varlistentry><term><emphasis role="bold">Returns:</emphasis></term>
+  <listitem><para><literal>.true</literal> as soon as one of the addresses
+  answers; <literal>.false</literal> if none has when the time is over, or
+  if this machine has no way to any of them.</para></listitem></varlistentry>
+  <varlistentry><term><emphasis role="bold">Errors:</emphasis></term>
+  <listitem><para>An unknown host raises a <literal>SYNTAX</literal>
+  condition, <literal>48.3</literal>, as for
+  <link linkend="mthNetworkResolve">resolve</link>; so does a machine on which
+  the question cannot be asked (<literal>cannot send an echo here</literal>,
+  of the kind <literal>PERMISSION</literal>; see
+  below).</para></listitem></varlistentry>
+</variablelist>
+
+<para><literal>.false</literal> means that there was no answer, not that
+the host is switched off: many firewalls drop echoes.  To know whether a
+service works, connect to it.  Only the host&apos;s own answer counts: a
+router&apos;s message that the host cannot be reached does not, and the
+echoes go on until the time is over.</para>
+
+<para>How the echo is sent depends on what the system allows.  On Windows
+and macOS any program may send one.  On Linux an administrator may, and
+other users where the system is set so
+(<literal>net.ipv4.ping_group_range</literal>); on the other systems, only
+an administrator.  Where the program may not,
+<methodname>isReachable</methodname> runs the system&apos;s own
+<command>ping</command>, with a numeric address and without a shell.  Where
+there is none, or it may not send either, as in some containers, it tries a
+TCP connection to port 7.  There only an answer is believed: if the host
+accepts the connection or refuses it, the result is
+<literal>.true</literal>, and if it says nothing,
+<methodname>isReachable</methodname> raises the condition.  A refusal may
+come from a firewall in front of the host, so <literal>.true</literal> means
+then that something at that address has answered.</para>
+
+<example id="exaNetworkIsReachable"><title>Is the host there?</title>
+<programlisting language="rexx">
+if .Network~isReachable("www.example.org", 3) then say "It answers."
+else say "No answer in 3 seconds."
 
 ::requires "oosockets.cls"
 </programlisting>

@@ -57,6 +57,9 @@ socket_resolve
 socket_hostName
          ::= 'hostName(' address ( ',' timeout )? ')'
 
+socket_isReachable
+         ::= 'isReachable(' host ( ',' timeout )? ')'
+
 socket_canonicalName
          ::= 'canonicalName(' host ( ',' timeout )? ')'
 
