@@ -165,12 +165,18 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: vmactions/netbsd-vm@v1
-        timeout-minutes: 30
+        timeout-minutes: 45
         with:
           usesh: true
           envs: 'OOREXX_REV OOREXX_TEST_REV'
           # ncurses: ooRexx's orxncurses does not build against NetBSD's own curses
-          prepare: /usr/sbin/pkg_add cmake bash curl unzip subversion-base mozilla-rootcerts-openssl ncurses
+          # cdn.NetBSD.org, the first of the action's mirrors, refuses GitHub's
+          # connections after five minutes, for each package (18/12/2026): the others
+          prepare: |
+            others=$(sed -n 's/^PKG_PATH=//p' /etc/pkg_install.conf | tr ';' '\n' | grep -v '//cdn\.NetBSD\.org' | paste -s -d ';' -)
+            if [ -n "$others" ]; then echo "PKG_PATH=$others" > /etc/pkg_install.conf; fi
+            cat /etc/pkg_install.conf
+            /usr/sbin/pkg_add cmake bash curl unzip subversion-base mozilla-rootcerts-openssl ncurses
           run: |
             PATH="/usr/pkg/bin:$PATH"; export PATH
             OOREXX_CMAKE_FLAGS="-DCURSES_INCLUDE_PATH=/usr/pkg/include/ncurses -DCURSES_LIBRARY=/usr/pkg/lib/libncurses.so -DCMAKE_CXX_FLAGS=-I/usr/pkg/include"
