@@ -7,7 +7,8 @@ on:
   workflow_dispatch:
   push:
     paths:
-      - probes/capture/**
+      - probes/capture/probe.c
+      - probes/capture/run.sh
       - .github/workflows/capture-probe.yml
 
 jobs:

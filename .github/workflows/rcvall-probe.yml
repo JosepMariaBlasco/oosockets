@@ -1,0 +1,36 @@
+name: SIO_RCVALL probe
+
+# P12 (g): does SIO_RCVALL give TCP's packets on Windows' client editions,
+# with Windows Server to compare: probes/capture/rcvall.c.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - probes/capture/rcvall.c
+      - .github/workflows/rcvall-probe.yml
+
+jobs:
+  windows:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-11-arm, arch: arm64 }
+          - { os: windows-2025, arch: x64 }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - shell: cmd
+        run: |
+          ver
+          cl /nologo /D_WIN32_WINNT=0x0A00 probes\capture\rcvall.c ws2_32.lib || exit 1
+          echo ---- the firewall as it is
+          rcvall.exe
+          netsh advfirewall set allprofiles state off
+          echo ---- no firewall
+          rcvall.exe
