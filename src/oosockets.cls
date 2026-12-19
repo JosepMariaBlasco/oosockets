@@ -2206,7 +2206,7 @@ halted:
   select case r[1]
     when "OK" then return r[2]
     when "UNKNOWN" then
-      raise syntax 88.917 array("name", "must be an index of .TCPSocket~options; found" name)
+      raise syntax 88.917 array("name", "must be an index of ."self~class~id"~options; found" name)
     when "READONLY" then
       raise syntax 88.936 array(name)
     when "BOOLEAN" then

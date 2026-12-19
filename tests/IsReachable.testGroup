@@ -196,6 +196,10 @@ return testResult
 ::method ask
   signal on halt
   use arg host, timeout
-  return oo:Network~isReachable(host, timeout)
+  do
+    return oo:Network~isReachable(host, timeout)
+  catch c = syntax                             -- no echo and no ping here
+    return c~additional
+  end
 halt:
   return "HALT"
