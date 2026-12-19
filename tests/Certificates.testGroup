@@ -448,6 +448,43 @@ return testResult
     end
   end
 
+-- The other end does not accept our certificate: the kind is its alert's,
+-- CERTIFICATE or REVOKED (Rony, 18/12/2026), in the condition's items, or
+-- in failure's where a read learns it (a TLS 1.3 client's, a server's).
+::method test_the_other_end_refuses_our_certificate
+  do version over .array~of("1.2", "1.3")
+    none = askingOptions("require"); none~maxVersion = version
+    plain = serverOptions("server.pem"); plain~maxVersion = version
+    good = .TLSOptions~new~certificate(certFile("rev/good.pem")); good~maxVersion = version
+    revoked = .TLSOptions~new~certificate(certFile("rev/revoked.pem")); revoked~maxVersion = version
+    cases = .array~of( -
+      ("a client without a certificate", none, trustCA(), "client", "CERTIFICATE"), -
+      ("a client's, not trusted", none, clientOptions("otherclient.pem"), "client", "CERTIFICATE"), -
+      ("a server's, not trusted", plain, .TLSOptions~new~trust(certFile("clientca.pem")), "server", "CERTIFICATE"), -
+      ("a server's, revoked", revoked, .TLSOptions~new~trust(certFile("rev/root.pem"))~revocationList(certFile("rev/lists.pem")), "server", "REVOKED"))
+    do x over cases
+      -- TLS 1.2's server says only "handshake failure" to a client without one
+      if x[1] == "a client without a certificate", version == "1.2" then iterate
+      srv = .TLSServerSocket~new(0, x[2], "127.0.0.1")
+      do
+        msg = .Refused~new~start("serve", srv)
+        got = .Refused~new~connect(srv~localPort, x[3])
+        server = msg~result
+        if x[4] == "server" then got = server
+        what = "TLS" version":" x[1]
+        self~assertTrue(got~isA(.Array), what)
+        if \got~isA(.Array) then iterate
+        say "  ("what":" got~makeString("L", " | ")")"
+        self~assertSame(x[5], got[6], what "|" got~makeString("L", " | "))
+        self~assertSame("TLS", got[5], what)
+        self~assertTrue(got[1]~startsWith("handshake failed: "), what got[1])
+        if \schannelTLS() then self~assertTrue(got[2]~startsWith("TLS_ALERT_"), what got[2])
+      finally
+        srv~close
+      end
+    end
+  end
+
 -- The server trusts the client's own certificate, as it is (no authority).
 ::method test_trusting_the_clients_own_certificate
   opts = serverOptions("server.pem")~trust(certFile("otherclient.pem"))
@@ -1069,6 +1106,41 @@ return testResult
   end
 
 -- Whether TLS is Schannel's here (Windows, unless OOSOCKETS_TLS=openssl).
+-- The two ends of a connection that one of them refuses: why, as each has
+-- it (the items of the condition, or failure's), or what it read.
+::class Refused
+::method connect
+  use arg port, options
+  s = .nil
+  do
+    s = .TLSSocket~new("localhost", port, options, 20)
+    s~readTimeout = 10
+    s~lineOut("hello")
+    return s~lineIn
+  catch c = syntax
+    return c~additional
+  catch notready
+    return s~failure
+  finally
+    if s \== .nil then s~close
+  end
+
+::method serve
+  use arg srv
+  srv~acceptTimeout = 20
+  s = srv~accept
+  if s == .nil then return "no client"
+  do
+    s~readTimeout = 10
+    line = s~lineIn
+    s~lineOut("got" line)
+    return line
+  catch notready
+    return s~failure
+  finally
+    s~close
+  end
+
 ::routine schannelTLS
   parse source os .
   return os~upper~startsWith("WINDOWS") & value("OOSOCKETS_TLS", , "ENVIRONMENT")~lower \== "openssl"

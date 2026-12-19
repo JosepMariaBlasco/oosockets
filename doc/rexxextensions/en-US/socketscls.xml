@@ -829,9 +829,11 @@ after a timeout, but not after a certificate that is not trusted):</para>
  <listitem><para>The connection, or this socket, is closed.</para></listitem></varlistentry>
  <varlistentry><term><literal>CERTIFICATE</literal></term>
  <listitem><para>The other end&apos;s certificate is not good, or
- could not be checked as asked.</para></listitem></varlistentry>
+ could not be checked as asked; or the other end did not accept this
+ end&apos;s certificate (its alert says why).</para></listitem></varlistentry>
  <varlistentry><term><literal>REVOKED</literal></term>
- <listitem><para>The other end&apos;s certificate has been revoked.</para></listitem></varlistentry>
+ <listitem><para>The other end&apos;s certificate has been revoked; or the
+ other end says that this end&apos;s has.</para></listitem></varlistentry>
  <varlistentry><term><literal>PERMISSION</literal></term>
  <listitem><para>The system does not allow it.</para></listitem></varlistentry>
  <varlistentry><term><literal>OTHER</literal></term>
@@ -954,11 +956,16 @@ loop
   say s~lineIn
 catch notready
   say "The connection ended:" s~description     -- e.g. NOTREADY:EOF
+  say s~failure[6]                              -- the kind of failure, e.g. CLOSED
 finally
   s~close
 end
 </programlisting>
 </example>
+
+<para>In the reference: <link
+linkend="mthTCPSocketDescription">description</link>, <link
+linkend="mthTCPSocketFailure">failure</link>.</para>
 </section>
 
 <!-- ================================================================== -->
@@ -2065,6 +2072,8 @@ new = .TCPSocket~new("localhost", 8888)    -- oosockets.cls's TCPSocket
 <indexterm><primary>TCPSocket class</primary>
 <secondary>detach method</secondary></indexterm>
 <indexterm><primary>TCPSocket class</primary>
+<secondary>failure method</secondary></indexterm>
+<indexterm><primary>TCPSocket class</primary>
 <secondary>flush method</secondary></indexterm>
 <indexterm><primary>TCPSocket class</primary>
 <secondary>handle method</secondary></indexterm>
@@ -2239,6 +2248,7 @@ methods it inherits read and write lines with
    <member><xref linkend="mthTCPSocketClose" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPSocketDescription" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPSocketDetach" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthTCPSocketFailure" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPSocketFlush" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPSocketHandle" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPSocketHandles" xrefstyle="select:title"/></member>
@@ -2753,6 +2763,41 @@ be lost); if what <methodname>bufferOutput</methodname> kept cannot be
 sent; or if TLS is on (its state cannot go with the handle).</para>
 
 <para><emphasis role="bold">Returns:</emphasis> the handle, a whole number.</para>
+</section>
+
+
+<!-- failure method -->
+<section id="mthTCPSocketFailure"><title>&added53; failure</title>
+<indexterm><primary>failure method</primary>
+<secondary>of TCPSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/socket_failure.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns why the last read or write that raised
+<literal>NOTREADY</literal> (or <methodname>close</methodname>, with
+<methodname>linger</methodname>) could not go on: an
+<classname>Array</classname> with the items that the additional information
+of a <literal>SYNTAX</literal> condition has (the text, the name of the error,
+its number, the system&apos;s text, the layer, and the kind of failure, and
+five more for a revoked certificate: see <xref linkend="socketsErrors"
+xrefstyle="select:title"/>).  The sixth, the kind, is
+<literal>CLOSED</literal> at the end of the stream
+(<literal>NOTREADY:EOF</literal>) and once this program has closed the socket
+(<literal>NOTREADY:closed</literal>), and <literal>TIMEOUT</literal> after
+<literal>NOTREADY:TIMEOUT</literal>.  A read or a write that goes well
+afterwards does not change it.</para>
+
+<para>With TLS 1.3 a client learns only from its first read that the server
+did not accept its certificate, or wanted one: the kind is then
+<literal>CERTIFICATE</literal>.</para>
+
+<para><emphasis role="bold">Returns:</emphasis> an
+<classname>Array</classname>, or <literal>.nil</literal> if there has been no
+failure.</para>
 </section>
 
 

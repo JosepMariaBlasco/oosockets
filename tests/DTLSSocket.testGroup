@@ -230,7 +230,7 @@ return testResult
     if co == .nil then self~fail("the bad client's receive should have failed")
     self~assertSame(48.4, co~code)
     self~assertTrue(co~additional[1]~startsWith("handshake failed: "), co~additional[1])
-    self~assertSame("TLS", co~additional[2])
+    self~assertSame("CERTIFICATE", co~additional[6], co~additional[2])
     -- "certificate is not trusted"; macOS may first say "is valid for
     -- longer than the system allows" (the test CA's hundred years)
     r = bad~result
@@ -1197,6 +1197,46 @@ return testResult
     srv~close
   end
 
+-- The other end does not accept our certificate: as TLS's, in
+-- Certificates.testGroup (Rony, 18/12/2026).
+::method test_the_other_end_refuses_our_certificate
+  do version over .array~of("1.2", "1.3")
+    asking = askingOptions("require"); asking~maxVersion = version
+    plain = serverOptions("server.pem"); plain~maxVersion = version
+    cases = .array~of( -
+      ("a client's", asking, trustCA()~certificate(certFile("otherclient.pem")), "client"), -
+      ("a server's", plain, .TLSOptions~new~trust(certFile("clientca.pem")), "server"))
+    do x over cases
+      if x[4] == "client", schannel() then iterate        -- no client certificate there
+      srv = .DTLSServerSocket~new(0, x[2], "127.0.0.1")
+      do
+        srv~acceptTimeout = 15
+        msg = .Refused~new~start("connect", srv~localPort, x[3])
+        got = "no client"
+        c = srv~accept
+        if c \== .nil then do
+          c~receiveTimeout = 10
+          do
+            got = c~receive
+          catch co = syntax
+            got = co~additional
+          finally
+            c~close
+          end
+        end
+        client = msg~result
+        if x[4] == "client" then got = client
+        what = "DTLS" version":" x[1]
+        self~assertTrue(got~isA(.Array), what got~string)
+        if \got~isA(.Array) then iterate
+        say "  ("what":" got~makeString("L", " | ")")"
+        self~assertSame("CERTIFICATE", got[6], what "|" got~makeString("L", " | "))
+      finally
+        srv~close
+      end
+    end
+  end
+
 -- A server that asks says whose certificates it takes (as TLSServerSocket).
 ::method test_a_server_that_asks_must_trust
   do mode over .array~of("request", "require")
@@ -1906,6 +1946,21 @@ return testResult
   if line \== .nil then in~append(line)
   address system cmd with input using (in) output using (out) error using (err)
   return rc out~makeString("L", " ") "|" err~makeString("L", " ")
+
+::class Refused
+::method connect
+  use arg port, options
+  s = .nil
+  do
+    s = .DTLSSocket~new("localhost", port, options, 10)
+    s~receiveTimeout = 10
+    s~send("hello")
+    return s~receive
+  catch c = syntax
+    return c~additional
+  finally
+    if s \== .nil then s~close
+  end
 
 ::routine tryConnect
   use arg port

@@ -418,6 +418,76 @@ done:
     srv~close
   end
 
+/* ---- failure (Rony, 18/12/2026) ------------------------------------------- */
+
+-- Why the last read or write could not go on: as a SYNTAX condition's
+-- additional, with the kind of failure.
+::method test_failure
+  srv = oo:TCPServerSocket~new(0, "127.0.0.1")
+  do
+    s = oo:TCPSocket~new("127.0.0.1", srv~localPort)
+    c = srv~accept
+    where = "(127.0.0.1, port" c~remotePort")"
+    self~assertSame(.nil, c~failure)
+    c~readTimeout = 0.2
+    self~assertFailure(c, "lineIn", "NOTREADY:TIMEOUT", "timed out" where, "ETIMEDOUT", "TIMEOUT")
+    -- what works afterwards does not take it back; a copy
+    s~lineOut("x")
+    self~assertSame("x", c~lineIn)
+    self~assertSame("READY:", c~description)
+    self~assertSame("TIMEOUT", c~failure[6])
+    c~failure[6] = "mine"
+    self~assertSame("TIMEOUT", c~failure[6])
+    s~close
+    self~assertFailure(c, "lineIn", "NOTREADY:EOF", "end of the stream" where, "EOF", "CLOSED")
+    self~assertFailure(s, "lineIn", "NOTREADY:closed", "the socket is closed (127.0.0.1, port" srv~localPort")", "EBADF", "CLOSED")
+    c~close
+    self~assertFailure(c, "lineIn", "NOTREADY:EOF", "end of the stream" where, "EOF", "CLOSED")   -- it had come
+    do what over .array~of("charIn", "read", "peek")
+      self~assertFailure(s, what, "NOTREADY:closed", "the socket is closed (127.0.0.1, port" srv~localPort")", "EBADF", "CLOSED")
+    end
+    -- a reset
+    s = oo:TCPSocket~new("127.0.0.1", srv~localPort)
+    c = srv~accept
+    c~readTimeout = 10
+    s~abort
+    call sysSleep 0.3
+    do
+      x = c~lineIn
+      self~fail("a read after the reset")
+    catch notready
+    end
+    self~assertTrue(c~description~startsWith("ERROR:" || c~failure[2]), c~description)
+    self~assertSame("CLOSED", c~failure[6])
+    self~assertSame("SOCKET", c~failure[5])
+    c~close
+    -- close, when linger runs out
+    s = oo:TCPSocket~new("127.0.0.1", srv~localPort)
+    c = srv~accept
+    s~linger = 0.2
+    self~assertFailure(s, "close", "UNKNOWN:", "timed out (127.0.0.1, port" srv~localPort")", "ETIMEDOUT", "TIMEOUT")
+    c~close
+  finally
+    srv~close
+  end
+
+::method assertFailure private
+  use arg s, what, description, text, name, kind
+  raised = .false
+  do
+    x = s~sendWith(what, .array~new)
+  catch notready
+    raised = .true
+  end
+  self~assertTrue(raised, what)
+  self~assertSame(description, s~description)
+  f = s~failure
+  self~assertSame(6, f~items)
+  self~assertSame(text, f[1])
+  self~assertSame(name, f[2])
+  self~assertSame("SOCKET", f[5])
+  self~assertSame(kind, f[6])
+
 /* ---- read and peek: all that has arrived ---------------------------------- */
 
 -- What came after the bytes already in the buffer is returned too, up to
@@ -649,7 +719,7 @@ done:
     msg~result
     s~close
     self~assertSame("", s~peek)                      -- as read
-    self~assertSame("NOTREADY:EOF", s~description)
+    self~assertSame("NOTREADY:closed", s~description)
   finally
     if s \== .nil then s~close
     peer~close

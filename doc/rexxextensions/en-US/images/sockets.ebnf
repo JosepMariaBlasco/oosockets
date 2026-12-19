@@ -138,6 +138,9 @@ socket_close
 socket_description
          ::= 'description'
 
+socket_failure
+         ::= 'failure'
+
 socket_flush
          ::= 'flush'
 
