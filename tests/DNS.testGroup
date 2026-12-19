@@ -708,19 +708,30 @@ return testResult
 ::class DnsServer
 ::method init
   expose udp tcp port answers asked stopped
-  -- The port the system gives the UDP socket may be taken for TCP, or, on
-  -- Windows, reserved ("permission denied", CI 7/12/2026): another, then.
-  tcp = .nil
-  do 20 until tcp \== .nil
-    udp = oo:UDPSocket~new(0, "127.0.0.1")
-    port = udp~localPort
+  -- The port the system gives one may be taken for the other, or, on
+  -- Windows, reserved ("permission denied", CI 7/12/2026), and there a whole
+  -- range at a time, which the next ports it gives are in too (CI,
+  -- 19/12/2026): the system chooses for UDP and for TCP, by turns.
+  udp = .nil; tcp = .nil
+  do i = 1 to 100 until udp \== .nil & tcp \== .nil
+    udp = .nil; tcp = .nil
     do
-      tcp = oo:TCPServerSocket~new(port, "127.0.0.1")
+      if i // 2 == 1 then do
+        udp = oo:UDPSocket~new(0, "127.0.0.1")
+        tcp = oo:TCPServerSocket~new(udp~localPort, "127.0.0.1")
+      end
+      else do
+        tcp = oo:TCPServerSocket~new(0, "127.0.0.1")
+        udp = oo:UDPSocket~new(tcp~localPort, "127.0.0.1")
+      end
     catch syntax
-      udp~close
+      if udp \== .nil then udp~close
+      if tcp \== .nil then tcp~close
+      udp = .nil; tcp = .nil
     end
   end
   if tcp == .nil then raise syntax 40.900 array("no port free for both UDP and TCP")
+  port = udp~localPort
   answers = .stringTable~new
   asked = .array~new
   stopped = .false
