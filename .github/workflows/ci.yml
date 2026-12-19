@@ -145,23 +145,24 @@ jobs:
       - name: Probe
         timeout-minutes: 10
         run: |
+          set +e
           sed -i "s#^d=.*#d=value('CERTS',,'ENVIRONMENT')#" probes/alerts.rex
           export CERTS="$(cygpath -w "$PWD/tests/certs")\\"
           export REXX_PATH="$(cygpath -w "$PWD/build/Release")" PATH="$PWD/build/Release:$PATH"
-          rexx probes/alerts.rex 2>&1 || true
-          echo "======== the flight before the alert"
-          FLIGHT=1 rexx probes/alerts.rex 2>&1 || true
-          O="$OPENSSL_BIN/../tools/openssl/openssl.exe"; [ -x "$O" ] || O=openssl; "$O" version
-          C="$CERTS"
-          for v in tls1_2 tls1_3; do for f in "" 1; do
-            echo "======== openssl s_server $v FLIGHT=$f"
-            timeout 12 "$O" s_server -accept 44330 -cert tests/certs/server.pem -$v -msg -naccept 1 > srv.log 2>&1 &
-            sleep 2
-            FLIGHT=$f rexx probes/one.rex client 44330 2>&1 || true
+          rexx probes/alerts.rex 2>&1
+          O=openssl; "$O" version
+          for v in tls1_2 tls1_3; do
+            echo "======== openssl s_server $v"
+            (sleep 12) | timeout 12 "$O" s_server -accept 127.0.0.1:44330 -cert tests/certs/server.pem -$v -msg > srv.log 2>&1 &
+            sleep 3
+            rexx probes/one.rex client 44330 2>&1
             wait; grep -aE "^(<<<|>>>)|rror|lert" srv.log
-            echo "======== openssl s_client $v FLIGHT=$f"
-            FLIGHT=$f rexx probes/one.rex server 44331 > one.log 2>&1 &
-            sleep 2
-            (sleep 3; echo hi; sleep 2) | timeout 12 "$O" s_client -connect 127.0.0.1:44331 -cert tests/certs/otherclient.pem -$v -msg > cli.log 2>&1 || true
+            for c in otherclient none; do
+            echo "======== openssl s_client $v $c"
+            rexx probes/one.rex server 44331 > one.log 2>&1 &
+            sleep 3
+            (sleep 3; echo hi; sleep 2) | timeout 12 "$O" s_client -connect 127.0.0.1:44331 $([ $c = none ] || echo -cert tests/certs/$c.pem) -$v -msg > cli.log 2>&1
             wait; cat one.log; grep -aE "^(<<<|>>>)|rror|lert" cli.log
-          done; done
+            done
+          done
+          true

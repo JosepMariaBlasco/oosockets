@@ -2,7 +2,7 @@ parse arg what port
 d=value('CERTS',,'ENVIRONMENT')
 do
  if what="client" then do
-  s=.TLSSocket~new("localhost",port,.TLSOptions~new~trust(d"clientca.pem"),8); say "connected?"
+  s=.TLSSocket~new("127.0.0.1",port,.TLSOptions~new~trust(d"clientca.pem"),8); say "connected?"
  end
  else do
   o=.TLSOptions~new~certificate(d"server.pem")~trust(d"clientca.pem"); o~clientCertificate="require"

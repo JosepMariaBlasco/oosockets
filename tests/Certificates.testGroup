@@ -478,8 +478,8 @@ return testResult
           iterate
         end
         say "  ("what":" got~makeString("L", " | ")")"
-        ok = x[5] == got[6] & got[5] == "TLS" & got[1]~startsWith("handshake failed: ")
-        if \schannelTLS() then ok = ok & got[2]~startsWith("TLS_ALERT_")
+        ok = x[5] == got[6] & got[5] == "TLS" & got[1]~startsWith("handshake failed: ") -
+             & got[2]~startsWith("TLS_ALERT_")
         if \ok then wrong~append(what":" got~makeString("L", " | "))
       finally
         srv~close
