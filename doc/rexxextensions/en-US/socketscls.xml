@@ -807,7 +807,9 @@ for it; and where it failed, <literal>SOCKET</literal>,
 and the kind of failure, one of the words below.
 The name, the number and the text are the system&apos;s own (for
 <literal>DNS</literal>, the name and number of the DNS&apos;s answer
-code, <literal>NXDOMAIN</literal> and 3).  A certificate refused because a
+code, <literal>NXDOMAIN</literal> and 3); but a peer that sent no
+certificate is <literal>TLS_NO_PEER_CERTIFICATE</literal>, 199, on every
+system.  A certificate refused because a
 revocation list names it (see <xref linkend="socketsRevocation"
 xrefstyle="select:title"/>) adds five items, the seventh to the eleventh:
 its subject, its serial number, the reason, the date of its revocation and
@@ -942,11 +944,14 @@ happened:</para>
  used.</para></listitem></varlistentry>
  <varlistentry><term><literal>NOTREADY:closed</literal></term>
  <listitem><para>The socket was closed by this program, perhaps in another
- activity while this one waited.</para></listitem></varlistentry>
+ activity while this one waited, or after the end of the stream was
+ read.</para></listitem></varlistentry>
  <varlistentry><term><literal>ERROR:</literal><emphasis role="italic">name</emphasis> <emphasis role="italic">text</emphasis></term>
  <listitem><para>The connection failed: <literal>ERROR:ECONNRESET
  connection reset by peer</literal>, <literal>ERROR:TLS handshake failed:
- tlsv1 alert unknown ca</literal>.</para></listitem></varlistentry>
+ tlsv1 alert unknown ca</literal>.  For a failure of TLS&apos;s the name is
+ always <literal>TLS</literal> here; <methodname>failure</methodname> has the
+ error&apos;s own.</para></listitem></varlistentry>
  <varlistentry><term><literal>UNKNOWN:</literal></term>
  <listitem><para>After <methodname>close</methodname>.</para></listitem></varlistentry>
 </variablelist>

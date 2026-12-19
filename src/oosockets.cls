@@ -722,7 +722,7 @@ halted:
         self~stopped("TIMEOUT")
       end
       otherwise
-        sent = .false; failure = ("ERROR:" || r[3] r[2])~strip
+        sent = .false; failure = errorDescription(r)
         self~failedWith(r)
     end
   end
@@ -1723,8 +1723,8 @@ halted:
 -- A read found nothing more: the end of the stream, or, if it had not come,
 -- the socket closed by this program.
 ::method endOfStream private unguarded
-  expose atEnd closed
-  if closed, \atEnd then self~stopped("closed")
+  expose closed
+  if closed then self~stopped("closed")        -- whatever came before (Rony, 19/12/2026)
   else self~stopped("EOF")
 
 -- The state after a read or a write that could not go on: why is "EOF",
@@ -1778,7 +1778,7 @@ halted:
     self~stopped("closed")
     return
   end
-  st = "ERROR"; desc = ("ERROR:" || r[3] r[2])~strip
+  st = "ERROR"; desc = errorDescription(r)
   self~failedWith(r)
 
 -- A server's read, write or handshake that answers "REVOCATION" waits for
@@ -8473,6 +8473,14 @@ halted:
   end
   return n
 
+-- A stream's description after a failure, r a result of the native layer's: for
+-- TLS's the same on every system; the error's own name is in failure.
+::routine errorDescription
+  use arg r
+  if r[6] == "TLS" then return "ERROR:TLS" r[2]
+  return ("ERROR:" || r[3] r[2])~strip
+
+-- The kind of a failure (Rony's R7), a word the same on every system.
 ::routine failureKind
   use arg text, name, layer
   select

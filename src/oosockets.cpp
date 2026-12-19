@@ -2375,6 +2375,19 @@ static bool noClientCertificate(const TlsOutcome &o);
 // A server that must have its clients' certificate (clientCertificate
 // "require") and got none.
 static const char *const NO_CLIENT_CERT = "the client sent no certificate";
+// The name and the number (OpenSSL's reason) of a peer that sent none, the
+// same with every TLS (Rony, 19/12/2026).
+static const char *const NO_PEER_CERT_NAME = "TLS_NO_PEER_CERTIFICATE";
+static const int NO_PEER_CERT_NUMBER = 199;
+
+static void noPeerCertificate(TrustError &t, bool client)
+{
+    t = TrustError();
+    t.set = true;
+    t.name = NO_PEER_CERT_NAME;
+    t.code = NO_PEER_CERT_NUMBER;
+    t.text = client ? NO_CLIENT_CERT : "the server sent no certificate";
+}
 // ALPN (TLSOptions~protocols): the client offered protocols, none of them
 // the server's; both ends say so.
 static const char *const NO_ALPN = "handshake failed: no application protocol in common";
@@ -2413,7 +2426,7 @@ static RexxArrayObject tlsIoResult(RexxMethodContext *context, const TlsOutcome 
                 // certificate (TLSOptions~clientCertificate)
                 if (noClientCertificate(o))
                 {
-                    return errorArray(context, std::string("handshake failed: ") + NO_CLIENT_CERT, "TLS",
+                    return errorArray(context, std::string("handshake failed: ") + NO_CLIENT_CERT, NO_PEER_CERT_NAME,
                                       (long long)ERR_GET_REASON(o.sslError), sslText(o.sslError));
                 }
                 TrustError t = o.trust;
@@ -2424,7 +2437,6 @@ static RexxArrayObject tlsIoResult(RexxMethodContext *context, const TlsOutcome 
                 }
                 if (t.set)
                 {
-                    t.name = "TLS";
                     t.text = "handshake failed: " + t.text;
                     return trustResult(context, t);
                 }
@@ -2432,7 +2444,6 @@ static RexxArrayObject tlsIoResult(RexxMethodContext *context, const TlsOutcome 
             if (o.handshaking && o.verifyResult != X509_V_OK && o.verifyResult != X509_V_ERR_APPLICATION_VERIFICATION)
             {
                 TrustError t = o.trust.set ? o.trust : opensslTrustError(o.verifyResult);
-                t.name = "TLS";
                 return trustResult(context, t);
             }
             return errorArray(context, (o.handshaking ? "handshake failed: " : "") + sslReason(o.sslError),
@@ -6293,9 +6304,7 @@ static int systemVerify(X509_STORE_CTX *store, PeerCheck *s, std::vector<std::st
     }
     if (chain.empty())
     {
-        s->trust.set = true;
-        s->trust.name = "X509_V_ERR";
-        s->trust.text = s->peerIsClient ? NO_CLIENT_CERT : "the server sent no certificate";
+        noPeerCertificate(s->trust, s->peerIsClient);
         X509_STORE_CTX_set_error(store, X509_V_ERR_APPLICATION_VERIFICATION);
         return 0;
     }
@@ -7135,7 +7144,7 @@ static RexxArrayObject handshakeFailure(RexxMethodContext *context, PeerCheck *s
     }
     if (noClientCertificate(o))
     {
-        return errorArray(context, NO_CLIENT_CERT, "SSL_ERROR_SSL", (long long)ERR_GET_REASON(o.sslError),
+        return errorArray(context, NO_CLIENT_CERT, NO_PEER_CERT_NAME, (long long)ERR_GET_REASON(o.sslError),
                           sslText(o.sslError));
     }
     if (noAlpn(o))
@@ -8176,9 +8185,7 @@ static SchWant schHandshake(Sock *s, Sch *c, SchOutcome &o)
             }
             else if (st == SEC_E_OK)
             {
-                s->trust.set = true;
-                s->trust.name = "SEC_E_CERT_UNKNOWN";
-                s->trust.text = "the server sent no certificate";
+                noPeerCertificate(s->trust, false);
                 c->out += schRefusal(c, TLS1_ALERT_BAD_CERTIFICATE, tok);
                 c->failed = SEC_E_CERT_UNKNOWN;
                 continue;
@@ -8206,10 +8213,7 @@ static SchWant schHandshake(Sock *s, Sch *c, SchOutcome &o)
             }
             else if (c->clientCert == 2)
             {
-                s->trust.set = true;
-                s->trust.name = "SEC_E_NO_CREDENTIALS";
-                s->trust.code = (long long)(DWORD)SEC_E_NO_CREDENTIALS;
-                s->trust.text = NO_CLIENT_CERT;
+                noPeerCertificate(s->trust, true);
                 // certificate_required (116) is TLS 1.3's; before it (a
                 // flight of ours is left), and if Schannel does not make
                 // that one, handshake_failure
@@ -8249,9 +8253,7 @@ static SchWant schHeld(Sock *s, Sch *c)
     {
         c->held = false;
         s->trust = TrustError();
-        s->trust.set = true;
-        s->trust.name = "SEC_E_CERT_UNKNOWN";
-        s->trust.text = "the server sent no certificate";
+        noPeerCertificate(s->trust, false);
         c->out += schRefusal(c, TLS1_ALERT_BAD_CERTIFICATE, c->heldTok);
         c->failed = SEC_E_CERT_UNKNOWN;
         return SCH_DONE;
@@ -8558,7 +8560,6 @@ static RexxArrayObject schIoResult(RexxMethodContext *context, Sock *s, const Sc
     if (o.status == TLS_SSL_ERROR && o.handshaking && s->peerIsClient && s->trust.set)
     {
         TrustError t = s->trust;
-        t.name = "TLS";
         t.text = "handshake failed: " + t.text;
         return trustResult(context, t);
     }
@@ -17981,9 +17982,7 @@ static bool schDtlsCheck(DtlsConn *c, Sch *x)
     bool ok;
     if (leaf == nullptr)
     {
-        c->trust.set = true;
-        c->trust.name = "SEC_E_CERT_UNKNOWN";
-        c->trust.text = "the server sent no certificate";
+        noPeerCertificate(c->trust, false);
         ok = false;
     }
     else
@@ -18149,9 +18148,7 @@ static void schDtlsStep(DtlsEndpoint *ep, DtlsConn *c, std::string *d)
     {
         if (!x->checked)
         {
-            c->trust.set = true;
-            c->trust.name = "SEC_E_CERT_UNKNOWN";
-            c->trust.text = "the server sent no certificate";
+            noPeerCertificate(c->trust, false);
             schDtlsFail(ep, c, SEC_E_CERT_UNKNOWN);
             return;
         }

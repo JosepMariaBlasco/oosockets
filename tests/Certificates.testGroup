@@ -465,19 +465,30 @@ return testResult
       ("a server's, revoked", revoked, .TLSOptions~new~trust(certFile("rev/root.pem"))~revocationList(certFile("rev/lists.pem")), "server", "REVOKED"))
     do x over cases
       -- TLS 1.2's server says only "handshake failure" to a client without one
-      if x[1] == "a client without a certificate", version == "1.2" then iterate
+      other = x[1] == "a client without a certificate" & version == "1.2"
       srv = .TLSServerSocket~new(0, x[2], "127.0.0.1")
       do
         msg = .Refused~new~start("serve", srv)
         got = .Refused~new~connect(srv~localPort, x[3])
         server = msg~result
         if x[4] == "server" then got = server
+        -- the server that refuses has a name for it too (Rony, 19/12/2026)
+        else if server~isA(.Array) then do
+          if x[1] == "a client without a certificate" then good = server[2] server[3] == "TLS_NO_PEER_CERTIFICATE 199"
+          else good = server[2]~startsWith("X509_V_ERR_") | server[2]~startsWith("CERT_E_")
+          if \good | server[6] \== "CERTIFICATE" then wrong~append("the server," x[1]":" server~makeString("L", " | "))
+        end
+        else wrong~append("the server," x[1]":" server~string)
         what = "TLS" version":" x[1]
         if \got~isA(.Array) then do
           wrong~append(what":" got~string)
           iterate
         end
         say "  ("what":" got~makeString("L", " | ")")"
+        if other then do
+          if got[6] \== "OTHER" then wrong~append(what":" got~makeString("L", " | "))
+          iterate
+        end
         ok = x[5] == got[6] & got[5] == "TLS" & got[1]~startsWith("handshake failed: ") -
              & got[2]~startsWith("TLS_ALERT_")
         if \ok then wrong~append(what":" got~makeString("L", " | "))

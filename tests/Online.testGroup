@@ -558,7 +558,11 @@ return testResult
     do
       msg = .DtlsServer~new~start("receiveOnce", srv)
       s = .DTLSSocket~new("localhost", srv~localPort, trustRoot()~certificate(online(file)), 10)
-      s~send("hello")
+      do
+        s~send("hello")
+      catch c = syntax                         -- refused, and told already (DragonFly, CI, 19/12/2026)
+        if file == "clientok.pem" then raise propagate
+      end
       got = msg~result
       if file == "clientok.pem" then self~assertSame("hello", got)
       else self~assertTrue(got~pos("certificate has been revoked: CN=localhost") > 0, got)

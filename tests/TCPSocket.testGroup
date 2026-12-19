@@ -442,7 +442,8 @@ done:
     self~assertFailure(c, "lineIn", "NOTREADY:EOF", "end of the stream" where, "EOF", "CLOSED")
     self~assertFailure(s, "lineIn", "NOTREADY:closed", "the socket is closed (127.0.0.1, port" srv~localPort")", "EBADF", "CLOSED")
     c~close
-    self~assertFailure(c, "lineIn", "NOTREADY:EOF", "end of the stream" where, "EOF", "CLOSED")   -- it had come
+    -- closed here: that, although the end had come before (Rony, 19/12/2026)
+    self~assertFailure(c, "lineIn", "NOTREADY:closed", "the socket is closed" where, "EBADF", "CLOSED")
     do what over .array~of("charIn", "read", "peek")
       self~assertFailure(s, what, "NOTREADY:closed", "the socket is closed (127.0.0.1, port" srv~localPort")", "EBADF", "CLOSED")
     end
