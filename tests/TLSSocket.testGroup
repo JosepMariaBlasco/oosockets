@@ -492,6 +492,49 @@ return testResult
   c = trustFails(certFile("keytool.p12"), "wrong")
   self~assertTrue(c~additional[1]~endsWith(": wrong password for the PKCS#12 file"), c~additional[1])
 
+-- Keys and keystores protected in an old way: refused on every system,
+-- with the old form's name and the command that converts them (Rony,
+-- 19/12/2026). old-*: password "secret", one certificate and its key.
+::method test_old_protections
+  pem = "cannot read the private key: it is encrypted in an old way ("
+  p12 = "cannot read the PKCS#12 file: it is encrypted in an old way ("
+  pkcs8 = "to convert it: openssl pkcs8 -topk8 -v2 aes-256-cbc"
+  cases = .array~of( -
+    ("old-key.pem", pem || 'OpenSSL''s own, "Proc-Type: 4,ENCRYPTED");' pkcs8 "-in old.pem -out new.pem"), -
+    ("old-pkcs8.pem", pem || "pbeWithSHA1And40BitRC2-CBC);" pkcs8 "-provider legacy -provider default -in old.pem -out new.pem"), -
+    ("old-rc2.p12", p12 || "pbeWithSHA1And40BitRC2-CBC); to convert it: openssl pkcs12 -legacy"), -
+    ("old-3des.p12", p12 || "pbeWithSHA1And3-KeyTripleDES-CBC); to convert it: openssl pkcs12 -legacy"))
+  do x over cases
+    c = .nil
+    do
+      o = .TLSOptions~new~certificate(certFile(x[1]), "secret")
+    catch c = syntax
+    end
+    if c == .nil then self~fail(x[1] "was taken")
+    self~assertSame(48.4, c~code)
+    self~assertTrue(c~additional[1]~startsWith("cannot use" certFile(x[1])":" x[2]), c~additional[1])
+  end
+  c = trustFails(certFile("old-rc2.p12"), "secret")
+  self~assertTrue(c~additional[1]~pos(p12) > 0, c~additional[1])
+  -- only the certificate is read here
+  self~assertSame(1, .TLSOptions~new~trust(certFile("old-key.pem"))~trusted~items)
+
+-- A copy has lists of its own (Rony, 19/12/2026).
+::method test_a_copy
+  f = copies("AB", 32); g = copies("CD", 32)
+  o = .TLSOptions~new~trust(certFile("ca.pem"))~pin(f)~certificate(certFile("server.pem"))
+  o~protocols = .array~of("h2")
+  c = o~copy
+  self~assertSame(1 1, c~trusted~items c~pins~items)
+  self~assertSame("h2", c~protocols~makeString("L", " "))
+  c~pin(g)~trust(certFile("selfsigned.pem"))~certificate(certFile("client.pem"))
+  c~minVersion = "1.3"; c~protocols = .array~of("a", "b")
+  self~assertSame(1 1 "1.2" "h2", o~trusted~items o~pins~items o~minVersion o~protocols~makeString("L", " "))
+  self~assertSame(2 2 "1.3" "a b", c~trusted~items c~pins~items c~minVersion c~protocols~makeString("L", " "))
+  o~pin(g)~pin(g)
+  self~assertSame(2, c~pins~items)
+  self~assertSame(0, c~problems~items)
+
 ::method test_trust_counts_the_certificates
   opts = .TLSOptions~new
   self~assertSame(0, opts~trusted~items)

@@ -733,7 +733,8 @@ labels begin with <literal>xn--</literal>
 wherever a name is given, the same on every system, by Unicode&apos;s UTS
 #46, as web browsers do; messages show the name as it was given.  The name
 must be in UTF-8: a program that has it in a literal string must be saved in
-UTF-8.  A name that has no such form (it is not in UTF-8, or has a character
+UTF-8 (a message shows a byte that is not UTF-8 as Rexx writes it,
+<literal>m'FC'xller.example</literal>).  A name that has no such form (it is not in UTF-8, or has a character
 no host name may have) raises a <literal>SYNTAX</literal> condition, as a
 name that is not found does (<literal>48.3</literal>, <literal>Socket error:
 not a host name: ...</literal>).  A name that is ASCII already is used as it
@@ -3435,7 +3436,11 @@ a whole number (which is not always the number that was set: see
  another for a socket over IPv6, and which of the two a connection is
  depends on the addresses of the host and on the system.  So each pair is
  one option here: either name reads and sets the one this socket has, and
- a program need not know which that is.</para></listitem></varlistentry>
+ a program need not know which that is.  A value out of range raises
+ <literal>88.907</literal> on every system: <literal>IP_TOS</literal> and
+ <literal>IPV6_TCLASS</literal> take 0 to 255, <literal>IP_TTL</literal> 1
+ to 255, and <literal>IPV6_UNICAST_HOPS</literal> -1 (the system&apos;s
+ default) to 255.</para></listitem></varlistentry>
 <varlistentry><term><literal>SO_REUSEADDR</literal>,
 <literal>SO_REUSEPORT</literal></term>
  <listitem><para>They can only be read, and tell what ooSockets does for
@@ -6732,9 +6737,14 @@ srv = .TLSServerSocket~new(443, opts)
  <listitem><para>A PKCS#12 keystore (as Java&apos;s
  <command>keytool</command> makes them), or a PEM file with the certificate
  and its private key (PKCS#8, encrypted or not; or RSA&apos;s PKCS#1 or an EC
- key&apos;s SEC1, not encrypted: on Windows, a key encrypted in
- OpenSSL&apos;s older way, with a <literal>Proc-Type</literal> header, is
- refused; <command>openssl pkcs8 -topk8</command> converts it).</para></listitem></varlistentry>
+ key&apos;s SEC1, not encrypted).  Only today&apos;s ways of encrypting them
+ are read, the same on every system: AES for a keystore, and PKCS#8&apos;s
+ PBES2 for a key.  A keystore or a key encrypted in an older way (a keystore
+ of an old OpenSSL, Java or Windows, with RC2 or Triple DES; a key with a
+ <literal>Proc-Type</literal> header) is refused, and the message names the
+ old way and gives the command that converts the file.  A keystore says
+ itself how much work its password takes: one from an unknown source can
+ take long to read.</para></listitem></varlistentry>
  <varlistentry><term><emphasis role="italic">password</emphasis></term>
  <listitem><para>The password of the keystore or of the key.  The default
  is an empty string.</para></listitem></varlistentry>
@@ -7122,6 +7132,11 @@ its own, <methodname>clientCertificate</methodname>
 <methodname>minVersion</methodname> <literal>"1.2"</literal>,
 <methodname>maxVersion</methodname> <literal>"1.3"</literal> and
 <methodname>ocspStapling</methodname> <literal>"request"</literal>.</para>
+
+<para>To have another with the same settings, use its
+<methodname>copy</methodname> method: the copy has lists of its own, so that
+a certificate trusted, a pin or a revocation list added to one is not in the
+other.</para>
 </section>
 
 
@@ -8979,7 +8994,8 @@ the port cannot be used, a <literal>SYNTAX</literal> condition is raised
  needs.</para></listitem></varlistentry>
  <varlistentry><term><emphasis role="italic">address</emphasis></term>
  <listitem><para>The address to receive on, one of the machine&apos;s.  If
- omitted or empty, every address, IPv6 and IPv4.  A name is looked up, and
+ omitted or empty, every address, IPv6 and IPv4; <literal>"0.0.0.0"</literal>
+ is every address of IPv4, and <literal>"::"</literal> every one of IPv6.  A name is looked up, and
  the socket is on every address it has, on the same port, as a
  <link linkend="mthTCPServerSocketNew">TCPServerSocket</link> made with a
  name: <literal>"localhost"</literal> is usually <literal>::1</literal>
@@ -9156,7 +9172,9 @@ a datagram of 64 KiB).</para>
 
 <para>As <xref linkend="mthUDPSocketReceive" xrefstyle="select:title"/>,
 but the datagram is not taken: the next <methodname>receive</methodname>
-(or <methodname>peek</methodname>) returns it again.  It waits as
+(or <methodname>peek</methodname>) returns it again.  An error (a
+connected socket&apos;s peer that is not there) is raised and not taken
+either: the next <methodname>receive</methodname> raises it too.  It waits as
 <methodname>receive</methodname> does, at most
 <methodname>receiveTimeout</methodname>.  On a
 <classname>MulticastSocket</classname>, a datagram sent to a group it has
@@ -9669,7 +9687,8 @@ what is sent to a group, though it has joined it.</para>
  one.</para></listitem></varlistentry>
  <varlistentry><term><emphasis role="italic">address</emphasis></term>
  <listitem><para>The address to receive on.  If omitted or empty, every
- address, IPv6 and IPv4.</para></listitem></varlistentry>
+ address, IPv6 and IPv4; <literal>"0.0.0.0"</literal> is every address of
+ IPv4, and <literal>"::"</literal> every one of IPv6.</para></listitem></varlistentry>
 </variablelist>
 
 <para><emphasis role="bold">Returns:</emphasis> a new
@@ -10979,7 +10998,8 @@ if it was made with port 0.</para>
  if the client is to present one.</para></listitem></varlistentry>
  <varlistentry><term><emphasis role="italic">address</emphasis></term>
  <listitem><para>The address to receive on.  If omitted or empty, every
- address, IPv6 and IPv4.  A name is looked up, and the server receives on
+ address, IPv6 and IPv4; <literal>"0.0.0.0"</literal> is every address of
+ IPv4, and <literal>"::"</literal> every one of IPv6.  A name is looked up, and the server receives on
  every address it has, on the same port, by the rules of a
  <link linkend="mthTCPServerSocketNew">TCPServerSocket</link> made with a
  name (<literal>"localhost"</literal>: <literal>::1</literal> and
@@ -11557,10 +11577,16 @@ are written as zone files write them: without the final dot, and with
 <literal>\.</literal> for a dot and <literal>\\</literal> for a backslash
 that are part of a label, and <literal>\DDD</literal>, its value in three
 decimal digits, for a byte that is not a visible ASCII character (a
-blank is <literal>\032</literal>).  Such labels are rare (the names of
-DNS service discovery have them), and written so a name says exactly the
-name the server sent; <methodname>lookup</methodname> takes a name
-written so.</para>
+blank is <literal>\032</literal>).  The name of an instance of a service
+(DNS service discovery, RFC 6763), which is what comes before a
+<literal>_service._tcp</literal> or <literal>_service._udp</literal> pair, is
+text in UTF-8, and is written as it is:
+<literal>B&#252;ro Drucker._ipp._tcp.local</literal>; in it only
+<literal>\.</literal>, <literal>\\</literal>, and, as
+<literal>\DDD</literal>, the bytes that are not UTF-8 and those of control
+and format characters, which are not seen and could disguise a name.
+Written so a name says exactly the name the server sent, and
+<methodname>lookup</methodname> takes it as it is.</para>
 
 <table id="ooRexxDNSRecordClass" frame="all" pgwide="1">
 <title>DNSRecord Class</title>
@@ -12236,7 +12262,11 @@ wait at the caller&apos;s line.</para>
  label, <literal>\.</literal> is a dot, <literal>\\</literal> a backslash
  and <literal>\DDD</literal>, always three digits, the byte of that decimal
  value, as a <classname>DNSRecord</classname> writes them: so a byte that is not ASCII
- can be asked for as it is.</para></listitem></varlistentry>
+ can be asked for as it is.  What comes before a
+ <literal>_service._tcp</literal> or <literal>_service._udp</literal> pair is
+ the name of an instance of the service (DNS service discovery, RFC 6763),
+ and is asked for in UTF-8, not converted:
+ <literal>"B&#252;ro Drucker._ipp._tcp.local"</literal>.</para></listitem></varlistentry>
  <varlistentry><term><emphasis role="italic">type</emphasis></term>
  <listitem><para>One of <literal>"A"</literal>, <literal>"AAAA"</literal>,
  <literal>"CNAME"</literal>, <literal>"MX"</literal>,

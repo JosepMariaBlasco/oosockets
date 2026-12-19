@@ -425,6 +425,53 @@ return testResult
     gone~close
   end
 
+-- A peek that meets an error leaves it for the receive that follows, as it
+-- leaves a datagram (Moritz and Rony, 19/12/2026); a receive takes it.
+::method test_peek_leaves_an_error
+  do how over .array~of("receive", "disconnect", "connect")
+    gone = .UDPSocket~new(0, "127.0.0.1")
+    other = .UDPSocket~new(0, "127.0.0.1")
+    c = .nil
+    do
+      port = gone~localPort
+      gone~close
+      c = .UDPSocket~new(0, "127.0.0.1")
+      c~receiveTimeout = 5
+      co = .nil
+      do
+        c~connect("127.0.0.1", port)
+      catch co = syntax
+        iterate                                -- the system gave c the closed port
+      end
+      c~send("anyone?")
+      call sysSleep 0.3
+      do 2
+        self~assertSame("connection refused (127.0.0.1, port" port")", self~refusal(c, "peek"))
+        self~assertTrue(c~readable(0))
+      end
+      c~receiveTimeout = 0.3
+      select case how
+        when "receive" then self~assertSame("connection refused (127.0.0.1, port" port")", self~refusal(c, "receive"))
+        when "disconnect" then c~disconnect
+        otherwise c~connect("127.0.0.1", other~localPort)
+      end
+      self~assertSame("", self~refusal(c, "receive"), how)
+      self~assertFalse(c~readable(0), how)
+    finally
+      if c \== .nil then c~close
+      gone~close; other~close
+    end
+  end
+
+::method refusal private
+  use arg c, what
+  do
+    x = c~sendWith(what, .array~new)
+  catch co = syntax
+    return co~additional[1]
+  end
+  return ""
+
 -- A socket connected to its own address and port would receive its own
 -- datagrams: refused, as TCPSocket's and DTLSSocket's (Rony, 11/12/2026),
 -- and the socket is left as it was, not connected.
@@ -685,6 +732,45 @@ return testResult
   finally
     if c \== .nil then c~close
     srv~close
+  end
+
+-- "0.0.0.0" and "::" are every address too, each of its own family.
+::method test_every_address_of_one_family
+  do class over .array~of(.UDPSocket, .MulticastSocket)
+    do every over .array~of("0.0.0.0", "::")
+      if every == "::", \hasIpv6() then iterate
+      srv = class~new(0, every)
+      c = .nil
+      do
+        self~assertSame(every, srv~localAddress)
+        self~assertSame(1, srv~handles~items)
+        srv~receiveTimeout = 5
+        do a over everyAddressHere()
+          if (a~pos(":") > 0) \== (every == "::") then iterate
+          c = .UDPSocket~new
+          c~receiveTimeout = 5
+          c~connect(a, srv~localPort)
+          c~send("question")
+          d = srv~receive
+          self~assertNotSame(.nil, d, class~id every": nothing came to" a)
+          self~assertSame(a, d~localAddress, class~id every)
+          srv~send("answer", d~address, d~port)
+          r = c~receive
+          self~assertNotSame(.nil, r, class~id every": no answer from" a)
+          self~assertSame("answer", r~data)
+          c~close; c = .nil
+        end
+        if every == "::" then do                  -- not IPv4's
+          c = .UDPSocket~new(0, "127.0.0.1")
+          c~send("x", "127.0.0.1", srv~localPort)
+          srv~receiveTimeout = 0.3
+          self~assertSame(.nil, srv~receive, class~id)
+        end
+      finally
+        if c \== .nil then c~close
+        srv~close
+      end
+    end
   end
 
 -- The same, a MulticastSocket on every address.

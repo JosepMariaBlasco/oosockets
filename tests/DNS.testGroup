@@ -490,6 +490,31 @@ return testResult
   self~assertSame("the name server failed (example.test)", c~additional[1])
   self~assertSame("SERVFAIL", c~additional[2])
 
+-- The name of an instance of a service (DNS service discovery) is text in
+-- UTF-8, and can be asked for as it came (Rony, 19/12/2026).
+::method test_the_name_of_a_service_instance
+  s = self~server
+  cases = .array~of( -
+    "B" || "C3BC"x || "ro Drucker",     "B" || "C3BC"x || "ro Drucker", -
+    "a.b\c",                            "a\.b\\c", -
+    "F09F96A8"x || " 1",                "F09F96A8"x || " 1", -
+    "a" || "FC"x || "b",                "a\252b", -
+    "a" || "E280AE"x || "b",            "a\226\128\174b", -                     -- U+202E
+    "a" || "C285"x || "07"x || "7F"x,   "a\194\133\007\127", -                  -- U+0085
+    "E2808B"x || "C2AD"x || "EFBBBF"x,  "\226\128\139\194\173\239\187\191", -   -- U+200B, U+00AD, U+FEFF
+    "F3A08181"x,                        "\243\160\129\129")                    -- U+E0041
+  tail = "._ipp._tcp.example.test"
+  do i = 1 to cases~items by 2
+    bytes = cases[i]~length~d2c || cases[i] || dnsName("_ipp._tcp.example.test")
+    s~answer("_ipp._tcp.example.test PTR", rr("@", 12, 60, bytes))
+    name = oo:Network~lookup("_ipp._tcp.example.test", "PTR")[1]~host
+    self~assertSame((cases[i + 1]tail)~c2x, name~c2x)
+    self~assertSame(bytes~c2x, oo:Network~lookup("_ipp._tcp.example.test", "PTR")[1]~rdata~c2x)
+  end
+  -- elsewhere a byte that is not ASCII is still written by its value
+  s~answer("example.test PTR", rr("@", 12, 60, "02"x || "C3BC"x || dnsName("example.test")))
+  self~assertSame("\195\188.example.test", oo:Network~lookup("example.test", "PTR")[1]~host)
+
 -- The other answer codes, by the names IANA gives them; those without one,
 -- by their number.
 ::method test_the_names_of_the_answer_codes

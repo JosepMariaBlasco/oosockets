@@ -1479,6 +1479,32 @@ return testResult
     srv~close
   end
 
+-- "0.0.0.0" and "::": every address of one family.
+::method test_every_address_of_one_family_serves
+  do every over .array~of("0.0.0.0", "::")
+    addrs = .array~new
+    do a over everyAddressHere()
+      if (a~pos(":") > 0) == (every == "::") then addrs~append(a)
+    end
+    if addrs~items == 0 then iterate
+    srv = .DTLSServerSocket~new(0, serverOptions("server.pem"), every)
+    c = .nil
+    do
+      self~assertSame(every, srv~localAddress)
+      srv~acceptTimeout = 15
+      do a over addrs
+        msg = .Client~new~start("echoAt", a, srv~localPort, "to" a)
+        c = srv~accept
+        self~assertNotSame(.nil, c, every": no client came to" a)
+        self~serveAt(c, a, msg)
+        c~close; c = .nil
+      end
+    finally
+      if c \== .nil then c~close
+      srv~close
+    end
+  end
+
 -- The same, a client elsewhere of each other address (everyAddressPairs:
 -- on 127.0.0.1, or ::1), whose answers the system would send from
 -- elsewhere (Rony's B, 15/12/2026): its socket is connected, so an answer

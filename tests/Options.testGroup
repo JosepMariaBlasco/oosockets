@@ -594,6 +594,32 @@ return testResult
     p~close
   end
 
+-- A value outside a field of one byte is refused, the same on every
+-- system, before the system sees it: Linux keeps the low byte.
+::method test_values_out_of_range
+  srv = oo:TCPServerSocket~new(0, "127.0.0.1")
+  s = oo:TCPSocket~new("127.0.0.1", srv~localPort)
+  u = oo:UDPSocket~new(0, "127.0.0.1")
+  do
+    do o over .array~of(s, u)
+      do x over .array~of(("IP_TOS", 0, -1), ("IPV6_TCLASS", 0, -1), ("IP_TTL", 1, 0), ("IPV6_UNICAST_HOPS", -1, -2))
+        do v over .array~of(x[3], 256, 300, 99999999)
+          c = .nil
+          do
+            o~option(x[1], v)
+          catch c = syntax
+          end
+          if c == .nil then self~fail(x[1] v "was taken")
+          self~assertSame(88.907, c~code, x[1] v)
+          self~assertTrue(c~message~pos("range" x[2] "to 255") > 0, c~message)
+        end
+      end
+      self~assertSame(255, o~option("IP_TTL", 255))
+    end
+  finally
+    s~close; srv~close; u~close
+  end
+
 -- IP_TOS and IPV6_TCLASS are one option, and IP_TTL and IPV6_UNICAST_HOPS
 -- another: which of the two the system has for a socket depends on the
 -- socket's family, and a program does not choose that. Either name sets

@@ -79,7 +79,7 @@ return testResult
     c = self~failure(oo:Network, "toASCII", .array~of(cases[i]))
     if c == .nil then self~fail("accepted:" cases[i]~c2x)
     self~assertSame("88.917", c~code)
-    self~assertSame("Argument name must be a host name:" cases[i + 1]"; found" cases[i]".", c~message)
+    self~assertSame("Argument name must be a host name:" cases[i + 1]"; found" shown(cases[i])".", c~message)
   end
   c = self~failure(oo:Network, "toASCII", .array~of(""))
   self~assertSame("88.908", c~code)
@@ -175,6 +175,51 @@ return testResult
     dns~close
   end
 
+-- What comes before "_service._tcp" (or "._udp") is an instance's name, in
+-- UTF-8 as it is (RFC 6763, 4.3; Rony, 19/12/2026); the rest is converted.
+::method test_lookup_of_a_service_instance
+  net = oo:Network
+  dns = oo:UDPSocket~new(0, "127.0.0.1")
+  dns~receiveTimeout = 10
+  buero = "B" || "C3BC"x || "ro"
+  cher = "b" || "C3BC"x || "cher.example"
+  do
+    net~nameServers = .array~of("127.0.0.1" dns~localPort)
+    net~nameServerTimeout = 0.2; net~nameServerAttempts = 1
+    cases = .array~of( -
+      buero "Drucker._ipp._tcp.local",          .array~of(buero "Drucker", "_ipp", "_tcp", "local"), -
+      "B\195\188ro\032Drucker._ipp._tcp.local", .array~of(buero "Drucker", "_ipp", "_tcp", "local"), -
+      buero"\.1\\2._ipp._UDP."cher".",          .array~of(buero".1\2", "_ipp", "_UDP", "xn--bcher-kva", "example"), -
+      buero"._x._ipp._tcp.local",               .array~of(buero, "_x", "_ipp", "_tcp", "local"), -
+      "_ipp._tcp."cher,                         .array~of("_ipp", "_tcp", "xn--bcher-kva", "example"))
+    do i = 1 to cases~items by 2
+      c = self~failure(net, "lookup", .array~of(cases[i], "SRV"))
+      if c \== .nil then self~assertSame("48.3", c~code, cases[i] c~message)    -- no answer
+      want = ""
+      do part over cases[i + 1]
+        want ||= part~length~d2c || part
+      end
+      q = dns~receive~data
+      self~assertSame((want || "00"x)~c2x, q~substr(13, want~length + 1)~c2x, cases[i])
+    end
+    c = self~failure(net, "lookup", .array~of("B" || "FC"x || "ro._ipp._tcp.local", "SRV"))
+    self~assertSame("88.917", c~code)
+    self~assertSame("Argument name must be a domain name: it is not in UTF-8; found B'FC'xro._ipp._tcp.local.", c~message)
+  finally
+    net~nameServers = .nil; net~nameServerTimeout = .nil; net~nameServerAttempts = .nil
+    dns~close
+  end
+
+-- A byte that is not UTF-8 is shown as Rexx writes it, and a character as it is.
+::method test_the_bytes_that_are_not_utf8
+  do x over .array~of(("C3BC"x || "FC"x || ".example", "C3BC"x || "'FC'x.example"), -
+                      ("a" || "C0AF"x, "a'C0'x'AF'x"), ("EDA080"x, "'ED'x'A0'x'80'x"), ("F09F98"x, "'F0'x'9F'x'98'x"), -
+                      ("F09F9880"x || "FF"x, "F09F9880"x || "'FF'x"))
+    c = self~failure(oo:Network, "resolve", .array~of(x[1]))
+    self~assertSame("48.3", c~code)
+    self~assertSame("not a host name: it is not in UTF-8 (" || x[2] || ")", c~additional[1])
+  end
+
 /* ---- TLS ------------------------------------------------------------------- */
 
 -- The name goes to the server (SNI) and is looked for in its certificate in
@@ -206,6 +251,7 @@ return testResult
           call off notready
           c~lineIn
           self~assertTrue(msg~result~startsWith("48.4"), msg~result)
+          self~assertTrue(msg~result~pos("("cases[i] "=" cases[i + 1]", port") > 0, msg~result)
         end
       finally
         if c \== .nil then c~close
@@ -231,6 +277,10 @@ return testResult
     s~close; srv~close
   end
 
+::routine shown
+  use arg name
+  return name~changeStr("m" || "FC"x || "l", "m'FC'xl")
+
 ::class IdnClient
 ::method run
   use arg port, name
@@ -238,7 +288,7 @@ return testResult
   do
     s = oo:TCPSocket~new("127.0.0.1", port)
     s~readTimeout = 10
-    s~startTLS(name, oo:TLSOptions~new~trust(certFile("idn.pem")))
+    s~startTLS(name, oo:TLSOptions~new~trust(certFile("idn.pem"))~trust(certFile("ca.pem")))
     r = "ok"
   catch c = syntax
     r = c~code c~message
