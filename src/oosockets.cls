@@ -5019,7 +5019,10 @@ halted:
     end
     when r[1] == "TIMEOUT" then return .nil
     otherwise
-      if peek then late = r                    -- the system says it once
+      if r~items == 7 then do                  -- "TAKEN": a peek took it off the socket (Linux)
+        r~delete(7)
+        late = r
+      end
       self~raiseError(r, "", "")
   end
   return

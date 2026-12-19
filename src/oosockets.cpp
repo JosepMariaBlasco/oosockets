@@ -14940,6 +14940,21 @@ static bool udpSelfRefused(sock_t fd, const struct sockaddr_storage &bound, sock
     return true;
 }
 
+// An error that the socket has pending is of the peer it was connected to:
+// another connect, or a disconnect, leaves it behind.
+static void forgetError(Sock *s)
+{
+    for (sock_t fd : allSockets(s))
+    {
+        if (fd != BAD_SOCKET)
+        {
+            int e = 0;
+            socklen_type len = sizeof(e);
+            getsockopt(fd, SOL_SOCKET, SO_ERROR, (char *)&e, &len);
+        }
+    }
+}
+
 RexxMethod4(RexxArrayObject, udp_connect, CSELF, cself, CSTRING, host, CSTRING, port, double, left)
 {
     Sock *s = (Sock *)cself;
@@ -14955,6 +14970,7 @@ RexxMethod4(RexxArrayObject, udp_connect, CSELF, cself, CSTRING, host, CSTRING, 
     {
         return bad;
     }
+    forgetError(s);
     if (!s->listeners.empty())
     {
         // On a name: the socket of the peer's family is connected and, from
@@ -15141,6 +15157,7 @@ RexxMethod1(RexxArrayObject, udp_disconnect, CSELF, cself)
     {
         return closedResult(context);
     }
+    forgetError(s);
 #ifdef __FreeBSD__
     // FreeBSD 14 takes a disconnected UDP socket out of its lookup table
     // and does not put it back: it sends, and receives nothing ever again,
@@ -15892,7 +15909,17 @@ static RexxArrayObject udpReceive(RexxMethodContext *context, Sock *s, double ti
             e = WSAECONNREFUSED;     // the "port unreachable" that Linux and macOS call so
         }
 #endif
-        return errorResult(context, e);
+        RexxArrayObject r = errorResult(context, e);
+#ifdef __linux__
+        // Linux takes the error off the socket in a peek too; the other
+        // systems leave it for the receive that follows (measured, CI,
+        // 19/12/2026). Here oosockets.cls keeps it.
+        if (peek)
+        {
+            context->ArrayPut(r, context->String("TAKEN"), 7);
+        }
+#endif
+        return r;
     }
 }
 

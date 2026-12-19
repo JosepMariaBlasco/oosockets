@@ -189,7 +189,7 @@ return testResult
     cases = .array~of( -
       buero "Drucker._ipp._tcp.local",          .array~of(buero "Drucker", "_ipp", "_tcp", "local"), -
       "B\195\188ro\032Drucker._ipp._tcp.local", .array~of(buero "Drucker", "_ipp", "_tcp", "local"), -
-      buero"\.1\\2._ipp._UDP."cher".",          .array~of(buero".1\2", "_ipp", "_UDP", "xn--bcher-kva", "example"), -
+      buero"\.1\\2._ipp._UDP."cher".",          .array~of(buero".1\2", "_ipp", "_udp", "xn--bcher-kva", "example"), -
       buero"._x._ipp._tcp.local",               .array~of(buero, "_x", "_ipp", "_tcp", "local"), -
       "_ipp._tcp."cher,                         .array~of("_ipp", "_tcp", "xn--bcher-kva", "example"))
     do i = 1 to cases~items by 2

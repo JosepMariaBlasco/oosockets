@@ -429,6 +429,7 @@ return testResult
 -- leaves a datagram (Moritz and Rony, 19/12/2026); a receive takes it.
 ::method test_peek_leaves_an_error
   do how over .array~of("receive", "disconnect", "connect")
+    if how == "disconnect", \disconnectsHere() then iterate
     gone = .UDPSocket~new(0, "127.0.0.1")
     other = .UDPSocket~new(0, "127.0.0.1")
     c = .nil
