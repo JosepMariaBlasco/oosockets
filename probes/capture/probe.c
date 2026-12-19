@@ -40,6 +40,7 @@
 #if defined(__sun)
 #include <sys/sockio.h>
 #include <netpacket/packet.h>
+#include <libdlpi.h>
 #endif
 
 typedef unsigned char u8;
@@ -100,6 +101,28 @@ static int capBpf(Cap *c, const char *ifn)
 #endif
 }
 
+#if defined(__sun)
+static dlpi_handle_t dh;
+/* IP observability: /dev/ipnet, what snoop -I reads */
+static int capIpnet(Cap *c, const char *ifn)
+{
+    int rc = dlpi_open(ifn, &dh, DLPI_DEVIPNET | DLPI_RAW);
+    memset(c, 0, sizeof *c); printf("  dlpi_open DEVIPNET RAW: %s\n", dlpi_strerror(rc));
+    if (rc != DLPI_SUCCESS) return -1;
+    rc = dlpi_bind(dh, DLPI_ANY_SAP, 0); printf("  dlpi_bind: %s\n", dlpi_strerror(rc));
+    rc = dlpi_promiscon(dh, DL_PROMISC_SAP); printf("  promisc SAP: %s\n", dlpi_strerror(rc));
+    rc = dlpi_promiscon(dh, DL_PROMISC_PHYS); printf("  promisc PHYS: %s\n", dlpi_strerror(rc));
+    c->fd = dlpi_fd(dh); c->packet = 2; c->dlt = 226; return 0;
+}
+static int promisc;
+static int capPromisc(Cap *c, const char *ifn)
+{
+    if (capBpf(c, ifn)) return -1;
+    printf("  BIOCPROMISC: %s\n", err(ioctl(c->fd, BIOCPROMISC, 0)));
+    return 0;
+}
+#endif
+
 static int capPacket(Cap *c, const char *ifn)
 {
 #if defined(__linux__) || defined(__sun)
@@ -124,7 +147,7 @@ static int capPacket(Cap *c, const char *ifn)
 /* where the IP packet begins, after the link's header; -1 not IP */
 static int ipAt(Cap *c, const u8 *p, int n)
 {
-    if (c->packet) return 0;
+    if (c->packet == 1) return 0;
     switch (c->dlt)
     {
         case 0: case 108: return 4;                       /* NULL, LOOP */
@@ -132,7 +155,11 @@ static int ipAt(Cap *c, const u8 *p, int n)
                 if (p[12] == 8 && p[13] == 0) return 14;
                 if (p[12] == 0x86 && p[13] == 0xdd) return 14;
                 return -1;
-        case 12: case 14: case 101: return 0;             /* RAW */
+        case 12:                                          /* RAW; OpenBSD's LOOP */
+#if defined(__OpenBSD__)
+                return 4;
+#endif
+        case 14: case 101: return 0;
         case 226: return 24;                              /* IPNET */
     }
     return -1;
@@ -166,6 +193,17 @@ static int drain(Cap *c, int ms, int limit, int (*f)(const u8 *, int))
         FD_ZERO(&r); FD_SET(c->fd, &r); t.tv_sec = left / 1000000; t.tv_usec = left % 1000000;
         rc = select(c->fd + 1, &r, 0, 0, &t);
         if (rc <= 0) break;
+#if defined(__sun)
+        if (c->packet == 2)
+        {
+            size_t l = 1 << 17; int at = 24;
+            if (dlpi_recv(dh, 0, 0, buf, &l, 0, 0) != DLPI_SUCCESS) continue;
+            seen++; n = (int)l;
+            if (f) { if (f(buf + at, n - at)) return 1; }
+            else if (++got <= limit) summary(buf + at, n - at, n, n, buf, at, -1);
+            continue;
+        }
+#endif
         if (c->packet)
         {
 #if defined(__linux__) || defined(__sun)
@@ -416,6 +454,10 @@ int main(void)
     pass(capBpf, "BPF", lo, 1); pass(capBpf, "BPF", ext, 0);
 #endif
 #if defined(__linux__) || defined(__sun)
+#if defined(__sun)
+    pass(capPromisc, "BPF promiscuous", ext, 0);
+    pass(capIpnet, "ipnet", lo, 1); pass(capIpnet, "ipnet", ext, 0);
+#endif
     pass(capPacket, "PF_PACKET", lo, 1); pass(capPacket, "PF_PACKET", ext, 0);
 #endif
     printf("== without rights\n"); fflush(stdout); pid = fork();
