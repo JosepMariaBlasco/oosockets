@@ -377,6 +377,24 @@ return testResult
     end
   end
 
+-- A source that is nobody's here: the packet goes out (the system that
+-- receives it may drop it), or the error names the limit (Windows 10 and 11,
+-- where the system drops it and says that it was sent).
+::method test_a_source_that_is_not_the_machines
+  s = self~raw()
+  if s == .nil then return
+  do
+    s~headerIncluded = .true
+    c = self~refusal(s, "send", .array~of(self~header4(253, 3, "C000024D"x) || "far", "127.0.0.1"))
+    if c \== .nil then do
+      self~assertEquals("EADDRNOTAVAIL", c~additional[2], c~message)
+      self~assertEquals("this edition of Windows sends only from the machine's own addresses (127.0.0.1, protocol 253)", c~additional[1])
+      say "  a source not the machine's: refused"
+    end
+  finally
+    s~close
+  end
+
 -- More fragments to come: a fragment goes out (and nothing is received, the
 -- rest never comes), or the system cannot, and says so.
 ::method test_a_fragment_is_never_made_whole
