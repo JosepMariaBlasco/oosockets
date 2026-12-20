@@ -731,7 +731,11 @@ return testResult
 -- (Rony, 19/12/2026).
 ::method test_an_unknown_option_names_the_class
   srv = oo:TCPServerSocket~new(0, "127.0.0.1")
-  do s over .array~of(srv, oo:TCPSocket~new("127.0.0.1", srv~localPort), oo:UDPSocket~new, oo:MulticastSocket~new)
+  sockets = .array~of(srv, oo:TCPSocket~new("127.0.0.1", srv~localPort), oo:UDPSocket~new, oo:MulticastSocket~new, -
+                      .MyDatagrams~new)
+  names = "TCPServerSocket TCPSocket UDPSocket MulticastSocket UDPSocket"     -- as the chapter writes them
+  do i = 1 to sockets~items
+    s = sockets[i]
     c = .nil
     do
       x = s~option("SO_NOSUCHOPTION")
@@ -740,7 +744,7 @@ return testResult
       s~close
     end
     self~assertSame(88.917, c~code, s~class~id)
-    self~assertTrue(c~message~pos("an index of ."s~class~id"~options;") > 0, c~message)
+    self~assertTrue(c~message~pos("an index of ."names~word(i)"~options;") > 0, c~message)
   end
 
 -- A socket's options: a StringTable with the indexes of .TCPSocket~options,
@@ -1345,3 +1349,6 @@ return testResult
     return s~description~pos("ECONNRESET") > 0 | s~description~pos("ECONNABORTED") > 0
   end
   return .false
+
+-- A program's own class: a message names the class it comes from.
+::class MyDatagrams subclass oo:UDPSocket

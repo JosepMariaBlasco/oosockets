@@ -809,7 +809,10 @@ The name, the number and the text are the system&apos;s own (for
 <literal>DNS</literal>, the name and number of the DNS&apos;s answer
 code, <literal>NXDOMAIN</literal> and 3); but a peer that sent no
 certificate is <literal>TLS_NO_PEER_CERTIFICATE</literal>, 199, on every
-system.  A certificate refused because a
+system.  Where there is no system error, the number is 0 and the text is
+empty: at the end of a stream the name is <literal>EOF</literal>, and for a
+socket that the program has closed, <literal>EBADF</literal>.  A certificate
+refused because a
 revocation list names it (see <xref linkend="socketsRevocation"
 xrefstyle="select:title"/>) adds five items, the seventh to the eleventh:
 its subject, its serial number, the reason, the date of its revocation and
@@ -12243,9 +12246,21 @@ there is none, or it may not send either, as in some containers, it tries a
 TCP connection to port 7.  There only an answer is believed: if the host
 accepts the connection or refuses it, the result is
 <literal>.true</literal>, and if it says nothing,
-<methodname>isReachable</methodname> raises the condition.  A refusal may
-come from a firewall in front of the host, so <literal>.true</literal> means
-then that something at that address has answered.</para>
+<methodname>isReachable</methodname> raises the condition.</para>
+
+<para>A firewall or a proxy between this machine and the host may answer in
+the host&apos;s place, for every address.  So
+<methodname>isReachable</methodname> also tries port 7 of an address that
+nobody has (<literal>203.0.113.1</literal>, or
+<literal>2001:db8::1</literal> for IPv6).  If that one is answered, no answer
+there says anything about the host, and the condition is raised
+(<literal>port 7&apos;s answers here come from the network, not from the
+host</literal>).  The host&apos;s answer is believed when nobody&apos;s
+address has stayed silent for another second and a half, or until the time is
+over; an address of this machine&apos;s own needs no such proof.  A firewall
+that answers for that host alone cannot be told from it:
+<literal>.true</literal> means then that something at that address has
+answered.</para>
 
 <example id="exaNetworkIsReachable"><title>Is the host there?</title>
 <programlisting language="rexx">

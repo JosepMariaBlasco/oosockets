@@ -3,7 +3,9 @@
    each of the ways there are to send one: the program's own, the system's
    ping, and TCP to port 7. The ways after the first are asked for with
    OOSOCKETS_TEST_ECHO, in test builds only: 1, where a program may not send
-   an echo; 2, and there is no ping; 3, and the ping there is cannot send.
+   an echo; 2, and there is no ping; 3, and the ping there is cannot send;
+   4, as 2, and this machine is asked as another, with a control (nobody's
+   address, asked too); 5, as 4, where the control is answered.
 
    203.0.113.1 is nobody's (RFC 5737): silence, or a router's "unreachable",
    which is not the host's answer.                                          */
@@ -71,7 +73,6 @@ return testResult
 -- TCP's silence is no answer: the program is told that it cannot know.
 ::method test_silence_without_an_echo_of_our_own
   if \testSwitches() then return
-  if self~portSevenAnswers then return
   do way over .array~of(1, 2, 3)
     self~setWay(way)
     r = self~ask(self~nobody, 2)
@@ -93,11 +94,30 @@ return testResult
   end
   return .false
 
--- A network that answers for every address (a proxy's).
+-- Port 7's answer is the host's only if nobody's address, asked too, stays
+-- silent (Rony, 20/12/2026).
+::method test_port_seven_and_its_control
+  if \testSwitches() then return
+  hosts = .array~of("127.0.0.1")
+  if oo:Network~localAddresses~hasItem("::1") then hosts~append("::1")
+  do host over hosts
+    self~setWay(5)
+    r = self~ask(host, 10)
+    self~assertTrue(r~isA(.Array), host r~string)
+    if r~isA(.Array) then do
+      self~assertSame("PERMISSION", r[6], host)
+      self~assertTrue(r[1]~startsWith("cannot send an echo here: port 7's answers here"), r[1])
+    end
+  end
+  self~setWay(4)
+  r = self~ask("127.0.0.1", 10)
+  if self~portSevenAnswers then self~assertTrue(r~isA(.Array), r~string)
+  else self~assertSame(.true, r)
+
+-- A network that answers for every address (a firewall's, a proxy's).
 ::method portSevenAnswers private
   do
-    x = oo:TCPSocket~new(self~nobody, 7, 2)~close
-    say "  (a network that connects to" self~nobody": not tested)"
+    x = oo:TCPSocket~new(self~nobody, 7, 3)~close
     return .true
   catch c = syntax
     return c~additional[6] == "REFUSED"
@@ -112,17 +132,19 @@ return testResult
   self~expectSyntax(88.908)
   x = oo:Network~isReachable("")
 
-::method test_no_time
-  self~expectSyntax(88.917)
-  x = oo:Network~isReachable("127.0.0.1", 0)
-
-::method test_a_negative_time
-  self~expectSyntax(88.925)
-  x = oo:Network~isReachable("127.0.0.1", -1)
-
-::method test_a_time_that_is_no_number
-  self~expectSyntax(88.917)
-  x = oo:Network~isReachable("127.0.0.1", "soon")
+-- One rule, and one message, for all that is not a number above 0.
+::method test_a_time_that_is_none
+  do timeout over .array~of(0, -1, "soon", "", .array~new)
+    c = .nil
+    do
+      x = oo:Network~isReachable("127.0.0.1", timeout)
+    catch c = syntax
+    end
+    self~assertNotSame(.nil, c, timeout~string)
+    if c == .nil then iterate
+    self~assertSame(88.917, c~code, timeout~string)
+    self~assertTrue(c~message~pos("must be .nil or a number of seconds above 0;") > 0, c~message)
+  end
 
 -- Two activities at once: one's silence does not keep the other waiting.
 ::method test_two_activities
@@ -143,8 +165,10 @@ return testResult
     self~setWay(way)
     msg = .Asker~new~start("ask", self~nobody, 20)
     call sysSleep 0.7
-    if msg~completed then do                   -- no way there from here
-      self~assertSame(.false, msg~result, "way" way)
+    if msg~completed then do                   -- no way there, or no way to know
+      r = msg~result
+      if r~isA(.Array) then self~assertSame("PERMISSION", r[6], "way" way r[1])
+      else self~assertSame(.false, r, "way" way)
       iterate
     end
     started = time("E")
@@ -160,7 +184,9 @@ return testResult
 -- Nothing is left behind: no socket, no ended child (Linux, which shows them).
 ::method test_nothing_is_left
   if \sysFileExists("/proc/self/fd") then return
-  do way over self~ways
+  ways = self~ways
+  if testSwitches() then ways~append(5)
+  do way over ways
     self~setWay(way)
     x = self~ask("127.0.0.1", 10)
     before = self~open
