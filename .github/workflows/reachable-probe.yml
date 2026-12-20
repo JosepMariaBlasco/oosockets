@@ -1,0 +1,29 @@
+name: Reachable probe
+
+# Network~isReachable by port 7 behind firewalls, IPv4 and IPv6, in network
+# namespaces: probes/reachable/README.md. Run by hand, or when the probe
+# changes.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - probes/reachable/**
+      - .github/workflows/reachable-probe.yml
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y subversion libncurses-dev
+      - id: oorexx
+        uses: ./.github/actions/oorexx
+        with:
+          build: ubuntu2404.x86_64
+      - run: |
+          cmake -S . -B build -DOOREXX_HOME="${{ steps.oorexx.outputs.home }}" -DCMAKE_BUILD_TYPE=Release
+          cmake --build build -j4
+      - run: |
+          h="${{ steps.oorexx.outputs.home }}"
+          sudo env PATH="$h/bin:$PATH" LD_LIBRARY_PATH="$h/lib" probes/reachable/networks.sh "$PWD/build"
