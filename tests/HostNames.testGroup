@@ -226,7 +226,7 @@ return testResult
 -- its ASCII form; certificate's names take either form.
 ::method test_tls
   if \tlsAvailable() then return
-  opts = serverOptions("server.pem")~certificate(certFile("idn.pem"), "", .array~of(self~mueller, "*.b" || "C3BC"x || "cher.example"))
+  opts = serverOptions("server.pem")~~certificate(certFile("idn.pem"), "", .array~of(self~mueller, "*.b" || "C3BC"x || "cher.example"))
   srv = oo:TLSServerSocket~new(0, opts, "127.0.0.1")
   do
     -- the client's name, as the server sees it, whether it is right
@@ -288,7 +288,7 @@ return testResult
   do
     s = oo:TCPSocket~new("127.0.0.1", port)
     s~readTimeout = 10
-    s~startTLS(name, oo:TLSOptions~new~trust(certFile("idn.pem"))~trust(certFile("ca.pem")))
+    s~startTLS(name, oo:TLSOptions~new~~trust(certFile("idn.pem"))~~trust(certFile("ca.pem")))
     r = "ok"
   catch c = syntax
     r = c~code c~message

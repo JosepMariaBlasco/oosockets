@@ -230,7 +230,7 @@ return testResult
   c = .nil
   do
     helper = .Acceptor~new~start("acceptAndWait", srv)
-    c = .TLSSocket~new("localhost", srv~localPort, .TLSOptions~new~trust(certFile("ca.pem")))
+    c = .TLSSocket~new("localhost", srv~localPort, .TLSOptions~new~~trust(certFile("ca.pem")))
     r = self~halted(.Waiter~new, "lineIn", c)
     self~assertSame("HALT at" .Waiter~line("lineIn"), r[1])
     c~close
@@ -259,7 +259,7 @@ return testResult
     self~assertSame("HALT at" .Waiter~line("accept"), r[1])
     -- the server goes on: a client, and a receive halted on each side
     helper = .Acceptor~new~start("dtlsAcceptAndWait", srv)
-    c = .DTLSSocket~new("localhost", srv~localPort, .TLSOptions~new~trust(certFile("ca.pem")), 10)
+    c = .DTLSSocket~new("localhost", srv~localPort, .TLSOptions~new~~trust(certFile("ca.pem")), 10)
     r = self~halted(.Waiter~new, "receive", c)
     self~assertSame("HALT at" .Waiter~line("receive"), r[1])
     c~send("bye")

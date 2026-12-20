@@ -156,7 +156,7 @@ return testResult
   do
     msg = peer~start("tlsEcho")
     -- server.pem is not a root: trusted explicitly, it is enough by itself
-    s = .TLSSocket~new("localhost", peer~port, .TLSOptions~new~trust(certFile("server.pem")))
+    s = .TLSSocket~new("localhost", peer~port, .TLSOptions~new~~trust(certFile("server.pem")))
     s~lineOut("bye")
     s~close
     self~assertSame("bye", msg~result[1])
@@ -170,7 +170,7 @@ return testResult
   s = .nil
   do
     msg = peer~start("tlsEcho", "keytool.p12", "123456")
-    opts = .TLSOptions~new~trust(certFile("keytool.p12"), "123456")
+    opts = .TLSOptions~new~~trust(certFile("keytool.p12"), "123456")
     s = .TLSSocket~new("localhost", peer~port, opts)
     s~lineOut("bye")
     s~close
@@ -397,7 +397,9 @@ return testResult
     self~assertSame("220 ready", s~lineIn)
     s~lineOut("STARTTLS")
     self~assertSame("220 go ahead", s~lineIn)
-    self~assertSame(s, s~startTLS(, trustCA()))
+    drop result
+    s~startTLS(, trustCA())
+    self~assertFalse(var("RESULT"), "startTLS returned something")
     self~assertTrue(s~secure)
     self~assertSame("TLSv1.3", s~protocol)
     s~lineOut("now encrypted")
@@ -420,7 +422,7 @@ return testResult
     self~assertSame("220 ready", s~lineIn)
     s~lineOut("STARTTLS")
     self~assertSame("220 go ahead", s~lineIn)
-    self~assertSame(s, s~startTLS("localhost", trustCA()))
+    s~startTLS("localhost", trustCA())
     self~assertTrue(s~secure)
     s~lineOut("now encrypted")
     self~assertSame("now encrypted", s~lineIn)
@@ -507,7 +509,7 @@ return testResult
   do x over cases
     c = .nil
     do
-      o = .TLSOptions~new~certificate(certFile(x[1]), "secret")
+      o = .TLSOptions~new~~certificate(certFile(x[1]), "secret")
     catch c = syntax
     end
     if c == .nil then self~fail(x[1] "was taken")
@@ -517,28 +519,46 @@ return testResult
   c = trustFails(certFile("old-rc2.p12"), "secret")
   self~assertTrue(c~additional[1]~pos(p12) > 0, c~additional[1])
   -- only the certificate is read here
-  self~assertSame(1, .TLSOptions~new~trust(certFile("old-key.pem"))~trusted~items)
+  self~assertSame(1, .TLSOptions~new~~trust(certFile("old-key.pem"))~trusted~items)
 
 -- A copy has lists of its own (Rony, 19/12/2026).
 ::method test_a_copy
   f = copies("AB", 32); g = copies("CD", 32)
-  o = .TLSOptions~new~trust(certFile("ca.pem"))~pin(f)~certificate(certFile("server.pem"))
+  o = .TLSOptions~new~~trust(certFile("ca.pem"))~~pin(f)~~certificate(certFile("server.pem"))
   o~protocols = .array~of("h2")
   c = o~copy
   self~assertSame(1 1, c~trusted~items c~pins~items)
   self~assertSame("h2", c~protocols~makeString("L", " "))
-  c~pin(g)~trust(certFile("selfsigned.pem"))~certificate(certFile("client.pem"))
+  c~~pin(g)~~trust(certFile("selfsigned.pem"))~certificate(certFile("client.pem"))
   c~minVersion = "1.3"; c~protocols = .array~of("a", "b")
   self~assertSame(1 1 "1.2" "h2", o~trusted~items o~pins~items o~minVersion o~protocols~makeString("L", " "))
   self~assertSame(2 2 "1.3" "a b", c~trusted~items c~pins~items c~minVersion c~protocols~makeString("L", " "))
-  o~pin(g)~pin(g)
+  o~~pin(g)~pin(g)
   self~assertSame(2, c~pins~items)
   self~assertSame(0, c~problems~items)
+
+-- What sets something returns nothing; "~~" sets several things in one
+-- instruction (Rony, 19/12/2026).
+::method test_setters_return_nothing
+  o = .TLSOptions~new
+  drop result
+  o~trust(certFile("ca.pem"))
+  self~assertFalse(var("RESULT"), "trust returned something")
+  o~certificate(certFile("server.pem"))
+  self~assertFalse(var("RESULT"), "certificate returned something")
+  o~pin(copies("AB", 32))
+  self~assertFalse(var("RESULT"), "pin returned something")
+  o~revocationList(certFile("rev/inter.crl"))
+  self~assertFalse(var("RESULT"), "revocationList returned something")
+  p = .TLSOptions~new~~trust(certFile("ca.pem"))~~certificate(certFile("server.pem")) -
+        ~~pin(copies("AB", 32))~~revocationList(certFile("rev/inter.crl"))
+  self~assertSame(o~string, p~string)
+  self~assertSame(1 1 1, p~trusted~items p~pins~items p~revocationLists~items)
 
 ::method test_trust_counts_the_certificates
   opts = .TLSOptions~new
   self~assertSame(0, opts~trusted~items)
-  opts~trust(certFile("ca.pem"))~trust(certFile("server.p12"), "test")  -- the server's and the CA's
+  opts~~trust(certFile("ca.pem"))~trust(certFile("server.p12"), "test")  -- the server's and the CA's
   self~assertSame(3, opts~trusted~items)
 
 -- What protocol says can be given back (Rony's R1, 18/12/2026).
@@ -567,12 +587,12 @@ return testResult
 ::method test_options_string
   o = oo:TLSOptions~new
   self~assertSame("TLS 1.2-1.3, trust: system, stapling: request", o~string)
-  o~trust(certFile("ca.pem"))~certificate(certFile("server.p12"), "test")
+  o~~trust(certFile("ca.pem"))~certificate(certFile("server.p12"), "test")
   o~minVersion = "1.3"
   o~onlineRevocation = "soft"
   o~ocspStapling = "none"
   o~protocols = .array~of("h2", "http/1.1")
-  o~pin("ab"~copies(32))~pin("cd"~copies(32))
+  o~~pin("ab"~copies(32))~pin("cd"~copies(32))
   self~assertSame("TLS 1.3, trust: 1 certificate, own: 1 certificate, revocation: soft, stapling: none, 2 pins," -
                   "protocols: h2 http/1.1", o~string)
 
@@ -594,7 +614,7 @@ return testResult
   end
   c = .nil
   do
-    o = oo:TLSOptions~new~trust(certFile("no-such-file.pem"))
+    o = oo:TLSOptions~new~~trust(certFile("no-such-file.pem"))
   catch c = syntax
   end
   self~assertSame("OTHER", c~additional[6], c~additional[1])
@@ -731,7 +751,7 @@ return testResult
   return s~lineIn
 
 ::routine trustCA
-  return .TLSOptions~new~trust(certFile("ca.pem"))
+  return .TLSOptions~new~~trust(certFile("ca.pem"))
 
 -- The condition object of the SYNTAX condition TLSSocket~new raised.
 ::routine connectFails

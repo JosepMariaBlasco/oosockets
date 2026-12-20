@@ -869,7 +869,7 @@ return testResult
   end
 
 ::routine trustCA
-  return .TLSOptions~new~trust(certFile("ca.pem"))
+  return .TLSOptions~new~~trust(certFile("ca.pem"))
 
 -- The loopback interface, by its address; on illumos, where it brings no
 -- multicast back, the system's choice (see MulticastSocket.testGroup).

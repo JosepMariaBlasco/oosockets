@@ -59,7 +59,7 @@ return testResult
     s = srv~accept
     msg = .TLSServerSide~new~start("serve", s)
     c~readTimeout = 10
-    c~startTLS("localhost", .TLSOptions~new~trust(certFile("ca.pem")))
+    c~startTLS("localhost", .TLSOptions~new~~trust(certFile("ca.pem")))
     self~assertTrue(c~protocol~startsWith("TLSv1."), c~protocol)
     self~assertSame("CN=localhost", c~peerCertificate~subject)
     self~assertSame(p, c~path)                 -- still the path's

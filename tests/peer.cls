@@ -473,7 +473,7 @@
 -- TLSOptions with a certificate from tests/certs/.
 ::routine serverOptions public
   use strict arg file, password = "test"
-  return .TLSOptions~new~certificate(certFile(file), password)
+  return .TLSOptions~new~~certificate(certFile(file), password)
 
 -- The full path of a file in tests/certs/.
 ::routine certFile public

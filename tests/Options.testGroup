@@ -1326,7 +1326,7 @@ return testResult
   return 48.3
 
 ::routine trustCA
-  return oo:TLSOptions~new~trust(certFile("ca.pem"))
+  return oo:TLSOptions~new~~trust(certFile("ca.pem"))
 
 -- Writes to s until the system takes no more (its peer does not read).
 ::routine fillUp

@@ -10,7 +10,7 @@ srvclient='''call SysSleep .7
 c = .TCPSocket~new("localhost", PORT); c~lineOut("hi"); c~close
 ::requires "oosockets.cls"'''
 def tc(port,body): return f'call SysSleep .7\nc = .TCPSocket~new("localhost", {port})\n{body}\n::requires "oosockets.cls"\n'
-def tl(port,body,o='~trust("ca.pem")'): return f'call SysSleep .7\nc = .TLSSocket~new("localhost", {port}, .TLSOptions~new{o})\n{body}\n::requires "oosockets.cls"\n'
+def tl(port,body,o='~~trust("ca.pem")'): return f'call SysSleep .7\nc = .TLSSocket~new("localhost", {port}, .TLSOptions~new{o})\n{body}\n::requires "oosockets.cls"\n'
 SAY='c~lineOut("hello"); say "PEER:" c~lineIn; c~close'
 PAIR='p = .TCPServerSocket~new(0)\ns = .TCPSocket~new("localhost", p~localPort)\npeer = p~accept\n'
 END='\ncall SysSleep .5\nexit\n'
@@ -20,6 +20,8 @@ PIN=pkcs12.load_key_and_certificates(open('server.p12','rb').read(),b'secret')[1
 X={ # name: pre, post, client program, substitutions
 'SocketsTCPServer':dict(peer=tc(18888,SAY),sub=[('8888','18888')]),
 'SocketsSession':dict(peer=tc(18888,SAY),sub=[('8888','18888')]),
+'SocketsBinaryServer':dict(peerof='SocketsBinaryClient',sub=[('8888','18888')]),'SocketsBinaryClient':dict(first='SocketsBinaryServer',sub=[('8888','18888')]),
+'SocketsMixedServer':dict(peerof='SocketsMixedClient',sub=[('8888','18888')]),'SocketsMixedClient':dict(first='SocketsMixedServer',sub=[('8888','18888')]),
 'SocketsUnixServer':dict(peer='call SysSleep .7\nc = .UnixSocket~new("/tmp/hello.sock")\n'+SAY+'\n::requires "oosockets.cls"\n'),
 'SocketsUnixClient':dict(first='SocketsUnixServer'),'SocketsUDPServer':dict(peerof='SocketsUDPClient'),'SocketsUDPClient':dict(first='SocketsUDPServer'),
 'SocketsUnixDatagramServer':dict(peerof='SocketsUnixDatagramClient'),'SocketsUnixDatagramClient':dict(first='SocketsUnixDatagramServer'),
@@ -31,7 +33,7 @@ X={ # name: pre, post, client program, substitutions
 'SocketsCatchNotready':dict(pre=CL+'s~lineOut("one line")\n'),
 'SocketsTrust':dict(sub=[('9999','19996')],first='TLSServerSocket',post='s~lineOut("hello"); say s~lineIn\n'),
 'TLSServerSocket':dict(sub=[('9999','19996')],session=1,peerof='SocketsTrust'),
-'SocketsClientCertificatesServer':dict(sub=[('9999','19998')],peer=tl(19998,'say c~acceptedIssuers~makeString("L","; ")\ncall SysSleep .5','~trust("ca.pem")~certificate("ada.p12","secret")'),oneshot=1),
+'SocketsClientCertificatesServer':dict(sub=[('9999','19998')],peer=tl(19998,'say c~acceptedIssuers~makeString("L","; ")\ncall SysSleep .5','~~trust("ca.pem")~~certificate("ada.p12","secret")'),oneshot=1),
 'SocketsStaplingServer':dict(post='c = srv~accept; c~lineOut(c~lineIn~upper); c~close\n',oneshot=1,peer=tl(8443,'say c~stapledResponse~statusOf(c~peerCertificate)~status\n'+SAY)),
 'SocketsStaplingFetch':dict(post='c = srv~accept; c~lineOut(c~lineIn~upper); c~close; say "problems:" opts2()\nexit\nopts2: return srvOpts~problems~items\n',oneshot=1,peer=tl(8443,'say c~stapledResponse~statusOf(c~peerCertificate)~status\n'+SAY)),
 'SocketsOnline':{},
@@ -43,8 +45,8 @@ X={ # name: pre, post, client program, substitutions
 'TCPSocketNew':dict(sub=[('"192.0.2.10"','"127.0.0.9"'),('"192.0.2.11"','"127.0.0.1"'),('"192.168.1.10"','"127.0.0.1"')]),
 'TCPSocketOption':dict(pre=PAIR),'TCPSocketOptionsOfOne':dict(pre=PAIR),
 'TCPSocketOptions':dict(pre='name = "TCP_NODELAY"\n'),
-'TCPSocketPeek':dict(pre='srv = .TCPServerSocket~new(18443)\noptions = .TLSOptions~new~certificate("server.p12","secret")\n',oneshot=1,peer=tl(18443,'c~lineOut("over TLS")\ncall SysSleep .5')),
-'TCPSocketPeerCertificate':dict(pre='o = .TLSOptions~new~certificate("server.p12","secret")~trust("clients-ca.pem")\no~clientCertificate = "request"\nsrv = .TLSServerSocket~new(19997, o)\n',oneshot=1,peer=tl(19997,'call SysSleep .7','~trust("ca.pem")~certificate("ada.p12","secret")')),
+'TCPSocketPeek':dict(pre='srv = .TCPServerSocket~new(18443)\noptions = .TLSOptions~new~~certificate("server.p12","secret")\n',oneshot=1,peer=tl(18443,'c~lineOut("over TLS")\ncall SysSleep .5')),
+'TCPSocketPeerCertificate':dict(pre='o = .TLSOptions~new~~certificate("server.p12","secret")~~trust("clients-ca.pem")\no~clientCertificate = "request"\nsrv = .TLSServerSocket~new(19997, o)\n',oneshot=1,peer=tl(19997,'call SysSleep .7','~~trust("ca.pem")~~certificate("ada.p12","secret")')),
 'TCPSocketMakeArray':dict(sub=[('5000','15000')],pre='srv = .TCPServerSocket~new(15000)\n.Feeder~new~start("feed", srv)\n',post='exit\n::class Feeder\n::method feed\n  use arg srv\n  c = srv~accept\n  c~lineOut("one"); c~lineOut("two"); c~close\n'),
 'TCPSocketSupplier':dict(pre=PAIR+'peer~lineOut("one"); peer~lineOut("two"); peer~close\n'),
 'TCPSocketReadable':dict(pre=PAIR+'peer~lineOut("a line"); call SysSleep .2\n'),

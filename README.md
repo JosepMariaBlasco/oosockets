@@ -265,7 +265,7 @@ s~close
   anchors:
 
   ```rexx
-  opts = .TLSOptions~new~trust("mySrvKeystore.p12", "123456")
+  opts = .TLSOptions~new~~trust("mySrvKeystore.p12", "123456")
   s = .TLSSocket~new("localhost", 9999, opts)
   ```
 
@@ -332,7 +332,7 @@ s~close
 ### A TLS server
 
 ```rexx
-opts = .TLSOptions~new~certificate("mySrvKeystore.p12", "123456")
+opts = .TLSOptions~new~~certificate("mySrvKeystore.p12", "123456")
 srv = .TLSServerSocket~new(9999, opts)
 do forever
   .Session~new(srv~accept)~start("serve")   -- each client in its own activity
@@ -378,7 +378,7 @@ notready:
 
 ```rexx
 -- the server asks its clients for a certificate, and reads it
-opts = .TLSOptions~new~certificate("server.p12", "secret")~trust("clients-ca.pem")
+opts = .TLSOptions~new~~certificate("server.p12", "secret")~~trust("clients-ca.pem")
 opts~clientCertificate = "require"          -- or "request": a client may have none
 srv = .TLSServerSocket~new(9999, opts)
 c = srv~accept
@@ -386,7 +386,7 @@ who = c~peerCertificate                     -- the handshake is made here
 say who~subject                             -- CN=Ada,O=Example,C=AT
 
 -- a client presents its own
-opts = .TLSOptions~new~trust("server-ca.pem")~certificate("ada.p12", "secret")
+opts = .TLSOptions~new~~trust("server-ca.pem")~~certificate("ada.p12", "secret")
 s = .TLSSocket~new("server.example.org", 9999, opts)
 say s~peerCertificate~notAfter              -- 2027-03-01T12:00:00.000000
 ::requires "oosockets.cls"
@@ -435,7 +435,7 @@ say s~peerCertificate~notAfter              -- 2027-03-01T12:00:00.000000
 
 ```rexx
 -- a server with a certificate for each of its names, speaking HTTP/2 and 1.1
-opts = .TLSOptions~new~certificate("www.example.org.p12", "secret")
+opts = .TLSOptions~new~~certificate("www.example.org.p12", "secret")
 opts~certificate("mail.example.org.p12", "secret")
 opts~protocols = .array~of("h2", "http/1.1")
 srv = .TLSServerSocket~new(443, opts)
@@ -481,7 +481,7 @@ keytool -genkeypair -alias mysrv -keyalg RSA -dname "CN=localhost" \
 ```
 
 made a keystore (PKCS#12, RSA 3072, SHA-384) that ooSockets accepted as
-the server's certificate and, trusted explicitly (`.TLSOptions~new~trust(
+the server's certificate and, trusted explicitly (`.TLSOptions~new~~trust(
 "mySrvKeystore.p12", "123456")`), on the client, for `localhost` and
 `127.0.0.1` (Ubuntu 24.04, OpenSSL 3.0.13). The tests do the same on
 Linux, macOS 15 and Windows Server 2022 with a keystore made the same way
@@ -617,7 +617,7 @@ have made a handshake, as a `TLSSocket` does over TCP. A `DTLSServerSocket`
 serves any number of clients on one UDP port.
 
 ```rexx
-opts = .TLSOptions~new~certificate("server.p12", "secret")
+opts = .TLSOptions~new~~certificate("server.p12", "secret")
 srv = .DTLSServerSocket~new(4433, opts)
 loop
   c = srv~accept                          -- a client; the handshake ends on first use
@@ -629,7 +629,7 @@ end
 ```
 
 ```rexx
-s = .DTLSSocket~new("localhost", 4433, .TLSOptions~new~trust("server.p12", "secret"), 10)
+s = .DTLSSocket~new("localhost", 4433, .TLSOptions~new~~trust("server.p12", "secret"), 10)
 s~send("hello")
 say s~receive                             -- HELLO
 s~close

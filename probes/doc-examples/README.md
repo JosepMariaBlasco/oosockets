@@ -11,8 +11,8 @@ example is given (the table `X`), and changes only ports, addresses, file
 names and the pinned fingerprint.
 
 It prints what each example printed, to be read against its comments, and
-`bad: 0` when all ended without an error. 17 December 2026, Linux, ooRexx
-r14129, OpenSSL 3.0.13: 84 examples, `bad: 0`.
+`bad: 0` when all ended without an error. 20 December 2026, Linux, ooRexx
+r14174, OpenSSL 3.0.13: 96 examples, `bad: 0`.
 
 Not run: the two commands that make certificates are run by `run.sh` itself,
 and the public Internet is not reached.

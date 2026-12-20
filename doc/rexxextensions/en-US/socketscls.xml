@@ -280,6 +280,108 @@ linkend="socketsErrors" xrefstyle="select:title"/>).  The same class
 <classname>Session</classname> serves the clients of a
 <classname>TLSServerSocket</classname> or of a
 <classname>UnixServerSocket</classname>.</para>
+
+<para>Not everything that travels is made of lines.  Binary data, such as an
+image or a compressed file, may hold any byte, those that end a line
+included, and is written with <methodname>charOut</methodname> and read with
+<methodname>charIn</methodname>, which count bytes.  The reader must know how
+many to expect: here each side sends their number first, in four
+bytes.  The number to read is the second argument of
+<methodname>charIn</methodname>; the first, a position in a file, is omitted,
+as a socket has none:</para>
+
+<example id="exaSocketsBinaryServer"><title>A server that reads and writes binary data</title>
+<programlisting language="rexx">
+server = .TCPServerSocket~new(8888)
+loop
+  s = server~accept
+  size = s~charIn(, 4)~c2d              -- four bytes: how many follow
+  data = s~charIn(, size)               -- waits until they have all arrived
+  s~charOut(size~d2c(4))                -- the answer, sent in the same way
+  s~charOut(data~reverse)
+  s~close
+end
+
+::requires "oosockets.cls"
+</programlisting>
+</example>
+
+<example id="exaSocketsBinaryClient"><title>A client that writes and reads binary data</title>
+<programlisting language="rexx">
+data = "00 0d 0a ff"x                   -- two of these bytes would end a line
+s = .TCPSocket~new("localhost", 8888)
+s~charOut(data~length~d2c(4))           -- how many bytes follow
+s~charOut(data)                         -- and the bytes, as they are
+size = s~charIn(, 4)~c2d
+say s~charIn(, size)~c2x                -- FF0A0D00
+s~close
+
+::requires "oosockets.cls"
+</programlisting>
+</example>
+<para>In the reference: <link linkend="mthTCPSocketCharIn">charIn</link>,
+<link linkend="mthTCPSocketCharOut">charOut</link>.</para>
+
+<para>Many protocols mix the two.  An HTTP message begins with a header made
+of lines, which an empty line ends; what follows, the body, is bytes, and one
+of the header&apos;s lines, <literal>Content-Length</literal>, says how
+many.  The header is written and read with
+<methodname>lineOut</methodname> and <methodname>lineIn</methodname>, the
+body with <methodname>charOut</methodname> and
+<methodname>charIn</methodname>, on the same socket: each read goes on where
+the one before it ended.</para>
+
+<example id="exaSocketsMixedServer"><title>A small web server: lines, then binary data</title>
+<programlisting language="rexx">
+body = "00 0d 0a ff"x                   -- it could be an image
+server = .TCPServerSocket~new(8888)
+loop
+  s = server~accept
+  say s~lineIn                          -- GET / HTTP/1.1
+  loop until s~lineIn == ""             -- the request's header, to its empty line
+  end
+  s~lineOut("HTTP/1.1 200 OK")          -- the answer's header: lines
+  s~lineOut("Content-Type: application/octet-stream")
+  s~lineOut("Content-Length:" body~length)
+  s~lineOut("Connection: close")
+  s~lineOut("")                         -- the header ends here
+  s~charOut(body)                       -- the body: bytes
+  s~close
+end
+
+::requires "oosockets.cls"
+</programlisting>
+</example>
+
+<example id="exaSocketsMixedClient"><title>An HTTP request: lines, then binary data</title>
+<programlisting language="rexx">
+s = .TCPSocket~new("localhost", 8888)
+s~lineOut("GET / HTTP/1.1")
+s~lineOut("Host: localhost")
+s~lineOut("Connection: close")
+s~lineOut("")
+say s~lineIn                            -- HTTP/1.1 200 OK
+size = 0
+loop until line == ""                   -- the header: lines, to the empty one
+  line = s~lineIn
+  parse lower var line name ":" value
+  if name == "content-length" then size = value~strip
+end
+say s~charIn(, size)~c2x                -- 000D0AFF: the body, bytes
+s~close
+
+::requires "oosockets.cls"
+</programlisting>
+</example>
+<para>In the reference: <link linkend="mthTCPSocketLineIn">lineIn</link>,
+<link linkend="mthTCPSocketLineOut">lineOut</link>,
+<link linkend="mthTCPSocketCharIn">charIn</link>,
+<link linkend="mthTCPSocketCharOut">charOut</link>.</para>
+
+<para>A <classname>TLSSocket</classname> and a
+<classname>UnixSocket</classname> are read and written in the same way.  The
+sockets for datagrams have neither lines nor characters: they send and
+receive whole datagrams, whose bytes may be any.</para>
 </section>
 
 <section id="socketsOverviewUnix"><title>Unix Domain Sockets: UnixServerSocket and UnixSocket</title>
@@ -531,7 +633,7 @@ because no authority has signed this one:</para>
 
 <example id="exaSocketsTLSServer"><title>A TLS server</title>
 <programlisting language="rexx">
-options = .TLSOptions~new~certificate("server.pem")   -- who this server is
+options = .TLSOptions~new~~certificate("server.pem")   -- who this server is
 server = .TLSServerSocket~new(9999, options)
 loop
   s = server~accept
@@ -552,7 +654,7 @@ end
 
 <example id="exaSocketsTLSClient"><title>A TLS client</title>
 <programlisting language="rexx">
-options = .TLSOptions~new~trust("server-cert.pem")    -- whom this client trusts
+options = .TLSOptions~new~~trust("server-cert.pem")    -- whom this client trusts
 s = .TLSSocket~new("localhost", 9999, options)
 s~lineOut("hello")
 say s~lineIn                            -- HELLO
@@ -616,7 +718,7 @@ of <xref linkend="exaSocketsMakeCertificate"/>.</para>
 
 <example id="exaSocketsDTLSServer"><title>A DTLS server</title>
 <programlisting language="rexx">
-options = .TLSOptions~new~certificate("server.pem")
+options = .TLSOptions~new~~certificate("server.pem")
 server = .DTLSServerSocket~new(4433, options)
 loop
   s = server~accept                     -- a client: a DTLSSocket
@@ -638,7 +740,7 @@ end
 
 <example id="exaSocketsDTLSClient"><title>A DTLS client</title>
 <programlisting language="rexx">
-options = .TLSOptions~new~trust("server-cert.pem")
+options = .TLSOptions~new~~trust("server-cert.pem")
 s = .DTLSSocket~new("localhost", 4433, options, 10)   -- 10 seconds at most
 s~send("hello")
 say s~receive~data                      -- HELLO
@@ -1144,7 +1246,7 @@ certificates as its only anchors.</para>
 
 <example id="exaSocketsTrust"><title>Trusting a server&apos;s certificate explicitly</title>
 <programlisting language="rexx">
-opts = .TLSOptions~new~trust("mySrvKeystore.p12", "123456")
+opts = .TLSOptions~new~~trust("mySrvKeystore.p12", "123456")
 s = .TLSSocket~new("localhost", 9999, opts)
 
 ::requires "oosockets.cls"
@@ -1218,7 +1320,7 @@ its certificates will do, or why the one it has did not.</para></listitem>
 
 <example id="exaSocketsClientCertificatesServer"><title>A server that asks its clients for a certificate</title>
 <programlisting language="rexx">
-opts = .TLSOptions~new~certificate("server.p12", "secret")~trust("clients-ca.pem")
+opts = .TLSOptions~new~~certificate("server.p12", "secret")~~trust("clients-ca.pem")
 opts~clientCertificate = "require"
 srv = .TLSServerSocket~new(9999, opts)
 c = srv~accept
@@ -1231,7 +1333,7 @@ say who~subject                       -- CN=Ada,O=Example,C=AT
 
 <example id="exaSocketsClientCertificatesClient"><title>A client with a certificate of its own</title>
 <programlisting language="rexx">
-opts = .TLSOptions~new~trust("server-ca.pem")~certificate("ada.p12", "secret")
+opts = .TLSOptions~new~~trust("server-ca.pem")~~certificate("ada.p12", "secret")
 s = .TLSSocket~new("server.example.org", 9999, opts)
 say s~acceptedIssuers~makeString("L", "; ")   -- CN=Example Clients CA,O=Example,C=AT
 
@@ -1331,7 +1433,7 @@ theirs.  DTLS is checked in the same way.</para>
 
 <example id="exaSocketsRevocation"><title>Giving revocation lists</title>
 <programlisting language="rexx">
-opts = .TLSOptions~new~revocationList("ca.crl")~revocationList("intermediate.crl")
+opts = .TLSOptions~new~~revocationList("ca.crl")~~revocationList("intermediate.crl")
 s = .TLSSocket~new("www.example.org", 443, opts)
 
 ::requires "oosockets.cls"
@@ -1457,7 +1559,7 @@ say s~stapledResponse~statusOf(s~peerCertificate)~status   -- good
 
 <example id="exaSocketsStaplingServer"><title>A server that staples a response</title>
 <programlisting language="rexx">
-srvOpts = .TLSOptions~new~certificate("server.p12", "secret", , "server.ocsp")
+srvOpts = .TLSOptions~new~~certificate("server.p12", "secret", , "server.ocsp")
 srv = .TLSServerSocket~new(8443, srvOpts)
 
 ::requires "oosockets.cls"
@@ -1559,7 +1661,7 @@ certificate names.</para>
 
 <example id="exaSocketsStaplingFetch"><title>A server that fetches the response it staples</title>
 <programlisting language="rexx">
-srvOpts = .TLSOptions~new~certificate("server.p12", "secret", , "fetch")
+srvOpts = .TLSOptions~new~~certificate("server.p12", "secret", , "fetch")
 srv = .TLSServerSocket~new(8443, srvOpts)    -- asks the responder now
 
 ::requires "oosockets.cls"
@@ -4442,8 +4544,9 @@ array at every call.</para>
 <para>Starts TLS on this connection, as the client, for the protocols that
 begin in clear and switch to TLS, such as SMTP, IMAP and FTP after their
 <literal>STARTTLS</literal> command.  The server&apos;s certificate is
-verified as for a <classname>TLSSocket</classname>.  The handshake waits
-at most <methodname>readTimeout</methodname>.  If it fails, the socket is
+verified as for a <classname>TLSSocket</classname>.  The socket is still a
+<classname>TCPSocket</classname>, and now <methodname>secure</methodname>.
+The handshake waits at most <methodname>readTimeout</methodname>.  If it fails, the socket is
 closed and a <literal>SYNTAX</literal> condition is raised
 (<literal>48.4</literal>).  Bytes that arrived in clear and were not
 read before the handshake are refused, with the same condition, as they
@@ -4459,9 +4562,6 @@ would otherwise be taken as if they had come over TLS.</para>
  object: the certificates trusted, the client&apos;s own certificate for a
  server that asks for one, the fingerprints pinned.</para></listitem></varlistentry>
 </variablelist>
-
-<para><emphasis role="bold">Returns:</emphasis> the socket, which is still
-a <classname>TCPSocket</classname> and now <methodname>secure</methodname>.</para>
 
 <example id="exaTCPSocketStartTLS"><title>STARTTLS with a mail server</title>
 <programlisting language="rexx">
@@ -4510,8 +4610,6 @@ bytes that arrived in clear and were not read are refused.</para>
  with <xref linkend="mthTLSOptionsClientCertificate" xrefstyle="select:title"/>,
  if the client is to present one.</para></listitem></varlistentry>
 </variablelist>
-
-<para><emphasis role="bold">Returns:</emphasis> the socket.</para>
 </section>
 
 
@@ -5406,7 +5504,7 @@ failed: tlsv1 alert unknown ca</literal>).</para>
 
 <example id="exaTLSServerSocket"><title>A TLS server with a PKCS#12 keystore</title>
 <programlisting language="rexx">
-opts = .TLSOptions~new~certificate("mySrvKeystore.p12", "123456")
+opts = .TLSOptions~new~~certificate("mySrvKeystore.p12", "123456")
 srv = .TLSServerSocket~new(9999, opts)
 loop
   .Session~new(srv~accept)~start("serve")   -- the class Session of the TCP server
@@ -6656,14 +6754,16 @@ object says the same for whichever end uses it:
 <methodname>trust</methodname>, whose certificates this end takes (the
 server&apos;s, for a client; its clients&apos;, for a server that asks for
 them); <methodname>certificate</methodname>, this end&apos;s own.  The
-methods <methodname>trust</methodname>,
-<methodname>certificate</methodname> and <methodname>pin</methodname>
-return the <classname>TLSOptions</classname> object, so that they can be
-chained:</para>
+methods that set something, <methodname>trust</methodname>,
+<methodname>certificate</methodname>, <methodname>pin</methodname> and
+<methodname>revocationList</methodname>, return nothing: a cascading message
+(<literal>~~</literal>), whose result is the object itself, makes the
+options and sets them in one instruction, and can be followed by
+others:</para>
 
 <example id="exaTLSOptions"><title>Options for a client</title>
 <programlisting language="rexx">
-opts = .TLSOptions~new~trust("ca.pem")
+opts = .TLSOptions~new~~trust("ca.pem")~~certificate("ada.p12", "secret")
 opts~minVersion = "1.3"
 
 ::requires "oosockets.cls"
@@ -6861,9 +6961,6 @@ it needs no administrator and makes nothing trusted), by a server and by a
 client that presents the certificate, and are left there.  If that cannot
 be done, the connection goes on with the certificate alone, and <xref
 linkend="mthTLSOptionsProblems" xrefstyle="select:title"/> says why.</para>
-
-<para><emphasis role="bold">Returns:</emphasis> the
-<classname>TLSOptions</classname> object.</para>
 </section>
 
 
@@ -7267,13 +7364,10 @@ certificates themselves, with <methodname>trust</methodname>.  A
  condition (<literal>88.917</literal>).</para></listitem></varlistentry>
 </variablelist>
 
-<para><emphasis role="bold">Returns:</emphasis> the
-<classname>TLSOptions</classname> object.</para>
-
 <example id="exaTLSOptionsPin"><title>Pinning a server&apos;s certificate</title>
 <programlisting language="rexx">
 pin = "6B:6B:8D:97:F8:4B:45:58:80:5C:E2:98:E3:93:7D:27:57:0C:F3:DD:E1:AC:98:5B:62:CE:55:D9:2F:6F:2E:A7"
-s = .TLSSocket~new("www.example.org", 443, .TLSOptions~new~pin(pin))
+s = .TLSSocket~new("www.example.org", 443, .TLSOptions~new~~pin(pin))
 
 ::requires "oosockets.cls"
 </programlisting>
@@ -7403,9 +7497,6 @@ handshake, with its issuer&apos;s certificate from the chain.</para>
  read again when it changes.  Or a <xref linkend="clsRevocationList"
  xrefstyle="select:title"/> object.</para></listitem></varlistentry>
 </variablelist>
-
-<para><emphasis role="bold">Returns:</emphasis> the
-<classname>TLSOptions</classname> object.</para>
 </section>
 
 
@@ -7488,9 +7579,6 @@ issued them, or the clients&apos; certificates themselves.</para>
  <listitem><para>The password of a PKCS#12 keystore.  The default is an
  empty string.</para></listitem></varlistentry>
 </variablelist>
-
-<para><emphasis role="bold">Returns:</emphasis> the
-<classname>TLSOptions</classname> object.</para>
 </section>
 
 
@@ -7937,7 +8025,7 @@ say l~issuer                    -- CN=Example CA,O=Example
 say l~nextUpdate                -- 2026-12-19T12:00:00.000000
 say l~count                     -- 1204
 say l~isRevoked("0A1B2C")       -- 1
-opts = .TLSOptions~new~revocationList(l)
+opts = .TLSOptions~new~~revocationList(l)
 
 ::requires "oosockets.cls"
 </programlisting>
@@ -9875,7 +9963,7 @@ xrefstyle="select:title"/>).</para>
 
 <example id="exaDTLSSocket"><title>A DTLS client with a time limit</title>
 <programlisting language="rexx">
-opts = .TLSOptions~new~trust("server-cert.pem")
+opts = .TLSOptions~new~~trust("server-cert.pem")
 s = .DTLSSocket~new("localhost", 4433, opts, 10)
 s~send("hello")
 say s~receive                         -- HELLO
@@ -10792,7 +10880,7 @@ does, and reads it with
 
 <example id="exaDTLSServerSocket"><title>Answering the clients of a DTLS server</title>
 <programlisting language="rexx">
-opts = .TLSOptions~new~certificate("server.pem")
+opts = .TLSOptions~new~~certificate("server.pem")
 srv = .DTLSServerSocket~new(4433, opts)
 loop
   c = srv~accept                      -- a client: its handshake ends on first use

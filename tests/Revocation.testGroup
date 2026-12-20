@@ -198,7 +198,7 @@ return testResult
     self~assertSame("48.4", c~code)
     self~assertSame("cannot use" rev("inter-badsig-issuer.pem")": the revocation list of CN=ooSockets test intermediate is not valid: its signature does not verify", c~additional[1])
   end
-  opts = .TLSOptions~new~trust(rev("inter.pem"))
+  opts = .TLSOptions~new~~trust(rev("inter.pem"))
   c = .nil
   do
     opts~revocationList(.RevocationList~read(rev("inter-badsig.crl")))
@@ -209,8 +209,8 @@ return testResult
   self~assertSame(0, opts~revocationLists~items)
   -- a good one, with its issuer's certificate there, is taken; and one whose
   -- issuer's certificate is not there is left for the handshake
-  self~assertSame(1, opts~revocationList(rev("inter.crl"))~revocationLists~items)
-  self~assertSame(1, .TLSOptions~new~revocationList(rev("inter-badsig.crl"))~revocationLists~items)
+  self~assertSame(1, opts~~revocationList(rev("inter.crl"))~revocationLists~items)
+  self~assertSame(1, .TLSOptions~new~~revocationList(rev("inter-badsig.crl"))~revocationLists~items)
 
 -- A list that has expired: at the call, and in a handshake (the test clock
 -- a hundred and one years on).
@@ -246,7 +246,7 @@ return testResult
   call stream rev("inter.crl"), "c", "close"
   r = connect("revoked.pem", l)
   self~assertRevoked(r, "revoked.pem", "CN=localhost", "keyCompromise", "2026-12-01", 1)
-  self~assertSame(1, .TLSOptions~new~revocationList(l)~revocationLists~items)
+  self~assertSame(1, .TLSOptions~new~~revocationList(l)~revocationLists~items)
 
 -- DTLS: the same check, the same condition.
 ::method test_dtls_with_a_revoked_certificate
@@ -256,7 +256,7 @@ return testResult
   c = .nil
   do
     msg = .DtlsServer~new~start("receiveOnce", srv)
-    opts = .TLSOptions~new~trust(rev("root.pem"))~revocationList(rev("inter.crl"))
+    opts = .TLSOptions~new~~trust(rev("root.pem"))~~revocationList(rev("inter.crl"))
     do
       s = .DTLSSocket~new("localhost", srv~localPort, opts, 10)
     catch c = syntax
@@ -280,18 +280,18 @@ return testResult
 ::method test_a_server_checks_its_clients
   -- only the root trusted: the client sends its intermediate (Windows' own
   -- TLS too, from CurrentUser\CA: see schIntermediates in oosockets.cpp)
-  opts = serverOptions("server.pem")~trust(rev("root.pem"))~revocationList(rev("inter.crl"))
+  opts = serverOptions("server.pem")~~trust(rev("root.pem"))~~revocationList(rev("inter.crl"))
   opts~clientCertificate = "require"
   srv = .TLSServerSocket~new(0, opts, "127.0.0.1")
   c = .nil
   do
-    msg = .Client~new~start("attempt", srv~localPort, .TLSOptions~new~trust(certFile("ca.pem"))~certificate(rev("clientgood.pem")))
+    msg = .Client~new~start("attempt", srv~localPort, .TLSOptions~new~~trust(certFile("ca.pem"))~~certificate(rev("clientgood.pem")))
     c = srv~accept
     c~readTimeout = 10
     c~lineOut(c~lineIn)
     self~assertSame("hello", msg~result)
     c~close
-    msg = .Client~new~start("attempt", srv~localPort, .TLSOptions~new~trust(certFile("ca.pem"))~certificate(rev("client.pem")))
+    msg = .Client~new~start("attempt", srv~localPort, .TLSOptions~new~~trust(certFile("ca.pem"))~~certificate(rev("client.pem")))
     c = srv~accept
     c~readTimeout = 10
     trapped = .false
@@ -528,7 +528,7 @@ return testResult
   if value("OOSOCKETS_TLS", , "ENVIRONMENT") == "openssl" then return
   c = .nil
   do
-    .TLSServerSocket~new(0, .TLSOptions~new~certificate(rev("good.pem"), , , rev("good.ocsp")), "127.0.0.1")~close
+    .TLSServerSocket~new(0, .TLSOptions~new~~certificate(rev("good.pem"), , , rev("good.ocsp")), "127.0.0.1")~close
   catch c = syntax
   end
   if c == .nil then self~fail("48.4 expected")
@@ -545,7 +545,7 @@ return testResult
     self~windowsOwnDtlsStapling
     return
   end
-  so = .TLSOptions~new~certificate(rev("good.pem"), , , rev("good.ocsp"))
+  so = .TLSOptions~new~~certificate(rev("good.pem"), , , rev("good.ocsp"))
   srv = .DTLSServerSocket~new(0, so, "127.0.0.1")
   s = .nil
   do
@@ -580,7 +580,7 @@ return testResult
   end
 
 ::method windowsOwnDtlsStapling private
-  srv = .DTLSServerSocket~new(0, .TLSOptions~new~certificate(rev("muststaple.pem"), , , rev("muststaple.ocsp")), "127.0.0.1")
+  srv = .DTLSServerSocket~new(0, .TLSOptions~new~~certificate(rev("muststaple.pem"), , , rev("muststaple.ocsp")), "127.0.0.1")
   s = .nil
   do
     opts = trustRoot()
@@ -908,13 +908,13 @@ return testResult
 -- with or without id-pkix-ocsp-nocheck (his (e); online: Online.testGroup).
 ::method test_a_responder_revoked_by_a_list
   if \staplingHere() then return
-  co = trustRoot()~revocationList(rev("inter-responder.crl"))
+  co = trustRoot()~~revocationList(rev("inter-responder.crl"))
   r = self~staple("good.pem", "good-sha256.ocsp", "request", co)
   self~assertOcspError(r, "OCSP response is not valid: its responder CN=ooSockets test OCSP responder has been revoked (CN=localhost)", "OCSP_INVALID")
-  co = trustRoot()~revocationList(rev("inter-responder.crl"))
+  co = trustRoot()~~revocationList(rev("inter-responder.crl"))
   r = self~staple("good.pem", "good.ocsp", "request", co)   -- signed by inter itself
   self~assertSame("hello", r[1])
-  co = trustRoot()~revocationList(rev("inter-respnocheck.crl"))
+  co = trustRoot()~~revocationList(rev("inter-respnocheck.crl"))
   r = self~staple("good.pem", "good-nocheck.ocsp", "request", co)
   self~assertOcspError(r, "OCSP response is not valid: its responder CN=ooSockets test OCSP responder without checks has been revoked (CN=localhost)", "OCSP_INVALID")
   r = self~staple("good.pem", "good-nocheck.ocsp", "require")
@@ -923,7 +923,7 @@ return testResult
 -- A client given a response to staple (his (f)): neither OpenSSL nor
 -- Windows' own TLS sends one, so 48.4, before anything is sent.
 ::method test_a_client_cannot_staple
-  o = trustRoot()~certificate(rev("good.pem"), , , rev("good.ocsp"))
+  o = trustRoot()~~certificate(rev("good.pem"), , , rev("good.ocsp"))
   text = "a client cannot staple an OCSP response: OpenSSL and Schannel send none for a client's certificate"
   c = .nil
   do
@@ -975,7 +975,7 @@ return testResult
   call copyFile rev("inter.crl"), file
   opts = .nil
   do
-    opts = trustRoot()~revocationList(file)
+    opts = trustRoot()~~revocationList(file)
     r = connectWith("good.pem", opts)
     self~assertSame("hello", r[1])
     self~assertSame(0, opts~problems~items)
@@ -1010,9 +1010,9 @@ return testResult
 ::method test_a_certificate_read_again
   file = tempName("pem")
   call copyFile certFile("server.pem"), file
-  opts = .TLSOptions~new~certificate(file)
+  opts = .TLSOptions~new~~certificate(file)
   srv = .TLSServerSocket~new(0, opts, "127.0.0.1")
-  trust = trustRoot()~trust(certFile("ca.pem"))
+  trust = trustRoot()~~trust(certFile("ca.pem"))
   c = .nil
   do
     self~assertSame(.Certificate~new(certText("server.pem", ""))~fingerprint, self~served(srv, trust))
@@ -1128,7 +1128,7 @@ return testResult
 -- intermediate: Windows' own TLS too, from CurrentUser\CA, where ooSockets
 -- puts a certificate file's intermediates: Rony's B, 13/12/2026).
 ::routine trustRoot
-  return .TLSOptions~new~trust(rev("root.pem"))
+  return .TLSOptions~new~~trust(rev("root.pem"))
 
 -- Whether this system's servers can staple: OpenSSL's can, Windows' own TLS
 -- (Schannel) cannot. On Windows with OpenSSL the stapling servers here are

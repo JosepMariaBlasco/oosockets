@@ -268,7 +268,7 @@ return testResult
     self~assertTrue(srv~isA(oo:TLSServerSocket))
     msg = .Side~new~start("tlsServe", srv)
     tcp = oo:TCPSocket~new("127.0.0.1", srv~localPort, 5)
-    c = oo:TLSSocket~adopt(tcp~detach, "localhost", .TLSOptions~new~trust(certFile("ca.pem")), 10)
+    c = oo:TLSSocket~adopt(tcp~detach, "localhost", .TLSOptions~new~~trust(certFile("ca.pem")), 10)
     self~assertTrue(c~isA(oo:TLSSocket))
     self~assertSame(.nil, c~readTimeout, "connectTimeout was the handshake's only")
     self~assertTrue(c~secure)
@@ -301,7 +301,7 @@ return testResult
     cu = oo:UDPSocket~new(0, "127.0.0.1")
     cu~connect("127.0.0.1", port)
     h = cu~detach
-    d = oo:DTLSSocket~adopt(h, "localhost", .TLSOptions~new~trust(certFile("ca.pem")), 10)
+    d = oo:DTLSSocket~adopt(h, "localhost", .TLSOptions~new~~trust(certFile("ca.pem")), 10)
     self~assertSame(h, d~handle)
     self~assertSame(port, d~remotePort)
     d~receiveTimeout = 10

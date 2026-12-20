@@ -105,7 +105,7 @@ return testResult
   so~onlineRevocation = "soft"
   srv = .TCPServerSocket~new(0, "127.0.0.1")
   do
-    co = trustRoot()~certificate(online("clientrevoked.pem"))
+    co = trustRoot()~~certificate(online("clientrevoked.pem"))
     msg = .Client~new~start("plainThenTls", srv~localPort, co)
     srv~acceptTimeout = 20
     c = srv~accept
@@ -238,7 +238,7 @@ return testResult
   if \quiet() then return                     -- see quietServer: OpenSSL's server staples
   o = trustRoot()
   o~onlineRevocation = "soft"
-  so = .TLSOptions~new~certificate(online("byresprevoked.pem"), "test", , online("byresprevoked.ocsp"))
+  so = .TLSOptions~new~~certificate(online("byresprevoked.pem"), "test", , online("byresprevoked.ocsp"))
   r = connectWith("byresprevoked.pem", o, so)
   self~assertInvalid(r, "its responder CN=ooSockets online responder resprevoked has been revoked (CN=localhost)")
 
@@ -557,7 +557,7 @@ return testResult
     s = .nil
     do
       msg = .DtlsServer~new~start("receiveOnce", srv)
-      s = .DTLSSocket~new("localhost", srv~localPort, trustRoot()~certificate(online(file)), 10)
+      s = .DTLSSocket~new("localhost", srv~localPort, trustRoot()~~certificate(online(file)), 10)
       do
         s~send("hello")
       catch c = syntax                         -- refused, and told already (DragonFly, CI, 19/12/2026)
@@ -673,7 +673,7 @@ return testResult
   child = tempName("rex")
   pidFile = tempName("pid")
   doneFile = tempName("done")
-  call lineOut child, "o = .TLSOptions~new~certificate('" || online("ok.pem") || "', , , 'fetch')"
+  call lineOut child, "o = .TLSOptions~new~~certificate('" || online("ok.pem") || "', , , 'fetch')"
   call lineOut child, "o~onlineRevocationTimeout = 2"
   call lineOut child, "srv = .TLSServerSocket~new(0, o, '127.0.0.1')"
   call lineOut child, "srv~acceptTimeout = 1.5"
@@ -759,7 +759,7 @@ return testResult
 ::method test_a_server_fetches_its_issuer
   expose http
   if \quiet() then return
-  o = .TLSOptions~new~certificate(online("aiaocsp.pem"), , , "fetch")
+  o = .TLSOptions~new~~certificate(online("aiaocsp.pem"), , , "fetch")
   srv = quietServer(o)
   do
     self~assertSame(1, http~hits("/fetchedocsp.cer"))
@@ -834,7 +834,7 @@ return testResult
   end
   if c == .nil then self~fail("48.4 expected")
   else self~assertTrue(c~additional[1]~endsWith("the certificate of its issuer, CN=ooSockets online root, is neither in the file nor trusted"), c~additional[1])
-  o = trustRoot()~certificate(online("ok.pem"), , , .array~of("fetch", "fetch"))
+  o = trustRoot()~~certificate(online("ok.pem"), , , .array~of("fetch", "fetch"))
   srv = quietServer(o)
   do
     self~assertSame(1, http~hits("/ocsp/ok"))
@@ -981,7 +981,7 @@ return testResult
 -- A server's options with the certificate file (in online/) and "fetch".
 ::routine fetchOptions
   use arg file
-  return .TLSOptions~new~certificate(online(file), , , "fetch")
+  return .TLSOptions~new~~certificate(online(file), , , "fetch")
 
 -- Accepts one client (opts) and answers its line: an Array, the status of
 -- the response the client got stapled ("good"...), or the condition object
@@ -1002,7 +1002,7 @@ return testResult
   return .array~of(msg~result)
 
 ::routine trustRoot
-  return .TLSOptions~new~trust(online("root.pem"))
+  return .TLSOptions~new~~trust(online("root.pem"))
 
 -- A server (ok.pem) that requires a client's certificate and trusts the
 -- root, with onlineRevocation mode (and fetchIntermediates), and a client
@@ -1023,7 +1023,7 @@ return testResult
   was = value("OOSOCKETS_TLS", , "ENVIRONMENT")
   if windows(), .TLSOptions~openSSLVersion \== .nil then call value "OOSOCKETS_TLS", "openssl", "ENVIRONMENT"
   do
-    msg = .Client~new~start("attempt", srv~localPort, trustRoot()~certificate(online(file)))
+    msg = .Client~new~start("attempt", srv~localPort, trustRoot()~~certificate(online(file)))
     c = .nil
     got = ""
     srv~acceptTimeout = 20

@@ -196,10 +196,10 @@ return testResult
   end
 
 ::method test_a_keytool_keystore_on_both_ends
-  srv = .DTLSServerSocket~new(0, .TLSOptions~new~certificate(certFile("keytool.p12"), "123456"), "127.0.0.1")
+  srv = .DTLSServerSocket~new(0, .TLSOptions~new~~certificate(certFile("keytool.p12"), "123456"), "127.0.0.1")
   c = .nil
   do
-    opts = .TLSOptions~new~trust(certFile("keytool.p12"), "123456")
+    opts = .TLSOptions~new~~trust(certFile("keytool.p12"), "123456")
     msg = .Client~new~start("echoOnce", srv~localPort, "keytool", opts)
     c = srv~accept
     c~receiveTimeout = 10
@@ -1091,7 +1091,7 @@ return testResult
   srv = .DTLSServerSocket~new(0, askingOptions("require"), "127.0.0.1")
   c = .nil
   do
-    opts = trustCA()~certificate(certFile("otherclient.pem"))~certificate(certFile("client.pem"))
+    opts = trustCA()~~certificate(certFile("otherclient.pem"))~~certificate(certFile("client.pem"))
     if schannel() then do
       -- as with one: Schannel's DTLS client cannot present one
       co = connectFails("localhost", srv~localPort, opts)
@@ -1114,7 +1114,7 @@ return testResult
   srv = .DTLSServerSocket~new(0, askingOptions("require"), "127.0.0.1")
   c = .nil
   do
-    opts = trustCA()~certificate(certFile("client.pem"))
+    opts = trustCA()~~certificate(certFile("client.pem"))
     if schannel() then do
       -- Schannel's DTLS client cannot present one: it says so
       co = connectFails("localhost", srv~localPort, opts)
@@ -1180,7 +1180,7 @@ return testResult
   srv = .DTLSServerSocket~new(0, askingOptions("require"), "127.0.0.1")
   c = .nil
   do
-    opts = trustCA()~certificate(certFile("otherclient.pem"))
+    opts = trustCA()~~certificate(certFile("otherclient.pem"))
     bad = .Client~new~start("connectOnly", srv~localPort, opts)
     c = srv~accept
     c~receiveTimeout = 10
@@ -1205,8 +1205,8 @@ return testResult
     plain = serverOptions("server.pem"); plain~maxVersion = version
     if version == "1.2" then wrong = .array~new
     cases = .array~of( -
-      ("a client's", asking, trustCA()~certificate(certFile("otherclient.pem")), "client"), -
-      ("a server's", plain, .TLSOptions~new~trust(certFile("clientca.pem")), "server"))
+      ("a client's", asking, trustCA()~~certificate(certFile("otherclient.pem")), "client"), -
+      ("a server's", plain, .TLSOptions~new~~trust(certFile("clientca.pem")), "server"))
     do x over cases
       if x[4] == "client", schannel() then iterate        -- no client certificate there
       srv = .DTLSServerSocket~new(0, x[2], "127.0.0.1")
@@ -1297,7 +1297,7 @@ return testResult
 -- The authorities a server that asks names, read by the client (OpenSSL's
 -- client; Schannel's gives them where it has them).
 ::method test_acceptedIssuers
-  opts = serverOptions("server.pem")~trust(certFile("clientca.pem"))~trust(certFile("otherclient.pem"))
+  opts = serverOptions("server.pem")~~trust(certFile("clientca.pem"))~~trust(certFile("otherclient.pem"))
   opts~clientCertificate = "request"
   srv = .DTLSServerSocket~new(0, opts, "127.0.0.1")
   c = .nil
@@ -1313,7 +1313,7 @@ return testResult
     c~close
     -- a server that does not ask names none
     srv~close
-    srv = .DTLSServerSocket~new(0, serverOptions("server.pem")~trust(certFile("clientca.pem")), "127.0.0.1")
+    srv = .DTLSServerSocket~new(0, serverOptions("server.pem")~~trust(certFile("clientca.pem")), "127.0.0.1")
     msg = .Client~new~start("issuers", srv~localPort)
     c = srv~accept
     c~receiveTimeout = 10
@@ -1330,14 +1330,14 @@ return testResult
   srv = newServer()
   c = .nil
   do
-    msg = .Client~new~start("echoOnce", srv~localPort, "pinned", trustCA()~pin(other)~pin(f))
+    msg = .Client~new~start("echoOnce", srv~localPort, "pinned", trustCA()~~pin(other)~~pin(f))
     c = srv~accept
     c~receiveTimeout = 10
     c~send(c~receive~data)
     self~assertSame("pinned" dtlsVersion(), msg~result)
     c~close
     -- verified, but not the one pinned
-    bad = .Client~new~start("connectOnly", srv~localPort, trustCA()~pin(other))
+    bad = .Client~new~start("connectOnly", srv~localPort, trustCA()~~pin(other))
     c = srv~accept
     c~receiveTimeout = 2
     do
@@ -1354,7 +1354,7 @@ return testResult
 ::method test_a_server_cannot_pin
   co = .nil
   do
-    srv = .DTLSServerSocket~new(0, serverOptions("server.pem")~pin(copies("A", 64)), "127.0.0.1")
+    srv = .DTLSServerSocket~new(0, serverOptions("server.pem")~~pin(copies("A", 64)), "127.0.0.1")
   catch co = syntax
   end
   if co == .nil then self~fail("a server with a pin should have failed")
@@ -1418,7 +1418,7 @@ return testResult
     say "  (" || name "is not 127.0.0.1 here: test_sni_over_dtls checked nothing)"
     return
   end
-  opts = serverOptions("server.pem")~certificate(certFile("wronghost.pem"))
+  opts = serverOptions("server.pem")~~certificate(certFile("wronghost.pem"))
   srv = .DTLSServerSocket~new(0, opts, "127.0.0.1")
   do
     do host over .array~of("localhost", name)
@@ -2026,13 +2026,13 @@ return testResult
   return .DTLSServerSocket~new(0, serverOptions("server.pem"), "127.0.0.1")
 
 ::routine trustCA
-  return .TLSOptions~new~trust(certFile("ca.pem"))
+  return .TLSOptions~new~~trust(certFile("ca.pem"))
 
 -- A server's options that ask its clients for a certificate, and trust
 -- the clients' test authority.
 ::routine askingOptions
   use arg mode
-  opts = serverOptions("server.pem")~trust(certFile("clientca.pem"))
+  opts = serverOptions("server.pem")~~trust(certFile("clientca.pem"))
   opts~clientCertificate = mode
   return opts
 

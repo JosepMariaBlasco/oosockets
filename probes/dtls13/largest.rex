@@ -15,7 +15,7 @@ end
 ::class C
 ::method go
   use arg port, n, max
-  o = .TLSOptions~new~trust("cert.pem"); if max \== "" then o~maxVersion = max
+  o = .TLSOptions~new~~trust("cert.pem"); if max \== "" then o~maxVersion = max
   do
     s = .DTLSSocket~new("127.0.0.1", port, o); s~receiveTimeout = 2; s~send(copies("x", n)); r = s~receive; s~close
     if r == .nil then return "nil"; return "got" r~data~length

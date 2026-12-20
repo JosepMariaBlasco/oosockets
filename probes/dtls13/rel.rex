@@ -5,7 +5,7 @@ do p over 39561, 39562, 39563
   do 15
     call time "R"
     do
-      c = .DTLSSocket~new("127.0.0.1", p, .TLSOptions~new~trust("cert.pem"), 12); t = t format(time("E"),,2) || "/" || right(c~protocol,1); c~close
+      c = .DTLSSocket~new("127.0.0.1", p, .TLSOptions~new~~trust("cert.pem"), 12); t = t format(time("E"),,2) || "/" || right(c~protocol,1); c~close
     catch x = syntax; bad += 1; t = t "FAIL:" x~message
     end
   end

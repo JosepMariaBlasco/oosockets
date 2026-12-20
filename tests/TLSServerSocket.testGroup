@@ -58,7 +58,7 @@ return testResult
   srv = .TLSServerSocket~new(0, serverOptions("keytool.p12", "123456"), "127.0.0.1")
   c = .nil
   do
-    opts = .TLSOptions~new~trust(certFile("keytool.p12"), "123456")
+    opts = .TLSOptions~new~~trust(certFile("keytool.p12"), "123456")
     msg = .Client~new~start("echoOnce", srv~localPort, "keytool", opts)
     c = srv~accept
     c~readTimeout = 10
@@ -210,14 +210,14 @@ return testResult
 /* ---- the server's certificate -------------------------------------------- */
 
 ::method test_without_a_certificate
-  c = newFails(.TLSOptions~new~trust(certFile("ca.pem")))
+  c = newFails(.TLSOptions~new~~trust(certFile("ca.pem")))
   self~assertSame(88.917, c~code)
   self~assertTrue(c~message~pos("certificate") > 0, c~message)
 
 -- The certificate's file and password are for the package only: a program
 -- that is given a TLSOptions cannot read the password out of it.
 ::method test_the_certificates_password_is_not_public
-  options = .TLSOptions~new~certificate(certFile("keytool.p12"), "123456")
+  options = .TLSOptions~new~~certificate(certFile("keytool.p12"), "123456")
   c = .nil
   do
     got = options~identity
@@ -256,7 +256,7 @@ return testResult
     do
       trusted = f
       if f == "ec.p12" then trusted = "ec.pem"
-      opts = .TLSOptions~new~trust(certFile(trusted))
+      opts = .TLSOptions~new~~trust(certFile(trusted))
       msg = .Client~new~start("echoOnce", srv~localPort, f, opts)
       c = srv~accept
       c~readTimeout = 10
@@ -315,7 +315,9 @@ return testResult
     c = srv~accept
     c~readTimeout = 10
     self~assertSame("16"x, c~peek(1))
+    drop result
     c~startTLSServer(serverOptions("server.pem"))
+    self~assertFalse(var("RESULT"), "startTLSServer returned something")
     self~assertTrue(c~secure)
     c~lineOut(c~lineIn)
     self~assertSame("over TLS", msg~result)
@@ -459,7 +461,7 @@ return testResult
 -- Several certificates: each client gets the one for the name it asked for
 -- (by default, the DNS names among each one's alternative names).
 ::method test_sni_chooses_the_certificate
-  opts = serverOptions("server.pem")~certificate(certFile("wronghost.pem"))~certificate(certFile("sni.pem"))
+  opts = serverOptions("server.pem")~~certificate(certFile("wronghost.pem"))~~certificate(certFile("sni.pem"))
   srv = .TLSServerSocket~new(0, opts, "127.0.0.1")
   do
     -- name asked for -> the certificate presented
@@ -486,7 +488,7 @@ return testResult
 -- A fully qualified name ends with a dot: SNI and the certificate's check
 -- leave it out (RFC 6066 3), as browsers do.
 ::method test_sni_a_name_with_a_dot_at_the_end
-  opts = serverOptions("server.pem")~certificate(certFile("wronghost.pem"))
+  opts = serverOptions("server.pem")~~certificate(certFile("wronghost.pem"))
   srv = .TLSServerSocket~new(0, opts, "127.0.0.1")
   c = .nil
   do
@@ -504,7 +506,7 @@ return testResult
 -- A name none of them has, or none (an address): the first certificate.
 -- (A wildcard is one label: not a.b.example.test, nor example.test.)
 ::method test_sni_the_first_certificate_otherwise
-  opts = serverOptions("server.pem")~certificate(certFile("sni.pem"))
+  opts = serverOptions("server.pem")~~certificate(certFile("sni.pem"))
   srv = .TLSServerSocket~new(0, opts, "127.0.0.1")
   do
     do name over .array~of("nobody.example", "a.b.example.test", "example.test")
@@ -537,7 +539,7 @@ return testResult
 
 -- The names a certificate is for, given: only those count.
 ::method test_sni_names_given
-  opts = serverOptions("server.pem")~certificate(certFile("sni.pem"), "", "WWW.example.test.")
+  opts = serverOptions("server.pem")~~certificate(certFile("sni.pem"), "", "WWW.example.test.")
   srv = .TLSServerSocket~new(0, opts, "127.0.0.1")
   do
     c = .nil
@@ -566,7 +568,7 @@ return testResult
 
 -- startTLSServer chooses as a TLSServerSocket does.
 ::method test_startTLSServer_with_alpn_and_sni
-  opts = serverOptions("server.pem")~certificate(certFile("wronghost.pem"), "test")
+  opts = serverOptions("server.pem")~~certificate(certFile("wronghost.pem"), "test")
   opts~protocols = .array~of("imap")
   srv = oo:TCPServerSocket~new(0, "127.0.0.1")
   c = .nil
@@ -672,7 +674,7 @@ return testResult
 -- server's line; or "failed:", why, and the certificate presented.
 ::method negotiate
   use arg port, host, protocols = (.array~new), starttls = .false
-  opts = trustCA()~trust(certFile("sni.pem"))
+  opts = trustCA()~~trust(certFile("sni.pem"))
   opts~protocols = protocols
   s = oo:TCPSocket~new("127.0.0.1", port)
   do
@@ -705,7 +707,7 @@ return testResult
   return 0
 
 ::routine trustCA
-  return .TLSOptions~new~trust(certFile("ca.pem"))
+  return .TLSOptions~new~~trust(certFile("ca.pem"))
 
 ::routine newFails
   use arg options

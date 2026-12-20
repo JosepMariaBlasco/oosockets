@@ -2,7 +2,7 @@
    client for a certificate (mode), trusting the files named; serves one
    connection and says whom it was with. */
 parse arg port mode certs trusted
-opts = .TLSOptions~new~certificate(certs"/server.pem", "test")
+opts = .TLSOptions~new~~certificate(certs"/server.pem", "test")
 do f over trusted~makeArray(" ")
   opts~trust(certs"/"f)
 end
