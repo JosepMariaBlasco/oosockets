@@ -1,0 +1,121 @@
+name: Own multicast probe
+
+# v82: what each system's capture shows of the machine's own multicast and
+# broadcast: probes/capture/own.c.
+on:
+  push:
+    branches: [own-multicast-probe]
+
+permissions:
+  contents: read
+
+jobs:
+  hosted:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15, macos-15-intel]
+    steps:
+      - uses: actions/checkout@v4
+      - run: sh probes/capture/own.sh
+
+  windows:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-2022, arch: x64 }
+          - { os: windows-2025, arch: x64 }
+          - { os: windows-11-arm, arch: arm64 }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - shell: cmd
+        run: cl /nologo /D_WIN32_WINNT=0x0A00 probes\capture\own.c ws2_32.lib iphlpapi.lib
+      - shell: pwsh
+        run: |
+          $i = (Get-NetRoute -DestinationPrefix 0.0.0.0/0 | Sort-Object RouteMetric | Select-Object -First 1).InterfaceIndex
+          New-NetIPAddress -InterfaceIndex $i -IPAddress fd01::1 -PrefixLength 64 | Out-Null
+          Start-Sleep 3
+          echo '---- the firewall as it is'
+          .\own.exe
+          New-NetFirewallRule -DisplayName probe -Direction Inbound -Program "$PWD\own.exe" -Action Allow | Out-Null
+          echo '---- a rule that lets the program in'
+          .\own.exe
+
+  freebsd:
+    name: freebsd
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: vmactions/freebsd-vm@v1
+        timeout-minutes: 30
+        with:
+          usesh: true
+          release: "14.3"
+          run: sh probes/capture/own.sh
+
+  netbsd:
+    name: netbsd
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: vmactions/netbsd-vm@v1
+        timeout-minutes: 30
+        with:
+          usesh: true
+          run: sh probes/capture/own.sh
+
+  openbsd:
+    name: openbsd
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: vmactions/openbsd-vm@v1
+        timeout-minutes: 30
+        with:
+          usesh: true
+          run: sh probes/capture/own.sh
+
+  dragonfly:
+    name: dragonfly
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: vmactions/dragonflybsd-vm@v1
+        timeout-minutes: 30
+        with:
+          usesh: true
+          run: sh probes/capture/own.sh
+
+  openindiana:
+    name: openindiana
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: vmactions/openindiana-vm@v1
+        timeout-minutes: 30
+        with:
+          usesh: true
+          prepare: pkg install -q --accept gcc-13 || true
+          run: sh probes/capture/own.sh
+
+  solaris:
+    name: solaris
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: vmactions/solaris-vm@v1
+        timeout-minutes: 30
+        with:
+          usesh: true
+          release: "11.4-gcc"
+          run: sh probes/capture/own.sh
