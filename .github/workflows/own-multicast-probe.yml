@@ -20,7 +20,7 @@ jobs:
         os: [ubuntu-24.04, macos-15, macos-15-intel]
     steps:
       - uses: actions/checkout@v4
-      - run: sh probes/capture/own.sh
+      - run: sh probes/capture/own.sh own2
 
   windows:
     name: ${{ matrix.os }}
@@ -39,17 +39,17 @@ jobs:
         with:
           arch: ${{ matrix.arch }}
       - shell: cmd
-        run: cl /nologo /D_WIN32_WINNT=0x0A00 probes\capture\own.c ws2_32.lib iphlpapi.lib
+        run: cl /nologo /D_WIN32_WINNT=0x0A00 probes\capture\own2.c ws2_32.lib iphlpapi.lib
       - shell: pwsh
         run: |
           $i = (Get-NetRoute -DestinationPrefix 0.0.0.0/0 | Sort-Object RouteMetric | Select-Object -First 1).InterfaceIndex
           New-NetIPAddress -InterfaceIndex $i -IPAddress fd01::1 -PrefixLength 64 | Out-Null
           Start-Sleep 3
           echo '---- the firewall as it is'
-          .\own.exe
-          New-NetFirewallRule -DisplayName probe -Direction Inbound -Program "$PWD\own.exe" -Action Allow | Out-Null
+          .\own2.exe
+          New-NetFirewallRule -DisplayName probe -Direction Inbound -Program "$PWD\own2.exe" -Action Allow | Out-Null
           echo '---- a rule that lets the program in'
-          .\own.exe
+          .\own2.exe
 
   freebsd:
     name: freebsd
@@ -61,7 +61,7 @@ jobs:
         with:
           usesh: true
           release: "14.3"
-          run: sh probes/capture/own.sh
+          run: sh probes/capture/own.sh own2
 
   netbsd:
     name: netbsd
@@ -72,7 +72,7 @@ jobs:
         timeout-minutes: 30
         with:
           usesh: true
-          run: sh probes/capture/own.sh
+          run: sh probes/capture/own.sh own2
 
   openbsd:
     name: openbsd
@@ -83,7 +83,7 @@ jobs:
         timeout-minutes: 30
         with:
           usesh: true
-          run: sh probes/capture/own.sh
+          run: sh probes/capture/own.sh own2
 
   dragonfly:
     name: dragonfly
@@ -94,7 +94,7 @@ jobs:
         timeout-minutes: 30
         with:
           usesh: true
-          run: sh probes/capture/own.sh
+          run: sh probes/capture/own.sh own2
 
   openindiana:
     name: openindiana
@@ -106,7 +106,7 @@ jobs:
         with:
           usesh: true
           prepare: pkg install -q --accept gcc-13 || true
-          run: sh probes/capture/own.sh
+          run: sh probes/capture/own.sh own2
 
   solaris:
     name: solaris
@@ -118,4 +118,4 @@ jobs:
         with:
           usesh: true
           release: "11.4-gcc"
-          run: sh probes/capture/own.sh
+          run: sh probes/capture/own.sh own2

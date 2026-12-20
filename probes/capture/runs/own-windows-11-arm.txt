@@ -1,0 +1,148 @@
+---- the firewall as it is
+interface Ethernet 5 index 16: 10.1.0.14 broadcast 10.1.15.255, fd01::1
+interface Loopback Pseudo-Interface 1 index 1 loopback: 127.0.0.1 broadcast 127.255.255.255, ::1
+interface vEthernet (Default Switch) index 13: 172.26.128.1 broadcast 172.26.143.255, fe80::892:cfe5:ac8e:7c3f
+== 239.1.2.3
+  1 239.1.2.3       joined:no  via:ext loop:1 | ext udp 1 253 1 | lo udp 0 253 0 | rx 0 raw 0 | longest 68
+  2 239.1.2.3       joined:no  via:ext loop:0 | ext udp 1 253 1 | lo udp 0 253 0 | rx 0 raw 0 | longest 68
+  3 239.1.2.3       joined:no  via:lo  loop:1 | ext udp 0 253 0 | lo udp 1 253 1 | rx 0 raw 0 | longest 68
+  4 239.1.2.3       joined:no  via:lo  loop:0 | ext udp 0 253 0 | lo udp 1 253 1 | rx 0 raw 0 | longest 68
+  5 239.1.2.3       joined:ext via:ext loop:1 | ext udp 2 253 2 | lo udp 0 253 0 | rx 1 raw 0 | longest 68
+  6 239.1.2.3       joined:ext via:ext loop:0 | ext udp 2 253 2 | lo udp 0 253 0 | rx 1 raw 0 | longest 68
+  7 239.1.2.3       joined:ext via:lo  loop:1 | ext udp 0 253 0 | lo udp 1 253 1 | rx 0 raw 0 | longest 68
+  8 239.1.2.3       joined:ext via:lo  loop:0 | ext udp 0 253 0 | lo udp 1 253 1 | rx 0 raw 0 | longest 68
+  9 239.1.2.3       joined:lo  via:ext loop:1 | ext udp 2 253 2 | lo udp 0 253 0 | rx 0 raw 0 | longest 68
+ 10 239.1.2.3       joined:lo  via:ext loop:0 | ext udp 2 253 2 | lo udp 0 253 0 | rx 0 raw 0 | longest 68
+ 11 239.1.2.3       joined:lo  via:lo  loop:1 | ext udp 0 253 0 | lo udp 2 253 2 | rx 1 raw 0 | longest 68
+ 12 239.1.2.3       joined:lo  via:lo  loop:0 | ext udp 0 253 0 | lo udp 2 253 2 | rx 1 raw 0 | longest 68
+ 13 239.1.2.3       joined:ext via:ext loop:1 rxloop:0 | ext udp 2 253 2 | lo udp 0 253 0 | rx 0 raw 0 | longest 68
+-- not on the wire
+ 14 239.1.2.3       joined:no  via:ext loop:1 ttl:0 | ext udp 1 253 1 | lo udp 0 253 0 | rx 0 raw 0 | longest 68
+ 15 239.1.2.3       joined:ext via:ext loop:1 ttl:0 | ext udp 1 253 1 | lo udp 0 253 0 | rx 1 raw 0 | longest 68
+-- in fragments
+ 16 239.1.2.3       joined:no  via:ext loop:1 size:4000 | ext udp 2 253 2 | lo udp 0 253 0 | rx 0 raw 0 | longest 4028
+ 17 239.1.2.3       joined:ext via:ext loop:1 size:4000 | ext udp 2 253 2 | lo udp 0 253 0 | rx 1 raw 0 | longest 4028
+== ff02::4321
+ 18 ff02::4321      joined:no  via:ext loop:1 | ext udp 1 253 1 | lo udp 0 253 0 | rx 0 raw 0 | longest 48
+ 19 ff02::4321      joined:no  via:ext loop:0 | ext udp 1 253 1 | lo udp 0 253 0 | rx 0 raw 0 | longest 48
+ 20 ff02::4321      joined:no  via:lo  loop:1 | ext udp 0 253 0 | lo udp 1 253 1 | rx 0 raw 0 | longest 48
+ 21 ff02::4321      joined:no  via:lo  loop:0 | ext udp 0 253 0 | lo udp 1 253 1 | rx 0 raw 0 | longest 48
+ 22 ff02::4321      joined:ext via:ext loop:1 | ext udp 2 253 2 | lo udp 0 253 0 | rx 1 raw 0 | longest 48
+ 23 ff02::4321      joined:ext via:ext loop:0 | ext udp 2 253 2 | lo udp 0 253 0 | rx 1 raw 0 | longest 48
+ 24 ff02::4321      joined:ext via:lo  loop:1 | ext udp 0 253 0 | lo udp 1 253 1 | rx 0 raw 0 | longest 48
+ 25 ff02::4321      joined:ext via:lo  loop:0 | ext udp 0 253 0 | lo udp 1 253 1 | rx 0 raw 0 | longest 48
+ 26 ff02::4321      joined:lo  via:ext loop:1 | ext udp 2 253 2 | lo udp 0 253 0 | rx 0 raw 0 | longest 48
+ 27 ff02::4321      joined:lo  via:ext loop:0 | ext udp 2 253 2 | lo udp 0 253 0 | rx 0 raw 0 | longest 48
+ 28 ff02::4321      joined:lo  via:lo  loop:1 | ext udp 0 253 0 | lo udp 2 253 2 | rx 1 raw 0 | longest 48
+ 29 ff02::4321      joined:lo  via:lo  loop:0 | ext udp 0 253 0 | lo udp 2 253 2 | rx 1 raw 0 | longest 48
+ 30 ff02::4321      joined:ext via:ext loop:1 rxloop:0 | ext udp 2 253 2 | lo udp 0 253 0 | rx 0 raw 0 | longest 48
+-- not on the wire
+ 31 ff02::4321      joined:no  via:ext loop:1 ttl:0 | ext udp 1 253 1 | lo udp 0 253 0 | rx 0 raw 0 | longest 48
+ 32 ff02::4321      joined:ext via:ext loop:1 ttl:0 | ext udp 1 253 1 | lo udp 0 253 0 | rx 1 raw 0 | longest 48
+-- in fragments
+ 33 ff02::4321      joined:no  via:ext loop:1 size:4000 | ext udp 2 253 2 | lo udp 0 253 0 | rx 0 raw 0 | longest 4008
+ 34 ff02::4321      joined:ext via:ext loop:1 size:4000 | ext udp 2 253 2 | lo udp 0 253 0 | rx 1 raw 0 | longest 4008
+== ff15::4321
+ 35 ff15::4321      joined:no  via:ext loop:1 | ext udp 1 253 1 | lo udp 0 253 0 | rx 0 raw 0 | longest 48
+ 36 ff15::4321      joined:no  via:ext loop:0 | ext udp 1 253 1 | lo udp 0 253 0 | rx 0 raw 0 | longest 48
+ 37 ff15::4321      joined:no  via:lo  loop:1 | ext udp 0 253 0 | lo udp 1 253 1 | rx 0 raw 0 | longest 48
+ 38 ff15::4321      joined:no  via:lo  loop:0 | ext udp 0 253 0 | lo udp 1 253 1 | rx 0 raw 0 | longest 48
+ 39 ff15::4321      joined:ext via:ext loop:1 | ext udp 2 253 2 | lo udp 0 253 0 | rx 1 raw 0 | longest 48
+ 40 ff15::4321      joined:ext via:ext loop:0 | ext udp 2 253 2 | lo udp 0 253 0 | rx 1 raw 0 | longest 48
+ 41 ff15::4321      joined:ext via:lo  loop:1 | ext udp 0 253 0 | lo udp 1 253 1 | rx 0 raw 0 | longest 48
+ 42 ff15::4321      joined:ext via:lo  loop:0 | ext udp 0 253 0 | lo udp 1 253 1 | rx 0 raw 0 | longest 48
+ 43 ff15::4321      joined:lo  via:ext loop:1 | ext udp 2 253 2 | lo udp 0 253 0 | rx 0 raw 0 | longest 48
+ 44 ff15::4321      joined:lo  via:ext loop:0 | ext udp 2 253 2 | lo udp 0 253 0 | rx 0 raw 0 | longest 48
+ 45 ff15::4321      joined:lo  via:lo  loop:1 | ext udp 0 253 0 | lo udp 2 253 2 | rx 1 raw 0 | longest 48
+ 46 ff15::4321      joined:lo  via:lo  loop:0 | ext udp 0 253 0 | lo udp 2 253 2 | rx 1 raw 0 | longest 48
+ 47 ff15::4321      joined:ext via:ext loop:1 rxloop:0 | ext udp 2 253 2 | lo udp 0 253 0 | rx 0 raw 0 | longest 48
+-- not on the wire
+ 48 ff15::4321      joined:no  via:ext loop:1 ttl:0 | ext udp 1 253 1 | lo udp 0 253 0 | rx 0 raw 0 | longest 48
+ 49 ff15::4321      joined:ext via:ext loop:1 ttl:0 | ext udp 1 253 1 | lo udp 0 253 0 | rx 1 raw 0 | longest 48
+-- in fragments
+ 50 ff15::4321      joined:no  via:ext loop:1 size:4000 | ext udp 2 253 2 | lo udp 0 253 0 | rx 0 raw 0 | longest 4008
+ 51 ff15::4321      joined:ext via:ext loop:1 size:4000 | ext udp 2 253 2 | lo udp 0 253 0 | rx 1 raw 0 | longest 4008
+== everybody's group
+ 52 224.0.0.1       joined:no  via:ext loop:1 | ext udp 2 253 2 | lo udp 0 253 0 | rx 0 raw 0 | longest 68
+ 53 224.0.0.1       joined:no  via:lo  loop:1 | ext udp 0 253 0 | lo udp 1 253 1 | rx 0 raw 0 | longest 68
+ 54 ff02::1         joined:no  via:ext loop:1 | ext udp 2 253 2 | lo udp 0 253 0 | rx 0 raw 0 | longest 48
+ 55 ff02::1         joined:no  via:lo  loop:1 | ext udp 0 253 0 | lo udp 1 253 1 | rx 0 raw 0 | longest 48
+== broadcast
+ 56 255.255.255.255 joined:no  via:ext loop:1 | ext udp 2 253 2 | lo udp 2 253 2 | vEthernet (Default Switch) udp 2 253 2 | rx 1 raw 2 | longest 68
+ 57 10.1.15.255     joined:no  via:ext loop:1 | ext udp 2 253 2 | lo udp 2 253 2 | vEthernet (Default Switch) udp 2 253 2 | rx 1 raw 2 | longest 68
+ 58 10.1.15.255     joined:no  via:ext loop:1 size:1400 | ext udp 2 253 2 | lo udp 2 253 2 | vEthernet (Default Switch) udp 2 253 2 | rx 1 raw 2 | longest 1428
+ 59 10.1.15.255     joined:no  via:ext loop:1 size:4000 | ext udp 2 253 2 | lo udp 2 253 2 | vEthernet (Default Switch) udp 2 253 2 | rx 1 raw 1 | longest 4028
+---- a rule that lets the program in
+interface Ethernet 5 index 16: 10.1.0.14 broadcast 10.1.15.255, fd01::1
+interface Loopback Pseudo-Interface 1 index 1 loopback: 127.0.0.1 broadcast 127.255.255.255, ::1
+interface vEthernet (Default Switch) index 13: 172.26.128.1 broadcast 172.26.143.255, fe80::892:cfe5:ac8e:7c3f
+== 239.1.2.3
+  1 239.1.2.3       joined:no  via:ext loop:1 | ext udp 2 253 2 | lo udp 0 253 0 | rx 0 raw 0 | longest 68
+  2 239.1.2.3       joined:no  via:ext loop:0 | ext udp 2 253 2 | lo udp 0 253 0 | rx 0 raw 0 | longest 68
+  3 239.1.2.3       joined:no  via:lo  loop:1 | ext udp 0 253 0 | lo udp 2 253 2 | rx 0 raw 0 | longest 68
+  4 239.1.2.3       joined:no  via:lo  loop:0 | ext udp 0 253 0 | lo udp 2 253 2 | rx 0 raw 0 | longest 68
+  5 239.1.2.3       joined:ext via:ext loop:1 | ext udp 2 253 2 | lo udp 0 253 0 | rx 1 raw 0 | longest 68
+  6 239.1.2.3       joined:ext via:ext loop:0 | ext udp 2 253 2 | lo udp 0 253 0 | rx 1 raw 0 | longest 68
+  7 239.1.2.3       joined:ext via:lo  loop:1 | ext udp 0 253 0 | lo udp 2 253 2 | rx 0 raw 0 | longest 68
+  8 239.1.2.3       joined:ext via:lo  loop:0 | ext udp 0 253 0 | lo udp 2 253 2 | rx 0 raw 0 | longest 68
+  9 239.1.2.3       joined:lo  via:ext loop:1 | ext udp 2 253 2 | lo udp 0 253 0 | rx 0 raw 0 | longest 68
+ 10 239.1.2.3       joined:lo  via:ext loop:0 | ext udp 2 253 2 | lo udp 0 253 0 | rx 0 raw 0 | longest 68
+ 11 239.1.2.3       joined:lo  via:lo  loop:1 | ext udp 0 253 0 | lo udp 2 253 2 | rx 1 raw 0 | longest 68
+ 12 239.1.2.3       joined:lo  via:lo  loop:0 | ext udp 0 253 0 | lo udp 2 253 2 | rx 1 raw 0 | longest 68
+ 13 239.1.2.3       joined:ext via:ext loop:1 rxloop:0 | ext udp 2 253 2 | lo udp 0 253 0 | rx 0 raw 0 | longest 68
+-- not on the wire
+ 14 239.1.2.3       joined:no  via:ext loop:1 ttl:0 | ext udp 1 253 1 | lo udp 0 253 0 | rx 0 raw 0 | longest 68
+ 15 239.1.2.3       joined:ext via:ext loop:1 ttl:0 | ext udp 1 253 1 | lo udp 0 253 0 | rx 1 raw 0 | longest 68
+-- in fragments
+ 16 239.1.2.3       joined:no  via:ext loop:1 size:4000 | ext udp 2 253 2 | lo udp 0 253 0 | rx 0 raw 0 | longest 4028
+ 17 239.1.2.3       joined:ext via:ext loop:1 size:4000 | ext udp 2 253 2 | lo udp 0 253 0 | rx 1 raw 0 | longest 4028
+== ff02::4321
+ 18 ff02::4321      joined:no  via:ext loop:1 | ext udp 2 253 2 | lo udp 0 253 0 | rx 0 raw 0 | longest 48
+ 19 ff02::4321      joined:no  via:ext loop:0 | ext udp 2 253 2 | lo udp 0 253 0 | rx 0 raw 0 | longest 48
+ 20 ff02::4321      joined:no  via:lo  loop:1 | ext udp 0 253 0 | lo udp 2 253 2 | rx 0 raw 0 | longest 48
+ 21 ff02::4321      joined:no  via:lo  loop:0 | ext udp 0 253 0 | lo udp 2 253 2 | rx 0 raw 0 | longest 48
+ 22 ff02::4321      joined:ext via:ext loop:1 | ext udp 2 253 2 | lo udp 0 253 0 | rx 1 raw 0 | longest 48
+ 23 ff02::4321      joined:ext via:ext loop:0 | ext udp 2 253 2 | lo udp 0 253 0 | rx 1 raw 0 | longest 48
+ 24 ff02::4321      joined:ext via:lo  loop:1 | ext udp 0 253 0 | lo udp 2 253 2 | rx 0 raw 0 | longest 48
+ 25 ff02::4321      joined:ext via:lo  loop:0 | ext udp 0 253 0 | lo udp 2 253 2 | rx 0 raw 0 | longest 48
+ 26 ff02::4321      joined:lo  via:ext loop:1 | ext udp 2 253 2 | lo udp 0 253 0 | rx 0 raw 0 | longest 48
+ 27 ff02::4321      joined:lo  via:ext loop:0 | ext udp 2 253 2 | lo udp 0 253 0 | rx 0 raw 0 | longest 48
+ 28 ff02::4321      joined:lo  via:lo  loop:1 | ext udp 0 253 0 | lo udp 2 253 2 | rx 1 raw 0 | longest 48
+ 29 ff02::4321      joined:lo  via:lo  loop:0 | ext udp 0 253 0 | lo udp 2 253 2 | rx 1 raw 0 | longest 48
+ 30 ff02::4321      joined:ext via:ext loop:1 rxloop:0 | ext udp 2 253 2 | lo udp 0 253 0 | rx 0 raw 0 | longest 48
+-- not on the wire
+ 31 ff02::4321      joined:no  via:ext loop:1 ttl:0 | ext udp 1 253 1 | lo udp 0 253 0 | rx 0 raw 0 | longest 48
+ 32 ff02::4321      joined:ext via:ext loop:1 ttl:0 | ext udp 1 253 1 | lo udp 0 253 0 | rx 1 raw 0 | longest 48
+-- in fragments
+ 33 ff02::4321      joined:no  via:ext loop:1 size:4000 | ext udp 2 253 2 | lo udp 0 253 0 | rx 0 raw 0 | longest 4008
+ 34 ff02::4321      joined:ext via:ext loop:1 size:4000 | ext udp 2 253 2 | lo udp 0 253 0 | rx 1 raw 0 | longest 4008
+== ff15::4321
+ 35 ff15::4321      joined:no  via:ext loop:1 | ext udp 2 253 2 | lo udp 0 253 0 | rx 0 raw 0 | longest 48
+ 36 ff15::4321      joined:no  via:ext loop:0 | ext udp 2 253 2 | lo udp 0 253 0 | rx 0 raw 0 | longest 48
+ 37 ff15::4321      joined:no  via:lo  loop:1 | ext udp 0 253 0 | lo udp 2 253 2 | rx 0 raw 0 | longest 48
+ 38 ff15::4321      joined:no  via:lo  loop:0 | ext udp 0 253 0 | lo udp 2 253 2 | rx 0 raw 0 | longest 48
+ 39 ff15::4321      joined:ext via:ext loop:1 | ext udp 2 253 2 | lo udp 0 253 0 | rx 1 raw 0 | longest 48
+ 40 ff15::4321      joined:ext via:ext loop:0 | ext udp 2 253 2 | lo udp 0 253 0 | rx 1 raw 0 | longest 48
+ 41 ff15::4321      joined:ext via:lo  loop:1 | ext udp 0 253 0 | lo udp 2 253 2 | rx 0 raw 0 | longest 48
+ 42 ff15::4321      joined:ext via:lo  loop:0 | ext udp 0 253 0 | lo udp 2 253 2 | rx 0 raw 0 | longest 48
+ 43 ff15::4321      joined:lo  via:ext loop:1 | ext udp 2 253 2 | lo udp 0 253 0 | rx 0 raw 0 | longest 48
+ 44 ff15::4321      joined:lo  via:ext loop:0 | ext udp 2 253 2 | lo udp 0 253 0 | rx 0 raw 0 | longest 48
+ 45 ff15::4321      joined:lo  via:lo  loop:1 | ext udp 0 253 0 | lo udp 2 253 2 | rx 1 raw 0 | longest 48
+ 46 ff15::4321      joined:lo  via:lo  loop:0 | ext udp 0 253 0 | lo udp 2 253 2 | rx 1 raw 0 | longest 48
+ 47 ff15::4321      joined:ext via:ext loop:1 rxloop:0 | ext udp 2 253 2 | lo udp 0 253 0 | rx 0 raw 0 | longest 48
+-- not on the wire
+ 48 ff15::4321      joined:no  via:ext loop:1 ttl:0 | ext udp 1 253 1 | lo udp 0 253 0 | rx 0 raw 0 | longest 48
+ 49 ff15::4321      joined:ext via:ext loop:1 ttl:0 | ext udp 1 253 1 | lo udp 0 253 0 | rx 1 raw 0 | longest 48
+-- in fragments
+ 50 ff15::4321      joined:no  via:ext loop:1 size:4000 | ext udp 2 253 2 | lo udp 0 253 0 | rx 0 raw 0 | longest 4008
+ 51 ff15::4321      joined:ext via:ext loop:1 size:4000 | ext udp 2 253 2 | lo udp 0 253 0 | rx 1 raw 0 | longest 4008
+== everybody's group
+ 52 224.0.0.1       joined:no  via:ext loop:1 | ext udp 2 253 2 | lo udp 0 253 0 | rx 0 raw 0 | longest 68
+ 53 224.0.0.1       joined:no  via:lo  loop:1 | ext udp 0 253 0 | lo udp 1 253 1 | rx 0 raw 0 | longest 68
+ 54 ff02::1         joined:no  via:ext loop:1 | ext udp 2 253 2 | lo udp 0 253 0 | rx 0 raw 0 | longest 48
+ 55 ff02::1         joined:no  via:lo  loop:1 | ext udp 0 253 0 | lo udp 1 253 1 | rx 0 raw 0 | longest 48
+== broadcast
+ 56 255.255.255.255 joined:no  via:ext loop:1 | ext udp 2 253 2 | lo udp 2 253 2 | vEthernet (Default Switch) udp 2 253 2 | rx 1 raw 2 | longest 68
+ 57 10.1.15.255     joined:no  via:ext loop:1 | ext udp 2 253 2 | lo udp 2 253 2 | vEthernet (Default Switch) udp 2 253 2 | rx 1 raw 2 | longest 68
+ 58 10.1.15.255     joined:no  via:ext loop:1 size:1400 | ext udp 2 253 2 | lo udp 2 253 2 | vEthernet (Default Switch) udp 2 253 2 | rx 1 raw 2 | longest 1428
+ 59 10.1.15.255     joined:no  via:ext loop:1 size:4000 | ext udp 2 253 2 | lo udp 2 253 2 | vEthernet (Default Switch) udp 2 253 2 | rx 1 raw 1 | longest 4028
