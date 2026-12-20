@@ -82,3 +82,35 @@ macOS, as one that the system chooses).
 | Solaris, OpenIndiana | 0 | 1 | not measured (the probe did not see the echo it had to answer) |
 
 So 0 means an answer, wherever it was measured.
+
+## Windows, with a receiver on the port (`receiver.c`, 20/12/2026)
+
+Windows Server 2022 and 2025 and Windows 11 (arm64), on GitHub: run 50635540423
+(`runs/receiver-*`) and the next of *SIO_RCVALL with a receiver probe*
+(`runs/firewall-*`: the other machine is a Windows container on Docker's nat
+network, on the two Servers only). `SIO_RCVALL` mode `RCVALL_ON`.
+
+- **UDP and TCP come with a receiver on the port**, IPv4 and IPv6, on the
+  loopback addresses and on an interface's. An ordinary raw socket gets none.
+- **What arrives comes whole**: a datagram of 4000 bytes sent by the other
+  machine (the network's packets hold 1500) came as one, IPv4 and IPv6, and so did
+  fragments made by hand, in either order. Only what the machine *sends* to
+  others shows as fragments. So Windows needs no reassembly of ours.
+- **Once** each, in `RCVALL_ON`; in mode 3 (`RCVALL_IPLEVEL`) a few more came.
+- Several captures of one address, in one process or two, get each packet
+  each; closing one leaves the others. An address's capture does not see
+  another's; 127.0.0.1's sees 127.0.0.2. The wildcard address is refused
+  (10022): one capture for each address or interface.
+- A socket of protocol 17 gives UDP only, on the three. Protocol 6 gives TCP
+  only on Server; on Windows 11 `bind` refuses it (10022), IPv4 and IPv6: for
+  TCP, protocol 0 and a filter of ours.
+- IPv6 comes without its header: `WSARecvMsg` gives the destination, the
+  interface (`IPV6_PKTINFO`) and the hop limit.
+- A sent packet has the machine's own source address; its IPv4 checksum is 0 on
+  Server.
+- **The firewall counts.** On both Servers as they come, nothing from the other
+  machine reached the capture, not even the answer to a DNS query of the same
+  program (its UDP socket got it). With a rule that lets the program in, or
+  one that lets the port in, or the firewall off: everything. On
+  Windows 11, firewall on, the DNS answer came. Not measured there: what
+  nobody asked for.
