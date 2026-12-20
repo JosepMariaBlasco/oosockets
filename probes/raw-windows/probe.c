@@ -2,6 +2,7 @@
    is bound to: every address, 127.0.0.1, an interface's. IPv4 and IPv6. */
 #include <winsock2.h>
 #include <ws2tcpip.h>
+#include <mstcpip.h>
 #include <stdio.h>
 #include <string.h>
 static char lan4[64] = "", lan6[64] = "";
