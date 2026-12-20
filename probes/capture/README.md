@@ -14,7 +14,7 @@ runs 50504571924 and the next of *Packet capture probe*, and 50506693757 of
 | FreeBSD, NetBSD, DragonFly | `/dev/bpf` | 4 bytes, the machine's order (DLT 0) | Ethernet, 14 |
 | OpenBSD | `/dev/bpf` | 4 bytes, network order (DLT 12, its `DLT_LOOP`) | Ethernet, 14 |
 | Solaris 11.4, OpenIndiana | `ipnet`, through `libdlpi` (`DLPI_DEVIPNET \| DLPI_RAW`) | none: the IP packet | none: the IP packet |
-| Windows 11 and Server | `SIO_RCVALL` on a raw socket of IPv4 bound to an address | none: the IP packet | none: the IP packet |
+| Windows 11 and Server | `SIO_RCVALL` on a raw socket bound to an address (IPv6: of protocol 0) | none: the IP packet (IPv6: without its header) | the same |
 
 - One descriptor sees **one interface**, in both directions: a program's own
   packets to other machines too. `select` and `poll` work on it.
@@ -32,9 +32,18 @@ runs 50504571924 and the next of *Packet capture probe*, and 50506693757 of
   the probe skipped 24 bytes of a header that does not come.)
 - **Windows 11**: a raw socket of TCP gets nothing
   (`rony/p12-desktop-windows`), but `SIO_RCVALL` gives TCP's packets over
-  IPv4, sent and received, with the firewall on or off. On `::1` it gave
-  nothing, on Windows Server either; another IPv6 address was not measured
-  (the machines have none).
+  IPv4, sent and received, with the firewall on or off.
+- **Windows and IPv6** (20/12/2026, a unique local address put on the
+  adapter): `SIO_RCVALL` gives nothing on a socket of protocol 41
+  (`IPPROTO_IPV6`), which is what `rcvall.c` used at first: **it filters**. On
+  a socket of **protocol 0** it gives TCP, UDP and ICMPv6, on the interface's
+  address and on `::1`, on Windows 11 and on Windows Server 2025, the
+  program's own packets too. Without the IPv6 header: the sender comes from
+  `recvfrom`, and nothing says which protocol it was (TCP's and UDP's
+  checksums came filled in, with which to tell). Protocol 6: works on the
+  Server, `bind` fails on Windows 11 (10022). Protocol 17: works on both.
+  Some packets come twice (a SYN to an address that nobody has).
+  Not measured: packets that arrive from another machine.
 
 ## `IP_HDRINCL`: `ip_len` and `ip_off`
 
