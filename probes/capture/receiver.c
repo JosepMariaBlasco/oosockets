@@ -1,10 +1,13 @@
 /* P12 (e), v81: what SIO_RCVALL gives with a receiver on the port, with
    fragments, with several captures at once, and how to tell the machine's own
-   packets. As administrator. receiver.exe ipv4 [ipv6]  (the adapter's) */
+   packets. As administrator. receiver.exe ipv4 [ipv6]  (the adapter's)
+   receiver.exe host ipv4 ipv6, with receiver.exe sender ipv4 ipv6 own6 in a
+   container: packets that come from another machine. */
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #include <mstcpip.h>
 #include <mswsock.h>
+#include <iphlpapi.h>
 #include <stdio.h>
 #include <string.h>
 #ifndef SIO_RCVALL
@@ -14,6 +17,7 @@ typedef struct sockaddr_storage SS;
 typedef unsigned char UC;
 static LPFN_WSARECVMSG recvMsg;
 static char self[MAX_PATH];
+static int quiet = 400;   /* ms without packets that end a drain */
 static int mk(SS *a, const char *addr, int port)
 {
     memset(a, 0, sizeof *a);
@@ -45,7 +49,7 @@ static void drain(const char *label, SOCKET s, int p1, int p2)
     printf("  [%s]\n", label);
     for (;;)
     {
-        fd_set f; struct timeval t = { 0, 400000 }; WSAMSG m; WSABUF w; SS a; DWORD n = 0; WSACMSGHDR *c; int hl = -1, ifi = -1;
+        fd_set f; struct timeval t = { quiet / 1000, quiet % 1000 * 1000 }; WSAMSG m; WSABUF w; SS a; DWORD n = 0; WSACMSGHDR *c; int hl = -1, ifi = -1;
         FD_ZERO(&f); FD_SET(s, &f); if (select(0, &f, 0, 0, &t) <= 0) break;
         memset(&m, 0, sizeof m); w.buf = (char *)b; w.len = sizeof b; m.name = (void *)&a; m.namelen = sizeof a; m.lpBuffers = &w; m.dwBufferCount = 1; m.Control.buf = ctl; m.Control.len = sizeof ctl;
         if (recvMsg(s, &m, &n, 0, 0)) { printf("   recvmsg: %d\n", WSAGetLastError()); if (++other > 500) break; continue; }
@@ -132,6 +136,28 @@ static void family(const char *ext, const char *loop, const char *loop2, const c
     to(u, out, 9999, 4000); drain("UDP out, and the answer", s, q, 9999); got("the UDP socket", u); closesocket(u); closesocket(s);
     printf("== 7. capture on every address (%s)\n", six ? "::" : "0.0.0.0"); s = cap(six ? "::" : "0.0.0.0", p0, 1); closesocket(s);
 }
+/* the other machine (a container): UDP of 10 and 4000 bytes to port 5555, TCP to 5556 */
+static int sender(const char *d4, const char *d6, const char *own6)
+{
+    int k; const char *d; SOCKET u, c; SS a; int n;
+    MIB_UNICASTIPADDRESS_ROW r; NET_IFINDEX x = 0; SS w; mk(&w, d4, 0); GetBestInterfaceEx((void *)&w, &x);
+    InitializeUnicastIpAddressEntry(&r); r.InterfaceIndex = x; mk((SS *)&w, own6, 0); memcpy(&r.Address.Ipv6, &w, sizeof r.Address.Ipv6); r.OnLinkPrefixLength = 64; r.DadState = IpDadStatePreferred;
+    printf("  (remote) address %s: %lu\n", own6, CreateUnicastIpAddressEntry(&r)); Sleep(4000);
+    for (k = 0; k < 2; k++)
+    {
+        d = k ? d6 : d4; u = socket(k ? AF_INET6 : AF_INET, SOCK_DGRAM, 0); to(u, d, 5555, 10); Sleep(1000); to(u, d, 5555, 4000); Sleep(200);
+        c = socket(k ? AF_INET6 : AF_INET, SOCK_STREAM, 0); n = mk(&a, d, 5556); printf("  (remote) connect %s: %d\n", d, connect(c, (void *)&a, n) ? WSAGetLastError() : 0); closesocket(c);
+    }
+    return 0;
+}
+static void host(const char *a4, const char *a6)
+{
+    SOCKET s[2], o, r[2], l[2]; SS a; int k, n;
+    for (k = 0; k < 2; k++) { const char *d = k ? a6 : a4; r[k] = udp(d, 5555); l[k] = socket(k ? AF_INET6 : AF_INET, SOCK_STREAM, 0); n = mk(&a, d, 5556); if (bind(l[k], (void *)&a, n)) printf("  bind tcp: %d\n", WSAGetLastError()); listen(l[k], 5); s[k] = cap(d, 0, 1); }
+    o = cap(a4, 1, 0);
+    quiet = 45000; drain("IPv4, from the other machine", s[0], 5555, 5556); quiet = 1000; drain("IPv6, from the other machine", s[1], 5555, 5556);
+    got("the IPv4 receiver", r[0]); got("the IPv6 receiver", r[1]);
+}
 int main(int argc, char **argv)
 {
     WSADATA w; GUID g = WSAID_WSARECVMSG; DWORD n; SOCKET s; setvbuf(stdout, 0, _IONBF, 0);
@@ -141,6 +167,8 @@ int main(int argc, char **argv)
     {
         SOCKET r = udp(argv[2], 0), u = udp(argv[2], 0); int p = portOf(r), q = portOf(u); printf("  (the other process)\n"); s = cap(argv[2], atoi(argv[3]), 1); to(u, argv[2], p, 12); drain("the other process", s, p, q); return 0;
     }
+    if (argc > 4 && !strcmp(argv[1], "sender")) return sender(argv[2], argv[3], argv[4]);
+    if (argc > 3 && !strcmp(argv[1], "host")) { host(argv[2], argv[3]); return 0; }
     if (argc > 1) family(argv[1], "127.0.0.1", "127.0.0.2", "168.63.129.16");
     if (argc > 2) family(argv[2], "::1", 0, "fd00::20");
     return 0;

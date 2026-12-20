@@ -26,17 +26,44 @@ jobs:
         with:
           arch: ${{ matrix.arch }}
       - shell: cmd
-        run: cl /nologo /D_WIN32_WINNT=0x0A00 probes\capture\receiver.c ws2_32.lib
-      - shell: pwsh
+        run: cl /nologo /D_WIN32_WINNT=0x0A00 probes\capture\receiver.c ws2_32.lib iphlpapi.lib
+      - if: matrix.arch == 'x64'
+        shell: pwsh
         run: |
-          $i = (Get-NetRoute -DestinationPrefix 0.0.0.0/0 | Select-Object -First 1).ifIndex
-          New-NetIPAddress -InterfaceIndex $i -IPAddress fd00::10 -PrefixLength 64 | Out-Null
-          New-NetNeighbor -InterfaceIndex $i -IPAddress fd00::20 -LinkLayerAddress 02-00-00-00-00-20 -State Permanent | Out-Null
-          Start-Sleep 4
-          $a = (Get-NetIPAddress -InterfaceIndex $i -AddressFamily IPv4 | Select-Object -First 1).IPAddress
-          cmd /c ver
-          echo "---- the firewall as it is"
-          .\receiver.exe $a fd00::10
+          Get-NetFirewallProfile | Format-Table Name,Enabled,DefaultInboundAction
+          Get-NetConnectionProfile | Format-Table InterfaceAlias,NetworkCategory
+          $tag = if ('${{ matrix.os }}' -eq 'windows-2022') { 'ltsc2022' } else { 'ltsc2025' }
+          $img = "mcr.microsoft.com/windows/servercore:$tag"
+          Start-Service docker -ErrorAction SilentlyContinue
+          docker pull -q $img
+          docker network ls
+          $nat = Get-NetIPAddress -AddressFamily IPv4 | Where-Object InterfaceAlias -like 'vEthernet (nat*' | Select-Object -First 1
+          $nat | Format-Table IPAddress,InterfaceAlias
+          New-NetIPAddress -InterfaceIndex $nat.InterfaceIndex -IPAddress fd01::1 -PrefixLength 64 | Out-Null
+          Start-Sleep 3
+          $a = $nat.IPAddress; $exe = "$PWD\receiver.exe"
+          function one($title) {
+            echo "---- $title"
+            $h = Start-Process $exe -ArgumentList "host $a fd01::1" -RedirectStandardOutput host.txt -NoNewWindow -PassThru
+            Start-Sleep 2
+            docker run --rm --user ContainerAdministrator -v "${PWD}:C:\p" $img C:\p\receiver.exe sender $a fd01::1 fd01::2
+            $h.WaitForExit(); Get-Content host.txt
+          }
+          one 'the firewall as it is'
+          New-NetFirewallRule -DisplayName probe -Direction Inbound -Program $exe -Action Allow | Out-Null
+          one 'a rule that lets the program in'
+          Remove-NetFirewallRule -DisplayName probe
+          New-NetFirewallRule -DisplayName ports -Direction Inbound -Protocol UDP -LocalPort 5555 -Action Allow | Out-Null
+          New-NetFirewallRule -DisplayName portt -Direction Inbound -Protocol TCP -LocalPort 5556 -Action Allow | Out-Null
+          one 'a rule that lets the two ports in'
           netsh advfirewall set allprofiles state off
-          echo "---- no firewall"
-          .\receiver.exe $a fd00::10
+          one 'no firewall'
+      - if: matrix.arch == 'arm64'
+        shell: pwsh
+        run: |
+          Get-NetFirewallProfile | Format-Table Name,Enabled,DefaultInboundAction
+          Get-NetConnectionProfile | Format-Table InterfaceAlias,NetworkCategory
+          $a = (Get-NetIPConfiguration | Where-Object IPv4DefaultGateway | Select-Object -First 1).IPv4Address.IPAddress
+          netsh advfirewall set allprofiles state on
+          echo "---- firewall on"
+          .\receiver.exe $a | Select-String -Context 0,12 '== 6'
