@@ -1,0 +1,24 @@
+name: Raw sockets on Windows probe
+on:
+  push:
+    paths: ['probes/raw-windows/**', '.github/workflows/raw-windows-probe.yml']
+jobs:
+  probe:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025, windows-11-arm]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with: { arch: "${{ matrix.os == 'windows-11-arm' && 'arm64' || 'x64' }}" }
+      - shell: cmd
+        run: |
+          cl /nologo /D_WIN32_WINNT=0x0A00 /D_CRT_SECURE_NO_WARNINGS probes\raw-windows\probe.c ws2_32.lib
+          echo == firewall as it comes
+          probe.exe
+          netsh advfirewall set allprofiles state off
+          echo == firewall off
+          probe.exe
