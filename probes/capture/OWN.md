@@ -49,3 +49,7 @@ The groups the machine is in:
 - NetBSD, OpenBSD: no function, but a packet of a raw socket to the group with a TTL
   of 0 comes back only to a member (20 of 20, in 5 microseconds at most) and does
   not go out. Not on FreeBSD, where it always comes back.
+
+Sometimes a third copy comes on Windows Server 2022 (to a group, with the rule in
+the firewall; the UDP socket that had joined got the datagram twice too) and on
+Windows 11 (`runs/own2-windows-11-arm.txt`), where one broadcast also came once.
