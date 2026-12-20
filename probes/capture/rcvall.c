@@ -4,15 +4,17 @@
 #include <ws2tcpip.h>
 #include <mstcpip.h>
 #include <stdio.h>
+static int proto6 = IPPROTO_IPV6;
 static SOCKET raw(int fam, const char *addr, int mode)
 {
-    SOCKET s = socket(fam, SOCK_RAW, fam == AF_INET ? IPPROTO_IP : IPPROTO_IPV6); DWORD v = mode, n = 0, t = 700;
+    SOCKET s = socket(fam, SOCK_RAW, fam == AF_INET ? IPPROTO_IP : proto6); DWORD v = mode, n = 0, t = 700;
     struct sockaddr_in a; struct sockaddr_in6 b; int rc;
     printf(" socket: %d\n", s == INVALID_SOCKET ? WSAGetLastError() : 0); if (s == INVALID_SOCKET) return s;
     memset(&a, 0, sizeof a); a.sin_family = AF_INET; memset(&b, 0, sizeof b); b.sin6_family = AF_INET6;
     if (fam == AF_INET) inet_pton(fam, addr, &a.sin_addr); else inet_pton(fam, addr, &b.sin6_addr);
     rc = bind(s, fam == AF_INET ? (struct sockaddr *)&a : (struct sockaddr *)&b, fam == AF_INET ? sizeof a : sizeof b);
     printf(" bind %s: %d\n", addr, rc ? WSAGetLastError() : 0);
+    if (mode == 0) { setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, (char *)&t, sizeof t); return s; }
     rc = WSAIoctl(s, SIO_RCVALL, &v, sizeof v, 0, 0, &n, 0, 0); printf(" SIO_RCVALL %d: %d\n", mode, rc ? WSAGetLastError() : 0);
     setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, (char *)&t, sizeof t);
     return s;
@@ -42,7 +44,7 @@ static void show(SOCKET s)
 static void six(const char *ula, const char *peer, int mode)
 {
     SOCKET s, u, t; struct sockaddr_in6 a; unsigned char b[2000]; int n, i, k = 0, l; char from[64]; unsigned long one = 1;
-    printf("== %s, RCVALL %d: TCP and UDP to itself, then to %s\n", ula, mode, peer);
+    printf("== %s, protocol %d, RCVALL %d: TCP and UDP to itself, then to %s\n", ula, proto6, mode, peer);
     s = raw(AF_INET6, ula, mode); if (s == INVALID_SOCKET) return;
     traffic(AF_INET6, ula);
     memset(&a, 0, sizeof a); a.sin6_family = AF_INET6; inet_pton(AF_INET6, peer, &a.sin6_addr); a.sin6_port = htons(7);
@@ -71,6 +73,11 @@ int main(int argc, char **argv)
             printf(" connect: %d\n", connect(c, (struct sockaddr *)&a, sizeof a) ? WSAGetLastError() : 0); closesocket(c); show(s); }
         printf("== ::1\n"); s = raw(AF_INET6, "::1", m); if (s != INVALID_SOCKET) { traffic(AF_INET6, "::1"); show(s); }
     }
-    if (argc > 2) { six(argv[1], argv[2], 1); six(argv[1], argv[2], 3); }
+    if (argc > 2)
+    {
+        static const int protos[] = { 41, 0, 6, 17, 58, 255 }; int i, j;
+        for (i = 0; i < 6; i++) for (j = 0; j <= 3; j++)        /* 0: an ordinary raw socket; 2: RCVALL_SOCKETLEVELONLY */
+            { proto6 = protos[i]; if (j != 2) { six(argv[1], argv[2], j); if (j < 2) six("::1", argv[2], j); } }
+    }
     return 0;
 }
