@@ -1,0 +1,170 @@
+interface en0 index 7
+  ttl 0 to 239.1.2.3: came back 0 of 20, at most 0 us
+    getifmaddrs: 224.0.0.251 on lo0
+    getifmaddrs: 224.0.0.1 on lo0
+    getifmaddrs: 224.0.0.251 on en0
+    getifmaddrs: 224.0.0.1 on en0
+  ttl 0 to ff02::4321: came back 0 of 20, at most 0 us
+    getifmaddrs: ff02:1::fb on lo0
+    getifmaddrs: ff02:1::2:ffb4:4ca8 on lo0
+    getifmaddrs: ff01:1::1 on lo0
+    getifmaddrs: ff02:1::1 on lo0
+    getifmaddrs: ff02:1::1:ff00:1 on lo0
+    getifmaddrs: ff02:7::2:ff6a:b9ca on en0
+    getifmaddrs: ff02:7::1:ff00:1 on en0
+    getifmaddrs: ff02:7::fb on en0
+    getifmaddrs: ff01:7::1 on en0
+    getifmaddrs: ff02:7::2:ffec:dbad on en0
+    getifmaddrs: ff02:7::1 on en0
+    getifmaddrs: ff02:7::1:ffe3:c0af on en0
+    getifmaddrs: ff01:8::1 on utun0
+    getifmaddrs: ff02:8::2:ffec:dbad on utun0
+    getifmaddrs: ff02:8::1 on utun0
+    getifmaddrs: ff02:8::1:ff81:a357 on utun0
+    getifmaddrs: ff01:9::1 on utun1
+    getifmaddrs: ff02:9::2:ffec:dbad on utun1
+    getifmaddrs: ff02:9::1 on utun1
+    getifmaddrs: ff02:9::1:ffde:9c35 on utun1
+    getifmaddrs: ff01:a::1 on utun2
+    getifmaddrs: ff02:a::2:ffec:dbad on utun2
+    getifmaddrs: ff02:a::1 on utun2
+    getifmaddrs: ff02:a::1:ff2c:69e on utun2
+    getifmaddrs: ff01:b::1 on utun3
+    getifmaddrs: ff02:b::2:ffec:dbad on utun3
+    getifmaddrs: ff02:b::1 on utun3
+    getifmaddrs: ff02:b::1:ffe8:9d66 on utun3
+  sendto ff15::4321: No route to host
+  sendto ff15::4321: No route to host
+  sendto ff15::4321: No route to host
+  sendto ff15::4321: No route to host
+  sendto ff15::4321: No route to host
+  sendto ff15::4321: No route to host
+  sendto ff15::4321: No route to host
+  sendto ff15::4321: No route to host
+  sendto ff15::4321: No route to host
+  sendto ff15::4321: No route to host
+  sendto ff15::4321: No route to host
+  sendto ff15::4321: No route to host
+  sendto ff15::4321: No route to host
+  sendto ff15::4321: No route to host
+  sendto ff15::4321: No route to host
+  sendto ff15::4321: No route to host
+  sendto ff15::4321: No route to host
+  sendto ff15::4321: No route to host
+  sendto ff15::4321: No route to host
+  sendto ff15::4321: No route to host
+  ttl 0 to ff15::4321: came back 0 of 20, at most 0 us
+    getifmaddrs: ff02:1::fb on lo0
+    getifmaddrs: ff02:1::2:ffb4:4ca8 on lo0
+    getifmaddrs: ff01:1::1 on lo0
+    getifmaddrs: ff02:1::1 on lo0
+    getifmaddrs: ff02:1::1:ff00:1 on lo0
+    getifmaddrs: ff02:7::2:ff6a:b9ca on en0
+    getifmaddrs: ff02:7::1:ff00:1 on en0
+    getifmaddrs: ff02:7::fb on en0
+    getifmaddrs: ff01:7::1 on en0
+    getifmaddrs: ff02:7::2:ffec:dbad on en0
+    getifmaddrs: ff02:7::1 on en0
+    getifmaddrs: ff02:7::1:ffe3:c0af on en0
+    getifmaddrs: ff01:8::1 on utun0
+    getifmaddrs: ff02:8::2:ffec:dbad on utun0
+    getifmaddrs: ff02:8::1 on utun0
+    getifmaddrs: ff02:8::1:ff81:a357 on utun0
+    getifmaddrs: ff01:9::1 on utun1
+    getifmaddrs: ff02:9::2:ffec:dbad on utun1
+    getifmaddrs: ff02:9::1 on utun1
+    getifmaddrs: ff02:9::1:ffde:9c35 on utun1
+    getifmaddrs: ff01:a::1 on utun2
+    getifmaddrs: ff02:a::2:ffec:dbad on utun2
+    getifmaddrs: ff02:a::1 on utun2
+    getifmaddrs: ff02:a::1:ff2c:69e on utun2
+    getifmaddrs: ff01:b::1 on utun3
+    getifmaddrs: ff02:b::2:ffec:dbad on utun3
+    getifmaddrs: ff02:b::1 on utun3
+    getifmaddrs: ff02:b::1:ffe8:9d66 on utun3
+  ttl 0 to 239.1.2.3 joined: came back 20 of 20, at most 35 us
+    getifmaddrs: 224.0.0.251 on lo0
+    getifmaddrs: 224.0.0.1 on lo0
+    getifmaddrs: 239.1.2.3 on en0
+    getifmaddrs: 224.0.0.251 on en0
+    getifmaddrs: 224.0.0.1 on en0
+  ttl 0 to ff02::4321 joined: came back 20 of 20, at most 31 us
+    getifmaddrs: ff02:1::fb on lo0
+    getifmaddrs: ff02:1::2:ffb4:4ca8 on lo0
+    getifmaddrs: ff01:1::1 on lo0
+    getifmaddrs: ff02:1::1 on lo0
+    getifmaddrs: ff02:1::1:ff00:1 on lo0
+    getifmaddrs: ff02:7::4321 on en0
+    getifmaddrs: ff02:7::2:ff6a:b9ca on en0
+    getifmaddrs: ff02:7::1:ff00:1 on en0
+    getifmaddrs: ff02:7::fb on en0
+    getifmaddrs: ff01:7::1 on en0
+    getifmaddrs: ff02:7::2:ffec:dbad on en0
+    getifmaddrs: ff02:7::1 on en0
+    getifmaddrs: ff02:7::1:ffe3:c0af on en0
+    getifmaddrs: ff01:8::1 on utun0
+    getifmaddrs: ff02:8::2:ffec:dbad on utun0
+    getifmaddrs: ff02:8::1 on utun0
+    getifmaddrs: ff02:8::1:ff81:a357 on utun0
+    getifmaddrs: ff01:9::1 on utun1
+    getifmaddrs: ff02:9::2:ffec:dbad on utun1
+    getifmaddrs: ff02:9::1 on utun1
+    getifmaddrs: ff02:9::1:ffde:9c35 on utun1
+    getifmaddrs: ff01:a::1 on utun2
+    getifmaddrs: ff02:a::2:ffec:dbad on utun2
+    getifmaddrs: ff02:a::1 on utun2
+    getifmaddrs: ff02:a::1:ff2c:69e on utun2
+    getifmaddrs: ff01:b::1 on utun3
+    getifmaddrs: ff02:b::2:ffec:dbad on utun3
+    getifmaddrs: ff02:b::1 on utun3
+    getifmaddrs: ff02:b::1:ffe8:9d66 on utun3
+  sendto ff15::4321: No route to host
+  sendto ff15::4321: No route to host
+  sendto ff15::4321: No route to host
+  sendto ff15::4321: No route to host
+  sendto ff15::4321: No route to host
+  sendto ff15::4321: No route to host
+  sendto ff15::4321: No route to host
+  sendto ff15::4321: No route to host
+  sendto ff15::4321: No route to host
+  sendto ff15::4321: No route to host
+  sendto ff15::4321: No route to host
+  sendto ff15::4321: No route to host
+  sendto ff15::4321: No route to host
+  sendto ff15::4321: No route to host
+  sendto ff15::4321: No route to host
+  sendto ff15::4321: No route to host
+  sendto ff15::4321: No route to host
+  sendto ff15::4321: No route to host
+  sendto ff15::4321: No route to host
+  sendto ff15::4321: No route to host
+  ttl 0 to ff15::4321 joined: came back 0 of 20, at most 0 us
+    getifmaddrs: ff02:1::fb on lo0
+    getifmaddrs: ff02:1::2:ffb4:4ca8 on lo0
+    getifmaddrs: ff01:1::1 on lo0
+    getifmaddrs: ff02:1::1 on lo0
+    getifmaddrs: ff02:1::1:ff00:1 on lo0
+    getifmaddrs: ff15::4321 on en0
+    getifmaddrs: ff02:7::2:ff6a:b9ca on en0
+    getifmaddrs: ff02:7::1:ff00:1 on en0
+    getifmaddrs: ff02:7::fb on en0
+    getifmaddrs: ff01:7::1 on en0
+    getifmaddrs: ff02:7::2:ffec:dbad on en0
+    getifmaddrs: ff02:7::1 on en0
+    getifmaddrs: ff02:7::1:ffe3:c0af on en0
+    getifmaddrs: ff01:8::1 on utun0
+    getifmaddrs: ff02:8::2:ffec:dbad on utun0
+    getifmaddrs: ff02:8::1 on utun0
+    getifmaddrs: ff02:8::1:ff81:a357 on utun0
+    getifmaddrs: ff01:9::1 on utun1
+    getifmaddrs: ff02:9::2:ffec:dbad on utun1
+    getifmaddrs: ff02:9::1 on utun1
+    getifmaddrs: ff02:9::1:ffde:9c35 on utun1
+    getifmaddrs: ff01:a::1 on utun2
+    getifmaddrs: ff02:a::2:ffec:dbad on utun2
+    getifmaddrs: ff02:a::1 on utun2
+    getifmaddrs: ff02:a::1:ff2c:69e on utun2
+    getifmaddrs: ff01:b::1 on utun3
+    getifmaddrs: ff02:b::2:ffec:dbad on utun3
+    getifmaddrs: ff02:b::1 on utun3
+    getifmaddrs: ff02:b::1:ffe8:9d66 on utun3

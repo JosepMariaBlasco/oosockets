@@ -1,0 +1,2 @@
+own2.c:172:29: error: dereferencing pointer to incomplete type 'struct ifmaddrs'
+##[error]ssh exited with code 1

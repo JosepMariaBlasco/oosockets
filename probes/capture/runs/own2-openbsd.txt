@@ -1,0 +1,7 @@
+interface vio0 index 1
+  ttl 0 to 239.1.2.3: came back 0 of 20, at most 0 us
+  ttl 0 to ff02::4321: came back 0 of 20, at most 0 us
+  ttl 0 to ff15::4321: came back 0 of 20, at most 0 us
+  ttl 0 to 239.1.2.3 joined: came back 20 of 20, at most 5 us
+  ttl 0 to ff02::4321 joined: came back 20 of 20, at most 3 us
+  ttl 0 to ff15::4321 joined: came back 20 of 20, at most 2 us
