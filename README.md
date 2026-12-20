@@ -567,6 +567,29 @@ if d == .nil then say "No answer in 2 seconds"
 - `close` from another activity ends a `receive` waiting there (48.3,
   `the UDP socket is closed`).
 
+### Raw sockets
+
+A `RawSocket` is a `UDPSocket` without ports, for the packets of one
+protocol of IP: ICMP, IGMP or any other by its number. Most systems give it
+to an administrator only.
+
+```rexx
+s = .RawSocket~new("ICMP")
+s~receiveTimeout = 3
+s~send("0800 0000 1234 0001"x || "hello", "example.com")   -- as ping does
+d = s~receive                             -- any ICMP packet that arrives
+if d \== .nil then say d~address d~hopLimit d~data~c2x
+::requires "oosockets.cls"
+```
+
+- `.RawSocket~new(protocol [, family])`: `"ICMP"`, `"ICMPV6"`, `"IGMP"`,
+  `"TCP"`, `"UDP"` or a number; `"IPv4"` or `"IPv6"`.
+- `headerIncluded = .true`: the program writes the IP header. What a system
+  cannot send as it is written is an error that names it.
+- `d~header` is the IPv4 header (`""` over IPv6), `d~hopLimit` the hop limit.
+- TCP's and UDP's packets are received on Linux only; elsewhere `receive`
+  says so.
+
 ### Multicast
 
 A `MulticastSocket` is a `UDPSocket` that joins groups: what anyone sends

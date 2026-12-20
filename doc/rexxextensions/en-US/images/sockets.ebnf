@@ -588,6 +588,34 @@ unixDatagramSocket_peerUserId
          ::= 'peerUserId'
 
 /* ======================================================================== */
+/* RawSocket class                                                          */
+/* ======================================================================== */
+
+rawSocket_new
+         ::= 'new(' protocol ( ',' family )? ')'
+
+rawSocket_adopt
+         ::= 'adopt(' handle ',' protocol ')'
+
+rawSocket_connect
+         ::= 'connect(' host ')'
+
+rawSocket_family
+         ::= 'family'
+
+rawSocket_headerIncluded
+         ::= 'headerIncluded' ( '=' ( '.true' | '.false' ) )?
+
+rawSocket_protocol
+         ::= 'protocol'
+
+rawSocket_send
+         ::= 'send(' data ( ',' host )? ')'
+
+rawSocket_string
+         ::= 'string'
+
+/* ======================================================================== */
 /* UDPSocket class                                                          */
 /* ======================================================================== */
 
@@ -831,6 +859,12 @@ datagram_address
 
 datagram_data
          ::= 'data'
+
+datagram_header
+         ::= 'header'
+
+datagram_hopLimit
+         ::= 'hopLimit'
 
 datagram_localAddress
          ::= 'localAddress'

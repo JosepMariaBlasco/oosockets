@@ -47,8 +47,8 @@
 
 <para>The <literal>oosockets.cls</literal> package is ooRexx&apos;s set of
 classes for network programming: TCP and UDP sockets over IPv4 and IPv6, TLS
-for TCP and DTLS for UDP, multicast, Unix domain sockets, and the lookup of
-names.  A TCP socket is a Rexx stream: it is read and written with
+for TCP and DTLS for UDP, multicast, Unix domain sockets, raw sockets, and the
+lookup of names.  A TCP socket is a Rexx stream: it is read and written with
 <methodname>lineIn</methodname>, <methodname>lineOut</methodname>,
 <methodname>charIn</methodname>, <methodname>charOut</methodname> and the
 other stream methods, and it reports the end of the connection and its
@@ -143,6 +143,10 @@ on what travels between them:</para>
 <entry><link linkend="clsUnixDatagramSocket">UnixDatagramSocket</link></entry>
 <entry><link linkend="clsUnixDatagramSocket">UnixDatagramSocket</link></entry>
 <entry><xref linkend="exaSocketsUnixDatagramServer" xrefstyle="select:label"/></entry></row>
+<row><entry>Packets of another protocol of IP (<literal>ping</literal>&apos;s)</entry>
+<entry><link linkend="clsRawSocket">RawSocket</link></entry>
+<entry><link linkend="clsRawSocket">RawSocket</link></entry>
+<entry><xref linkend="exaSocketsRaw" xrefstyle="select:label"/></entry></row>
 </tbody>
 </tgroup>
 </table>
@@ -189,6 +193,8 @@ and then the rest.  Only the arguments in bold must be given.</para>
 <entry><emphasis role="bold">path</emphasis>, replace, backlog</entry></row>
 <row><entry><link linkend="mthUnixDatagramSocketNew">UnixDatagramSocket</link></entry>
 <entry>path, replace</entry></row>
+<row><entry><link linkend="mthRawSocketNew">RawSocket</link></entry>
+<entry><emphasis role="bold">protocol</emphasis>, family</entry></row>
 </tbody>
 </tgroup>
 </table>
@@ -569,6 +575,49 @@ u~close
 
 <para>The second argument of the server, <literal>.true</literal>, replaces
 the file that an earlier run of it may have left.</para>
+</section>
+
+<section id="socketsOverviewRaw"><title>Other Protocols of IP: RawSocket</title>
+
+<para>TCP and UDP are two of the protocols that travel in IP packets.  There
+are others, such as ICMP, which <literal>ping</literal> uses, and a <link
+linkend="clsRawSocket">RawSocket</link> sends and receives the packets of one
+of them.  It is a <classname>UDPSocket</classname> without ports, and what the
+bytes of a packet mean is the program&apos;s business.  Most systems keep raw
+sockets for the administrator, so this program must be run as one (not on
+Windows).</para>
+
+<example id="exaSocketsRaw"><title>Asking a machine for an echo, as ping does</title>
+<programlisting language="rexx">
+s = .RawSocket~new("ICMP")
+s~receiveTimeout = 3
+s~send("0800 0000 1234 0001"x || "hello", "localhost")  -- an echo request
+loop
+  d = s~receive                         -- any ICMP packet, not only the answer
+  if d == .nil then leave
+  if d~data~left(1) == "00"x, d~data~substr(5, 4) == "1234 0001"x then leave
+end
+if d == .nil then say "No answer"
+else say d~address "answers:" d~data~substr(9)          -- 127.0.0.1 answers: hello
+s~close
+
+::requires "oosockets.cls"
+</programlisting>
+</example>
+<para>In the reference: <link linkend="mthRawSocketNew">RawSocket~new</link>,
+<link linkend="mthUDPSocketReceiveTimeout">receiveTimeout</link>,
+<link linkend="mthRawSocketSend">send</link>,
+<link linkend="mthUDPSocketReceive">receive</link>,
+<link linkend="mthDatagramData">data</link>,
+<link linkend="mthDatagramAddress">address</link>,
+<link linkend="mthUDPSocketClose">close</link>.</para>
+
+<para>The eight bytes before the text are ICMP&apos;s: the type (8, an echo
+request; 0, its reply), the code, the checksum, which ooSockets fills in, and
+two numbers of the program&apos;s choice, by which it knows the answer to its
+own question.  Only to know whether a machine answers, <link
+linkend="mthNetworkIsReachable">Network~isReachable</link> is simpler, and
+needs no administrator.</para>
 </section>
 
 <section id="socketsOverviewTLS"><title>TLS: TLSServerSocket and TLSSocket</title>
@@ -3816,7 +3865,7 @@ for, whatever the system.</para>
 <thead>
 <row><entry>Option</entry>
 <entry>TCPSocket, TCPServerSocket (TCP)</entry>
-<entry>UDPSocket, MulticastSocket, DTLSSocket, DTLSServerSocket</entry></row>
+<entry>UDPSocket, MulticastSocket, RawSocket, DTLSSocket, DTLSServerSocket</entry></row>
 </thead>
 <tbody>
 <row><entry><literal>TCP_NODELAY</literal>, <literal>TCP_KEEPIDLE</literal>,
@@ -9882,6 +9931,363 @@ port 5000</literal>.</para>
 <!-- End of MulticastSocket class -->
 
 <!-- ================================================================== -->
+<!--  RawSocket Class                                                 -->
+<!-- ================================================================== -->
+<section id="clsRawSocket"><title>&added53; RawSocket Class</title>
+<indexterm><primary>RawSocket class</primary></indexterm>
+<indexterm><primary>RawSocket class</primary>
+<secondary>adopt method</secondary></indexterm>
+<indexterm><primary>RawSocket class</primary>
+<secondary>connect method</secondary></indexterm>
+<indexterm><primary>RawSocket class</primary>
+<secondary>family attribute</secondary></indexterm>
+<indexterm><primary>RawSocket class</primary>
+<secondary>headerIncluded attribute</secondary></indexterm>
+<indexterm><primary>RawSocket class</primary>
+<secondary>new method</secondary></indexterm>
+<indexterm><primary>RawSocket class</primary>
+<secondary>options method</secondary></indexterm>
+<indexterm><primary>RawSocket class</primary>
+<secondary>protocol attribute</secondary></indexterm>
+<indexterm><primary>RawSocket class</primary>
+<secondary>send method</secondary></indexterm>
+<indexterm><primary>RawSocket class</primary>
+<secondary>string method</secondary></indexterm>
+
+<para>A socket for the packets of one protocol of IP, with neither TCP nor UDP
+between the program and the network: ICMP, IGMP, or any other by its number.  It
+is a <xref linkend="clsUDPSocket" xrefstyle="select:title"/> without ports:
+<methodname>send</methodname> and <methodname>connect</methodname> take a host
+alone, <methodname>localPort</methodname>, <methodname>remotePort</methodname>
+and a datagram&apos;s <methodname>port</methodname> are 0, and everything else
+(<methodname>receive</methodname>, <methodname>peek</methodname>,
+<methodname>receiveTimeout</methodname>, <methodname>available</methodname>,
+<methodname>readable</methodname>, <methodname>select</methodname>,
+<methodname>option</methodname>, the sizes of the buffers) works as there.  See
+<xref linkend="exaSocketsRaw"/>.</para>
+
+<para>What it receives is a <xref linkend="clsDatagram"
+xrefstyle="select:title"/>, the same on every system: its <link
+linkend="mthDatagramData">data</link> is what comes after the IP header, its
+<link linkend="mthDatagramHeader">header</link> the IPv4 header, and its <link
+linkend="mthDatagramHopLimit">hopLimit</link> what was left of the hop
+limit.</para>
+
+<itemizedlist>
+ <listitem><para>Most systems give raw sockets to the administrator only: see
+ <xref linkend="mthRawSocketNew" xrefstyle="select:title"/>.</para></listitem>
+ <listitem><para>A raw socket receives every packet of its protocol that comes
+ to the machine, those for other programs too, and on the loopback addresses
+ also its own.  A program looks for the one it waits for.</para></listitem>
+ <listitem><para>Of TCP and UDP, only Linux gives a raw socket the packets that
+ arrive.  On the other systems these sockets send, and
+ <methodname>receive</methodname> and <methodname>peek</methodname> raise
+ <literal>48.3</literal> (<literal>EOPNOTSUPP</literal>) at once instead of
+ waiting for ever: <literal>this system does not give a raw socket the UDP
+ packets that arrive</literal>.</para></listitem>
+ <listitem><para>The system still does its own part: it answers an echo request
+ also when a program has a raw socket of ICMP.</para></listitem>
+</itemizedlist>
+
+<para>Every failure is a <literal>SYNTAX</literal> condition,
+<literal>48.3</literal>, and names the host and the protocol: <literal>Socket
+error: network unreachable (192.0.2.1, ICMP).</literal></para>
+
+<table id="ooRexxRawSocketClass" frame="all" pgwide="1">
+<title>RawSocket Class</title>
+<tgroup cols="1">
+<tbody>
+ <row><entry align="center"><emphasis role="bold">Object</emphasis></entry>
+ </row>
+ <row><entry>Methods inherited from the Object class</entry>
+ </row>
+ <row><entry align="center"><emphasis role="bold">UDPSocket</emphasis></entry>
+ </row>
+ <row><entry>Methods inherited from the <link linkend="clsUDPSocket">UDPSocket class</link></entry>
+ </row>
+ <row><entry align="center"><emphasis role="bold">RawSocket</emphasis></entry>
+ </row>
+ <row><entry>
+  <simplelist columns="3">
+   <member><xref linkend="mthRawSocketAdopt" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthRawSocketConnect" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthRawSocketFamily" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthRawSocketHeaderIncluded" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthRawSocketNew" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthRawSocketOptionsClass" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthRawSocketProtocol" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthRawSocketSend" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthRawSocketString" xrefstyle="select:title"/></member>
+  </simplelist>
+ </entry></row>
+</tbody>
+</tgroup>
+</table>
+
+
+<!-- adopt class method -->
+<section id="mthRawSocketAdopt"><title>&added53; adopt (Class Method)</title>
+<indexterm><primary>adopt method</primary>
+<secondary>of RawSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/rawSocket_adopt.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns a new <classname>RawSocket</classname> for a raw socket that the
+program got from elsewhere (see <link
+linkend="mthUDPSocketAdopt">UDPSocket~adopt</link>).  <emphasis
+role="italic">protocol</emphasis> is the one it was made with, as for
+<methodname>new</methodname>: not every system tells a socket&apos;s protocol;
+where it does, another one is <literal>88.917</literal>, as is a socket of
+another kind.  So a program that the administrator starts can open the socket
+and hand it to one that runs without those rights.</para>
+
+<para><emphasis role="bold">Returns:</emphasis> a <classname>RawSocket</classname>.</para>
+</section>
+
+
+<!-- connect method -->
+<section id="mthRawSocketConnect"><title>&added53; connect</title>
+<indexterm><primary>connect method</primary>
+<secondary>of RawSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/rawSocket_connect.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>From now on, <methodname>send</methodname> takes the data alone and sends
+it to <emphasis role="italic">host</emphasis>, and only the packets that come
+from its address are received.
+<methodname>remoteAddress</methodname> is that address; <link
+linkend="mthUDPSocketDisconnect">disconnect</link> undoes it, on every
+system.</para>
+
+<para><emphasis role="bold">Returns:</emphasis> nothing.</para>
+</section>
+
+
+<!-- family attribute -->
+<section id="mthRawSocketFamily"><title>&added53; family (Attribute)</title>
+<indexterm><primary>family attribute</primary>
+<secondary>of RawSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/rawSocket_family.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns <literal>IPv4</literal> or <literal>IPv6</literal>: the
+addresses the socket sends to and receives from.  This is a read-only
+attribute.</para>
+</section>
+
+
+<!-- headerIncluded attribute -->
+<section id="mthRawSocketHeaderIncluded"><title>&added53; headerIncluded (Attribute)</title>
+<indexterm><primary>headerIncluded attribute</primary>
+<secondary>of RawSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/rawSocket_headerIncluded.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<variablelist>
+  <varlistentry><term><emphasis role="bold">headerIncluded get:</emphasis></term>
+  <listitem><para>Returns <literal>.true</literal> if the data that
+  <methodname>send</methodname> takes begins with the IP header, written by the
+  program, or <literal>.false</literal> (the default) if the system writes
+  it.</para></listitem></varlistentry>
+  <varlistentry><term><emphasis role="bold">headerIncluded set:</emphasis></term>
+  <listitem><para>Sets it, to <literal>.true</literal> or
+  <literal>.false</literal>.  What <methodname>receive</methodname> returns
+  does not change.</para></listitem></varlistentry>
+</variablelist>
+
+<para>The numbers in the header are written as they travel, the high byte
+first, on every system.  These fields are filled in: its length, and over IPv4
+its checksum, whatever the program wrote; the destination, and over IPv4 the
+source, if they are zeros.  A destination that is not the host&apos;s is
+<literal>88.917</literal>, as is data that does not begin with a header of the
+socket&apos;s family.  An IPv4 identification of 0 is the system&apos;s to
+choose.  The checksum of the protocol, ICMP&apos;s included, goes out as the
+program wrote it.</para>
+
+<para>The other fields go out as they are written, or
+<methodname>send</methodname> raises <literal>48.3</literal>
+(<literal>EOPNOTSUPP</literal>) and names what the system cannot send:</para>
+
+<itemizedlist>
+ <listitem><para>Solaris and illumos send no IPv4 fragment made by hand (the
+ &quot;more fragments&quot; flag).</para></listitem>
+ <listitem><para>Windows 10 and 11, but not the Servers, send only from an
+ address of the machine.</para></listitem>
+ <listitem><para>Over IPv6, Linux and Windows take the header as it is.  macOS,
+ the BSDs, Solaris and illumos are told its fields one by one, and there the
+ next header must be the socket&apos;s protocol, after hop-by-hop options,
+ destination options or a routing header if there are any; the source cannot
+ be <literal>::</literal>; a wrong ICMPv6 checksum cannot be sent; nor a flow
+ label on macOS and the BSDs, nor a traffic class on DragonFly BSD.</para></listitem>
+</itemizedlist>
+
+<example id="exaRawSocketHeaderIncluded"><title>A packet with a header of one&apos;s own</title>
+<programlisting language="rexx">
+s = .RawSocket~new(253)                 -- 253 is for experiments
+s~headerIncluded = .true
+header = "45 00 0000 0000 0000"x ||,    -- version and size; the length is filled in
+         "07 FD 0000"x ||,              -- a time to live of 7, protocol 253
+         "00000000 00000000"x           -- source and destination: filled in
+s~send(header"hello", "127.0.0.1")
+s~receiveTimeout = 2
+d = s~receive                           -- it hears its own packet, on this machine
+say d~data d~hopLimit                   -- hello 7
+s~close
+
+::requires "oosockets.cls"
+</programlisting>
+</example>
+</section>
+
+
+<!-- new class method -->
+<section id="mthRawSocketNew"><title>&added53; new (Class Method)</title>
+<indexterm><primary>new method</primary>
+<secondary>of RawSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/rawSocket_new.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns a new socket for the packets of <emphasis
+role="italic">protocol</emphasis>.  It receives all those that come to the
+machine, whatever address they are for.</para>
+
+<para>Without the rights for it, <literal>Socket error: permission denied (raw
+sockets need administrator rights).</literal>, with
+<literal>PERMISSION</literal> as the kind of the failure.  On Linux the
+capability <literal>CAP_NET_RAW</literal> is enough; on Windows everybody may
+use <literal>ICMP</literal> and <literal>ICMPV6</literal>.</para>
+
+<para><emphasis role="bold">Arguments:</emphasis></para>
+<variablelist>
+ <varlistentry><term><emphasis role="italic">protocol</emphasis></term>
+ <listitem><para><literal>ICMP</literal>, <literal>ICMPV6</literal>,
+ <literal>IGMP</literal>, <literal>TCP</literal> or <literal>UDP</literal>, in
+ upper or lower case, or the protocol&apos;s number, from 1 to 254 (253 and 254
+ are for experiments).</para></listitem></varlistentry>
+ <varlistentry><term><emphasis role="italic">family</emphasis></term>
+ <listitem><para><literal>IPv4</literal> or <literal>IPv6</literal>.  If
+ omitted, <literal>IPv6</literal> for <literal>ICMPV6</literal> and
+ <literal>IPv4</literal> for the others.  <literal>ICMP</literal> and
+ <literal>IGMP</literal> are only IPv4&apos;s, <literal>ICMPV6</literal> only
+ IPv6&apos;s.</para></listitem></varlistentry>
+</variablelist>
+
+<para><emphasis role="bold">Returns:</emphasis> a new <classname>RawSocket</classname>.</para>
+</section>
+
+
+<!-- options class method -->
+<section id="mthRawSocketOptionsClass"><title>&added53; options (Class Method)</title>
+<indexterm><primary>options method</primary>
+<secondary>of RawSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/socket_options.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>As <link linkend="mthUDPSocketOptionsClass">UDPSocket~options</link>,
+with <literal>RAW</literal> as <literal>SO_TYPE</literal>.  It needs no
+administrator.</para>
+
+<para><emphasis role="bold">Returns:</emphasis> a
+<classname>StringTable</classname>; a new one at every call.</para>
+</section>
+
+
+<!-- protocol attribute -->
+<section id="mthRawSocketProtocol"><title>&added53; protocol (Attribute)</title>
+<indexterm><primary>protocol attribute</primary>
+<secondary>of RawSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/rawSocket_protocol.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns the number of the socket&apos;s protocol: 1 for
+<literal>ICMP</literal>, 58 for <literal>ICMPV6</literal>.  This is a read-only
+attribute.</para>
+</section>
+
+
+<!-- send method -->
+<section id="mthRawSocketSend"><title>&added53; send</title>
+<indexterm><primary>send method</primary>
+<secondary>of RawSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/rawSocket_send.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Sends <emphasis role="italic">data</emphasis> as one packet of the
+socket&apos;s protocol to <emphasis role="italic">host</emphasis>, a name or an
+address of the socket&apos;s family; on a connected socket, with the data
+alone.  The system writes the IP header, unless <link
+linkend="mthRawSocketHeaderIncluded">headerIncluded</link> is
+<literal>.true</literal>; its hop limit is the option
+<literal>IP_TTL</literal>.</para>
+
+<para>ICMP&apos;s checksum, the third and the fourth byte of the data, is filled
+in if it is 0, and the system makes ICMPv6&apos;s.  The checksums of the other
+protocols are the program&apos;s.</para>
+
+<para>A packet holds 65,515 bytes of data over IPv4 (65,535 with its header)
+and 65,535 over IPv6 (Solaris and illumos, 65,495); more is <literal>Socket
+error: message too long</literal>.  With <methodname>headerIncluded</methodname>,
+some systems also refuse one that does not fit the network&apos;s packets (1,500
+bytes on an Ethernet), since they do not cut it into fragments.  Windows 10 and
+11 send no TCP packets from a raw socket: <literal>48.3</literal>,
+<literal>this edition of Windows sends no TCP packets from a raw
+socket</literal>.</para>
+
+<para><emphasis role="bold">Returns:</emphasis> nothing.</para>
+</section>
+
+
+<!-- string method -->
+<section id="mthRawSocketString"><title>&added53; string</title>
+<indexterm><primary>string method</primary>
+<secondary>of RawSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/rawSocket_string.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns <literal>a RawSocket for ICMP over IPv4</literal>, or
+<literal>a RawSocket for protocol 253 over IPv6</literal>.</para>
+</section>
+
+</section>
+<!-- End of RawSocket class -->
+
+<!-- ================================================================== -->
 <!--  DTLSSocket Class                                                -->
 <!-- ================================================================== -->
 <section id="clsDTLSSocket"><title>&added53; DTLSSocket Class</title>
@@ -11376,6 +11782,10 @@ port 4433</literal>.</para>
 <indexterm><primary>Datagram class</primary>
 <secondary>data attribute</secondary></indexterm>
 <indexterm><primary>Datagram class</primary>
+<secondary>header attribute</secondary></indexterm>
+<indexterm><primary>Datagram class</primary>
+<secondary>hopLimit attribute</secondary></indexterm>
+<indexterm><primary>Datagram class</primary>
 <secondary>localAddress attribute</secondary></indexterm>
 <indexterm><primary>Datagram class</primary>
 <secondary>makeString method</secondary></indexterm>
@@ -11398,7 +11808,8 @@ xrefstyle="select:title"/>: its data, the address and the port of its
 sender, and the address it came to; one a
 <xref linkend="clsUnixDatagramSocket" xrefstyle="select:title"/> received
 also tells the process and the user that sent it, where the system tells
-them.  Its string value is its data, so that <literal>say d</literal>
+them, and one a <xref linkend="clsRawSocket" xrefstyle="select:title"/>
+received, its IPv4 header and its hop limit.  Its string value is its data, so that <literal>say d</literal>
 shows what was received.</para>
 
 <table id="ooRexxDatagramClass" frame="all" pgwide="1">
@@ -11415,6 +11826,8 @@ shows what was received.</para>
   <simplelist columns="3">
    <member><xref linkend="mthDatagramAddress" xrefstyle="select:title"/></member>
    <member><xref linkend="mthDatagramData" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthDatagramHeader" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthDatagramHopLimit" xrefstyle="select:title"/></member>
    <member><xref linkend="mthDatagramLocalAddress" xrefstyle="select:title"/></member>
    <member><xref linkend="mthDatagramMakeString" xrefstyle="select:title"/></member>
    <member><xref linkend="mthDatagramNew" xrefstyle="select:title"/></member>
@@ -11459,6 +11872,44 @@ attribute.</para>
 </mediaobject>
 
 <para>Returns the bytes received.  This is a read-only attribute.</para>
+</section>
+
+
+<!-- header attribute -->
+<section id="mthDatagramHeader"><title>&added53; header (Attribute)</title>
+<indexterm><primary>header attribute</primary>
+<secondary>of Datagram class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/datagram_header.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns the IPv4 header of a packet that a <xref linkend="clsRawSocket"
+xrefstyle="select:title"/> received, as it travels, the same bytes on every
+system: 20, or more if it has options.  Its checksum is filled in.  It is the
+null string over IPv6, whose header no system gives, and for any other datagram.
+This is a read-only attribute.</para>
+</section>
+
+
+<!-- hopLimit attribute -->
+<section id="mthDatagramHopLimit"><title>&added53; hopLimit (Attribute)</title>
+<indexterm><primary>hopLimit attribute</primary>
+<secondary>of Datagram class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/datagram_hopLimit.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns how many more routers a packet that a <xref
+linkend="clsRawSocket" xrefstyle="select:title"/> received could have gone
+through, over IPv4 (its time to live) and IPv6.  It is <literal>.nil</literal> if
+the system did not tell it, and for any other datagram.  This is a read-only
+attribute.</para>
 </section>
 
 
