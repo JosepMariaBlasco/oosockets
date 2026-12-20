@@ -1,0 +1,583 @@
+#!/usr/bin/env rexx
+/* RawSocket (P12): the packets of one IP protocol. The systems give raw
+   sockets to an administrator only (Windows: ICMP and ICMPV6 to everybody):
+   without those rights, the tests that need one are left out, and say so
+   once. Protocol 253 is for experiments (RFC 3692): nobody else's here.
+
+   What a system cannot do must be an error that says so, never a packet
+   changed without a word: where the systems differ, a test takes either the
+   packet as it was written or that error.                                 */
+
+  parse source . . fileSpec
+  group = .TestGroup~new(fileSpec)
+  group~add(.RawSocket.testGroup)
+  if group~isAutomatedTest then return group
+  testResult = group~suite~execute~~print
+return testResult
+
+::requires 'ooTest.frm'
+::requires 'oosockets.cls' namespace oo
+::requires 'peer.cls'
+
+::class "RawSocket.testGroup" subclass ooTestCase public
+
+::constant experiment 253
+
+-- A RawSocket that waits 5 seconds at most; .nil without the rights.
+::method raw private
+  use arg protocol = (self~experiment), family = "IPv4"
+  do
+    s = oo:RawSocket~new(protocol, family)
+  catch c = syntax
+    self~assertEquals(48.3, c~code, c~message)
+    self~assertSame("PERMISSION", c~additional[6], c~message)
+    self~assertEquals("permission denied (raw sockets need administrator rights)", c~additional[1])
+    if \.local~hasEntry("OOSOCKETS.TESTS.NORAW") then do
+      .local["OOSOCKETS.TESTS.NORAW"] = .true
+      say "  left out: what needs a raw socket (no administrator rights)"
+    end
+    return .nil
+  end
+  s~receiveTimeout = 5
+  return s
+
+::method hasIPv6 private
+  return oo:Network~localAddresses~hasItem("::1")
+
+-- The families to test, each with this machine's address.
+::method families private
+  all = .array~of("IPv4 127.0.0.1")
+  if self~hasIPv6 then all~append("IPv6 ::1")
+  return all
+
+-- The condition of an error: its additional; .nil if there was none.
+::method refusal unguarded
+  use arg receiver, message, arguments
+  do
+    receiver~sendWith(message, arguments)
+  catch c = syntax
+    return c
+  end
+  return .nil
+
+-- The next packet whose data begins with start (others may come: ICMP's).
+::method next private
+  use arg s, start
+  do 50
+    d = s~receive
+    if d == .nil then return .nil
+    if d~data~startsWith(start) then return d
+  end
+  return .nil
+
+-- The ones' complement sum of some bytes: FFFF if their checksum is right.
+::method sum private
+  use arg bytes
+  if bytes~length // 2 == 1 then bytes ||= "00"x
+  sum = 0
+  do i = 1 to bytes~length by 2
+    sum += bytes~substr(i, 2)~c2d
+  end
+  do while sum > 65535
+    sum = sum // 65536 + sum % 65536
+  end
+  return sum~d2x(4)
+
+-- An IPv4 header of 20 bytes, its length and its checksum left to ooSockets.
+::method header4 private
+  use arg protocol, ttl, source = "7F000001"x, destination = "7F000001"x, flags = "4000"x
+  return "4500 0000 1234"x || flags || ttl~d2c || protocol~d2c || "0000"x || source || destination
+
+-- An IPv6 header, from ::1 to ::1, its length left to ooSockets.
+::method header6 private
+  use arg next, hops, trafficClass = 0, flow = 0
+  return ("6" || trafficClass~d2x(2) || flow~d2x(5))~x2c || "0000"x || next~d2c || hops~d2c || -
+         1~d2c(16) || 1~d2c(16)
+
+::method test_arguments
+  do p over .array~of("", "PING", 0, 255, 1.5, -1, .nil, "ICMP ICMP")
+    c = self~refusal(oo:RawSocket, "new", .array~of(p))
+    self~assertTrue(c \== .nil)
+    self~assertEquals(88.917, c~code)
+    self~assertTrue(c~message~pos("a number from 1 to 254") > 0, c~message)
+  end
+  c = self~refusal(oo:RawSocket, "new", .array~of(253, "IPX"))
+  self~assertEquals(88.916, c~code)
+  do a over .array~of("ICMP IPv6", "ICMPV6 IPv4", "IGMP IPv6", "58 IPv4")
+    c = self~refusal(oo:RawSocket, "new", a~makeArray(" "))
+    self~assertEquals(88.917, c~code, a)
+  end
+  c = self~refusal(oo:RawSocket, "new", .array~new)
+  self~assertTrue(c \== .nil)
+
+::method test_names_and_families
+  do a over .array~of("icmp 1 IPv4", "ICMPv6 58 IPv6", "Igmp 2 IPv4", "tcp 6 IPv4", "UDP 17 IPv4", "253 253 IPv4")
+    parse var a name number family
+    if family == "IPv6", \self~hasIPv6 then iterate
+    s = self~raw(name, .nil)
+    if s == .nil then return
+    do
+      self~assertEquals(number, s~protocol, a)
+      self~assertEquals(family, s~family, a)
+      self~assertEquals(0, s~localPort)
+      self~assertTrue(s~string~startsWith("a RawSocket for"), s~string)
+      self~assertTrue(s~isA(oo:UDPSocket))
+    finally
+      s~close
+    end
+  end
+
+/* ---- ICMP ---------------------------------------------------------------- */
+
+-- The program writes no checksum: it is filled in, or nobody would answer.
+::method test_icmp_echo
+  s = self~raw("ICMP")
+  if s == .nil then return
+  do
+    s~send("0800 0000 1234 0001"x || "ooSockets", "127.0.0.1")
+    d = .nil
+    do 50 until d == .nil | d~data~left(1) == "00"x & d~data~substr(5) == "1234 0001"x || "ooSockets"
+      d = s~receive
+      if d == .nil then leave
+    end
+    self~assertTrue(d \== .nil, "no answer")
+    self~assertEquals("FFFF", self~sum(d~data))
+    self~assertEquals("127.0.0.1", d~address)
+    self~assertEquals("127.0.0.1", d~localAddress)
+    self~assertEquals(0, d~port)
+    self~assertTrue(d~hopLimit > 0)
+    -- the header as it was on the wire, the same on every system
+    h = d~header
+    self~assertEquals("45", h~left(1)~c2x)
+    self~assertEquals(20, h~length)
+    self~assertEquals(20 + d~data~length, h~substr(3, 2)~c2d)
+    self~assertEquals(d~hopLimit, h~substr(9, 1)~c2d)
+    self~assertEquals(1, h~substr(10, 1)~c2d)
+    self~assertEquals("7F0000017F000001", h~substr(13, 8)~c2x)
+    self~assertEquals("FFFF", self~sum(h))
+  finally
+    s~close
+  end
+
+-- ICMPv6's checksum is the system's; no system gives IPv6's header.
+::method test_icmpv6_echo
+  if \self~hasIPv6 then return
+  s = self~raw("ICMPV6", "IPv6")
+  if s == .nil then return
+  do
+    s~send("8000 0000 1234 0001"x || "ooSockets", "::1")
+    d = .nil
+    do 50 until d == .nil | d~data~left(1) == "81"x & d~data~substr(5) == "1234 0001"x || "ooSockets"
+      d = s~receive
+      if d == .nil then leave
+    end
+    self~assertTrue(d \== .nil, "no answer")
+    self~assertEquals("::1", d~address)
+    self~assertEquals("::1", d~localAddress)
+    self~assertEquals("", d~header)
+    self~assertTrue(d~hopLimit~dataType("W"), d~hopLimit)
+  finally
+    s~close
+  end
+
+/* ---- a protocol of one's own --------------------------------------------- */
+
+::method test_round_trip
+  do f over self~families
+    parse var f family here
+    a = self~raw(, family)
+    if a == .nil then return
+    b = .nil
+    do
+      b = self~raw(, family)
+      do data over .array~of("hello", xrange("00"x, "FF"x), "x")
+        a~send(data, here)
+        d = b~receive
+        self~assertTrue(d \== .nil, family "nothing came")
+        self~assertTrue(d~data == data, family d~data~c2x)
+        self~assertEquals(here, d~address)
+        self~assertEquals(here, d~localAddress)
+      end
+      -- the hop limit is the sender's option
+      a~option("IP_TTL", 9)
+      a~send("nine", here)
+      self~assertEquals(9, self~next(b, "nine")~hopLimit, family)
+    finally
+      a~close
+      if b \== .nil then b~close
+    end
+  end
+
+::method test_the_largest_packet
+  do f over self~families
+    parse var f family here
+    s = self~raw(, family)
+    if s == .nil then return
+    do
+      size = 65515                             -- 65,535 with IPv4's header
+      if family == "IPv6" then size = 65000    -- Solaris takes 65,495
+      data = copies("0123456789", 6552)~left(size)
+      s~send(data, here)
+      d = s~receive
+      self~assertTrue(d \== .nil, family "nothing came")
+      self~assertEquals(size, d~data~length, family)
+      self~assertTrue(d~data == data, family)
+      c = self~refusal(s, "send", .array~of(copies("x", 65536), here))
+      self~assertTrue(c \== .nil, family)
+      self~assertEquals(48.3, c~code)
+      self~assertEquals("message too long (" || here || ", protocol 253)", c~additional[1])
+    finally
+      s~close
+    end
+  end
+
+::method test_peek_available_and_readable
+  s = self~raw()
+  if s == .nil then return
+  do
+    self~assertSame(.false, s~readable(0))
+    self~assertEquals(0, s~available)
+    s~send("abc", "127.0.0.1")
+    self~assertSame(.true, s~readable(5))
+    self~assertEquals(3, s~available)            -- the data's, not the header's
+    self~assertEquals("abc", s~peek~data)
+    self~assertEquals("abc", s~receive~data)
+    self~assertSame(s, oo:Network~select(.array~of(s), 5, "Write")[1])
+    s~receiveTimeout = 0.2
+    self~assertSame(.nil, s~receive)
+    self~assertSame(.nil, s~peek)
+  finally
+    s~close
+  end
+
+::method test_connect
+  s = self~raw()
+  if s == .nil then return
+  do
+    self~assertSame(.false, s~connected)
+    self~assertEquals("", s~remoteAddress)
+    s~connect("127.0.0.1")
+    self~assertSame(.true, s~connected)
+    self~assertEquals("127.0.0.1", s~remoteAddress)
+    s~send("one")
+    self~assertEquals("one", s~receive~data)
+    self~assertEquals(88.938, self~refusal(s, "send", .array~of("x", "127.0.0.1"))~code)
+    s~headerIncluded = .true
+    s~send(self~header4(253, 5) || "two")
+    d = s~receive
+    self~assertEquals("two", d~data)
+    self~assertEquals(5, d~hopLimit)
+    s~headerIncluded = .false
+    s~disconnect
+    self~assertSame(.false, s~connected)
+    self~assertEquals("", s~remoteAddress)
+    s~send("three", "127.0.0.1")
+    d = s~receive
+    self~assertTrue(d \== .nil, "nothing comes after disconnect")
+    self~assertEquals("three", d~data)
+    s~disconnect                                 -- nothing to undo
+  finally
+    s~close
+  end
+
+-- Connected, a packet from another address is none of its own.
+::method test_connected_hears_only_its_peer
+  s = self~raw()
+  if s == .nil then return
+  o = .nil
+  do
+    o = self~raw()
+    o~headerIncluded = .true                     -- from this machine's address, or from another's
+    s~connect("127.0.0.1")
+    if \oo:Network~localAddresses~hasItem("127.0.0.2"), self~refusal(oo:UDPSocket, "new", .array~of(0, "127.0.0.2")) \== .nil then return
+    o~send(self~header4(253, 5, "7F000002"x) || "theirs", "127.0.0.1")
+    call sysSleep 0.3
+    self~assertEquals(0, s~available)
+    self~assertSame(.false, s~readable(0))
+    o~send(self~header4(253, 5, "7F000002"x) || "theirs", "127.0.0.1")
+    o~send(self~header4(253, 5) || "ours", "127.0.0.1")
+    self~assertSame(.true, s~readable(5))
+    self~assertEquals("ours", s~peek~data)
+    self~assertEquals("ours", s~receive~data)
+    s~receiveTimeout = 0.3
+    self~assertSame(.nil, s~receive)
+  finally
+    s~close
+    if o \== .nil then o~close
+  end
+
+::method test_hosts
+  s = self~raw()
+  if s == .nil then return
+  do
+    s~send("by name", "localhost")
+    self~assertEquals("by name", s~receive~data)
+    c = self~refusal(s, "send", .array~of("x", "::1"))
+    self~assertEquals("no IPv4 address (::1, protocol 253)", c~additional[1])
+    self~assertEquals("NAME", self~refusal(s, "send", .array~of("x", "nosuch.invalid"))~additional[6])
+    self~assertEquals(88.908, self~refusal(s, "send", .array~of("x", ""))~code)
+  finally
+    s~close
+  end
+
+/* ---- the program's own header -------------------------------------------- */
+
+::method test_header_included
+  s = self~raw()
+  if s == .nil then return
+  r = .nil
+  do
+    r = self~raw()
+    self~assertSame(.false, s~headerIncluded)
+    s~headerIncluded = .true
+    self~assertSame(.true, s~headerIncluded)
+    s~send(self~header4(253, 77) || "mine", "127.0.0.1")
+    d = r~receive
+    self~assertTrue(d \== .nil, "nothing came")
+    self~assertEquals("mine", d~data)
+    self~assertEquals(77, d~hopLimit)
+    -- don't fragment, and no offset: not turned round
+    self~assertEquals("45000018123440004DFD", d~header~left(10)~c2x)
+    self~assertEquals("FFFF", self~sum(d~header))
+    -- zeros for the addresses: filled in
+    s~send(self~header4(253, 3, "00000000"x, "00000000"x) || "zeros", "127.0.0.1")
+    d = r~receive
+    self~assertTrue(d \== .nil, "nothing came")
+    self~assertEquals("zeros 127.0.0.1 127.0.0.1", d~data d~address d~localAddress)
+    s~headerIncluded = .false
+    s~send("theirs", "127.0.0.1")
+    self~assertEquals("theirs", r~receive~data)
+    self~assertEquals(88.927, self~refusal(s, "headerIncluded=", .array~of("yes"))~code)
+  finally
+    s~close
+    if r \== .nil then r~close
+  end
+
+::method test_a_header_that_is_none
+  do f over self~families
+    parse var f family here
+    s = self~raw(, family)
+    if s == .nil then return
+    do
+      s~headerIncluded = .true
+      if family == "IPv4" then good = self~header4(253, 3)
+      else good = self~header6(253, 3)
+      do data over .array~of("", "x", good~left(good~length - 1), "00"x || good~substr(2))
+        c = self~refusal(s, "send", .array~of(data, here))
+        self~assertTrue(c \== .nil, family data~c2x)
+        self~assertEquals(88.917, c~code, c~message)
+        self~assertTrue(c~message~pos("must begin with an" family "header") > 0, c~message)
+      end
+      c = self~refusal(s, "send", .array~of(good~left(good~length - 1) || "09"x, here))
+      self~assertTrue(c \== .nil, family)
+      self~assertEquals(88.917, c~code, c~message)
+      self~assertTrue(c~message~pos("as its header's destination") > 0, c~message)
+    finally
+      s~close
+    end
+  end
+
+-- More fragments to come: a fragment goes out (and nothing is received, the
+-- rest never comes), or the system cannot, and says so.
+::method test_a_fragment_is_never_made_whole
+  s = self~raw()
+  if s == .nil then return
+  do
+    s~receiveTimeout = 0.5
+    s~headerIncluded = .true
+    c = self~refusal(s, "send", .array~of(self~header4(253, 3, , , "2000"x) || "fragment", "127.0.0.1"))
+    if c \== .nil then do
+      self~assertEquals("EOPNOTSUPP", c~additional[2], c~message)
+      self~assertTrue(c~message~pos("more fragments") > 0, c~message)
+    end
+    self~assertSame(.nil, s~receive)
+  finally
+    s~close
+  end
+
+-- Over IPv6: each field as written, or an error that names it.
+::method test_header_included_ipv6
+  if \self~hasIPv6 then return
+  s = self~raw(, "IPv6")
+  if s == .nil then return
+  do
+    s~headerIncluded = .true
+    s~send(self~header6(253, 77) || "mine", "::1")
+    d = s~receive
+    self~assertTrue(d \== .nil, "nothing came")
+    self~assertEquals("mine ::1 77", d~data d~address d~hopLimit)
+    do test over .array~of(.array~of("traffic class", self~header6(253, 3, 40)), -
+                           .array~of("flow label", self~header6(253, 3, 0, 74565)), -
+                           .array~of("hop-by-hop", self~header6(0, 3) || "FD00010400000000"x))
+      c = self~refusal(s, "send", .array~of(test[2] || "fields", "::1"))
+      if c \== .nil then do
+        self~assertEquals("EOPNOTSUPP", c~additional[2], test[1] c~message)
+        self~assertTrue(c~message~pos(test[1]) > 0, c~message)
+        iterate
+      end
+      d = s~receive
+      self~assertTrue(d \== .nil, test[1] "nothing came")
+      self~assertEquals("fields", d~data, test[1])
+    end
+  finally
+    s~close
+  end
+
+-- ICMP's checksum is the program's when the header is.
+::method test_a_wrong_icmpv6_checksum
+  if \self~hasIPv6 then return
+  s = self~raw("ICMPV6", "IPv6")
+  if s == .nil then return
+  do
+    s~headerIncluded = .true
+    c = self~refusal(s, "send", .array~of(self~header6(58, 3) || "8000 BEEF 1234 0001"x, "::1"))
+    if c \== .nil then
+      self~assertEquals("this system does not send a wrong ICMPv6 checksum (::1, ICMPV6)", c~additional[1])
+  finally
+    s~close
+  end
+
+/* ---- TCP and UDP --------------------------------------------------------- */
+
+-- The machine's UDP packets: received, or the system gives none, and receive
+-- says so at once, instead of waiting for ever.
+::method test_udp_packets_arrive_or_are_refused
+  s = self~raw("UDP")
+  if s == .nil then return
+  u = oo:UDPSocket~new(0, "127.0.0.1")
+  do
+    u~send("seen", "127.0.0.1", u~localPort)
+    s~receiveTimeout = 5
+    started = time("E")
+    c = self~refusal(s, "receive", .array~new)
+    if c \== .nil then do
+      self~assertTrue(time("E") - started < 2)
+      self~assertEquals("this system gives a raw socket none of the UDP packets that arrive (UDP over IPv4)", c~additional[1])
+      self~assertEquals("EOPNOTSUPP", c~additional[2])
+      self~assertTrue(self~refusal(s, "peek", .array~new) \== .nil)
+      self~assertSame(.true, s~readable(5))      -- receive would not wait
+      self~assertEquals(0, s~available)
+    end
+    else do
+      u~send("again", "127.0.0.1", u~localPort)
+      found = .false
+      do 50 until found
+        d = s~receive
+        if d == .nil then leave
+        found = d~data~substr(9) == "again" & d~data~left(2)~c2d == u~localPort
+      end
+      self~assertTrue(found, "not seen")
+    end
+    -- sending works everywhere: a UDP datagram made by hand (no checksum)
+    self~assertEquals("seen", u~receive~data)
+    if c == .nil then self~assertEquals("again", u~receive~data)
+    s~send("9999"x || u~localPort~d2c(2) || "000C 0000"x || "hand", "127.0.0.1")
+    u~receiveTimeout = 5
+    d = u~receive
+    self~assertTrue(d \== .nil, "nothing came")
+    self~assertEquals("hand 39321", d~data d~port)
+  finally
+    s~close
+    u~close
+  end
+
+::method test_tcp_packets_arrive_or_are_refused
+  s = self~raw("TCP")
+  if s == .nil then return
+  srv = oo:TCPServerSocket~new(0, "127.0.0.1")
+  do
+    k = oo:TCPSocket~new("127.0.0.1", srv~localPort)
+    k~close
+    s~receiveTimeout = 5
+    c = self~refusal(s, "receive", .array~new)
+    if c \== .nil then
+      self~assertEquals("this system gives a raw socket none of the TCP packets that arrive (TCP over IPv4)", c~additional[1])
+  finally
+    s~close
+    srv~close
+  end
+
+/* ---- the rest ------------------------------------------------------------ */
+
+::method test_close
+  s = self~raw()
+  if s == .nil then return
+  s~receiveTimeout = .nil
+  m = s~start("close")                           -- close and receive, in any order
+  c = self~refusal(s, "receive", .array~new)
+  m~result
+  self~assertTrue(c \== .nil)
+  self~assertEquals("the raw socket is closed (protocol 253 over IPv4)", c~additional[1])
+  self~assertEquals("CLOSED", c~additional[6])
+  do message over .array~of("peek", "available", "localAddress", "remoteAddress", "headerIncluded", "handle")
+    if message \== "peek" then x = s~sendWith(message, .array~new)
+  end
+  self~assertEquals(48.3, self~refusal(s, "send", .array~of("x", "127.0.0.1"))~code)
+  self~assertEquals(48.3, self~refusal(s, "headerIncluded=", .array~of(.true))~code)
+
+::method test_close_wakes_a_receive
+  s = self~raw()
+  if s == .nil then return
+  s~receiveTimeout = .nil
+  m = self~start("refusal", s, "receive", .array~new)
+  call sysSleep 0.5
+  s~close
+  self~assertEquals("CLOSED", m~result~additional[6])
+
+::method test_detach_and_adopt
+  s = self~raw()
+  if s == .nil then return
+  s~headerIncluded = .true
+  h = s~detach
+  self~assertSame(.nil, s~handle)
+  a = oo:RawSocket~adopt(h, 253)
+  do
+    self~assertEquals(h, a~handle)
+    self~assertEquals("253 IPv4", a~protocol a~family)
+    self~assertSame(.true, a~headerIncluded)
+    a~headerIncluded = .false
+    a~receiveTimeout = 5
+    a~send("adopted", "127.0.0.1")
+    self~assertEquals("adopted", a~receive~data)
+  finally
+    a~close
+  end
+  u = oo:UDPSocket~new
+  do
+    c = self~refusal(oo:RawSocket, "adopt", .array~of(u~handle, "ICMP"))
+    self~assertEquals(88.917, c~code)
+    self~assertTrue(c~message~pos("must be a raw socket of ICMP") > 0, c~message)
+  finally
+    u~close
+  end
+
+::method test_options
+  s = self~raw()
+  if s == .nil then return
+  do
+    self~assertEquals("RAW", s~option("SO_TYPE"))
+    self~assertEquals("RAW", oo:RawSocket~options["SO_TYPE"])
+    self~assertEquals(33, s~option("IP_TTL", 33))
+    self~assertTrue(s~options~allIndexes~equivalent(oo:RawSocket~options~allIndexes))
+    s~receiveBufferSize = 100000
+    self~assertTrue(s~receiveBufferSize >= 100000)
+    c = self~refusal(s, "option", .array~of("NOSUCH"))
+    self~assertTrue(c~message~pos(".RawSocket~options") > 0, c~message)
+    s~sendTimeout = 2
+    self~assertEquals(2, s~sendTimeout)
+    self~assertEquals(2000, s~option("SO_SNDTIMEO"))
+  finally
+    s~close
+  end
+
+-- A UDPSocket's datagrams have neither.
+::method test_header_and_hopLimit_of_a_datagram
+  u = oo:UDPSocket~new(0, "127.0.0.1")
+  do
+    u~send("x", "127.0.0.1", u~localPort)
+    d = u~receive
+    self~assertEquals("", d~header)
+    self~assertSame(.nil, d~hopLimit)
+  finally
+    u~close
+  end
