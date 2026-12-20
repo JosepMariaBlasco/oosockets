@@ -37,7 +37,26 @@ static void show(SOCKET s)
     }
     printf("  %d packets (IPv4: TCP %d, UDP %d), then %d\n", k, t, u, WSAGetLastError()); closesocket(s);
 }
-int main(void)
+/* IPv6 on an interface (ula: ours; peer: nobody's, with a neighbour entry):
+   a raw IPv6 socket gives no header, so the sender comes from recvfrom. */
+static void six(const char *ula, const char *peer, int mode)
+{
+    SOCKET s, u, t; struct sockaddr_in6 a; unsigned char b[2000]; int n, i, k = 0, l; char from[64]; unsigned long one = 1;
+    printf("== %s, RCVALL %d: TCP and UDP to itself, then to %s\n", ula, mode, peer);
+    s = raw(AF_INET6, ula, mode); if (s == INVALID_SOCKET) return;
+    traffic(AF_INET6, ula);
+    memset(&a, 0, sizeof a); a.sin6_family = AF_INET6; inet_pton(AF_INET6, peer, &a.sin6_addr); a.sin6_port = htons(7);
+    u = socket(AF_INET6, SOCK_DGRAM, 0); n = sendto(u, "to the peer", 11, 0, (struct sockaddr *)&a, sizeof a); printf(" sendto the peer: %d %d\n", n, n < 0 ? WSAGetLastError() : 0);
+    t = socket(AF_INET6, SOCK_STREAM, 0); ioctlsocket(t, FIONBIO, &one); connect(t, (struct sockaddr *)&a, sizeof a); Sleep(300);
+    for (;;)
+    {
+        l = sizeof a; n = recvfrom(s, (char *)b, sizeof b, 0, (struct sockaddr *)&a, &l); if (n <= 0) break;
+        if (k++ < 20) { inet_ntop(AF_INET6, &a.sin6_addr, from, 64); printf("  got %d from %s: ", n, from); for (i = 0; i < n && i < 48; i++) printf("%02x", b[i]); printf("\n"); }
+        if (k > 300) break;
+    }
+    printf("  %d packets, then %d\n", k, WSAGetLastError()); closesocket(s); closesocket(u); closesocket(t);
+}
+int main(int argc, char **argv)
 {
     WSADATA w; DWORD p = 0; SOCKET s, u; struct sockaddr_in a; int n = sizeof a, m; char ext[64];
     WSAStartup(0x202, &w); GetProductInfo(10, 0, 0, 0, &p); printf("product %lx\n", p);
@@ -52,5 +71,6 @@ int main(void)
             printf(" connect: %d\n", connect(c, (struct sockaddr *)&a, sizeof a) ? WSAGetLastError() : 0); closesocket(c); show(s); }
         printf("== ::1\n"); s = raw(AF_INET6, "::1", m); if (s != INVALID_SOCKET) { traffic(AF_INET6, "::1"); show(s); }
     }
+    if (argc > 2) { six(argv[1], argv[2], 1); six(argv[1], argv[2], 3); }
     return 0;
 }

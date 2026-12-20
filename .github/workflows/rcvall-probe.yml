@@ -32,5 +32,6 @@ jobs:
           echo ---- the firewall as it is
           rcvall.exe
           netsh advfirewall set allprofiles state off
-          echo ---- no firewall
-          rcvall.exe
+          echo ---- no firewall, and a unique local address on the adapter
+          powershell -Command "$i=(Get-NetRoute -DestinationPrefix 0.0.0.0/0 | Select-Object -First 1).ifIndex; New-NetIPAddress -InterfaceIndex $i -IPAddress fd00::10 -PrefixLength 64 | Out-Null; New-NetNeighbor -InterfaceIndex $i -IPAddress fd00::20 -LinkLayerAddress 02-00-00-00-00-20 -State Permanent | Out-Null; Start-Sleep 4; Get-NetIPAddress -AddressFamily IPv6 | Format-Table IPAddress,InterfaceAlias,AddressState"
+          rcvall.exe fd00::10 fd00::20
