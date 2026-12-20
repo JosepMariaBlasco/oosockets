@@ -41,7 +41,9 @@ echo "... 25 times one after the other (Linux limits the ICMP errors it sends)"
 router; both -A FORWARD -i r0 -j REJECT
 ask 4 $(for i in $(seq 25); do echo 198.51.100.$i; done) | sed 's/^ *[^ ]* *[0-9.]*s //' | sed "s, ([0-9.]*) , ," | sort | uniq -c
 echo "... and six programs at once, 10 each"
-for k in 1 2 3 4 5 6; do ask 4 $(for i in $(seq 10); do echo 198.51.10$k.$i; done) & done 2>&1 | sed 's/^ *[^ ]* *[0-9.]*s //' | sed "s, ([0-9.]*) , ," | sort | uniq -c
+out="$(mktemp -d)"
+for k in 1 2 3 4 5 6; do ask 4 $(for i in $(seq 10); do echo 198.51.10$k.$i; done) > "$out/$k" 2>&1 & done; wait
+cat "$out"/* | sed 's/^ *[^ ]* *[0-9.]*s //' | sed "s, ([0-9.]*) , ," | sort | uniq -c; rm -r "$out"
 echo "Nobody answers for the host: the condition"
 router; both -A FORWARD -i r0 -j DROP
 ask 2 10.2.0.2 fd02::2
