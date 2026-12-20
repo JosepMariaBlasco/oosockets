@@ -1,0 +1,42 @@
+name: SIO_RCVALL with a receiver probe
+
+# P12 (e), v81: probes/capture/receiver.c on Windows Server and 11.
+on:
+  push:
+    branches: [rcvall-receiver-probe]
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-2022, arch: x64 }
+          - { os: windows-2025, arch: x64 }
+          - { os: windows-11-arm, arch: arm64 }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - shell: cmd
+        run: cl /nologo /D_WIN32_WINNT=0x0A00 probes\capture\receiver.c ws2_32.lib
+      - shell: pwsh
+        run: |
+          $i = (Get-NetRoute -DestinationPrefix 0.0.0.0/0 | Select-Object -First 1).ifIndex
+          New-NetIPAddress -InterfaceIndex $i -IPAddress fd00::10 -PrefixLength 64 | Out-Null
+          New-NetNeighbor -InterfaceIndex $i -IPAddress fd00::20 -LinkLayerAddress 02-00-00-00-00-20 -State Permanent | Out-Null
+          Start-Sleep 4
+          $a = (Get-NetIPAddress -InterfaceIndex $i -AddressFamily IPv4 | Select-Object -First 1).IPAddress
+          cmd /c ver
+          echo "---- the firewall as it is"
+          .\receiver.exe $a fd00::10
+          netsh advfirewall set allprofiles state off
+          echo "---- no firewall"
+          .\receiver.exe $a fd00::10
