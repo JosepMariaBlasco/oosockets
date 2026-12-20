@@ -9979,12 +9979,9 @@ limit.</para>
  <listitem><para>A raw socket receives every packet of its protocol that comes
  to the machine, those for other programs too, and on the loopback addresses
  also its own.  A program looks for the one it waits for.</para></listitem>
- <listitem><para>Of TCP and UDP, only Linux gives a raw socket the packets that
- arrive.  On the other systems these sockets send, and
- <methodname>receive</methodname> and <methodname>peek</methodname> raise
- <literal>48.3</literal> (<literal>EOPNOTSUPP</literal>) at once instead of
- waiting for ever: <literal>this system does not give a raw socket the UDP
- packets that arrive</literal>.</para></listitem>
+ <listitem><para>Of TCP and UDP, too, it receives every packet that arrives,
+ also when another program has the port: see <xref
+ linkend="socketsRawCapture"/>.</para></listitem>
  <listitem><para>The system still does its own part: it answers an echo request
  also when a program has a raw socket of ICMP.</para></listitem>
 </itemizedlist>
@@ -10023,6 +10020,63 @@ error: network unreachable (192.0.2.1, ICMP).</literal></para>
 </tbody>
 </tgroup>
 </table>
+
+
+<section id="socketsRawCapture"><title>The Packets of TCP and UDP</title>
+
+<para>A <classname>RawSocket</classname> for <literal>TCP</literal> or
+<literal>UDP</literal> sees the packets of the machine&apos;s connections and
+datagrams as they arrive, from the moment it is made.  Only Linux gives a raw
+socket all of them; on the other systems ooSockets captures them, and a program
+sees no difference: each packet comes once, and whole, also if it
+travelled in fragments.  The data begins with the header of TCP or of
+UDP.</para>
+
+<example id="exaRawSocketUDP"><title>The UDP packets that arrive</title>
+<programlisting language="rexx">
+s = .RawSocket~new("UDP")
+u = .UDPSocket~new(0, "127.0.0.1")
+u~send("hello", "127.0.0.1", u~localPort)
+s~receiveTimeout = 5
+loop
+  d = s~receive                         -- any UDP packet, not only this one
+  if d == .nil then leave
+  port = d~data~substr(3, 2)~c2d        -- the port it is for
+  if port == u~localPort then leave
+end
+if d \== .nil then say d~address d~data~substr(9)       -- 127.0.0.1 hello
+u~close
+s~close
+
+::requires "oosockets.cls"
+</programlisting>
+</example>
+
+<itemizedlist>
+ <listitem><para>What the machine sends to others does not come; what it sends to
+ itself does, once.</para></listitem>
+ <listitem><para>The fragments of a packet are waited for 30 seconds, those of 64
+ packets at a time; a packet that misses one does not
+ come.</para></listitem>
+ <listitem><para>The checksums of TCP and UDP may not be filled in, in what
+ the machine sends to itself: the system leaves them to the network
+ card.</para></listitem>
+ <listitem><para>On Windows the firewall counts: what it does not let in for the
+ program does not come, and on the Servers, as they are installed, that is
+ everything that other machines send, answers too.  A rule lets it in, as an
+ administrator: <literal>New-NetFirewallRule -DisplayName &quot;ooRexx&quot;
+ -Direction Inbound -Program &quot;C:\Program Files\ooRexx\rexx.exe&quot;
+ -Action Allow</literal>.</para></listitem>
+ <listitem><para>On macOS and the BSDs a packet is captured before the
+ system&apos;s firewall sees it: one that the firewall then refuses may come
+ too.</para></listitem>
+ <listitem><para>If the system does not let the program capture,
+ <methodname>new</methodname> and <methodname>send</methodname> still work, and
+ <methodname>receive</methodname> and <methodname>peek</methodname> raise
+ <literal>48.3</literal>: <literal>cannot capture the UDP packets that arrive:
+ permission denied</literal>.</para></listitem>
+</itemizedlist>
+</section>
 
 
 <!-- adopt class method -->

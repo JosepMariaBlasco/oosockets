@@ -620,6 +620,37 @@ return testResult
     u~close
   end
 
+-- What another machine sends, over a real network card: a name server's
+-- answer, if one answers here.  Windows' firewall may keep it from a raw
+-- socket (Windows Server's does), and then says nothing.
+::method test_an_answer_from_another_machine
+  s = self~raw("UDP")
+  if s == .nil then return
+  u = oo:UDPSocket~new
+  do
+    query = "1234 0100 0001 0000 0000 0000 07"x || "example" || "03"x || "com" || "00 0001 0001"x
+    c = self~refusal(u, "send", .array~of(query, "1.1.1.1", 53))
+    u~receiveTimeout = 3
+    d = .nil
+    if c == .nil then d = u~receive
+    if d == .nil then do
+      say "  left out: no name server answers"
+      return
+    end
+    got = self~udpTo(s, u~localPort, 1)
+    if got~items == 0, .RexxInfo~platform~caselessPos("Windows") == 1 then do
+      say "  an answer from another machine: kept by the firewall"
+      return
+    end
+    self~assertEquals(1, got~items)
+    self~assertTrue(got[1]~data~substr(9) == d~data)
+    self~assertEquals("1.1.1.1", got[1]~address)
+    say "  an answer from another machine: received"
+  finally
+    s~close
+    u~close
+  end
+
 -- What the machine sends to others does not arrive.
 ::method test_what_is_sent_to_others_does_not_arrive
   if self~ownAddress == "" then return

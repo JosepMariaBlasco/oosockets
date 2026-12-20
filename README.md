@@ -587,8 +587,9 @@ if d \== .nil then say d~address d~hopLimit d~data~c2x
 - `headerIncluded = .true`: the program writes the IP header. What a system
   cannot send as it is written is an error that names it.
 - `d~header` is the IPv4 header (`""` over IPv6), `d~hopLimit` the hop limit.
-- TCP's and UDP's packets are received on Linux only; elsewhere `receive`
-  says so.
+- `"TCP"` and `"UDP"`: it receives the packets that arrive, those of other
+  programs too, each once and whole, on every system. Where the system gives
+  a raw socket none of them, they are captured (`src/capture.h`).
 
 ### Multicast
 
