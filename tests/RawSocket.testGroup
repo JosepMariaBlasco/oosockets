@@ -457,38 +457,277 @@ return testResult
 
 /* ---- TCP and UDP --------------------------------------------------------- */
 
--- The machine's UDP packets: received, or the system gives none, and receive
--- says so at once, instead of waiting for ever.
-::method test_udp_packets_arrive_or_are_refused
+-- Where a raw socket gets none of them they are captured (capture.h): what a
+-- program sees must be the same, so nothing here asks which system it is.
+
+-- A UDP packet's source and destination port, and its data.
+::method ports private
+  use arg data
+  return data~substr(1, 2)~c2d data~substr(3, 2)~c2d
+
+-- The data of the UDP packets to port that come within seconds (and, if it
+-- is given, no longer once there are enough).
+::method udpTo private
+  use arg s, port, seconds = 5, enough = 999
+  all = .array~new
+  s~receiveTimeout = seconds
+  call time "R"
+  do while time("E") < seconds, all~items < enough
+    d = s~receive
+    if d == .nil then leave
+    if self~ports(d~data)~word(2) == port then all~append(d)
+  end
+  s~receiveTimeout = 5
+  return all
+
+-- This machine's address that others use: "" if there is none.
+::method ownAddress private
+  do a over oo:Network~localAddresses
+    if a~pos(":") == 0, \a~startsWith("127."), \a~startsWith("169.254.") then return a
+  end
+  return ""
+
+-- With another socket on the port, over each family, once each, and what came
+-- before the first receive too.
+::method test_udp_packets
+  list = self~families
+  if self~ownAddress \== "" then list~append("IPv4" self~ownAddress)
+  do f over list
+    parse var f family here
+    s = self~raw("UDP", family)
+    if s == .nil then return
+    u = oo:UDPSocket~new(0, here)
+    do
+      port = u~localPort
+      u~send("one", here, port)
+      u~send("two", here, port)
+      call sysSleep 0.2
+      got = self~udpTo(s, port, 1.5)
+      self~assertEquals(2, got~items, f)
+      do i = 1 to 2
+        d = got[i]
+        self~assertEquals("one two"~word(i), d~data~substr(9), f)
+        self~assertEquals(port port, self~ports(d~data), f)
+        self~assertEquals(11, d~data~substr(5, 2)~c2d, f)
+        self~assertEquals(here 0 here, d~address d~port d~localAddress, f)
+        self~assertTrue(d~hopLimit~dataType("W"), f)
+        if family == "IPv6" then self~assertEquals("", d~header)
+        else do
+          self~assertEquals("45", d~header~left(1)~c2x)
+          self~assertEquals(20 + d~data~length, d~header~substr(3, 2)~c2d)
+          self~assertEquals(17, d~header~substr(10, 1)~c2d)
+          self~assertEquals("FFFF", self~sum(d~header))
+        end
+      end
+      self~assertEquals("one two", u~receive~data u~receive~data)    -- the other socket has them too
+    finally
+      s~close
+      u~close
+    end
+  end
+
+-- A connection's packets, the program's own.
+::method test_tcp_packets
+  do f over self~families
+    parse var f family here
+    s = self~raw("TCP", family)
+    if s == .nil then return
+    srv = oo:TCPServerSocket~new(0, here)
+    do
+      port = srv~localPort
+      k = oo:TCPSocket~new(here, port)
+      k~charOut("hello")
+      k~flush
+      flags = .set~new
+      data = 0
+      s~receiveTimeout = 5
+      do 200 until data > 0 & flags~hasIndex("02") & flags~hasIndex("12")
+        d = s~receive
+        if d == .nil then leave
+        if self~ports(d~data)~wordPos(port) == 0 then iterate
+        self~assertEquals(here here, d~address d~localAddress, f)
+        flags~put(d~data~substr(14, 1)~bitAnd("17"x)~c2x)
+        if d~data~endsWith("hello") then data += 1
+      end
+      self~assertTrue(flags~hasIndex("02"), f "no SYN")
+      self~assertTrue(flags~hasIndex("12"), f "no answer to it")
+      self~assertEquals(1, data, f)
+      k~close
+    finally
+      s~close
+      srv~close
+    end
+  end
+
+-- A datagram larger than the interface's packets comes whole.
+::method test_large_udp_packets
+  do f over self~families
+    parse var f family here
+    s = self~raw("UDP", family)
+    if s == .nil then return
+    u = oo:UDPSocket~new(0, here)
+    do
+      do size over .array~of(5000, 40000, 60000)
+        data = copies("0123456789", size % 10)
+        u~send(data, here, u~localPort)
+        got = self~udpTo(s, u~localPort, 5, 1)
+        self~assertEquals(1, got~items, f size)
+        self~assertEquals(size + 8, got[1]~data~length, f)
+        self~assertTrue(got[1]~data~substr(9) == data, f size)
+      end
+    finally
+      s~close
+      u~close
+    end
+  end
+
+-- Fragments made by hand: put together in any order, the same one twice; and
+-- never the pieces, nor what has one missing.
+::method test_fragments_are_put_together
+  s = self~raw("UDP")
+  if s == .nil then return
+  o = self~raw("UDP")
+  u = oo:UDPSocket~new(0, "127.0.0.1")
+  do
+    o~headerIncluded = .true
+    to = u~localPort~d2c(2)
+    body = "9999"x || to || 2008~d2c(2) || "0000"x || copies("abcdefgh", 250)
+    parts = .array~of("2000"x || body~left(800), "2064"x || body~substr(801, 800), "00C8"x || body~substr(1601))
+    number = 4000
+    do order over .array~of("1 2 3", "3 2 1", "2 2 3 1", "1 3")
+      number += 1
+      do i over order~makeArray(" ")
+        packet = "45000000"x || number~d2c(2) || parts[i]~left(2) || "4011 0000"x || "7F0000017F000001"x || parts[i]~substr(3)
+        c = self~refusal(o, "send", .array~of(packet, "127.0.0.1"))
+        if c \== .nil then do                   -- Solaris sends none
+          self~assertTrue(c~message~pos("more fragments") > 0, c~message)
+          return
+        end
+      end
+      if order == "1 3" then do
+        self~assertEquals(0, self~udpTo(s, u~localPort, 0.5)~items, order)
+        iterate
+      end
+      got = self~udpTo(s, u~localPort, 1)
+      self~assertEquals(1, got~items, order)
+      self~assertTrue(got[1]~data == body, order)
+      self~assertEquals(64, got[1]~hopLimit)
+      self~assertEquals("450007EC" || number~d2x(4) || "0000", got[1]~header~left(8)~c2x, order)
+    end
+  finally
+    s~close
+    o~close
+    u~close
+  end
+
+-- What the machine sends to others does not arrive.
+::method test_what_is_sent_to_others_does_not_arrive
+  if self~ownAddress == "" then return
+  s = self~raw("UDP")
+  if s == .nil then return
+  u = oo:UDPSocket~new
+  do
+    c = self~refusal(u, "send", .array~of("away", "192.0.2.9", 9999))     -- nobody's (RFC 5737)
+    if c == .nil then self~assertEquals(0, self~udpTo(s, 9999, 1)~items)
+  finally
+    s~close
+    u~close
+  end
+
+::method test_peek_available_and_select_of_udp
   s = self~raw("UDP")
   if s == .nil then return
   u = oo:UDPSocket~new(0, "127.0.0.1")
   do
-    u~send("seen", "127.0.0.1", u~localPort)
-    s~receiveTimeout = 5
-    started = time("E")
+    s~connect("127.0.0.1")                       -- others' packets may come
+    port = u~localPort
+    u~send("abc", "127.0.0.1", port)
+    self~assertSame(.true, s~readable(5))
+    self~assertSame(s, oo:Network~select(.array~of(s), 5)[1])
+    do 50 while self~ports(s~peek~data)~word(2) \== port
+      s~receive
+    end
+    self~assertEquals(11, s~available)
+    self~assertEquals("abc", s~peek~data~substr(9))
+    self~assertEquals("abc", s~receive~data~substr(9))
+    -- one that comes while select waits
+    m = u~start("send", "def", "127.0.0.1", port)
+    self~assertEquals(1, oo:Network~select(.array~of(s), 5)~items)
+    m~result
+    self~assertEquals(1, self~udpTo(s, port, 5, 1)~items)
+    s~disconnect
+    s~send(port~d2c(2) || port~d2c(2) || "000C 0000"x || "hand", "127.0.0.1")
+    d = self~udpTo(s, port, 5, 1)[1]             -- its own packets too
+    self~assertTrue(d \== .nil, "its own did not come")
+    self~assertEquals("hand", d~data~substr(9))
+  finally
+    s~close
+    u~close
+  end
+
+-- Connected, only its peer's.
+::method test_connected_udp_hears_only_its_peer
+  here = self~ownAddress
+  if here == "" then return
+  s = self~raw("UDP")
+  if s == .nil then return
+  u = oo:UDPSocket~new(0, "127.0.0.1")
+  w = oo:UDPSocket~new(0, here)
+  do
+    s~connect("127.0.0.1")
+    w~send("theirs", here, w~localPort)
+    u~send("ours", "127.0.0.1", u~localPort)
+    call sysSleep 0.2
+    do 50 until d == .nil | self~ports(d~data)~word(2) == u~localPort
+      d = s~receive
+      self~assertTrue(d \== .nil, "ours did not come")
+      self~assertEquals("127.0.0.1", d~address)
+    end
+  finally
+    s~close
+    u~close
+    w~close
+  end
+
+::method test_close_wakes_a_receive_of_udp
+  s = self~raw("UDP")
+  if s == .nil then return
+  s~connect("127.0.0.1")
+  s~receiveTimeout = .nil
+  m = self~start("flood", s)
+  call sysSleep 0.3
+  s~close
+  self~assertEquals("CLOSED", m~result~additional[6])
+
+-- Receives until it cannot.
+::method flood unguarded
+  use arg s
+  do forever
     c = self~refusal(s, "receive", .array~new)
-    if c \== .nil then do
-      self~assertTrue(time("E") - started < 2)
-      self~assertEquals("this system does not give a raw socket the UDP packets that arrive (UDP over IPv4)", c~additional[1])
-      self~assertEquals("EOPNOTSUPP", c~additional[2])
-      self~assertTrue(self~refusal(s, "peek", .array~new) \== .nil)
-      self~assertSame(.true, s~readable(5))      -- receive would not wait
-      self~assertEquals(0, s~available)
-    end
-    else do
-      u~send("again", "127.0.0.1", u~localPort)
-      found = .false
-      do 50 until found
-        d = s~receive
-        if d == .nil then leave
-        found = d~data~substr(9) == "again" & d~data~left(2)~c2d == u~localPort
-      end
-      self~assertTrue(found, "not seen")
-    end
-    -- sending works everywhere: a UDP datagram made by hand (no checksum)
-    self~assertEquals("seen", u~receive~data)
-    if c == .nil then self~assertEquals("again", u~receive~data)
+    if c \== .nil then return c
+  end
+
+::method test_detach_and_adopt_of_udp
+  s = self~raw("UDP")
+  if s == .nil then return
+  a = oo:RawSocket~adopt(s~detach, "UDP")
+  u = oo:UDPSocket~new(0, "127.0.0.1")
+  do
+    u~send("adopted", "127.0.0.1", u~localPort)
+    got = self~udpTo(a, u~localPort, 5, 1)
+    self~assertEquals(1, got~items)
+    self~assertEquals("adopted", got[1]~data~substr(9))
+  finally
+    a~close
+    u~close
+  end
+
+-- UDP's send by hand works everywhere.
+::method test_send_udp_by_hand
+  s = self~raw("UDP")
+  if s == .nil then return
+  u = oo:UDPSocket~new(0, "127.0.0.1")
+  do
     s~send("9999"x || u~localPort~d2c(2) || "000C 0000"x || "hand", "127.0.0.1")
     u~receiveTimeout = 5
     d = u~receive
@@ -497,22 +736,6 @@ return testResult
   finally
     s~close
     u~close
-  end
-
-::method test_tcp_packets_arrive_or_are_refused
-  s = self~raw("TCP")
-  if s == .nil then return
-  srv = oo:TCPServerSocket~new(0, "127.0.0.1")
-  do
-    k = oo:TCPSocket~new("127.0.0.1", srv~localPort)
-    k~close
-    s~receiveTimeout = 5
-    c = self~refusal(s, "receive", .array~new)
-    if c \== .nil then
-      self~assertEquals("this system does not give a raw socket the TCP packets that arrive (TCP over IPv4)", c~additional[1])
-  finally
-    s~close
-    srv~close
   end
 
 /* ---- the rest ------------------------------------------------------------ */
