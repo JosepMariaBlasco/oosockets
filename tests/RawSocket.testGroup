@@ -452,7 +452,7 @@ return testResult
     c = self~refusal(s, "receive", .array~new)
     if c \== .nil then do
       self~assertTrue(time("E") - started < 2)
-      self~assertEquals("this system gives a raw socket none of the UDP packets that arrive (UDP over IPv4)", c~additional[1])
+      self~assertEquals("this system does not give a raw socket the UDP packets that arrive (UDP over IPv4)", c~additional[1])
       self~assertEquals("EOPNOTSUPP", c~additional[2])
       self~assertTrue(self~refusal(s, "peek", .array~new) \== .nil)
       self~assertSame(.true, s~readable(5))      -- receive would not wait
@@ -491,7 +491,7 @@ return testResult
     s~receiveTimeout = 5
     c = self~refusal(s, "receive", .array~new)
     if c \== .nil then
-      self~assertEquals("this system gives a raw socket none of the TCP packets that arrive (TCP over IPv4)", c~additional[1])
+      self~assertEquals("this system does not give a raw socket the TCP packets that arrive (TCP over IPv4)", c~additional[1])
   finally
     s~close
     srv~close

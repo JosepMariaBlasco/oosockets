@@ -17380,8 +17380,9 @@ RexxMethod1(RexxArrayObject, sock_detach, CSELF, cself)
 /*   error too.                                                               */
 /* - ICMP's checksum, if it is 0, is filled in (ICMPv6's: the system does).   */
 /* - macOS, the BSDs, Solaris and illumos give a raw socket none of the TCP   */
-/*   and UDP packets that arrive; a desktop Windows, none of TCP: receive is  */
-/*   an error that says so.                                                   */
+/*   and UDP packets that arrive, and Windows only those that no socket of    */
+/*   the machine takes (measured: branch raw-windows-probe, Windows 11 and */
+/*   Server 2022, 2025): receive is an error that says so.                    */
 /* - connect is ours: the peer is remembered, and what comes from others is   */
 /*   dropped. Linux takes a raw socket that is disconnected out of its table  */
 /*   for good (it receives nothing any more), and tells no raw socket's peer. */
@@ -17390,7 +17391,7 @@ RexxMethod1(RexxArrayObject, sock_detach, CSELF, cself)
 #if defined(__APPLE__) || defined(__NetBSD__) || defined(__DragonFly__)
   #define RAW_MACHINE_ORDER 1            // ip_len and ip_off in the machine's order
 #endif
-#if !defined(_WIN32) && !defined(__linux__)
+#ifndef __linux__
   #define RAW_NO_TCP_UDP 1
 #endif
 // No IPV6_HDRINCL: RFC 3542. (OOSOCKETS_RAW_FIELDS: to compile it elsewhere,
@@ -17447,12 +17448,10 @@ static std::string rawDeaf(const Sock *s)
     const char *name = s->rawProtocol == RAW_TCP ? "TCP" : s->rawProtocol == RAW_UDP ? "UDP" : "";
 #if defined(RAW_NO_TCP_UDP)
     bool deaf = name[0] != '\0';
-#elif defined(_WIN32)
-    bool deaf = s->rawProtocol == RAW_TCP && rawDesktop();
 #else
     bool deaf = false;
 #endif
-    return deaf ? std::string("this system gives a raw socket none of the ") + name + " packets that arrive" : "";
+    return deaf ? std::string("this system does not give a raw socket the ") + name + " packets that arrive" : "";
 }
 
 // The Internet checksum (RFC 1071), in the machine's order: sum, what has
@@ -17573,9 +17572,9 @@ RexxMethod2(RexxArrayObject, raw_adopt_handle, CSTRING, handle, int, protocol)
         return statusResult(context, "WRONG", context->String(what.c_str(), what.size()));
     }
 #ifdef SO_PROTOCOL
-    int its = 0;
+    int its = 0;                             // FreeBSD and OpenBSD say 0
     socklen_type len = sizeof(its);
-    if (getsockopt(fd, SOL_SOCKET, SO_PROTOCOL, (char *)&its, &len) == 0 && its != protocol)
+    if (getsockopt(fd, SOL_SOCKET, SO_PROTOCOL, (char *)&its, &len) == 0 && its != 0 && its != protocol)
     {
         std::string what = "a raw socket of protocol " + std::to_string(its);
         return statusResult(context, "WRONG", context->String(what.c_str(), what.size()));

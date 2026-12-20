@@ -182,7 +182,7 @@ jobs:
 
       # For the job "windows 11", which builds nothing.
       - name: What windows 11 tests
-        if: matrix.os == 'windows-2022' && matrix.arch != 'x86'
+        if: ${{ !cancelled() && matrix.os == 'windows-2022' && matrix.arch != 'x86' }}
         run: |
           mkdir -p w11 && cp -r "$(cygpath -u "$OOREXX_HOME")" w11/oorexx
           cp -r build/Release w11/build && cp -r tests w11/tests

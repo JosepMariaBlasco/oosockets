@@ -5680,10 +5680,10 @@ halted:
    condition, 48.3: "Socket error: permission denied (raw sockets need
    administrator rights)".
 
-   Where a system gives a raw socket none of the TCP and UDP packets that
-   arrive (macOS, the BSDs, Solaris, illumos; Windows 10 and 11: TCP's),
-   send works (but TCP's on Windows 10 and 11), and receive and peek are a
-   SYNTAX condition, 48.3, that says so. See "RawSocket" in oosockets.cpp.  */
+   Only Linux gives a raw socket the TCP and UDP packets that arrive.
+   Elsewhere send works (but TCP's on Windows 10 and 11), and receive and
+   peek are a SYNTAX condition, 48.3, that says so. See "RawSocket" in
+   oosockets.cpp.                                                          */
 
 ::class RawSocket public subclass UDPSocket
 
