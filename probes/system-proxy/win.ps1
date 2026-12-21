@@ -1,9 +1,14 @@
 
-$p = "http://127.0.0.1:18080"
-.\win.exe ex 20000 "$p/proxy.pac" https://any.example/ https://direct.example/ https://two.example/ https://socks5.example/ https://https.example/ https://lookup.example/ https://url.example/a/b?c http://any.example:81/ foo://any.example/ https://localhost/ https://10.1.2.3/ https://[2001:db8::1]:8443/ https://xn--mller-kva.at/
-foreach ($s in "bad.pac", "none.pac", "slow.pac") { .\win.exe ex 20000 "$p/$s" https://any.example/ }
-.\win.exe ex 20000 "http://127.0.0.1:1/x.pac" https://any.example/
-.\win.exe ex 20000 "http://192.0.2.1/x.pac" https://any.example/
-"=== not waited for"
-.\win.exe ex 300 "$p/slow.pac?2" https://any.example/
-.\win.exe ex 300 "http://192.0.2.2/x.pac" https://any.example/
+$k = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings"
+"=== only AutoConfigURL"
+Get-Item $k
+Set-ItemProperty $k AutoConfigURL "http://127.0.0.1:18080/proxy.pac"
+.\dbg.exe https://any.example/
+.\dbg.exe https://any.example/ detect
+"=== and ProxyEnable 0"
+Set-ItemProperty $k ProxyEnable 0
+.\dbg.exe https://any.example/
+"=== by Python, after proxies"
+python -c "import winreg;K=winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER,r'Software\Microsoft\Windows\CurrentVersion\Internet Settings',0,winreg.KEY_ALL_ACCESS);winreg.DeleteValue(K,'ProxyEnable');winreg.DeleteValue(K,'AutoConfigURL');winreg.SetValueEx(K,'AutoConfigURL',0,winreg.REG_SZ,'http://127.0.0.1:18080/proxy.pac')"
+.\dbg.exe https://any.example/
+Get-Item $k

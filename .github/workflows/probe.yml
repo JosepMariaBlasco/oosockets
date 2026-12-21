@@ -12,7 +12,7 @@ jobs:
       - shell: pwsh
         working-directory: probes/system-proxy
         run: |
-          cl /nologo /EHsc win.cpp winhttp.lib
+          cl /nologo /EHsc /DNOMINMAX dbg.cpp
           python -c "import re;s=open('pac.py').read();open('proxy.pac','w').write(re.search(r\"b'''(.*?)'''\",s,re.S).group(1))"
           $j = Start-Process python -ArgumentList pac.py -PassThru -RedirectStandardOutput pac.log
           Start-Sleep 3
