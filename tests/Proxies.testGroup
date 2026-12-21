@@ -1,0 +1,532 @@
+#!/usr/bin/env rexx
+/* Proxies (P19): TCPSocket~viaProxy, TLSSocket~viaProxy, and which proxy the
+   environment gives (Network~proxyFor). The proxies are in this file; the
+   repository's probes/proxies has real ones.                              */
+
+  parse source . . fileSpec
+  group = .TestGroup~new(fileSpec)
+  group~add(.Proxies.testGroup)
+  if group~isAutomatedTest then return group
+  testResult = group~suite~execute~~print
+return testResult
+
+::requires 'ooTest.frm'
+::requires 'oosockets.cls' namespace oo
+::requires 'peer.cls'
+
+::class "Proxies.testGroup" subclass ooTestCase public
+
+::method setUp
+  expose saved
+  saved = .array~new
+  do name over self~variables
+    saved~append(.array~of(name, value(name, "", "ENVIRONMENT")))
+  end
+
+::method tearDown
+  expose saved
+  -- backwards: on Windows http_proxy and HTTP_PROXY are one, saved the first time
+  do i = saved~items to 1 by -1
+    call value saved[i][1], saved[i][2], "ENVIRONMENT"
+  end
+
+::constant variables (.array~of("http_proxy", "HTTP_PROXY", "https_proxy", "HTTPS_PROXY", "all_proxy", "ALL_PROXY", -
+                                "no_proxy", "NO_PROXY", "REQUEST_METHOD"))
+
+::method set private
+  use arg name, new
+  call value name, new, "ENVIRONMENT"
+
+-- What raises, and its condition, or .nil if it raised none.
+::method failure private
+  use arg object, message, args
+  c = .nil
+  do
+    x = object~sendWith(message, args)
+    if x~hasMethod("close") then x~close
+  catch c = syntax
+  end
+  return c
+
+::method assertFails private
+  use arg c, code, text, name, layer, kind
+  if c == .nil then self~fail("no error:" text)
+  self~assertSame(code, c~code, c~message)
+  self~assertTrue(c~message~pos(text) > 0, c~message)
+  if arg(4, "E") then do
+    self~assertSame(name, c~additional[2], c~message)
+    self~assertSame(layer, c~additional[5], c~message)
+    self~assertSame(kind, c~additional[6], c~message)
+  end
+
+/* ---- HTTP ------------------------------------------------------------------ */
+
+::method test_http
+  peer = .Peer~new
+  proxy = .ProxyPeer~new
+  do
+    msg = peer~start("echo")
+    asked = proxy~start("run", .array~of("HEAD", ok()), peer~port)
+    s = oo:TCPSocket~viaProxy("http://127.0.0.1:"proxy~port, "Server.Example", 8080, 20)
+    s~lineOut("Hello")
+    self~assertSame("Hello", s~lineIn)
+    self~assertSame("127.0.0.1", s~remoteAddress)
+    self~assertSame(proxy~port, s~remotePort)
+    self~assertSame("server.example:8080", s~string)
+    self~assertSame(.nil, s~readTimeout)
+    self~assertSame(.nil, s~writeTimeout)
+    self~assertSame("READY:", s~description)
+    s~lineOut("bye")
+    s~close
+    self~assertSame("CONNECT server.example:8080 HTTP/1.1" || crlf() || "Host: server.example:8080" || crlf(2), asked~result[1])
+    x = msg~result
+  finally
+    proxy~close; peer~close
+  end
+
+::method test_http_user_and_password
+  proxy = .ProxyPeer~new
+  do
+    asked = proxy~start("run", .array~of("HEAD", ok()))
+    s = oo:TCPSocket~viaProxy(oo:URL~new("http://ana:p%40s%3As@127.0.0.1:"proxy~port), "::1", 80, 20)
+    s~close
+    self~assertSame("CONNECT [::1]:80 HTTP/1.1" || crlf() || "Host: [::1]:80" || crlf() || -
+                    "Proxy-Authorization: Basic" "ana:p@s:s"~encodeBase64 || crlf(2), asked~result[1])
+  finally
+    proxy~close
+  end
+
+-- What the host sends first can come in the same packet as the answer.
+::method test_what_comes_after_the_answer_is_kept
+  proxy = .ProxyPeer~new
+  do
+    asked = proxy~start("run", .array~of("HEAD", -
+      "HTTP/1.1 100 Continue" || crlf(2) || "HTTP/1.0 200" || crlf() || "Via: x" || crlf(2) || "220 ready" || crlf()))
+    s = oo:TCPSocket~viaProxy("http://127.0.0.1:"proxy~port, "h", 25, 20)
+    self~assertSame("220 ready", s~lineIn)
+    s~close
+    x = asked~result
+  finally
+    proxy~close
+  end
+
+::method test_http_refusals
+  many = "HTTP/1.1 200 OK" || crlf() || "X: " || "a"~copies(70000)
+  -- the answer; whether with a user; what is said, the error's name and its kind
+  cases = .array~of( -
+    "403 Forbidden", "",  "the proxy refused the connection: 403 Forbidden (h.example, port 80, through 127.0.0.1:", "EACCES", "PERMISSION", -
+    "502 Bad Gateway", "", "the proxy refused the connection: 502 Bad Gateway (", "HTTP", "OTHER", -
+    "504 Gateway Timeout", "", "the proxy refused the connection: 504 Gateway Timeout (", "ETIMEDOUT", "TIMEOUT", -
+    "302 Found", "", "the proxy refused the connection: 302 Found (", "HTTP", "OTHER", -
+    "407 Who", "", "the proxy asks for a user and a password: 407 Who (", "EACCES", "PERMISSION", -
+    "407 Who", "ana:secret@", "the proxy did not accept the user and the password: 407 Who (", "EACCES", "PERMISSION", -
+    "401 No", "ana:secret@", "the proxy did not accept the user and the password: 401 No (", "EACCES", "PERMISSION", -
+    "407 Who" || crlf() || "Proxy-Authenticate: Negotiate" || crlf() || "proxy-authenticate: NTLM", "ana:secret@", -
+      "the proxy asks for a kind of authentication that is not known here: Negotiate,NTLM (", "EACCES", "PERMISSION", -
+    "407 Who" || crlf() || "Proxy-Authenticate: Negotiate" || crlf() || 'Proxy-Authenticate: Basic realm="x"', "", -
+      "the proxy asks for a user and a password: 407 Who (", "EACCES", "PERMISSION")
+  do i = 1 to cases~items by 5
+    proxy = .ProxyPeer~new
+    do
+      asked = proxy~start("run", .array~of("HEAD", "HTTP/1.1" cases[i] || crlf(2)))
+      c = self~failure(oo:TCPSocket, "viaProxy", .array~of("http://"cases[i + 1]"127.0.0.1:"proxy~port, "h.example", 80, 20))
+      self~assertFails(c, "48.3", "Socket error:" cases[i + 2], cases[i + 3], "PROXY", cases[i + 4])
+      self~assertSame(cases[i]~left(3), c~additional[3])
+      self~assertSame(0, c~message~pos("secret"))
+      x = asked~result
+    finally
+      proxy~close
+    end
+  end
+  -- what is no answer of a proxy's
+  cases = .array~of("SSH-2.0-x" || crlf(), "the proxy did not answer as an HTTP proxy (", "EPROTO", "OTHER", -
+                    many,                  "the proxy's answer is longer than 65536 bytes (", "EPROTO", "OTHER", -
+                    "HTTP/1.1 200 OK" || crlf(), "the proxy closed the connection (", "EOF", "CLOSED")
+  do i = 1 to cases~items by 4
+    proxy = .ProxyPeer~new
+    do
+      asked = proxy~start("run", .array~of("HEAD", cases[i], "CLOSE"))
+      c = self~failure(oo:TCPSocket, "viaProxy", .array~of("http://127.0.0.1:"proxy~port, "h.example", 80, 20))
+      self~assertFails(c, "48.3", cases[i + 1], cases[i + 2], "PROXY", cases[i + 3])
+      x = asked~result
+    finally
+      proxy~close
+    end
+  end
+
+::method test_a_proxy_that_does_not_answer
+  proxy = .ProxyPeer~new
+  do
+    asked = proxy~start("run", .array~of("HEAD"))
+    call time "R"
+    c = self~failure(oo:TCPSocket, "viaProxy", .array~of("http://127.0.0.1:"proxy~port, "h.example", 80, 1))
+    t = time("E")
+    self~assertFails(c, "48.3", "the proxy did not answer in time (h.example, port 80, through 127.0.0.1:", "ETIMEDOUT", "PROXY", "TIMEOUT")
+    self~assertTrue(t > 0.8 & t < 6, t)
+    x = asked~result
+  finally
+    proxy~close
+  end
+
+::method test_no_proxy_there
+  srv = oo:TCPServerSocket~new(0, "127.0.0.1")
+  port = srv~localPort
+  srv~close
+  c = self~failure(oo:TCPSocket, "viaProxy", .array~of("http://127.0.0.1:"port, "h.example", 80, 20))
+  self~assertFails(c, "48.3", "no connection to the proxy: connection refused (127.0.0.1, port" port")", "ECONNREFUSED", "SOCKET", "REFUSED")
+
+/* ---- SOCKS5 ----------------------------------------------------------------- */
+
+::method test_socks5h
+  peer = .Peer~new
+  proxy = .ProxyPeer~new
+  do
+    msg = peer~start("echo")
+    asked = proxy~start("run", .array~of(3, "0500"x, 5 + 14 + 2, "05000001 7F000001 1234"x), peer~port)
+    s = oo:TCPSocket~viaProxy("socks5h://127.0.0.1:"proxy~port, "Server.Example", 258, 20)
+    s~lineOut("Hello")
+    self~assertSame("Hello", s~lineIn)
+    s~lineOut("bye")
+    s~close
+    r = asked~result
+    self~assertSame("050100"x, r[1])
+    self~assertSame("050100030E"x || "server.example" || "0102"x, r[2])
+    x = msg~result
+  finally
+    proxy~close; peer~close
+  end
+
+::method test_socks5_user_and_password
+  proxy = .ProxyPeer~new
+  do
+    -- a long name for the address it connected from, and what the host sends at once
+    asked = proxy~start("run", .array~of(4, "0502"x, 3 + 3 + 4, "0100"x, 4 + 16 + 2, -
+                                         "0500000309"x || "localhost" || "0050"x || "220 ready" || crlf()))
+    s = oo:TCPSocket~viaProxy("socks5://ana:p%40ss@127.0.0.1:"proxy~port, "2001:db8::1", 80, 20)
+    self~assertSame("220 ready", s~lineIn)
+    s~close
+    r = asked~result
+    self~assertSame("05020002"x, r[1])
+    self~assertSame("0103"x || "ana" || "04"x || "p@ss", r[2])
+    self~assertSame("05010004 20010DB8000000000000000000000001 0050"x, r[3])
+  finally
+    proxy~close
+  end
+
+-- socks5: the name is looked up here, and the proxy gets an address.
+::method test_socks5_looks_the_name_up
+  proxy = .ProxyPeer~new
+  do
+    asked = proxy~start("run", .array~of(3, "0500"x, 10, "05000001 00000000 0000"x))
+    s = oo:TCPSocket~viaProxy("socks5://127.0.0.1:"proxy~port, "localhost", 80, 20)
+    s~close
+    self~assertSame("05010001 7F000001 0050"x, asked~result[2])
+  finally
+    proxy~close
+  end
+  -- one that has no address: said as any other lookup, before any proxy
+  c = self~failure(oo:TCPSocket, "viaProxy", .array~of("socks5://127.0.0.1:1", "no-such-host.invalid", 80, 20))
+  self~assertFails(c, "48.3", "no-such-host.invalid")
+  self~assertSame("NAME", c~additional[6])
+  c = self~failure(oo:TLSSocket, "viaProxy", .array~of("socks5://127.0.0.1:1", "no-such-host.invalid", 443, .nil, 20))
+  self~assertFails(c, "48.4", "no-such-host.invalid")
+
+::method test_socks5_refusals
+  -- the steps; with a user?; what is said, the error's name, number and kind
+  cases = .array~of( -
+    .array~of(3, "0500"x, 10, "05010001 00000000 0000"x), "", "the proxy could not connect: it failed (", "SOCKS", 1, "OTHER", -
+    .array~of(3, "0500"x, 10, "05020001 00000000 0000"x), "", "the proxy could not connect: its rules do not allow it (", "EACCES", 2, "PERMISSION", -
+    .array~of(3, "0500"x, 10, "05030001 00000000 0000"x), "", "the proxy could not connect: the network cannot be reached (", "ENETUNREACH", 3, "UNREACHABLE", -
+    .array~of(3, "0500"x, 10, "05050001 00000000 0000"x), "", "the proxy could not connect: connection refused (192.0.2.1, port 80, through 127.0.0.1:", "ECONNREFUSED", 5, "REFUSED", -
+    .array~of(3, "0500"x, 10, "05630001 00000000 0000"x), "", "the proxy could not connect: error 99 (", "SOCKS", 99, "OTHER", -
+    .array~of(3, "05FF"x),                       "",            "the proxy asks for a user and a password (", "EACCES", 255, "PERMISSION", -
+    .array~of(4, "05FF"x),                       "ana:secret@", "the proxy asks for a kind of authentication that is not known here (", "EACCES", 255, "PERMISSION", -
+    .array~of(4, "0502"x, 12, "0101"x),          "ana:secret@", "the proxy did not accept the user and the password (", "EACCES", 1, "PERMISSION", -
+    .array~of(3, "0502"x),                       "",            "the proxy did not answer as a SOCKS5 proxy (", "EPROTO", 0, "OTHER", -
+    .array~of(3, "HTTP/1.1 400 Bad"),            "",            "the proxy did not answer as a SOCKS5 proxy (", "EPROTO", 0, "OTHER", -
+    .array~of(3, "05"x, "CLOSE"),                "",            "the proxy closed the connection (", "EOF", 0, "CLOSED")
+  do i = 1 to cases~items by 6
+    proxy = .ProxyPeer~new
+    do
+      asked = proxy~start("run", cases[i])
+      c = self~failure(oo:TCPSocket, "viaProxy", .array~of("socks5h://"cases[i + 1]"127.0.0.1:"proxy~port, "192.0.2.1", 80, 20))
+      self~assertFails(c, "48.3", "Socket error:" cases[i + 2], cases[i + 3], "PROXY", cases[i + 5])
+      self~assertEquals(cases[i + 4], c~additional[3])
+      self~assertSame(0, c~message~pos("secret"))
+      x = asked~result
+    finally
+      proxy~close
+    end
+  end
+
+/* ---- TLS -------------------------------------------------------------------- */
+
+::method test_tls
+  if \tlsAvailable() then return
+  options = oo:TLSOptions~new~~trust(certFile("ca.pem"))
+  do scheme over .array~of("http", "socks5h")
+    peer = .Peer~new
+    proxy = .ProxyPeer~new
+    if scheme == "http" then steps = .array~of("HEAD", ok())
+    else steps = .array~of(3, "0500"x, 7 + 9, "05000001 00000000 0000"x)
+    do
+      msg = peer~start("tlsEcho")
+      asked = proxy~start("run", steps, peer~port)
+      s = oo:TLSSocket~viaProxy(scheme"://127.0.0.1:"proxy~port, "localhost", 443, options, 20)
+      self~assertTrue(s~isA(oo:TLSSocket))
+      self~assertTrue(s~secure)
+      self~assertSame("localhost", s~serverName)
+      s~lineOut("Hello over TLS")
+      self~assertSame("Hello over TLS", s~lineIn)
+      s~lineOut("bye")
+      s~close
+      x = msg~result; x = asked~result
+    finally
+      proxy~close; peer~close
+    end
+  end
+
+-- The certificate is the host's, not the proxy's.
+::method test_tls_checks_the_hosts_name
+  if \tlsAvailable() then return
+  peer = .Peer~new
+  proxy = .ProxyPeer~new
+  do
+    msg = peer~start("tlsEcho")
+    asked = proxy~start("run", .array~of("HEAD", ok()), peer~port)
+    c = self~failure(oo:TLSSocket, "viaProxy", .array~of("http://localhost:"proxy~port, "other.example", 443, -
+                     oo:TLSOptions~new~~trust(certFile("ca.pem")), 20))
+    self~assertFails(c, "48.4", "(other.example, port 443)")
+    self~assertSame("CERTIFICATE", c~additional[6])
+    x = msg~result; x = asked~result
+  finally
+    proxy~close; peer~close
+  end
+
+-- startTLS on a TCPSocket through a proxy: with the host's name, as ever.
+::method test_starttls
+  if \tlsAvailable() then return
+  peer = .Peer~new
+  proxy = .ProxyPeer~new
+  do
+    msg = peer~start("tlsEcho")
+    asked = proxy~start("run", .array~of("HEAD", ok()), peer~port)
+    s = oo:TCPSocket~viaProxy("http://127.0.0.1:"proxy~port, "localhost", 443, 20)
+    s~startTLS(, oo:TLSOptions~new~~trust(certFile("ca.pem")))
+    s~lineOut("x")
+    self~assertSame("x", s~lineIn)
+    s~lineOut("bye")
+    s~close
+    x = msg~result; x = asked~result
+  finally
+    proxy~close; peer~close
+  end
+
+::method test_tls_errors_are_48_4
+  proxy = .ProxyPeer~new
+  do
+    asked = proxy~start("run", .array~of("HEAD", "HTTP/1.1 403 No" || crlf(2)))
+    c = self~failure(oo:TLSSocket, "viaProxy", .array~of("http://127.0.0.1:"proxy~port, "h.example", 443, .nil, 20))
+    self~assertFails(c, "48.4", "TLS error: the proxy refused the connection: 403 No (", "EACCES", "PROXY", "PERMISSION")
+    x = asked~result
+  finally
+    proxy~close
+  end
+
+/* ---- Without a proxy, and what cannot be ------------------------------------ */
+
+::method test_nil_is_no_proxy
+  peer = .Peer~new
+  do
+    msg = peer~start("echo")
+    s = oo:TCPSocket~viaProxy(.nil, "127.0.0.1", peer~port)
+    s~lineOut("bye")
+    s~close
+    self~assertSame("bye", msg~result[1])
+  finally
+    peer~close
+  end
+
+::method test_mistakes
+  long = "a"~copies(256)
+  cases = .array~of( -
+    "proxy:3128",             "h", 80, "88.917", 'Argument proxy must be .nil or a proxy''s URL: it has no "//" and host after its scheme; found proxy:3128.', -
+    "https://p",              "h", 80, "88.917", "Argument proxy must be the URL of a http, socks5 or socks5h proxy; found https://p.", -
+    "http://a%3Ab:secret@p",  "h", 80, "88.917", 'Argument proxy must have a user without ":"; found http://a%3Ab:***@p.', -
+    "socks5h://ana@p",        "h", 80, "88.917", "Argument proxy must have a user and a password of 1 to 255 bytes, or none; found socks5h://ana@p.", -
+    "http://p",               "h" || crlf() || "X:", 80, "88.917", "Argument host must be a host name or an address: it is not an IPv6 address; found h%0D%0AX:.", -
+    "http://p",               "a b", 80, "88.917", 'Argument host must be a host name or an address: it has a blank, and only letters, digits, "-", "_" and "." may be in a name; found a b.', -
+    "http://p",               long, 80, "88.917", "Argument host must be a name of at most 255 bytes; found" long".", -
+    "http://p",               "h", "http", "88.917", "Argument port must be a whole number from 1 to 65535; found http.", -
+    "http://p",               "h", 0, "88.917", "Argument port must be a whole number from 1 to 65535; found 0.")
+  do i = 1 to cases~items by 5
+    c = self~failure(oo:TCPSocket, "viaProxy", .array~of(cases[i], cases[i + 1], cases[i + 2]))
+    self~assertFails(c, cases[i + 3], cases[i + 4])
+    self~assertSame(0, c~message~pos("secret"))
+  end
+  self~assertSame("88.938", self~failure(oo:TCPSocket, "viaProxy", .array~of("http://p", .array~of("a", "b"), 80))~code)
+  self~assertSame("88.908", self~failure(oo:TCPSocket, "viaProxy", .array~of("http://p", "", 80))~code)
+  self~assertSame("88.925", self~failure(oo:TCPSocket, "viaProxy", .array~of("http://p", "h", 80, -1))~code)
+  self~assertSame("88.914", self~failure(oo:TLSSocket, "viaProxy", .array~of("http://p", "h", 80, "x"))~code)
+  self~assertSame("88.938", self~failure(oo:UnixSocket, "viaProxy", .array~of("http://p", "h", 80))~code)
+  self~assertSame("93.901", self~failure(oo:TCPSocket, "viaProxy", .array~of("http://p", "h"))~code)
+
+/* ---- Network~proxyFor -------------------------------------------------------- */
+
+::method proxyFor private
+  use arg target
+  u = oo:Network~proxyFor(target)
+  if u == .nil then return "-"
+  self~assertTrue(u~isA(oo:URL))
+  return u~string
+
+::method test_the_variables
+  self~assertSame("-", self~proxyFor("a.example"))
+  self~set("all_proxy", "socks5h://all")
+  self~assertSame("socks5h://all", self~proxyFor("a.example"))
+  self~assertSame("socks5h://all", self~proxyFor("http://a.example/x"))
+  self~set("https_proxy", "http://ana:p%40@secure:3128")
+  self~assertSame("http://ana:p%40@secure:3128/", self~proxyFor("a.example"))
+  self~assertSame("http://ana:p%40@secure:3128/", self~proxyFor("https://a.example"))
+  self~assertSame("http://ana:p%40@secure:3128/", self~proxyFor(oo:URL~new("wss://a.example")))
+  self~assertSame("socks5h://all", self~proxyFor("http://a.example"))
+  self~set("http_proxy", "plain:8080")                       -- without a scheme, as curl
+  self~assertSame("http://plain:8080/", self~proxyFor("http://a.example"))
+  self~assertSame("http://plain:8080/", self~proxyFor("ws://a.example"))
+
+::method test_the_variables_in_capitals
+  self~set("HTTPS_PROXY", "http://capitals")
+  self~assertSame("http://capitals/", self~proxyFor("a.example"))
+  self~set("NO_PROXY", "a.example")
+  self~assertSame("-", self~proxyFor("a.example"))
+
+-- A CGI program gets the header "Proxy:" of whoever asks as HTTP_PROXY.
+::method test_http_proxy_in_a_cgi_program
+  self~set("REQUEST_METHOD", "GET")
+  self~set("HTTP_PROXY", "http://evil.example")
+  self~assertSame("-", self~proxyFor("http://a.example"))
+  self~set("HTTP_PROXY", "")
+  self~set("https_proxy", "http://secure")
+  self~assertSame("http://secure/", self~proxyFor("https://a.example"))
+
+::method test_no_proxy
+  self~set("https_proxy", "http://p"); self~set("http_proxy", "http://p")
+  ue = "C3BC"x
+  -- no_proxy; the host; whether it goes through the proxy
+  cases = .array~of( -
+    "example.com",           "example.com",         0,  "example.com",        "www.example.com",     0, -
+    "example.com",           "notexample.com",      1,  ".example.com",       "www.example.com",     0, -
+    ".example.com",          "example.com",         0,  "*.example.com",      "www.example.com",     0, -
+    "*",                     "a.b",                 0,  "a.b,*",              "c.d",                 0, -
+    "EXAMPLE.com",           "Example.COM",         0,  "example.com.",       "example.com",         0, -
+    "example.com",           "example.com.",        0,  "a.b example.com",    "example.com",         0, -
+    "a.b, example.com ,c.d", "example.com",         0,  "a.b,,",              "example.com",         1, -
+    "10.0.0.0/8",            "10.1.2.3",            0,  "10.0.0.0/8",         "11.1.2.3",            1, -
+    "10.0.0.0/8",            "10.example.com",      1,  "192.0.2.128/25",     "192.0.2.127",         1, -
+    "192.0.2.128/25",        "192.0.2.200",         0,  "192.0.2.1",          "192.0.2.1",           0, -
+    "192.0.2.1",             "192.0.2.10",          1,  "0.0.0.0/0",          "192.0.2.10",          0, -
+    "192.0.2.1/x",           "192.0.2.1",           1,  "2001:db8::/32",      "2001:db8:1::5",       0, -
+    "2001:DB8::1",           "2001:db8:0::1",       0,  "[2001:db8::1]",      "2001:db8::1",         0, -
+    "192.0.2.1",             "::ffff:192.0.2.1",    0,  "2.1",                "192.0.2.1",           1, -
+    "example.com:443",       "https://example.com", 0,  "example.com:80",     "https://example.com", 1, -
+    "example.com:8443",      "https://example.com:8443", 0, "example.com:443", "example.com",        1, -
+    "[2001:db8::1]:443",     "https://[2001:db8::1]", 0, "[2001:db8::1]:80",  "https://[2001:db8::1]", 1, -
+    "example.com:80",        "http://example.com",  0,  "",                   "example.com",         1, -
+    "m"ue"ller.example",     "www.xn--mller-kva.example", 0, "xn--mller-kva.example", "m"ue"ller.example", 0)
+  do i = 1 to cases~items by 3
+    self~set("no_proxy", cases[i])
+    self~assertSame(cases[i + 2], self~proxyFor(cases[i + 1]) \== "-", cases[i] "|" cases[i + 1])
+  end
+
+::method test_this_machine_has_no_proxy
+  self~set("https_proxy", "http://p"); self~set("http_proxy", "http://p")
+  do host over .array~of("localhost", "LOCALHOST.", "a.localhost", "127.0.0.1", "127.9.9.9", "::1", "::ffff:127.0.0.1", "http://localhost:8080/", "http://[::1]/")
+    self~assertSame("-", self~proxyFor(host), host)
+  end
+  do address over oo:Network~localAddresses
+    self~assertSame("-", self~proxyFor(address), address)
+  end
+  self~assertSame("http://p/", self~proxyFor("localhost.example"))
+
+::method test_proxyfor_errors
+  self~set("https_proxy", "http://ana:secret@p:x")
+  c = self~failure(oo:Network, "proxyFor", .array~of("a.example"))
+  self~assertFails(c, "48.3", "Socket error: the environment variable https_proxy is not a proxy's URL: its port is not a whole number from 1 to 65535 (http://ana:***@p:x).", "EINVAL", "PROXY", "OTHER")
+  c = self~failure(oo:Network, "proxyFor", .array~of("a b"))
+  self~assertFails(c, "88.917", 'Argument target must be a host or a URL: it has a blank, and only letters, digits, "-", "_" and "." may be in a name; found a b.')
+  c = self~failure(oo:Network, "proxyFor", .array~of("http://a b"))
+  self~assertFails(c, "88.917", 'Argument target must be a host or a URL: its host has a blank, and only letters, digits, "-", "_" and "." may be in a name; found http://a b.')
+  self~assertSame("93.901", self~failure(oo:Network, "proxyFor", .array~new)~code)
+
+/* ---- The proxy ----------------------------------------------------------------- */
+
+::routine crlf
+  use arg n = 1
+  return "0D0A"x~copies(n)
+
+::routine ok
+  return "HTTP/1.1 200 Connection established" || crlf(2)
+
+::class ProxyPeer
+::method init unguarded
+  expose srv
+  srv = oo:TCPServerSocket~new(0, "127.0.0.1")
+::method port unguarded
+  expose srv
+  return srv~localPort
+::method close unguarded
+  expose srv
+  srv~close
+
+-- Accepts one client. steps: how many bytes to read ("HEAD": up to an empty
+-- line) and what to answer, by turns; "CLOSE" ends there. Then, with a port,
+-- passes the bytes to and from 127.0.0.1's; without one, waits for the
+-- client to close. Returns what it read, an Array.
+::method run unguarded
+  expose srv
+  use strict arg steps, port = .nil
+  got = .array~new
+  c = srv~accept
+  other = .nil
+  do
+    c~readTimeout = 20
+    do i = 1 to steps~items
+      if i // 2 == 0 then do
+        c~charOut(steps[i])
+        iterate
+      end
+      if steps[i] == "CLOSE" then return got
+      if steps[i] == "HEAD" then do
+        data = ""
+        do until data~right(4) == crlf(2)
+          data ||= c~charIn
+        end
+      end
+      else data = c~charIn(, steps[i])
+      got~append(data)
+    end
+    if port \== .nil then do
+      other = oo:TCPSocket~new("127.0.0.1", port)
+      other~readTimeout = 20
+      back = self~start("pump", other, c)
+      self~pump(c, other)
+      x = back~result
+    end
+    else c~read
+  catch notready
+  finally
+    c~close
+    if other \== .nil then other~close
+  end
+  return got
+
+::method pump unguarded
+  use arg from, to
+  loop
+    to~charOut(from~read)
+  catch notready
+    do
+      to~shutdownOutput
+    catch notready
+    end
+  end

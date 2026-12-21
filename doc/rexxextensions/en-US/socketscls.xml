@@ -915,6 +915,67 @@ host and port, with brackets around an IPv6 address:
 </section>
 
 <!-- ================================================================== -->
+<!--  Connecting through a Proxy                                        -->
+<!-- ================================================================== -->
+
+<section id="socketsProxies"><title>Connecting through a Proxy</title>
+<indexterm><primary>oosockets.cls</primary><secondary>proxies</secondary></indexterm>
+<indexterm><primary>proxy</primary></indexterm>
+<indexterm><primary>SOCKS5</primary></indexterm>
+<indexterm><primary>HTTP CONNECT</primary></indexterm>
+
+<para>In many companies and universities a program cannot connect to a machine
+outside: it connects to a <emphasis role="italic">proxy</emphasis>, tells it
+the host and the port, and the proxy makes the connection and passes on the
+bytes of both ends.  The class method <methodname>viaProxy</methodname> of
+<link linkend="mthTCPSocketViaProxy">TCPSocket</link> and of
+<link linkend="mthTLSSocketViaProxy">TLSSocket</link> does it, and what it
+returns is used as any other socket.  <link
+linkend="mthNetworkProxyFor">Network~proxyFor</link> says which proxy the
+machine&apos;s settings give for a host, or <literal>.nil</literal>, none,
+which <methodname>viaProxy</methodname> takes too: it connects directly
+then.  So the same program works with a proxy and without one:</para>
+
+<example id="exaSocketsProxy"><title>Through a proxy, if the machine has one</title>
+<programlisting language="rexx">
+proxy = .Network~proxyFor("www.example.org")
+s = .TLSSocket~viaProxy(proxy, "www.example.org", 443)
+say s~secure              -- 1
+s~close
+
+::requires "oosockets.cls"
+</programlisting>
+</example>
+
+<para>A proxy is written as a URL (a string, or a
+<link linkend="clsURL">URL</link> object), with a user and a password if it
+asks for them:</para>
+
+<variablelist>
+ <varlistentry><term><literal>http://proxy.example:3128</literal></term>
+ <listitem><para>An HTTP proxy, asked with <literal>CONNECT</literal>.  The
+ most common ones.</para></listitem></varlistentry>
+ <varlistentry><term><literal>socks5h://proxy.example:1080</literal></term>
+ <listitem><para>A SOCKS5 proxy, which looks the name of the host
+ up.</para></listitem></varlistentry>
+ <varlistentry><term><literal>socks5://ana:secret@proxy.example:1080</literal></term>
+ <listitem><para>A SOCKS5 proxy, but the name is looked up here, and the proxy
+ is given an address, an IPv4 one if the name has any.  Inside a company, the
+ names of the outside are often not known: use <literal>socks5h</literal>
+ there.</para></listitem></varlistentry>
+</variablelist>
+
+<note><para>The user and the password go to the proxy in clear.  What travels
+over TLS after that does not: the handshake is with the host, whose certificate
+is checked as ever, and the proxy cannot read it.  A proxy that is itself
+reached over TLS (<literal>https://</literal>) is not supported.</para></note>
+
+<para>The connections that ooSockets makes by itself to check a certificate
+(see <xref linkend="socketsOnline" xrefstyle="select:title"/>) are not made
+through a proxy.</para>
+</section>
+
+<!-- ================================================================== -->
 <!--  Errors and Conditions                                             -->
 <!-- ================================================================== -->
 
@@ -955,11 +1016,14 @@ error:</literal> in the message; the name of the system&apos;s error
 a Windows, macOS or OpenSSL error); its number; the system&apos;s own text
 for it; and where it failed, <literal>SOCKET</literal>,
 <literal>TLS</literal> or, for an answer of a name server to
-<link linkend="mthNetworkLookup">lookup</link>, <literal>DNS</literal>;
+<link linkend="mthNetworkLookup">lookup</link>, <literal>DNS</literal>, or
+for what a proxy answered (see <xref linkend="socketsProxies"
+xrefstyle="select:title"/>), <literal>PROXY</literal>;
 and the kind of failure, one of the words below.
 The name, the number and the text are the system&apos;s own (for
 <literal>DNS</literal>, the name and number of the DNS&apos;s answer
-code, <literal>NXDOMAIN</literal> and 3); but a peer that sent no
+code, <literal>NXDOMAIN</literal> and 3; for <literal>PROXY</literal>, the
+number is the proxy&apos;s, HTTP&apos;s 403 or SOCKS5&apos;s 5); but a peer that sent no
 certificate is <literal>TLS_NO_PEER_CERTIFICATE</literal>, 199, on every
 system.  Where there is no system error, the number is 0 and the text is
 empty: at the end of a stream the name is <literal>EOF</literal>, and for a
@@ -993,7 +1057,8 @@ after a timeout, but not after a certificate that is not trusted):</para>
  <listitem><para>The other end&apos;s certificate has been revoked; or the
  other end says that this end&apos;s has.</para></listitem></varlistentry>
  <varlistentry><term><literal>PERMISSION</literal></term>
- <listitem><para>The system does not allow it.</para></listitem></varlistentry>
+ <listitem><para>The system does not allow it, or a proxy does not (or it asks
+ for a user and a password).</para></listitem></varlistentry>
  <varlistentry><term><literal>OTHER</literal></term>
  <listitem><para>Anything else; the second item, the name, says more.</para></listitem></varlistentry>
 </variablelist>
@@ -2172,8 +2237,8 @@ socket options by number: the options that matter are attributes
 <literal>timeToLive</literal>, <literal>loopback</literal>), and
 <literal>option</literal> reaches the others by
 name.</para></listitem>
-<listitem><para>Anything but TCP and UDP: raw sockets and other address
-families.</para></listitem>
+<listitem><para>Other address families than IPv4&apos;s, IPv6&apos;s and that of
+Unix domain sockets.</para></listitem>
 </itemizedlist>
 
 <para>A program that depends on one of these stays with RxSock.</para>
@@ -2321,6 +2386,8 @@ new = .TCPSocket~new("localhost", 8888)    -- oosockets.cls's TCPSocket
 <indexterm><primary>TCPSocket class</primary>
 <secondary>urgentInline attribute</secondary></indexterm>
 <indexterm><primary>TCPSocket class</primary>
+<secondary>viaProxy method</secondary></indexterm>
+<indexterm><primary>TCPSocket class</primary>
 <secondary>writeTimeout attribute</secondary></indexterm>
 
 <para>A connected TCP socket: the end a client makes with
@@ -2456,6 +2523,7 @@ methods it inherits read and write lines with
    <member><xref linkend="mthTCPSocketString" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPSocketSupplier" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPSocketUrgentInline" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthTCPSocketViaProxy" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPSocketWriteTimeout" xrefstyle="select:title"/></member>
   </simplelist>
  </entry></row>
@@ -4757,6 +4825,84 @@ setting it raises <literal>88.938</literal>.</para>
 </section>
 
 
+<!-- viaProxy method -->
+<section id="mthTCPSocketViaProxy"><title>&added53; viaProxy (Class Method)</title>
+<indexterm><primary>viaProxy method</primary>
+<secondary>of TCPSocket class</secondary></indexterm>
+<indexterm><primary>proxy</primary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/socket_viaProxy.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Connects to <emphasis role="italic">host</emphasis> and
+<emphasis role="italic">port</emphasis> through a proxy (see
+<xref linkend="socketsProxies" xrefstyle="select:title"/>), or directly if
+<emphasis role="italic">proxy</emphasis> is <literal>.nil</literal>.</para>
+
+<para><emphasis role="bold">Arguments:</emphasis></para>
+<variablelist>
+ <varlistentry><term><emphasis role="italic">proxy</emphasis></term>
+ <listitem><para>The proxy&apos;s URL, a string or a <classname>URL</classname>
+ object, with the scheme <literal>http</literal>, <literal>socks5</literal> or
+ <literal>socks5h</literal>; or <literal>.nil</literal>, none.  Without a port,
+ the scheme&apos;s: 80 for <literal>http</literal>, 1080 for the
+ others.</para></listitem></varlistentry>
+ <varlistentry><term><emphasis role="italic">host</emphasis></term>
+ <listitem><para>A host name or an address, as in a
+ <link linkend="mthURLHost">URL</link>.  A collection of addresses is not taken
+ with a proxy.</para></listitem></varlistentry>
+ <varlistentry><term><emphasis role="italic">port</emphasis></term>
+ <listitem><para>A whole number from 1 to 65535 (with a proxy, no service
+ name).</para></listitem></varlistentry>
+ <varlistentry><term><emphasis role="italic">connectTimeout</emphasis></term>
+ <listitem><para>The seconds that all of it may take: the
+ connection to the proxy, what is said with it, and the connection that it makes.
+ If omitted or <literal>.nil</literal>, no limit but the
+ system&apos;s.</para></listitem></varlistentry>
+</variablelist>
+
+<para><emphasis role="bold">Returns:</emphasis> a new, connected
+<classname>TCPSocket</classname>.  Its
+<methodname>remoteAddress</methodname> and <methodname>remotePort</methodname>
+are the proxy&apos;s; its string is the host&apos;s and the port, and
+<link linkend="mthTCPSocketStartTLS">startTLS</link> checks the certificate of
+the host.</para>
+
+<para>If it fails, a <literal>SYNTAX</literal> condition (<literal>48.3</literal>) says who
+failed.  Nothing listens at the proxy&apos;s address, the proxy asks for a
+password, it refuses, and it cannot reach the host:</para>
+
+<programlisting>
+Socket error: no connection to the proxy: connection refused (proxy, port 3128).
+Socket error: the proxy asks for a user and a password: 407 Proxy Authentication Required (www.example.org, port 80, through proxy:3128).
+Socket error: the proxy refused the connection: 403 Forbidden (www.example.org, port 80, through proxy:3128).
+Socket error: the proxy could not connect: connection refused (www.example.org, port 80, through proxy:1080).
+</programlisting>
+
+<para>In the last three, the fifth item of the additional information is
+<literal>PROXY</literal>.  Of the ways of asking for a password that HTTP has,
+only <literal>Basic</literal> is known; the message names the others when a
+proxy takes only those.  No message shows the password.</para>
+
+<example id="exaTCPSocketViaProxy"><title>Asking a proxy for a connection</title>
+<programlisting language="rexx">
+do
+  s = .TCPSocket~viaProxy("http://localhost:3128", "www.example.org", 80, 10)
+  say s                       -- www.example.org:80
+  s~close
+catch c = syntax
+  say c~message
+end
+
+::requires "oosockets.cls"
+</programlisting>
+</example>
+</section>
+
+
 <!-- writeTimeout attribute -->
 <section id="mthTCPSocketWriteTimeout"><title>&added53; writeTimeout (Attribute)</title>
 <indexterm><primary>writeTimeout attribute</primary>
@@ -5390,6 +5536,8 @@ server~receiveBufferSize = 1048576     -- for every client from now on
 <secondary>adopt method</secondary></indexterm>
 <indexterm><primary>TLSSocket class</primary>
 <secondary>new method</secondary></indexterm>
+<indexterm><primary>TLSSocket class</primary>
+<secondary>viaProxy method</secondary></indexterm>
 
 <para>A <classname>TCPSocket</classname> over TLS.  It is made by connecting
 to a server and making the TLS handshake, in which the server&apos;s
@@ -5439,6 +5587,7 @@ own, for a server that asks for one, gives it in its
   <simplelist columns="3">
    <member><xref linkend="mthTLSSocketAdopt" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTLSSocketNew" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthTLSSocketViaProxy" xrefstyle="select:title"/></member>
   </simplelist>
  </entry></row>
 </tbody>
@@ -5524,6 +5673,48 @@ the handshake fails, a <literal>SYNTAX</literal> condition is raised
 <para><emphasis role="bold">Returns:</emphasis> a new, connected
 <classname>TLSSocket</classname>.</para>
 </section>
+
+
+<!-- viaProxy method -->
+<section id="mthTLSSocketViaProxy"><title>&added53; viaProxy (Class Method)</title>
+<indexterm><primary>viaProxy method</primary>
+<secondary>of TLSSocket class</secondary></indexterm>
+<indexterm><primary>proxy</primary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/tlsSocket_viaProxy.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Connects to <emphasis role="italic">host</emphasis> and
+<emphasis role="italic">port</emphasis> through a proxy, or directly if
+<emphasis role="italic">proxy</emphasis> is <literal>.nil</literal>, and makes
+the TLS handshake with the host.  The certificate must be valid for
+<emphasis role="italic">host</emphasis>, not for the proxy, which only passes
+the bytes on.  What fails raises a <literal>SYNTAX</literal> condition with code
+<literal>48.4</literal>; the rest is as in
+<link linkend="mthTCPSocketViaProxy">TCPSocket&apos;s viaProxy</link> (see also
+<xref linkend="socketsProxies" xrefstyle="select:title"/>).</para>
+
+<para><emphasis role="bold">Arguments:</emphasis></para>
+<variablelist>
+ <varlistentry><term><emphasis role="italic">proxy</emphasis>, <emphasis role="italic">host</emphasis>, <emphasis role="italic">port</emphasis></term>
+ <listitem><para>As for
+ <link linkend="mthTCPSocketViaProxy">TCPSocket&apos;s viaProxy</link>.</para></listitem></varlistentry>
+ <varlistentry><term><emphasis role="italic">options</emphasis></term>
+ <listitem><para>A <xref linkend="clsTLSOptions" xrefstyle="select:title"/>
+ object, as for <link linkend="mthTLSSocketNew">new</link>.</para></listitem></varlistentry>
+ <varlistentry><term><emphasis role="italic">connectTimeout</emphasis></term>
+ <listitem><para>The seconds that all of it may take, the
+ handshake too.  If omitted or <literal>.nil</literal>, no limit.</para></listitem></varlistentry>
+</variablelist>
+
+<para><emphasis role="bold">Returns:</emphasis> a new, connected
+<classname>TLSSocket</classname>.  <xref linkend="exaSocketsProxy"
+xrefstyle="select:label"/> makes one.</para>
+</section>
+
 
 </section>
 <!-- End of TLSSocket class -->
@@ -5747,7 +5938,8 @@ the names of TCP and IP (<literal>TCP_NODELAY</literal>,
 <link linkend="mthTCPSocketOptionsOfOne">options</link>; the same for a
 <classname>UnixServerSocket</classname>.  The systems answer those
 differently for a Unix domain socket (one reads them, another refuses
-them), and none of them means anything there.  The socket is known by its path:
+them), and none of them means anything there.  Nor is there a proxy to a path:
+<methodname>viaProxy</methodname> raises <literal>88.938</literal> too.  The socket is known by its path:
 <methodname>remoteAddress</methodname> of a client and
 <methodname>localAddress</methodname> of a connection accepted are the
 path, the other end&apos;s address is the empty string (a client&apos;s
@@ -12614,6 +12806,8 @@ read-only attribute.</para>
 <indexterm><primary>Network class</primary>
 <secondary>nameServerTimeout attribute</secondary></indexterm>
 <indexterm><primary>Network class</primary>
+<secondary>proxyFor method</secondary></indexterm>
+<indexterm><primary>Network class</primary>
 <secondary>resolve method</secondary></indexterm>
 <indexterm><primary>Network class</primary>
 <secondary>select method</secondary></indexterm>
@@ -12623,7 +12817,7 @@ read-only attribute.</para>
 <secondary>toUnicode method</secondary></indexterm>
 
 <para>What is not a socket&apos;s own: looking up names and addresses,
-and the other records of the DNS, this machine&apos;s name, addresses and interfaces, whether a host answers, and waiting on
+and the other records of the DNS, this machine&apos;s name, addresses and interfaces, whether a host answers, which proxy it has, and waiting on
 several sockets, of any of the classes, at once.  It has only class
 methods; it makes no instances.  None of them makes another activity
 wait: one activity can look a name up, or wait on its sockets, while
@@ -12655,6 +12849,7 @@ xrefstyle="select:title"/>).</para>
    <member><xref linkend="mthNetworkNameServerAttempts" xrefstyle="select:title"/></member>
    <member><xref linkend="mthNetworkNameServers" xrefstyle="select:title"/></member>
    <member><xref linkend="mthNetworkNameServerTimeout" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthNetworkProxyFor" xrefstyle="select:title"/></member>
    <member><xref linkend="mthNetworkResolve" xrefstyle="select:title"/></member>
    <member><xref linkend="mthNetworkSelect" xrefstyle="select:title"/></member>
    <member><xref linkend="mthNetworkToASCII" xrefstyle="select:title"/></member>
@@ -13264,6 +13459,81 @@ still limits the whole lookup.</para>
 .Network~nameServerTimeout = 1       -- a second for each server
 .Network~nameServerAttempts = 3      -- three rounds
 say .Network~lookup("example.com", "A")[1]~address
+
+::requires "oosockets.cls"
+</programlisting>
+</example>
+</section>
+
+
+<!-- proxyFor method -->
+<section id="mthNetworkProxyFor"><title>&added53; proxyFor (Class Method)</title>
+<indexterm><primary>proxyFor method</primary>
+<secondary>of Network class</secondary></indexterm>
+<indexterm><primary>proxy</primary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/socket_proxyFor.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns the proxy to use for a connection, a
+<link linkend="clsURL">URL</link> object for the
+<methodname>viaProxy</methodname> of <link
+linkend="mthTCPSocketViaProxy">TCPSocket</link> and <link
+linkend="mthTLSSocketViaProxy">TLSSocket</link>, or <literal>.nil</literal> if
+the connection is to be made directly.  Nothing is connected to or looked up in
+the DNS.</para>
+
+<para><emphasis role="bold">Arguments:</emphasis></para>
+<variablelist>
+ <varlistentry><term><emphasis role="italic">target</emphasis></term>
+ <listitem><para>A host, a name or an address; or the URL that the
+ connection is for, a string or a <classname>URL</classname> object.  Anything
+ else raises a <literal>SYNTAX</literal> condition (<literal>88.917</literal>).</para></listitem></varlistentry>
+</variablelist>
+
+<para>The proxy is the one that the environment variables say that most programs
+of the network know, in lowercase or, if that is not set, in capitals:</para>
+
+<variablelist>
+ <varlistentry><term><literal>http_proxy</literal></term>
+ <listitem><para>For a URL with the scheme <literal>http</literal> or
+ <literal>ws</literal>.</para></listitem></varlistentry>
+ <varlistentry><term><literal>https_proxy</literal></term>
+ <listitem><para>For any other URL, and for a host.</para></listitem></varlistentry>
+ <varlistentry><term><literal>all_proxy</literal></term>
+ <listitem><para>If the one above is not set.</para></listitem></varlistentry>
+ <varlistentry><term><literal>no_proxy</literal></term>
+ <listitem><para>The hosts to connect to directly, separated by commas or blanks.
+ Programs differ in how they read it, and this method takes what any of them does:
+ <literal>*</literal>, all; <literal>example.com</literal>,
+ <literal>.example.com</literal> or <literal>*.example.com</literal>, that host and
+ those under it; an address, <literal>192.0.2.1</literal>, or a network,
+ <literal>10.0.0.0/8</literal>; and after any of them, a port,
+ <literal>example.com:8080</literal>, for that port alone, which only a URL
+ has.</para></listitem></varlistentry>
+</variablelist>
+
+<para>This machine itself never has a proxy: <literal>localhost</literal>, its
+name, and its addresses.  A proxy without a scheme, <literal>proxy:3128</literal>,
+is an HTTP one.  A variable that is not a proxy&apos;s URL raises a <literal>SYNTAX</literal> condition
+(<literal>48.3</literal>).</para>
+
+<note><para>A web server gives a CGI program the headers of each request as
+environment variables, and one that a client calls <literal>Proxy</literal> would
+be <literal>HTTP_PROXY</literal>.  So that a client cannot choose the proxy, that
+variable is not looked at when there is a <literal>REQUEST_METHOD</literal>, which
+a CGI program always has.</para></note>
+
+<example id="exaNetworkProxyFor"><title>Which proxy a host has</title>
+<programlisting language="rexx">
+call value "https_proxy", "http://proxy.example:3128", "ENVIRONMENT"
+call value "no_proxy", "example.org, 10.0.0.0/8", "ENVIRONMENT"
+say .Network~proxyFor("www.example.com")    -- http://proxy.example:3128/
+say .Network~proxyFor("www.example.org")    -- The NIL object
+say .Network~proxyFor("10.1.2.3")           -- The NIL object
 
 ::requires "oosockets.cls"
 </programlisting>

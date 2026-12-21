@@ -166,6 +166,12 @@ client~close; srv~close
   one, and `.URL~encode` and `.URL~decode` do `%XX`. A URL that programs read
   each in its own way (a backslash, two `@`, `127.1`) is refused, 88.917
   (`probes/url/` compares it with Node and Python).
+- Proxies: `.TLSSocket~viaProxy(proxy, host, port [, options [,
+  connectTimeout]])`, and `TCPSocket`'s without the options, connect through
+  an HTTP proxy (`CONNECT`) or a SOCKS5 one (`http://ana:pw@proxy:3128`,
+  `socks5://`, `socks5h://`), or directly with `.nil`. `.Network~proxyFor(host)`
+  is the proxy that the environment gives (`https_proxy`, `http_proxy`,
+  `all_proxy`, `no_proxy`), or `.nil`. `probes/proxies/` tries real ones.
 - The DNS's other records: `.Network~lookup(name, type [, timeout])`, for
   `A`, `AAAA`, `CNAME`, `MX`, `NS`, `PTR` (also of an address), `SRV` and
   `TXT`, returns `DNSRecord` objects (`r~preference r~host` for an MX
