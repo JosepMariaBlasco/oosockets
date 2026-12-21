@@ -10028,8 +10028,8 @@ error: network unreachable (192.0.2.1, ICMP).</literal></para>
 <literal>UDP</literal> sees the packets of the machine&apos;s connections and
 datagrams as they arrive, from the moment it is made.  Only Linux gives a raw
 socket all of them; on the other systems ooSockets captures them, and a program
-sees no difference: each packet comes once, and whole, also if it
-travelled in fragments.  The data begins with the header of TCP or of
+sees what it would see on Linux, but for what the list below says: each packet
+comes once, and whole, also if it travelled in fragments.  The data begins with the header of TCP or of
 UDP.</para>
 
 <example id="exaRawSocketUDP"><title>The UDP packets that arrive</title>
@@ -10055,6 +10055,16 @@ s~close
 <itemizedlist>
  <listitem><para>What the machine sends to others does not come; what it sends to
  itself does, once.</para></listitem>
+ <listitem><para>What it sends to a group comes once if the machine is in the
+ group on the interface it leaves by, and what it sends to everybody, once.
+ But on FreeBSD, NetBSD, OpenBSD and Windows it comes also when the socket that
+ sends has turned <link linkend="mthMulticastSocketLoopback">loopback</link>
+ off, and on those BSDs not when its <link
+ linkend="mthMulticastSocketTimeToLive">timeToLive</link> is 0; on DragonFly what
+ is sent to 255.255.255.255 does not come (the system&apos;s own sockets do not
+ get it either).  Two equal IPv6 datagrams sent to a group within a second may
+ come as one on Windows, and on Solaris and illumos may come though the machine
+ is not in the group.</para></listitem>
  <listitem><para>The fragments of a packet are waited for 30 seconds, those of 64
  packets at a time; a packet that misses one does not
  come.</para></listitem>
