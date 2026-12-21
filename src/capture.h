@@ -1311,11 +1311,12 @@ private:
 
     bool openPort(Port &p, const Wanted &w)
     {
-        int fd = socket(PF_PACKET, SOCK_DGRAM | SOCK_CLOEXEC | SOCK_NONBLOCK, htons(six ? ETH_P_IPV6 : ETH_P_IP));
+        // ETH_P_ALL: only it is given what goes out too (readPort takes the family's)
+        int fd = socket(PF_PACKET, SOCK_DGRAM | SOCK_CLOEXEC | SOCK_NONBLOCK, htons(ETH_P_ALL));
         struct sockaddr_ll a;
         memset(&a, 0, sizeof(a));
         a.sll_family = AF_PACKET;
-        a.sll_protocol = htons(six ? ETH_P_IPV6 : ETH_P_IP);
+        a.sll_protocol = htons(ETH_P_ALL);
         a.sll_ifindex = (int)w.index;
         if (fd < 0 || bind(fd, (struct sockaddr *)&a, sizeof(a)) != 0)
         {
@@ -1343,7 +1344,8 @@ private:
             {
                 return errno == EAGAIN || errno == EINTR;
             }
-            if (a.sll_pkttype != PACKET_OUTGOING || !p.loopback)    // loopback: each packet comes twice
+            if (a.sll_protocol == htons(six ? ETH_P_IPV6 : ETH_P_IP)
+                && (a.sll_pkttype != PACKET_OUTGOING || !p.loopback))    // loopback: each packet comes twice
             {
                 packet(p, (const unsigned char *)buffer.data(), (size_t)n);
             }
