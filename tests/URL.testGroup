@@ -1,0 +1,291 @@
+#!/usr/bin/env rexx
+/* URL (R10): a URL taken apart, written again, changed, and the relative
+   ones resolved. What it refuses matters as much as what it takes: a URL
+   that two programs read each in its own way.
+
+   What is not ASCII is written in hexadecimal, so that this file is ASCII
+   whatever it goes through. The repository's probes/url compares the class
+   with two other programs' on URLs at random.                             */
+
+  parse source . . fileSpec
+  group = .TestGroup~new(fileSpec)
+  group~add(.URL.testGroup)
+  if group~isAutomatedTest then return group
+  testResult = group~suite~execute~~print
+return testResult
+
+::requires 'ooTest.frm'
+::requires 'oosockets.cls' namespace oo
+
+::class "URL.testGroup" subclass ooTestCase public
+
+-- What raises, and its condition, or .nil if it raised none.
+::method failure private
+  use arg object, message, args
+  c = .nil
+  do
+    x = object~sendWith(message, args)
+  catch c = syntax
+  end
+  return c
+
+::method assertRefused private
+  use arg c, argument, text
+  if c == .nil then self~fail("accepted:" text)
+  self~assertSame("88.917", c~code)
+  self~assertSame("Argument" argument text".", c~message)
+
+-- The parts of url, .nil as "-"
+::method parts private
+  use arg u
+  out = .array~new
+  do p over .array~of(u~scheme, u~user, u~password, u~host, u~port, u~path, u~query, u~fragment)
+    if p == .nil then p = "-"
+    out~append(p)
+  end
+  return out~makeString("L", " ")
+
+/* ---- Taking apart, and writing -------------------------------------------- */
+
+::method test_the_parts
+  u = oo:URL~new("https://ana:p%40ss@example.com:8443/a%20b/c?q=1&r=a+b#end")
+  self~assertSame("https", u~scheme)
+  self~assertSame("ana", u~user)
+  self~assertSame("p@ss", u~password)
+  self~assertSame("example.com", u~host)
+  self~assertSame(8443, u~port)
+  self~assertSame("/a%20b/c", u~path)
+  self~assertSame("q=1&r=a+b", u~query)
+  self~assertSame("end", u~fragment)
+
+::method test_what_is_taken
+  ue = "C3BC"x                                -- u umlaut
+  -- the URL; its parts; how it is written
+  cases = .array~of( -
+    "http://h",                 "http - - h 80 / - -",                    "http://h/", -
+    "HTTP://WWW.Example.ORG/A", "http - - www.example.org 80 /A - -",     "http://www.example.org/A", -
+    "http://h:80/",             "http - - h 80 / - -",                    "http://h/", -
+    "https://h:80/",            "https - - h 80 / - -",                   "https://h:80/", -
+    "http://h:/x",              "http - - h 80 /x - -",                   "http://h/x", -
+    "http://h:0081/x",          "http - - h 81 /x - -",                   "http://h:81/x", -
+    "ws://h?a",                 "ws - - h 80 / a -",                      "ws://h/?a", -
+    "http://h/?",               "http - - h 80 /  -",                     "http://h/?", -
+    "http://h/#",               "http - - h 80 / - ",                     "http://h/#", -
+    "http://h/#a?b/c",          "http - - h 80 / - a?b/c",                "http://h/#a?b/c", -
+    "http://h/a@b:c",           "http - - h 80 /a@b:c - -",               "http://h/a@b:c", -
+    "http://h//a/../b",         "http - - h 80 //a/../b - -",             "http://h//a/../b", -
+    "http://h/?a[]=1",          "http - - h 80 / a[]=1 -",                "http://h/?a[]=1", -
+    "foo+x-1.y://h",            "foo+x-1.y - - h -  - -",                 "foo+x-1.y://h", -
+    "foo://h:5/x",              "foo - - h 5 /x - -",                     "foo://h:5/x", -
+    "socks5h://u@p.example",    "socks5h u - p.example 1080  - -",        "socks5h://u@p.example", -
+    "http://u:@h",              "http u  h 80 / - -",                     "http://u:@h/", -
+    "http://@h",                "http  - h 80 / - -",                     "http://@h/", -
+    "http://:p@h",              "http  p h 80 / - -",                     "http://:p@h/", -
+    "http://u:p:q@h",           "http u p:q h 80 / - -",                  "http://u:p:q@h/", -
+    "http://u%3Av:%2F@h",       "http u:v / h 80 / - -",                  "http://u%3Av:%2F@h/", -
+    "http://127.0.0.1/",        "http - - 127.0.0.1 80 / - -",            "http://127.0.0.1/", -
+    "http://[::1]:81/",         "http - - ::1 81 / - -",                  "http://[::1]:81/", -
+    "http://[2001:DB8::1]",     "http - - 2001:db8::1 80 / - -",          "http://[2001:db8::1]/", -
+    "http://[::ffff:1.2.3.4]",  "http - - ::ffff:1.2.3.4 80 / - -",       "http://[::ffff:1.2.3.4]/", -
+    "http://[fe80::1%25eth0]/", "http - - fe80::1%eth0 80 / - -",         "http://[fe80::1%25eth0]/", -
+    "http://h.example./",       "http - - h.example. 80 / - -",           "http://h.example./", -
+    "http://a_b.1x.example/",   "http - - a_b.1x.example 80 / - -",       "http://a_b.1x.example/", -
+    "http://m"ue"ller.at/"ue"?"ue"#"ue, -
+      "http - - xn--mller-kva.at 80 /%C3%BC %C3%BC %C3%BC", "http://xn--mller-kva.at/%C3%BC?%C3%BC#%C3%BC", -
+    "http://"ue":"ue"@h/",      "http" ue ue "h 80 / - -",                "http://%C3%BC:%C3%BC@h/")
+  do i = 1 to cases~items by 3
+    u = oo:URL~new(cases[i])
+    self~assertSame(cases[i + 1], self~parts(u))
+    self~assertSame(cases[i + 2], u~string)
+    self~assertSame(cases[i + 2], oo:URL~new(u)~string)      -- a URL is a string too
+  end
+
+/* ---- What it refuses ------------------------------------------------------- */
+
+::method test_what_is_refused
+  number = "its host ends in a number and is not an IPv4 address: four numbers from 0 to 255, without leading zeros"
+  labels = ', and only letters, digits, "-", "_" and "." may be in a name'
+  ats = 'it has more than one "@" before its path (in a user or a password, "@" is written %40)'
+  cases = .array~of( -
+    "",                          "it is empty", -
+    "example.com",               'it has no scheme, such as "https://"', -
+    "/a:b",                      'it does not begin with a scheme, such as "https://"', -
+    " http://h/",                'it does not begin with a scheme, such as "https://"', -
+    "h.example:8080",            'it has no "//" and host after its scheme', -
+    "http:/h/",                  'it has no "//" and host after its scheme', -
+    "mailto:someone",            'it has no "//" and host after its scheme', -
+    "http://",                   "its host is empty", -
+    "http:///x",                 "its host is empty", -
+    "http://:80/",               "its host is empty", -
+    "http://good.example\.evil.example/", 'its host has a "\"'labels, -
+    "http://h.exa%6Dple/",       'its host has a "%"'labels, -
+    "http://a b/",               "its host has a blank"labels, -
+    "http://a..b/",              "its host has an empty label", -
+    "http://.a/",                "its host has an empty label", -
+    "http://./",                 "its host has an empty label", -
+    "http://127.1/",             number, -
+    "http://0x7f.1/",            number, -
+    "http://a.0x/",              number, -
+    "http://2130706433/",        number, -
+    "http://010.0.0.1/",         number, -
+    "http://256.0.0.1/",         number, -
+    "http://127.0.0.1./",        number, -
+    "http://::1/",               'it has more than one ":" in its host and port (an IPv6 address is written in brackets)', -
+    "http://[::1/",              'its host has no "]"', -
+    "http://[::1]a/",            'it has something between "]" and its port or path', -
+    "http://[1::2::3]/",         "its host is not an IPv6 address", -
+    "http://[h]/",               "its host has brackets, which are only for an IPv6 address", -
+    "http://[fe80::1%eth0]/",    "its host has a zone that is not %25 and its name", -
+    "http://[fe80::1%25]/",      "its host has a zone that is not %25 and its name", -
+    "http://h:0/",               "its port is not a whole number from 1 to 65535", -
+    "http://h:65536/",           "its port is not a whole number from 1 to 65535", -
+    "http://h:+80/",             "its port is not a whole number from 1 to 65535", -
+    "http://h:8 0/",             "its port is not a whole number from 1 to 65535", -
+    "http://h/a b",              "its path has a blank, which has to be written %20", -
+    "http://h/a|b",              'its path has a "|", which has to be written %7C', -
+    "http://h/%2",               'its path has a "%" without two hexadecimal digits after it (the character itself is written %25)', -
+    "http://h/?%zz",             'its query has a "%" without two hexadecimal digits after it (the character itself is written %25)', -
+    "http://h/#a#b",             'its fragment has a "#", which has to be written %23')
+  do i = 1 to cases~items by 2
+    self~assertRefused(self~failure(oo:URL, "new", .array~of(cases[i])), "url", "must be a URL:" cases[i + 1]"; found" cases[i])
+  end
+  self~assertRefused(self~failure(oo:URL, "new", .array~of("http://a@b@c/")), "url", "must be a URL:" ats"; found http://a@b@c/")
+  -- what could write a line of its own in a protocol
+  self~assertRefused(self~failure(oo:URL, "new", .array~of("http://h/a" || "0D0A"x || "b")), "url", -
+    "must be a URL: its path has a control character, which has to be written %0D; found http://h/a%0D%0Ab")
+  self~assertRefused(self~failure(oo:URL, "new", .array~of("http://h/" || "FC"x)), "url", -
+    "must be a URL: its path has something that is not in UTF-8 (the byte is written %FC); found http://h/'FC'x")
+  self~assertRefused(self~failure(oo:URL, "new", .array~of("http://" || "E28480"x || ".example/")), "url", -
+    'must be a URL: its host is not a host name: only letters, digits, "-" and "_" may be in a label; found http://' || "E28480"x || ".example/")
+  self~assertSame("93.901", self~failure(oo:URL, "new", .array~new)~code)
+
+-- No error shows a password, wherever the URL goes wrong.
+::method test_errors_do_not_show_the_password
+  do url over .array~of("http://ana:secret@h:0/", "http://ana:secret@h/a b", "http://ana:sec^secret@h/", "http://ana:%secret@h/", -
+                        "http://ana:x/secret@h/", "http://ana:x@secret@h/", "http:/ana:secret@h/", "ana:secret@h", "http://ana:secret@/", -
+                        "ana:x//secret@h", "http://ana:x?secret@h/", "http://ana:x#secret@h/", "http://ana:x:secret@h:x/")
+    c = self~failure(oo:URL, "new", .array~of(url))
+    if c == .nil then self~fail("accepted:" url)
+    self~assertSame(0, c~message~pos("secret"), c~message)
+    self~assertTrue(c~message~pos("ana:***@") > 0 | c~message~pos("http:***@") > 0, c~message)
+  end
+
+/* ---- Changing it ----------------------------------------------------------- */
+
+::method test_setting_the_parts
+  u = oo:URL~new("http://h/")
+  u~scheme = "HTTPS"
+  self~assertSame("https://h/", u~string)
+  self~assertSame(443, u~port)                -- the scheme's
+  u~port = 8443
+  u~host = "Example.ORG"
+  u~path = "/a"
+  u~query = "x=" || oo:URL~encode("a&b=" || "C3BC"x)
+  u~fragment = "C3BC"x
+  u~user = "a:b"
+  u~password = "c@d/"
+  self~assertSame("https://a%3Ab:c%40d%2F@example.org:8443/a?x=a%26b%3D%C3%BC#%C3%BC", u~string)
+  self~assertSame("a:b", oo:URL~new(u)~user)
+  self~assertSame("c@d/", oo:URL~new(u)~password)
+  u~port = .nil; u~query = .nil; u~fragment = .nil; u~user = .nil; u~path = ""
+  self~assertSame(.nil, u~password)
+  self~assertSame("https://example.org/", u~string)
+  u~password = "p"
+  self~assertSame("https://:p@example.org/", u~string)
+  u~password = .nil; u~user = .nil
+  u~host = "FE80::1%eth0"
+  self~assertSame("https://[fe80::1%25eth0]/", u~string)
+  self~assertSame("fe80::1%eth0", oo:URL~new(u)~host)
+
+-- What cannot be set, and the URL is as it was.
+::method test_setting_what_cannot_be
+  u = oo:URL~new("http://h/a")
+  cases = .array~of( -
+    "scheme",   "",        'must be a letter, and letters, digits, "+", "-" or "."; found ', -
+    "scheme",   "1a",      'must be a letter, and letters, digits, "+", "-" or "."; found 1a', -
+    "scheme",   "http:",   'must be a letter, and letters, digits, "+", "-" or "."; found http:', -
+    "host",     "",        "must be a host name or an address: it is empty; found ", -
+    "host",     "a/b",     'must be a host name or an address: it has a "/", and only letters, digits, "-", "_" and "." may be in a name; found a/b', -
+    "host",     "h:80",    "must be a host name or an address: it is not an IPv6 address; found h:80", -
+    "host",     "::1%",    "must be a host name or an address: it is not an IPv6 address; found ::1%", -
+    "host",     "127.1",   "must be a host name or an address: it ends in a number and is not an IPv4 address: four numbers from 0 to 255, without leading zeros; found 127.1", -
+    "port",     "",        "must be .nil or a whole number from 1 to 65535; found ", -
+    "port",     "0",       "must be .nil or a whole number from 1 to 65535; found 0", -
+    "port",     "http",    "must be .nil or a whole number from 1 to 65535; found http", -
+    "path",     "a",       'must be "" or begin with "/"; found a', -
+    "path",     "/a?b",    'must be written as in a URL: it has a "?", which has to be written %3F; found /a?b', -
+    "path",     "/a b",    "must be written as in a URL: it has a blank, which has to be written %20; found /a b", -
+    "query",    "a#b",     'must be written as in a URL: it has a "#", which has to be written %23; found a#b', -
+    "fragment", "a#b",     'must be written as in a URL: it has a "#", which has to be written %23; found a#b')
+  do i = 1 to cases~items by 3
+    self~assertRefused(self~failure(u, cases[i]"=", .array~of(cases[i + 1])), cases[i], cases[i + 2])
+    self~assertSame("http://h/a", u~string)
+  end
+
+/* ---- Relative URLs --------------------------------------------------------- */
+
+-- RFC 3986's own examples (5.4), but the ones without a host.
+::method test_resolve
+  base = oo:URL~new("http://a/b/c/d;p?q")
+  cases = .array~of( -
+    "g",       "http://a/b/c/g",       "./g",     "http://a/b/c/g",     "g/",      "http://a/b/c/g/", -
+    "/g",      "http://a/g",           "//g",     "http://g/",          "?y",      "http://a/b/c/d;p?y", -
+    "g?y",     "http://a/b/c/g?y",     "#s",      "http://a/b/c/d;p?q#s", "g#s",   "http://a/b/c/g#s", -
+    "g?y#s",   "http://a/b/c/g?y#s",   ";x",      "http://a/b/c/;x",    "g;x",     "http://a/b/c/g;x", -
+    "",        "http://a/b/c/d;p?q",   ".",       "http://a/b/c/",      "./",      "http://a/b/c/", -
+    "..",      "http://a/b/",          "../",     "http://a/b/",        "../g",    "http://a/b/g", -
+    "../..",   "http://a/",            "../../",  "http://a/",          "../../g", "http://a/g", -
+    "../../../g", "http://a/g",        "/./g",    "http://a/g",         "/../g",   "http://a/g", -
+    "g.",      "http://a/b/c/g.",      ".g",      "http://a/b/c/.g",    "..g",     "http://a/b/c/..g", -
+    "./../g",  "http://a/b/g",         "./g/.",   "http://a/b/c/g/",    "g/./h",   "http://a/b/c/g/h", -
+    "g/../h",  "http://a/b/c/h",       "g;x=1/../y", "http://a/b/c/y",  "g?y/../x", "http://a/b/c/g?y/../x", -
+    "%2E%2e/g", "http://a/b/g",        "./a:b",   "http://a/b/c/a:b",   "https://H/x/../y", "https://h/y")
+  do i = 1 to cases~items by 2
+    self~assertSame(cases[i + 1], base~resolve(cases[i])~string, cases[i])
+  end
+  self~assertSame("http://a/b/c/d;p?q", base~string)
+  self~assertSame("http://a/g", oo:URL~new("http://a")~resolve("g")~string)
+  self~assertSame("foo://a/g", oo:URL~new("foo://a")~resolve("g")~string)
+  -- the same server: the user and the port stay; another: they do not
+  base = oo:URL~new("https://u:p@h:8443/x#f")
+  self~assertSame("https://u:p@h:8443/y", base~resolve("/y")~string)
+  self~assertSame("https://g/y", base~resolve("//g/y")~string)
+
+::method test_resolve_refuses
+  base = oo:URL~new("http://a/b")
+  self~assertRefused(self~failure(base, "resolve", .array~of("a b")), "reference", -
+    "must be a URL or a relative one: its path has a blank, which has to be written %20; found a b")
+  self~assertRefused(self~failure(base, "resolve", .array~of("mailto:x")), "reference", -
+    'must be a URL or a relative one: it has no "//" and host after its scheme; found mailto:x')
+  self~assertRefused(self~failure(base, "resolve", .array~of("/\evil.example/")), "reference", -
+    'must be a URL or a relative one: its path has a "\", which has to be written %5C; found /\evil.example/')
+  self~assertRefused(self~failure(base, "resolve", .array~of("//u:secret@g:0")), "reference", -
+    "must be a URL or a relative one: its port is not a whole number from 1 to 65535; found //u:***@g:0")
+
+/* ---- encode and decode ------------------------------------------------------ */
+
+::method test_encode_and_decode
+  self~assertSame("a%26b%20c%2B%C3%BC%00-._~", oo:URL~encode("a&b c+" || "C3BC00"x || "-._~"))
+  self~assertSame("/a%20b/c", oo:URL~encode("/a b/c", "/"))
+  self~assertSame("", oo:URL~encode(""))
+  all = xrange("00"x, "FF"x)
+  self~assertSame(all, oo:URL~decode(oo:URL~encode(all)))
+  self~assertSame("a+b/", oo:URL~decode("a+b%2f"))
+  self~assertSame("%41", oo:URL~decode("%2541"))         -- once
+  do bad over .array~of("%", "a%2", "%g0", "%%41")
+    self~assertRefused(self~failure(oo:URL, "decode", .array~of(bad)), "text", -
+      'must have two hexadecimal digits after each "%"; found' bad)
+  end
+
+-- What it gives is what a socket takes.
+::method test_connecting_to_it
+  srv = oo:TCPServerSocket~new(0, "127.0.0.1")
+  s = .nil
+  do
+    u = oo:URL~new("http://127.0.0.1:"srv~localPort"/")
+    s = oo:TCPSocket~new(u~host, u~port)
+    self~assertSame(u~port, s~remotePort)
+  finally
+    if s \== .nil then s~close
+    srv~close
+  end

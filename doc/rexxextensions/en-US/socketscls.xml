@@ -807,7 +807,7 @@ s~close
 <link linkend="mthDTLSSocketClose">close</link>.</para>
 </section>
 
-<section id="socketsOverviewNetwork"><title>Names and the Machine: Network, NetworkInterface and DNSRecord</title>
+<section id="socketsOverviewNetwork"><title>Names and the Machine: Network, NetworkInterface, DNSRecord and URL</title>
 
 <para>A socket looks up the names it is given by itself.  A program that
 wants to do it, or to know about its own machine, uses the class methods of
@@ -818,7 +818,8 @@ name system has on a name, such as its mail servers, each a <link
 linkend="clsDNSRecord">DNSRecord</link>; or whether a host answers (<link
 linkend="mthNetworkIsReachable">isReachable</link>).  Its <link
 linkend="mthNetworkSelect">select</link> method waits on several sockets, of
-any of the classes, at once.</para>
+any of the classes, at once.  A <link linkend="clsURL">URL</link> object
+takes a URL apart, to connect to its host and port.</para>
 
 <example id="exaSocketsNetwork"><title>Looking up names, and this machine&apos;s interfaces</title>
 <programlisting language="rexx">
@@ -13701,5 +13702,469 @@ end
 
 </section>
 <!-- End of NetworkInterface class -->
+
+<!-- ================================================================== -->
+<!--  URL Class                                                       -->
+<!-- ================================================================== -->
+<section id="clsURL"><title>&added53; URL Class</title>
+<indexterm><primary>URL class</primary></indexterm>
+<indexterm><primary>URL class</primary>
+<secondary>decode method</secondary></indexterm>
+<indexterm><primary>URL class</primary>
+<secondary>encode method</secondary></indexterm>
+<indexterm><primary>URL class</primary>
+<secondary>fragment attribute</secondary></indexterm>
+<indexterm><primary>URL class</primary>
+<secondary>host attribute</secondary></indexterm>
+<indexterm><primary>URL class</primary>
+<secondary>makeString method</secondary></indexterm>
+<indexterm><primary>URL class</primary>
+<secondary>new method</secondary></indexterm>
+<indexterm><primary>URL class</primary>
+<secondary>password attribute</secondary></indexterm>
+<indexterm><primary>URL class</primary>
+<secondary>path attribute</secondary></indexterm>
+<indexterm><primary>URL class</primary>
+<secondary>port attribute</secondary></indexterm>
+<indexterm><primary>URL class</primary>
+<secondary>query attribute</secondary></indexterm>
+<indexterm><primary>URL class</primary>
+<secondary>resolve method</secondary></indexterm>
+<indexterm><primary>URL class</primary>
+<secondary>scheme attribute</secondary></indexterm>
+<indexterm><primary>URL class</primary>
+<secondary>string method</secondary></indexterm>
+<indexterm><primary>URL class</primary>
+<secondary>user attribute</secondary></indexterm>
+
+<para>A URL and its parts.  It takes a URL apart, makes one, and follows a
+relative one.  It connects to nothing: <methodname>host</methodname> and
+<methodname>port</methodname> are what the sockets take.  Its string value is
+the URL.</para>
+
+<table id="ooRexxURLClass" frame="all" pgwide="1">
+<title>URL Class</title>
+<tgroup cols="1">
+<tbody>
+ <row><entry align="center"><emphasis role="bold">Object</emphasis></entry>
+ </row>
+ <row><entry>Methods inherited from the Object class</entry>
+ </row>
+ <row><entry align="center"><emphasis role="bold">URL</emphasis></entry>
+ </row>
+ <row><entry>
+  <simplelist columns="3">
+   <member><xref linkend="mthURLDecode" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthURLEncode" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthURLFragment" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthURLHost" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthURLMakeString" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthURLNew" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthURLPassword" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthURLPath" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthURLPort" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthURLQuery" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthURLResolve" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthURLScheme" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthURLString" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthURLUser" xrefstyle="select:title"/></member>
+  </simplelist>
+ </entry></row>
+</tbody>
+</tgroup>
+</table>
+
+<example id="exaURL"><title>The parts of a URL</title>
+<programlisting language="rexx">
+u = .URL~new("https://ana:p%40ss@example.com:8443/a%20b/c?q=1#end")
+say u~scheme                    -- https
+say u~user u~password           -- ana p@ss
+say u~host u~port               -- example.com 8443
+say u~path                      -- /a%20b/c
+say u~query                     -- q=1
+say u~fragment                  -- end
+
+u~port = .nil                   -- the scheme's own
+say u~port                      -- 443
+say .URL~decode(u~path)         -- /a b/c
+
+::requires "oosockets.cls"
+</programlisting>
+</example>
+<para>In the reference: <link linkend="mthURLNew">new</link>,
+<link linkend="mthURLHost">host</link>,
+<link linkend="mthURLPort">port</link>,
+<link linkend="mthURLPath">path</link>,
+<link linkend="mthURLDecode">decode</link>.</para>
+
+<para>Only a URL with a host is taken,
+<literal>scheme://host</literal> and what follows, with any scheme:
+<literal>mailto:ana@example.com</literal> is not, nor is
+<literal>example.com:8080</literal>, which has no scheme.</para>
+
+<para>The class follows RFC 3986, and refuses what does not.  Programs read
+such URLs each in its own way: in
+<literal>http://good.example\@evil.example/</literal>, one sees the host
+<literal>good.example</literal> and another <literal>evil.example</literal>, and
+<literal>http://127.1/</literal> is this machine for some and a name for others.
+A program that checks where a URL goes, and then gives it to another, would
+have checked something else.  So a backslash, a blank, a second
+<literal>@</literal> or an incomplete address raise a condition that says what is
+wrong, and nothing is guessed.  Characters that are not ASCII are taken, in
+UTF-8, and converted: those of the host as <xref linkend="mthNetworkToASCII"
+xrefstyle="select:title"/> does, the others to <literal>%XX</literal>.</para>
+
+
+<!-- decode method -->
+<section id="mthURLDecode"><title>&added53; decode (Class Method)</title>
+<indexterm><primary>decode method</primary>
+<secondary>of URL class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/url_decode.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns a string with each <literal>%XX</literal> replaced by the byte
+its two hexadecimal digits stand for.  A <literal>+</literal> stays a
+<literal>+</literal>: only the data of HTML forms uses it for a blank.  It is
+the opposite of <link linkend="mthURLEncode">encode</link>.</para>
+
+<para><emphasis role="bold">Arguments:</emphasis></para>
+<variablelist>
+ <varlistentry><term><emphasis role="italic">text</emphasis></term>
+ <listitem><para>A string, such as a part of a <methodname>path</methodname>
+ or a <methodname>query</methodname>.  A <literal>%</literal> without two
+ hexadecimal digits after it raises a <literal>SYNTAX</literal> condition (<literal>88.917</literal>).</para></listitem></varlistentry>
+</variablelist>
+</section>
+
+
+<!-- encode method -->
+<section id="mthURLEncode"><title>&added53; encode (Class Method)</title>
+<indexterm><primary>encode method</primary>
+<secondary>of URL class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/url_encode.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns a string with every byte that is not one of the letters and
+digits of ASCII, <literal>-</literal>, <literal>.</literal>,
+<literal>_</literal> or <literal>~</literal> written as a
+<literal>%</literal> and two hexadecimal digits.  The result can go in any
+part of a URL.</para>
+
+<para><emphasis role="bold">Arguments:</emphasis></para>
+<variablelist>
+ <varlistentry><term><emphasis role="italic">text</emphasis></term>
+ <listitem><para>The string.</para></listitem></varlistentry>
+ <varlistentry><term><emphasis role="italic">keep</emphasis></term>
+ <listitem><para>More characters to leave as they are.  If omitted, none.  With
+ <literal>"/"</literal>, a whole path can be encoded at once.</para></listitem></varlistentry>
+</variablelist>
+
+<example id="exaURLEncode"><title>Any text in a URL</title>
+<programlisting language="rexx">
+u = .URL~new("https://example.com")
+u~path = .URL~encode("/my files/50%.txt", "/")
+u~query = "name=" || .URL~encode("Smith &amp; Sons")
+say u           -- https://example.com/my%20files/50%25.txt?name=Smith%20%26%20Sons
+
+::requires "oosockets.cls"
+</programlisting>
+</example>
+</section>
+
+
+<!-- fragment attribute -->
+<section id="mthURLFragment"><title>&added53; fragment (Attribute)</title>
+<indexterm><primary>fragment attribute</primary>
+<secondary>of URL class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/url_fragment.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns what follows the <literal>#</literal>, as the URL has it, or
+<literal>.nil</literal> if there is no <literal>#</literal>.  A fragment is
+for the program that shows the page: it is not sent to the server.  Setting
+<literal>.nil</literal> takes it away.  A character that cannot be in it as it
+is raises a <literal>SYNTAX</literal> condition (<literal>88.917</literal>); one that is not ASCII is encoded.</para>
+</section>
+
+
+<!-- host attribute -->
+<section id="mthURLHost"><title>&added53; host (Attribute)</title>
+<indexterm><primary>host attribute</primary>
+<secondary>of URL class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/url_host.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns the host: a name, in lowercase and in its ASCII form (see <xref
+linkend="mthNetworkToASCII" xrefstyle="select:title"/>), an IPv4 address, or an
+IPv6 address without the brackets it has in the URL.  It is what the
+<methodname>new</methodname> of the sockets takes.</para>
+
+<para>It can be set to a name or to an address, an IPv6 one without brackets.
+Anything else raises a <literal>SYNTAX</literal> condition (<literal>88.917</literal>), which says why.  A name
+has only letters, digits, <literal>-</literal>, <literal>_</literal> and
+<literal>.</literal>, besides the characters that are not ASCII, which are
+converted; and one that ends in a number has to be an IPv4 address in full,
+such as <literal>127.0.0.1</literal>.</para>
+</section>
+
+
+<!-- makeString method -->
+<section id="mthURLMakeString"><title>&added53; makeString</title>
+<indexterm><primary>makeString method</primary>
+<secondary>of URL class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/url_makeString.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns the URL, as <link linkend="mthURLString">string</link> does, so
+that a <classname>URL</classname> can be used where a string is
+expected.</para>
+</section>
+
+
+<!-- new method -->
+<section id="mthURLNew"><title>&added53; new (Class Method)</title>
+<indexterm><primary>new method</primary>
+<secondary>of URL class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/url_new.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns a new <classname>URL</classname> with the parts of a
+string.</para>
+
+<para><emphasis role="bold">Arguments:</emphasis></para>
+<variablelist>
+ <varlistentry><term><emphasis role="italic">url</emphasis></term>
+ <listitem><para>The URL: a scheme, <literal>://</literal>, a host, and the
+ rest.  Anything else raises a <literal>SYNTAX</literal> condition (<literal>88.917</literal>), and the message
+ says what is wrong.  Where the message shows the URL, it has
+ <literal>***</literal> in place of the password.</para></listitem></varlistentry>
+</variablelist>
+</section>
+
+
+<!-- password attribute -->
+<section id="mthURLPassword"><title>&added53; password (Attribute)</title>
+<indexterm><primary>password attribute</primary>
+<secondary>of URL class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/url_password.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns the password, decoded, or <literal>.nil</literal> if the URL has
+none.  It can be set to any string, which the URL encodes where it has to, or
+to <literal>.nil</literal>.  A password without a <link
+linkend="mthURLUser">user</link> makes the user the empty string.</para>
+</section>
+
+
+<!-- path attribute -->
+<section id="mthURLPath"><title>&added53; path (Attribute)</title>
+<indexterm><primary>path attribute</primary>
+<secondary>of URL class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/url_path.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns the path as the URL has it, not decoded: decoded, a
+<literal>%2F</literal> that is part of a name could not be told from the
+<literal>/</literal> between two names.  Take it apart first, and then <link
+linkend="mthURLDecode">decode</link> each name.  A URL without a path has
+<literal>"/"</literal> if its scheme is <literal>http</literal>,
+<literal>https</literal>, <literal>ws</literal> or <literal>wss</literal>, and
+the empty string otherwise.</para>
+
+<para>It can be set to the empty string, or to one that begins with
+<literal>/</literal>.  A character that cannot be in it as it is, such as a
+blank, a <literal>?</literal> or a <literal>#</literal>, raises a
+<literal>SYNTAX</literal> condition (<literal>88.917</literal>): <link linkend="mthURLEncode">encode</link> writes
+any text.  One that is not ASCII is encoded.</para>
+</section>
+
+
+<!-- port attribute -->
+<section id="mthURLPort"><title>&added53; port (Attribute)</title>
+<indexterm><primary>port attribute</primary>
+<secondary>of URL class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/url_port.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns the port.  If the URL has none, it is the scheme&apos;s own:
+<literal>http</literal> and <literal>ws</literal> 80,
+<literal>https</literal> and <literal>wss</literal> 443,
+<literal>ftp</literal> 21, <literal>ftps</literal> 990,
+<literal>smtp</literal> 25, <literal>smtps</literal> 465,
+<literal>imap</literal> 143, <literal>imaps</literal> 993,
+<literal>pop3</literal> 110, <literal>pop3s</literal> 995,
+<literal>ldap</literal> 389, <literal>ldaps</literal> 636,
+<literal>ssh</literal> and <literal>sftp</literal> 22,
+<literal>telnet</literal> 23, and <literal>socks</literal>,
+<literal>socks4</literal>, <literal>socks4a</literal>,
+<literal>socks5</literal> and <literal>socks5h</literal> 1080.  For any other
+scheme it is <literal>.nil</literal>.</para>
+
+<para>It can be set to a whole number from 1 to 65535, or to
+<literal>.nil</literal>, which goes back to the scheme&apos;s.  Anything else
+raises a <literal>SYNTAX</literal> condition (<literal>88.917</literal>).</para>
+</section>
+
+
+<!-- query attribute -->
+<section id="mthURLQuery"><title>&added53; query (Attribute)</title>
+<indexterm><primary>query attribute</primary>
+<secondary>of URL class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/url_query.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns what follows the <literal>?</literal>, as the URL has it, not
+decoded, or <literal>.nil</literal> if there is no <literal>?</literal>.  It
+can be set to a string, without the <literal>?</literal>, or to
+<literal>.nil</literal>, which takes it away.  A character that cannot be in it
+as it is raises a <literal>SYNTAX</literal> condition (<literal>88.917</literal>); one that is not ASCII is
+encoded.</para>
+</section>
+
+
+<!-- resolve method -->
+<section id="mthURLResolve"><title>&added53; resolve</title>
+<indexterm><primary>resolve method</primary>
+<secondary>of URL class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/url_resolve.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns a new <classname>URL</classname>: the one that a relative URL
+stands for in the page or the answer that this one gave, as RFC 3986 says.
+This one is not changed.</para>
+
+<para><emphasis role="bold">Arguments:</emphasis></para>
+<variablelist>
+ <varlistentry><term><emphasis role="italic">reference</emphasis></term>
+ <listitem><para>A relative URL, such as <literal>"img/a.png"</literal>,
+ <literal>"../b"</literal>, <literal>"/c"</literal>,
+ <literal>"//example.org/d"</literal> or <literal>"?page=2"</literal>, or a
+ whole one, which is the result itself, without its <literal>.</literal> and
+ <literal>..</literal> segments.  Anything else raises a
+ <literal>SYNTAX</literal> condition (<literal>88.917</literal>).</para></listitem></varlistentry>
+</variablelist>
+
+<para>If the reference has no host, the result has the host, the port, the user
+and the password of this URL.  If the reference has a host, they are its own,
+and nothing of this URL is left but, for one that begins with
+<literal>//</literal>, the scheme.</para>
+
+<example id="exaURLResolve"><title>The links of a page</title>
+<programlisting language="rexx">
+page = .URL~new("https://example.com/docs/book/index.html")
+say page~resolve("ch1.html")          -- https://example.com/docs/book/ch1.html
+say page~resolve("../logo.png")       -- https://example.com/docs/logo.png
+say page~resolve("/")                 -- https://example.com/
+say page~resolve("http://www.example.org/a")    -- http://www.example.org/a
+
+::requires "oosockets.cls"
+</programlisting>
+</example>
+</section>
+
+
+<!-- scheme attribute -->
+<section id="mthURLScheme"><title>&added53; scheme (Attribute)</title>
+<indexterm><primary>scheme attribute</primary>
+<secondary>of URL class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/url_scheme.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns the scheme, what comes before <literal>://</literal>, in
+lowercase.  It can be set to a letter followed by letters, digits,
+<literal>+</literal>, <literal>-</literal> or <literal>.</literal>; anything
+else raises a <literal>SYNTAX</literal> condition (<literal>88.917</literal>).</para>
+</section>
+
+
+<!-- string method -->
+<section id="mthURLString"><title>&added53; string</title>
+<indexterm><primary>string method</primary>
+<secondary>of URL class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/url_string.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns the URL as a string: a <classname>URL</classname> made from it
+has the same parts.  The port is in it only if it is not the scheme&apos;s
+own.</para>
+
+<note><para>The password is in it too.  Before writing a URL to a log, set its
+<link linkend="mthURLPassword">password</link> to <literal>.nil</literal>, in a
+copy (<literal>u~copy</literal>) if the program still needs
+it.</para></note>
+</section>
+
+
+<!-- user attribute -->
+<section id="mthURLUser"><title>&added53; user (Attribute)</title>
+<indexterm><primary>user attribute</primary>
+<secondary>of URL class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/url_user.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns the user, decoded, or <literal>.nil</literal> if the URL has
+none.  It can be set to any string, which the URL encodes where it has to, or
+to <literal>.nil</literal>, which takes the <link
+linkend="mthURLPassword">password</link> away too.</para>
+</section>
+
+</section>
+<!-- End of URL class -->
 
 </chapter>

@@ -960,3 +960,49 @@ networkInterface_string
 
 networkInterface_up
          ::= 'up'
+
+/* ======================================================================== */
+/* URL class                                                                */
+/* ======================================================================== */
+
+url_decode
+         ::= 'decode(' text ')'
+
+url_encode
+         ::= 'encode(' text ( ',' keep )? ')'
+
+url_fragment
+         ::= 'fragment' ( '=' ( fragment | '.nil' ) )?
+
+url_host
+         ::= 'host' ( '=' host )?
+
+url_makeString
+         ::= 'makeString'
+
+url_new
+         ::= 'new(' url ')'
+
+url_password
+         ::= 'password' ( '=' ( password | '.nil' ) )?
+
+url_path
+         ::= 'path' ( '=' path )?
+
+url_port
+         ::= 'port' ( '=' ( port | '.nil' ) )?
+
+url_query
+         ::= 'query' ( '=' ( query | '.nil' ) )?
+
+url_resolve
+         ::= 'resolve(' reference ')'
+
+url_scheme
+         ::= 'scheme' ( '=' scheme )?
+
+url_string
+         ::= 'string'
+
+url_user
+         ::= 'user' ( '=' ( user | '.nil' ) )?

@@ -159,6 +159,13 @@ client~close; srv~close
   a `connectTimeout`): 48.3 `timed out`. At most 64 lookups are under way
   at a time; one more is 48.3 `too many lookups under way (64)`
   (`EAI_AGAIN`).
+- URLs: `u = .URL~new("https://ana:p%40ss@example.com:8443/a?q=1#end")` has
+  `scheme`, `user`, `password` (decoded), `host` and `port` (what a socket's
+  `new` takes; without a port, the scheme's own), `path`, `query` and
+  `fragment`, each of which can be set; `u~resolve("../b")` follows a relative
+  one, and `.URL~encode` and `.URL~decode` do `%XX`. A URL that programs read
+  each in its own way (a backslash, two `@`, `127.1`) is refused, 88.917
+  (`probes/url/` compares it with Node and Python).
 - The DNS's other records: `.Network~lookup(name, type [, timeout])`, for
   `A`, `AAAA`, `CNAME`, `MX`, `NS`, `PTR` (also of an address), `SRV` and
   `TXT`, returns `DNSRecord` objects (`r~preference r~host` for an MX
