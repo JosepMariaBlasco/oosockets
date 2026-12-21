@@ -19,15 +19,3 @@ jobs:
           ./win.ps1
           Write-Host "=== the server's"; Stop-Process $j; Get-Content pac.log
           exit 0
-  macos:
-    strategy: { fail-fast: false, matrix: { os: [macos-15, macos-15-intel] } }
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-      - working-directory: probes/system-proxy
-        run: |
-          c++ -std=c++11 -o mac mac.cpp -framework CFNetwork -framework CoreFoundation
-          python3 -c "import re;s=open('pac.py').read();open('proxy.pac','w').write(re.search(r\"b'''(.*?)'''\",s,re.S).group(1))"
-          python3 pac.py > pac.log & sleep 3
-          bash mac.sh 2>&1; echo "=== the server's"; cat pac.log
