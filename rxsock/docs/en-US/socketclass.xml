@@ -646,7 +646,7 @@ with the data in <emphasis role="italic">value</emphasis>. See the method
    </varlistentry>
    <varlistentry>
       <term><emphasis role="bold">family</emphasis></term>
-      <listitem><para>The address family. The only valid value is AF_INET.
+      <listitem><para>The address family. The only valid value is AF_INET, which is the default.
       </para></listitem>
    </varlistentry>
 </variablelist>
