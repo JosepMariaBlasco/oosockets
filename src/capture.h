@@ -1398,28 +1398,42 @@ private:
             code.push_back(i);
         };
         const unsigned short equal = BPF_JMP | BPF_JEQ | BPF_K;
+        // The IP packet at, of the family and the protocol: kept; else not.
+        auto ip = [&](size_t at)
+        {
+            add(BPF_LD | BPF_B | BPF_ABS, 0, 0, (unsigned)at);
+            add(BPF_ALU | BPF_AND | BPF_K, 0, 0, 0xf0);
+            add(equal, 1, 0, six ? 0x60 : 0x40);
+            add(BPF_RET | BPF_K, 0, 0, 0);
+            add(BPF_LD | BPF_B | BPF_ABS, 0, 0, (unsigned)at + (six ? 6 : 9));
+            add(equal, 0, 1, (unsigned)protocol);
+            add(BPF_RET | BPF_K, 0, 0, 0xffffffffu);
+            for (int extension : extensions)
+            {
+                if (six)
+                {
+                    add(equal, 0, 1, (unsigned)extension);
+                    add(BPF_RET | BPF_K, 0, 0, 0xffffffffu);
+                }
+            }
+            add(BPF_RET | BPF_K, 0, 0, 0);
+        };
         if (ethernet)
         {
+            // DragonFly: the machine's own multicast that comes back has no
+            // Ethernet header (measured, branch own-multicast-probe): ip(0).
             add(BPF_LD | BPF_H | BPF_ABS, 0, 0, 12);
-            add(equal, 1, 0, six ? 0x86dd : 0x0800);
-            add(BPF_RET | BPF_K, 0, 0, 0);
+            size_t test = code.size();
+            add(equal, 0, 0, six ? 0x86dd : 0x0800);
+            size_t start = code.size();
+            ip(link);
+            code[test].jf = (unsigned char)(code.size() - start);
+            ip(0);
         }
-        add(BPF_LD | BPF_B | BPF_ABS, 0, 0, (unsigned)link);
-        add(BPF_ALU | BPF_AND | BPF_K, 0, 0, 0xf0);
-        add(equal, 1, 0, six ? 0x60 : 0x40);
-        add(BPF_RET | BPF_K, 0, 0, 0);
-        add(BPF_LD | BPF_B | BPF_ABS, 0, 0, (unsigned)link + (six ? 6 : 9));
-        add(equal, 0, 1, (unsigned)protocol);
-        add(BPF_RET | BPF_K, 0, 0, 0xffffffffu);
-        for (int extension : extensions)
+        else
         {
-            if (six)
-            {
-                add(equal, 0, 1, (unsigned)extension);
-                add(BPF_RET | BPF_K, 0, 0, 0xffffffffu);
-            }
+            ip(link);
         }
-        add(BPF_RET | BPF_K, 0, 0, 0);
         struct bpf_program program;
         memset(&program, 0, sizeof(program));
         program.bf_len = (unsigned)code.size();
@@ -1496,9 +1510,16 @@ private:
                 {
                     break;
                 }
-                if (h.bh_caplen > p.link)
+                const unsigned char *frame = (const unsigned char *)&buffer[start];
+                size_t link = p.link;
+                if (link == 14 && h.bh_caplen >= 14 && get16(frame + 12) != (six ? 0x86ddu : 0x0800u)
+                    && frame[0] >> 4 == (six ? 6 : 4))
                 {
-                    packet(p, (const unsigned char *)&buffer[start + p.link], h.bh_caplen - p.link);
+                    link = 0;                    // see setFilter
+                }
+                if (h.bh_caplen > link)
+                {
+                    packet(p, frame + link, h.bh_caplen - link);
                 }
                 at += BPF_WORDALIGN(h.bh_hdrlen + h.bh_caplen);
             }
