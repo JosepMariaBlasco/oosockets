@@ -1255,7 +1255,11 @@ return testResult
   r = .UDPSocket~new(0, "0.0.0.0")
   do
     s~broadcast = .true
-    s~send("everybody", "255.255.255.255", r~localPort)    -- else 48.3, permission denied
+    do                                                       -- without it: permission denied
+      s~send("everybody", "255.255.255.255", r~localPort)
+    catch c = syntax                                         -- macOS, not root: host unreachable
+      self~assertEquals(0, c~additional[1]~pos("permission denied"), c~additional[1])
+    end
     s~option("SO_BROADCAST", .false)
     self~assertFalse(s~broadcast)
   finally
