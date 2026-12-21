@@ -1248,6 +1248,21 @@ return testResult
     s~close
   end
 
+-- On every address, where a socket of IPv6 takes no IPv4 and two are made: the
+-- other has it too.
+::method test_broadcast_reaches_ipv4_on_every_address
+  s = .UDPSocket~new
+  r = .UDPSocket~new(0, "0.0.0.0")
+  do
+    s~broadcast = .true
+    s~send("everybody", "255.255.255.255", r~localPort)    -- else 48.3, permission denied
+    s~option("SO_BROADCAST", .false)
+    self~assertFalse(s~broadcast)
+  finally
+    s~close
+    r~close
+  end
+
 ::method test_bad_broadcast_value
   s = .UDPSocket~new
   do

@@ -690,7 +690,11 @@ return testResult
     o~send("not in it", "239.255.82.2", port)
     self~assertEquals(0, self~udpTo(s, port, 1.5)~items, "a group it is not in")
     u~broadcast = .true
-    u~send("everybody", "255.255.255.255", port)
+    c = self~refusal(u, "send", .array~of("everybody", "255.255.255.255", port))
+    if c \== .nil then do                       -- OpenBSD's pf: EACCES
+      say "  left out: the machine's own broadcast:" c~additional[1]
+      return
+    end
     got = self~udpTo(s, port, 1.5)
     m~receiveTimeout = 0.5
     seen = 0
