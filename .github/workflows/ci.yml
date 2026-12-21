@@ -193,6 +193,19 @@ jobs:
             scripts/test.sh "$PWD/build-capture" RawSocket | tee capture.log
           ! grep 'left out: what needs a raw socket' capture.log
 
+      # Network~proxyFor with the system's own settings, changed for it (R11).
+      - name: The system's proxy settings (Windows, macOS)
+        if: runner.os != 'Linux'
+        timeout-minutes: 10
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then
+            export REXX_PATH="$(cygpath -w "$PWD/build/Release")" PATH="$PWD/build/Release:$PATH"
+            python probes/system-proxy/check.py
+          else
+            export REXX_PATH="$PWD/build" DYLD_LIBRARY_PATH="$PWD/build:${DYLD_LIBRARY_PATH:-}"
+            python3 probes/system-proxy/check.py
+          fi
+
       # For the job "windows 11", which builds nothing.
       - name: What windows 11 tests
         if: ${{ !cancelled() && matrix.os == 'windows-2022' && matrix.arch != 'x86' }}

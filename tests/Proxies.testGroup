@@ -22,6 +22,8 @@ return testResult
   do name over self~variables
     saved~append(.array~of(name, value(name, "", "ENVIRONMENT")))
   end
+  -- the machine's own settings are not looked at (a build with the tests' switches)
+  self~set("OOSOCKETS_TEST_SYSTEM_PROXY", "NONE")
 
 ::method tearDown
   expose saved
@@ -31,7 +33,7 @@ return testResult
   end
 
 ::constant variables (.array~of("http_proxy", "HTTP_PROXY", "https_proxy", "HTTPS_PROXY", "all_proxy", "ALL_PROXY", -
-                                "no_proxy", "NO_PROXY", "REQUEST_METHOD"))
+                                "no_proxy", "NO_PROXY", "REQUEST_METHOD", "OOSOCKETS_TEST_SYSTEM_PROXY"))
 
 ::method set private
   use arg name, new
@@ -351,10 +353,10 @@ return testResult
   long = "a"~copies(256)
   cases = .array~of( -
     "proxy:3128",             "h", 80, "88.917", 'Argument proxy must be .nil or a proxy''s URL: it has no "//" and host after its scheme; found proxy:3128.', -
-    "https://p",              "h", 80, "88.917", "Argument proxy must be the URL of a http, socks5 or socks5h proxy; found https://p.", -
+    "https://p",              "h", 80, "88.917", "Argument proxy must be the URL of an HTTP, SOCKS5 or SOCKS5h proxy; found https://p.", -
     "http://a%3Ab:secret@p",  "h", 80, "88.917", 'Argument proxy must have a user without ":"; found http://a%3Ab:***@p.', -
     "socks5h://ana@p",        "h", 80, "88.917", "Argument proxy must have a user and a password of 1 to 255 bytes, or none; found socks5h://ana@p.", -
-    "http://p",               "h" || crlf() || "X:", 80, "88.917", "Argument host must be a host name or an address: it is not an IPv6 address; found h%0D%0AX:.", -
+    "http://p",               "h" || crlf() || "X:", 80, "88.917", "Argument host must be a host name or an address: it has a control character; found h%0D%0AX:.", -
     "http://p",               "a b", 80, "88.917", 'Argument host must be a host name or an address: it has a blank, and only letters, digits, "-", "_" and "." may be in a name; found a b.', -
     "http://p",               long, 80, "88.917", "Argument host must be a name of at most 255 bytes; found" long".", -
     "http://p",               "h", "http", "88.917", "Argument port must be a whole number from 1 to 65535; found http.", -
@@ -381,7 +383,7 @@ return testResult
   return u~string
 
 ::method test_the_variables
-  self~assertSame("-", self~proxyFor("a.example"))
+  if testSwitches() then self~assertSame("-", self~proxyFor("a.example"))
   self~set("all_proxy", "socks5h://all")
   self~assertSame("socks5h://all", self~proxyFor("a.example"))
   self~assertSame("socks5h://all", self~proxyFor("http://a.example/x"))
@@ -404,7 +406,7 @@ return testResult
 ::method test_http_proxy_in_a_cgi_program
   self~set("REQUEST_METHOD", "GET")
   self~set("HTTP_PROXY", "http://evil.example")
-  self~assertSame("-", self~proxyFor("http://a.example"))
+  self~assertTrue(self~proxyFor("http://a.example")~pos("evil") == 0)
   self~set("HTTP_PROXY", "")
   self~set("https_proxy", "http://secure")
   self~assertSame("http://secure/", self~proxyFor("https://a.example"))
@@ -457,6 +459,82 @@ return testResult
   c = self~failure(oo:Network, "proxyFor", .array~of("http://a b"))
   self~assertFails(c, "88.917", 'Argument target must be a host or a URL: its host has a blank, and only letters, digits, "-", "_" and "." may be in a name; found http://a b.')
   self~assertSame("93.901", self~failure(oo:Network, "proxyFor", .array~new)~code)
+
+/* ---- The system's settings (R11) ---------------------------------------------- */
+
+::method test_the_systems_settings
+  if \testSwitches() then return
+  -- what the system says; the host or the URL; the proxy
+  cases = .array~of( -
+    "NONE",                                        "a.example",         "-", -
+    "LIST|direct",                                 "a.example",         "-", -
+    "LIST",                                        "a.example",         "-", -
+    "LIST|http p.example 3128|direct",             "a.example",         "http://p.example:3128/", -
+    "LIST|socks p.example 1080|http q 1",          "a.example",         "socks5h://p.example", -
+    "LIST|http 2001:db8::1 80",                    "a.example",         "http://[2001:db8::1]/", -
+    "LIST|https s.example 443|http p.example 80",  "a.example",         "http://p.example/", -
+    "LIST|https s.example 443|direct",             "a.example",         "-", -
+    "LIST|https s.example 443",                    "a.example",         "https://s.example/", -
+    "SETTINGS|p.example:3128|",                    "a.example",         "http://p.example:3128/", -
+    "SETTINGS|p.example:3128|",                    "http://a.example",  "http://p.example:3128/", -
+    "SETTINGS|http://u:p@p.example:3128|",         "a.example",         "http://u:p@p.example:3128/", -
+    "SETTINGS|http=a:1;https=b:2;ftp=c:3;socks=d:4|", "a.example",      "http://b:2/", -
+    "SETTINGS|http=a:1;https=b:2;ftp=c:3;socks=d:4|", "ws://a.example", "http://a:1/", -
+    "SETTINGS|http=a:1;socks=d:4|",                "a.example",         "socks5h://d:4", -
+    "SETTINGS|HTTP=a:1|",                          "a.example",         "-", -
+    "SETTINGS|socks=socks://d:4|",                 "a.example",         "socks5h://d:4", -
+    "SETTINGS|p:1|*.local;10.*;<local>;q.example", "x.local",           "-", -
+    "SETTINGS|p:1|*.local;10.*;<local>;q.example", "10.1.2.3",          "-", -
+    "SETTINGS|p:1|*.local;10.*;<local>;q.example", "plain",             "-", -
+    "SETTINGS|p:1|*.local;10.*;<local>;q.example", "Q.example",         "-", -
+    "SETTINGS|p:1|*.local;10.*;<local>;q.example", "a.q.example",       "http://p:1/", -
+    "SETTINGS|p:1|*.local;10.*;<local>;q.example", "x.locale",          "http://p:1/", -
+    "SETTINGS|p:1|a*b*c.example",                  "a-b-b-c.example",   "-", -
+    "SETTINGS|p:1|a*b*c.example",                  "a-c.example",       "http://p:1/", -
+    "SETTINGS|p:1|a*a",                            "a",                 "http://p:1/", -
+    "SETTINGS|p:1|http://a.example",               "a.example",         "http://p:1/", -
+    "SETTINGS|p:1|https://a.example",              "a.example",         "-", -
+    "SETTINGS|p:1|a.example:8443",                 "https://a.example", "http://p:1/", -
+    "SETTINGS|p:1|a.example:8443",                 "https://a.example:8443", "-", -
+    "SETTINGS|p:1|[2001:db8::*]",                  "2001:db8::7",       "-")
+  do i = 1 to cases~items by 3
+    self~set("OOSOCKETS_TEST_SYSTEM_PROXY", cases[i])
+    self~assertSame(cases[i + 2], self~proxyFor(cases[i + 1]), cases[i] "|" cases[i + 1])
+  end
+  -- the environment comes first, and its no_proxy counts here too
+  self~set("OOSOCKETS_TEST_SYSTEM_PROXY", "LIST|http system 1")
+  self~set("no_proxy", "a.example")
+  self~assertSame("-", self~proxyFor("a.example"))
+  self~assertSame("http://system:1/", self~proxyFor("b.example"))
+  self~set("https_proxy", "http://environment")
+  self~assertSame("http://environment/", self~proxyFor("b.example"))
+  self~set("https_proxy", "")
+  self~set("OOSOCKETS_TEST_SYSTEM_PROXY", "SETTINGS|http://u:secret@p:x|")
+  self~assertFails(self~failure(oo:Network, "proxyFor", .array~of("b.example")), "48.3", -
+    "the system's settings have a proxy that is not one: its port is not a whole number from 1 to 65535 (http://u:***@p:x)", "EINVAL", "PROXY", "OTHER")
+
+-- Whatever this machine's settings are, they are read, and in time.
+::method test_the_systems_settings_are_read
+  self~set("OOSOCKETS_TEST_SYSTEM_PROXY", "")
+  call time "R"
+  u = oo:Network~proxyFor("a.example", 2)
+  self~assertTrue(u == .nil | u~isA(oo:URL))
+  self~assertTrue(time("E") < 8, time("E"))
+
+::method test_discovery_and_timeout
+  net = oo:Network
+  self~assertSame(.true, net~proxyDiscovery)
+  do
+    net~proxyDiscovery = .false
+    self~assertSame(.false, oo:Network~proxyDiscovery)
+    self~set("OOSOCKETS_TEST_SYSTEM_PROXY", "")
+    u = oo:Network~proxyFor("a.example", 2)
+  finally
+    net~proxyDiscovery = .true
+  end
+  self~assertSame("88.927", self~failure(oo:Network, "proxyDiscovery=", .array~of("x"))~code)
+  self~assertSame("88.925", self~failure(oo:Network, "proxyFor", .array~of("a.example", -1))~code)
+  self~assertSame("88.917", self~failure(oo:Network, "proxyFor", .array~of("a.example", "x"))~code)
 
 /* ---- The proxy ----------------------------------------------------------------- */
 
