@@ -257,8 +257,10 @@ that have arrived (possibly none) and raises the
 </imageobject>
 </mediaobject>
 
-<para>Returns the count of characters remaining after trying to write
-<emphasis role="italic">string</emphasis> to the output stream.</para>
+<para>Writes <emphasis role="italic">string</emphasis> to the output stream and returns
+the number of characters written. If not all of <emphasis role="italic">string</emphasis> can be
+written, the NOTREADY condition is raised. If the stream is not open and cannot be opened, returns
+<computeroutput>0</computeroutput>, and no condition is raised.</para>
 <para>The <emphasis role="italic">string</emphasis> can be the null string.
 In this case, <methodname>charOut</methodname> writes
 no characters to the stream and returns <computeroutput>0</computeroutput>.
@@ -268,6 +270,11 @@ characters to the stream and returns <computeroutput>0</computeroutput>.</para>
 <para>If you specify <emphasis role="italic">start</emphasis> it will be ignored since
 socket streams are not considered persistent.
 </para>
+<note><para>This is not what <methodname>charOut</methodname> of the
+<classname>Stream</classname> class returns, the count of characters remaining.
+A program that has to work with both should not use the returned value: it can call
+<methodname>open</methodname> first, and trap the NOTREADY condition, which is raised when a write
+fails.</para></note>
 </section>
 
 <section id="mthStreamSocketChars"><title>chars</title>
@@ -377,14 +384,20 @@ ends, without a line end, is returned as the last line. After it,
 </imageobject>
 </mediaobject>
 
-<para>Returns <computeroutput>0</computeroutput> if successful in writing
-<emphasis role="italic">string</emphasis> to the output stream
-or <computeroutput>1</computeroutput> if
-an error occurs while writing the line.
+<para>Writes <emphasis role="italic">string</emphasis>, followed by a carriage return and a line
+feed, to the output stream and returns the number of characters written, these two included. If not
+all of them can be written, the NOTREADY condition is raised. If the stream is not open and cannot be
+opened, returns <computeroutput>0</computeroutput>, and no condition is raised.
 If you specify
 <emphasis role="italic">line</emphasis> it will be ignored since a socket is not considered
 to be a persistent stream.
 </para>
+<note><para>This is not what <methodname>lineOut</methodname> of the
+<classname>Stream</classname> class returns, <computeroutput>0</computeroutput> if the line was written and
+<computeroutput>1</computeroutput> if it was not.
+A program that has to work with both should not use the returned value: it can call
+<methodname>open</methodname> first, and trap the NOTREADY condition, which is raised when a write
+fails.</para></note>
 </section>
 
 <section id="mthStreamSocketLines"><title>lines</title>

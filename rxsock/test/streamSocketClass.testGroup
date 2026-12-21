@@ -52,22 +52,24 @@ return testResult
 ::class "StreamSocketClass.testGroup" public subclass ooTestCase
 
 ::method test_lineout_and_charout_results
-   -- lineOut: 0 when the line was written; charOut: the characters left
+   -- both return the characters written; lineOut counts the CRLF too
    pair = connectedPair(self)
    stream = .streamsocket~new(pair[1])
-   self~assertSame(0, stream~lineOut('hello'))
-   self~assertSame(0, stream~charOut('world'))
+   self~assertSame(7, stream~lineOut('hello'))
+   self~assertSame(5, stream~charOut('world'))
    self~assertSame(0, stream~charOut(''))
    self~assertSame(0, stream~charOut())
+   self~assertSame(2, stream~lineOut(''))
+   self~assertSame(2, stream~lineOut())
    self~assertSame('READY:', stream~description)
    -- two sends: TCP may hand them over in more than one recv
    got = ''
-   do while got~length < 12
+   do while got~length < 16
       data = pair[2]~recv(100)
       if data == .nil | data == '' then leave
       got = got || data
       end
-   self~assertSame('hello' || '0D0A'x || 'world', got)
+   self~assertSame('hello' || '0D0A'x || 'world' || '0D0A0D0A'x, got)
    do s over pair
       s~close
       end
@@ -78,32 +80,32 @@ return testResult
    stream = .streamsocket~new(pair[1])
    counting = .peer~new~start('count', pair[2])
    data = copies('0123456789', 400000)
-   self~assertSame(0, stream~charOut(data))
+   self~assertSame(data~length, stream~charOut(data))
    stream~close
    self~assertSame(data~length, counting~result)
    pair[2]~close
 
 ::method test_a_failed_write
-   -- the peer has gone: NOTREADY, lineOut returns 1 and charOut what is left
+   -- the peer has gone: NOTREADY, and fewer characters written than asked for
    pair = connectedPair(self)
    stream = .streamsocket~new(pair[1])
    pair[2]~close
    call syssleep 0.2
    line = copies('x', 100000)
    raised = .false
-   written = 0
+   written = ''
    call on notready name notWritten
    do 20 while \raised
       written = stream~lineOut(line)
       end
    self~assertTrue(raised, 'lineOut did not raise NOTREADY')
-   self~assertSame(1, written)
+   self~assertTrue(written >= 0 & written < line~length + 2, 'lineOut returned' written)
    self~assertSame('NOTREADY', stream~state)
    self~assertTrue(stream~description~startsWith('NOTREADY: '), stream~description)
    raised = .false
-   left = stream~charOut(line)
+   written = stream~charOut(line)
    self~assertTrue(raised, 'charOut did not raise NOTREADY')
-   self~assertTrue(left > 0 & left <= line~length, 'charOut returned' left)
+   self~assertTrue(written >= 0 & written < line~length, 'charOut returned' written)
    stream~close
    return
 notWritten:
@@ -111,14 +113,14 @@ notWritten:
    return
 
 ::method test_writing_to_a_stream_that_cannot_be_opened
-   -- nobody listens there: lineOut returns 1, charOut the string's length
+   -- nobody listens there: nothing is written, and both return 0
    listener = .socket~new()
    self~assertSame(0, listener~bind(.inetaddress~new('127.0.0.1', 0)))
    port = listener~getSockName~port
    listener~close
    stream = .streamsocket~new('127.0.0.1', port)
-   self~assertSame(1, stream~lineOut('hello'))
-   self~assertSame(5, stream~charOut('hello'))
+   self~assertSame(0, stream~lineOut('hello'))
+   self~assertSame(0, stream~charOut('hello'))
    self~assertTrue(stream~open~startsWith('NOTREADY:'), stream~description)
 
 ::method test_linein_line_ends
