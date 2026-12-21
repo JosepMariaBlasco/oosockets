@@ -665,6 +665,48 @@ return testResult
     u~close
   end
 
+-- What the machine itself sends to a group arrives once if the machine is in
+-- the group on the interface it leaves by, and not if it is not; to everybody,
+-- once if the system's own sockets get it.
+::method test_the_machines_own_multicast_and_broadcast
+  here = self~ownAddress
+  if here == "" then return
+  s = self~raw("UDP")
+  if s == .nil then return
+  m = oo:MulticastSocket~new(0)
+  o = oo:MulticastSocket~new
+  u = oo:UDPSocket~new
+  do
+    port = m~localPort
+    m~joinGroup("239.255.82.1", here)
+    o~networkInterface = here
+    o~send("in the group", "239.255.82.1", port)
+    got = self~udpTo(s, port, 1.5)
+    self~assertEquals(1, got~items, "a group it is in")
+    self~assertEquals("in the group", got[1]~data~substr(9))
+    self~assertEquals(here "239.255.82.1", got[1]~address got[1]~localAddress)
+    m~receiveTimeout = 2
+    self~assertEquals("in the group", m~receive~data)
+    o~send("not in it", "239.255.82.2", port)
+    self~assertEquals(0, self~udpTo(s, port, 1.5)~items, "a group it is not in")
+    u~broadcast = .true
+    u~send("everybody", "255.255.255.255", port)
+    got = self~udpTo(s, port, 1.5)
+    m~receiveTimeout = 0.5
+    seen = 0
+    do while m~receive \== .nil
+      seen += 1
+    end
+    self~assertTrue(got~items <= 1, "everybody:" got~items "times")
+    if seen > 0 then self~assertEquals(1, got~items, "everybody: the system's sockets get it")
+    else say "  the machine's own broadcast: its sockets do not get it, the raw socket" got~items "times"
+  finally
+    s~close
+    m~close
+    o~close
+    u~close
+  end
+
 ::method test_peek_available_and_select_of_udp
   s = self~raw("UDP")
   if s == .nil then return

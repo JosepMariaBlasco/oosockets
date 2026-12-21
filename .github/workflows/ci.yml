@@ -180,6 +180,19 @@ jobs:
             scripts/test.sh "$PWD/build" RawSocket IsReachable | tee raw.log
           ! grep 'left out: what needs a raw socket' raw.log
 
+      # The capture (capture.h), which the other systems use, run on Linux:
+      # PF_PACKET in place of their way (OOSOCKETS_RAW_CAPTURE).
+      - name: RawSocket with the capture, as root (Linux)
+        if: runner.os == 'Linux'
+        timeout-minutes: 10
+        run: |
+          set -o pipefail
+          cmake -S . -B build-capture -DCMAKE_BUILD_TYPE=Release -DOOREXX_HOME="$OOREXX_HOME" -DCMAKE_CXX_FLAGS=-DOOSOCKETS_RAW_CAPTURE
+          cmake --build build-capture --config Release
+          sudo -E env "PATH=$PATH" "LD_LIBRARY_PATH=${LD_LIBRARY_PATH:-}" \
+            scripts/test.sh "$PWD/build-capture" RawSocket | tee capture.log
+          ! grep 'left out: what needs a raw socket' capture.log
+
       # For the job "windows 11", which builds nothing.
       - name: What windows 11 tests
         if: ${{ !cancelled() && matrix.os == 'windows-2022' && matrix.arch != 'x86' }}
