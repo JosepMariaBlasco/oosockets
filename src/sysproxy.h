@@ -424,9 +424,14 @@ inline ProxyAnswer systemProxy(const std::string &url, int ms, bool discover)
     CFArrayRef list = target != nullptr ? net.proxies(target, settings) : nullptr;
     if (list != nullptr)
     {
-        // The script that the settings name; any other is one that the network
-        // is asked for.
-        std::string named = text(net.value(settings, "kCFNetworkProxiesProxyAutoConfigURLString"));
+        // With discovery on, the script is the one the network is asked for, and
+        // the settings have its URL ("http://wpad/wpad.dat") as if it were theirs.
+        int found = 0;
+        CFTypeRef on = net.value(settings, "kCFNetworkProxiesProxyAutoDiscoveryEnable");
+        if (on != nullptr && CFGetTypeID(on) == CFNumberGetTypeID())
+        {
+            CFNumberGetValue((CFNumberRef)on, kCFNumberIntType, &found);
+        }
         out[0] = "LIST";
         for (CFIndex i = 0; i < CFArrayGetCount(list); i++)
         {
@@ -437,7 +442,7 @@ inline ProxyAnswer systemProxy(const std::string &url, int ms, bool discover)
             }
             CFTypeRef script = net.value(d, "kCFProxyAutoConfigurationURLKey");
             if (script == nullptr || CFGetTypeID(script) != CFURLGetTypeID() ||
-                (!discover && text(CFURLGetString((CFURLRef)script)) != named))
+                (found != 0 && !discover))
             {
                 continue;
             }

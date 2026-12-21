@@ -84,8 +84,11 @@ socket_nameServers
 socket_nameServerTimeout
          ::= 'nameServerTimeout' ( '=' seconds )?
 
+socket_proxyDiscovery
+         ::= 'proxyDiscovery' ( '=' ( '.true' | '.false' ) )?
+
 socket_proxyFor
-         ::= 'proxyFor(' target ')'
+         ::= 'proxyFor(' target ( ',' timeout )? ')'
 
 socket_localHostName
          ::= 'localHostName'

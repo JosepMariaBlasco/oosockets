@@ -53,6 +53,7 @@ if WIN:
     K = winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Internet Settings", 0, winreg.KEY_ALL_ACCESS)
     NAMES = {"ProxyServer": winreg.REG_SZ, "ProxyEnable": winreg.REG_DWORD, "ProxyOverride": winreg.REG_SZ, "AutoConfigURL": winreg.REG_SZ}
     def settings(**new):
+        new.setdefault("ProxyEnable", 0)             # without the value, Windows does not see a script
         for n, kind in NAMES.items():
             try: winreg.DeleteValue(K, n)
             except OSError: pass

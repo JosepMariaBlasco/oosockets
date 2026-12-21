@@ -171,7 +171,10 @@ client~close; srv~close
   an HTTP proxy (`CONNECT`) or a SOCKS5 one (`http://ana:pw@proxy:3128`,
   `socks5://`, `socks5h://`), or directly with `.nil`. `.Network~proxyFor(host)`
   is the proxy that the environment gives (`https_proxy`, `http_proxy`,
-  `all_proxy`, `no_proxy`), or `.nil`. `probes/proxies/` tries real ones.
+  `all_proxy`, `no_proxy`), or else Windows' or macOS' own settings, scripts
+  (PAC) and discovery (WPAD; `.Network~proxyDiscovery = .false` turns it off)
+  too; or `.nil`. `probes/proxies/` tries real proxies,
+  `probes/system-proxy/` real settings.
 - The DNS's other records: `.Network~lookup(name, type [, timeout])`, for
   `A`, `AAAA`, `CNAME`, `MX`, `NS`, `PTR` (also of an address), `SRV` and
   `TXT`, returns `DNSRecord` objects (`r~preference r~host` for an MX
