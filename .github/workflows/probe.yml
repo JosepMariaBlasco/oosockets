@@ -1,0 +1,33 @@
+name: System proxy probe
+on: push
+jobs:
+  windows:
+    strategy: { fail-fast: false, matrix: { os: [windows-2022, windows-11-arm] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with: { arch: "${{ matrix.os == 'windows-11-arm' && 'arm64' || 'x64' }}" }
+      - shell: pwsh
+        working-directory: probes/system-proxy
+        run: |
+          cl /nologo /EHsc win.cpp winhttp.lib
+          python -c "import re;s=open('pac.py').read();open('proxy.pac','w').write(re.search(r\"b'''(.*?)'''\",s,re.S).group(1))"
+          $j = Start-Process python -ArgumentList pac.py -PassThru -RedirectStandardOutput pac.log
+          Start-Sleep 3
+          ./win.ps1
+          Write-Host "=== the server's"; Stop-Process $j; Get-Content pac.log
+          exit 0
+  macos:
+    strategy: { fail-fast: false, matrix: { os: [macos-15, macos-15-intel] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - working-directory: probes/system-proxy
+        run: |
+          c++ -std=c++11 -o mac mac.cpp -framework CFNetwork -framework CoreFoundation
+          python3 -c "import re;s=open('pac.py').read();open('proxy.pac','w').write(re.search(r\"b'''(.*?)'''\",s,re.S).group(1))"
+          python3 pac.py > pac.log & sleep 3
+          bash mac.sh 2>&1; echo "=== the server's"; cat pac.log
