@@ -132,13 +132,24 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       # Some of these runners' processors run 32-bit code and some do not
-      # ("exec format error", December 2026): there, QEMU does.
+      # ("exec format error", December 2026): there, QEMU does, without the
+      # groups that need what it does not pass on (IPv6 multicast's options,
+      # raw IPv6 sockets': "option not supported").
       - run: |
-          docker run --rm --platform linux/arm/v7 debian:13 uname -m ||
+          if ! docker run --rm --platform linux/arm/v7 debian:13 uname -m; then
             docker run --rm --privileged tonistiigi/binfmt --install arm
-          docker run --rm --platform linux/arm/v7 debian:13 uname -m
+            docker run --rm --platform linux/arm/v7 debian:13 uname -m
+            out="MulticastSocket RawSocket Select"
+            groups=""
+            for f in tests/*.testGroup; do
+              g="$(basename "$f" .testGroup)"
+              case " $out " in *" $g "*) ;; *) groups="$groups $g" ;; esac
+            done
+            echo "OOSOCKETS_GROUPS=$groups" >> "$GITHUB_ENV"
+            echo "::warning::armv7 under QEMU, without the groups: $out"
+          fi
       - run: |
-          docker run --rm --platform linux/arm/v7 -e OOREXX_REV -e OOREXX_TEST_REV -v "$PWD:/w" -w /w debian:13 \
+          docker run --rm --platform linux/arm/v7 -e OOREXX_REV -e OOREXX_TEST_REV -e OOSOCKETS_GROUPS -v "$PWD:/w" -w /w debian:13 \
             sh -c 'sh scripts/platform-tools.sh svn && scripts/platform-test.sh raspberrypios32.armv7l'
         timeout-minutes: 90
 
