@@ -10,11 +10,16 @@ set -u
 export LD_LIBRARY_PATH="/usr/pkg/lib:/usr/local/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 here="$(cd "$(dirname "$0")" && pwd)"
 work="$(mktemp -d)"; cd "$work"
-cc -O2 -o lp "$here/lp.c" -ldl 2>/dev/null || cc -O2 -o lp "$here/lp.c" || { echo "cannot build lp.c"; exit 1; }
+# with threads, as ooRexx is (NetBSD's GLib cannot start one otherwise)
+cc -O2 -pthread -o lp "$here/lp.c" -ldl 2>/dev/null || cc -O2 -pthread -o lp "$here/lp.c" || { echo "cannot build lp.c"; exit 1; }
 unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY no_proxy NO_PROXY all_proxy ALL_PROXY
 unset XDG_CURRENT_DESKTOP KDE_FULL_SESSION DESKTOP_SESSION GNOME_DESKTOP_SESSION_ID
 echo "== system: $(uname -srm)"
 for f in /usr/lib*/libproxy.so* /usr/lib/*/libproxy.so* /usr/local/lib/libproxy.so* /usr/pkg/lib/libproxy.so*; do [ -e "$f" ] && echo "   $f"; done
+# whether its backend can fetch a script (libcurl) and run one (duktape)
+for b in /usr/lib*/libproxy/libpxbackend* /usr/lib/*/libproxy/libpxbackend* /usr/local/lib/libproxy/libpxbackend* /usr/pkg/lib/libproxy/libpxbackend* /usr/local/lib/libpxbackend* /usr/pkg/lib/libpxbackend*; do
+  [ -e "$b" ] && echo "   $b: $( (ldd "$b" 2>/dev/null || true) | grep -o -E 'libcurl[^ ]*|libduktape[^ ]*|libmozjs[^ ]*' | sort -u | tr '\n' ' ')"
+done
 cp "$here/proxy.pac" .
 if command -v python3 >/dev/null; then
   python3 -m http.server 18095 --bind 127.0.0.1 > /dev/null 2>&1 & pac=$!

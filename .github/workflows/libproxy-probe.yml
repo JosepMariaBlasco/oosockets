@@ -21,12 +21,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { where: ubuntu-22.04, image: 'ubuntu:22.04', install: 'apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -y -q gcc libproxy1v5 libproxy1-plugin-gsettings libproxy1-plugin-kconfig gsettings-desktop-schemas dconf-cli dconf-gsettings-backend dbus python3 coreutils' }
-          - { where: ubuntu-26.04, image: 'ubuntu:26.04', install: 'apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -y -q gcc libproxy1v5 gsettings-desktop-schemas dconf-cli dconf-gsettings-backend dbus python3' }
-          - { where: debian-12, image: 'debian:12', install: 'apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -y -q gcc libproxy1v5 libproxy1-plugin-gsettings libproxy1-plugin-kconfig gsettings-desktop-schemas dconf-cli dconf-gsettings-backend dbus python3' }
+          - { where: ubuntu-22.04, image: 'ubuntu:22.04', install: 'apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -y -q gcc libc6-dev libproxy1v5 libproxy1-plugin-gsettings libproxy1-plugin-kconfig libglib2.0-bin gsettings-desktop-schemas dconf-cli dconf-gsettings-backend dbus dbus-x11 python3 coreutils' }
+          - { where: ubuntu-26.04, image: 'ubuntu:26.04', install: 'apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -y -q gcc libc6-dev libproxy1v5 libglib2.0-bin gsettings-desktop-schemas dconf-cli dconf-gsettings-backend dbus dbus-bin python3' }
+          - { where: debian-12, image: 'debian:12', install: 'apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -y -q gcc libc6-dev libproxy1v5 libproxy1-plugin-gsettings libproxy1-plugin-kconfig libglib2.0-bin gsettings-desktop-schemas dconf-cli dconf-gsettings-backend dbus dbus-x11 python3' }
           - { where: fedora-43, image: 'fedora:43', install: 'dnf install -y -q gcc libproxy gsettings-desktop-schemas dconf glib2 dbus-daemon python3 procps-ng' }
           - { where: archlinux, image: 'archlinux:latest', install: 'pacman -Syu --noconfirm --quiet gcc libproxy gsettings-desktop-schemas dconf glib2 dbus python' }
-          - { where: opensuse-leap-15, image: 'opensuse/leap:15', install: 'zypper -n -q install gcc libproxy1 libproxy1-config-gnome3 libproxy1-config-kde gsettings-desktop-schemas dconf dbus-1 python3 timezone; zypper -n -q install libproxy1-config-gnome libproxy1-pacrunner-duktape || true' }
+          - { where: opensuse-leap-15, image: 'opensuse/leap:15', install: 'zypper -n -q --gpg-auto-import-keys install gcc libproxy1 glib2-tools gsettings-desktop-schemas dconf dbus-1 python3; zypper -n -q search libproxy || true; zypper -n -q install libproxy1-config-gnome3 libproxy1-config-kde libproxy1-pacrunner-duktape || true' }
           - { where: centos-stream-10, image: 'quay.io/centos/centos:stream10', install: 'dnf install -y -q gcc libproxy gsettings-desktop-schemas dconf glib2 dbus-daemon python3' }
     steps:
       - run: ${{ matrix.install }}

@@ -6,6 +6,7 @@ typedef void *(*fnew)(void); typedef char **(*fget)(void *, const char *); typed
 static double now(void){struct timespec t; clock_gettime(CLOCK_MONOTONIC,&t); return t.tv_sec+t.tv_nsec/1e9;}
 int main(int argc, char **argv) {
   void *lib = dlopen("libproxy.so.1", RTLD_NOW);
+  if (!lib) lib = dlopen("libproxy.so", RTLD_NOW);   /* OpenBSD: libproxy.so.2.0 */
   if (!lib) { printf("no libproxy: %s\n", dlerror()); return 1; }
   fnew n = (fnew)dlsym(lib, "px_proxy_factory_new"); fget g = (fget)dlsym(lib, "px_proxy_factory_get_proxies");
   ffree fr = (ffree)dlsym(lib, "px_proxy_factory_free_proxies"); fdel d = (fdel)dlsym(lib, "px_proxy_factory_free");
