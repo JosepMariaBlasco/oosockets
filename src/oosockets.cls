@@ -364,6 +364,7 @@ halted:
 -- for another proxy, which has none), or an Array: why not, the error's name,
 -- its number and the system's text. http/1.1 is what we speak to it.
 ::method tlsToProxy private
+  expose proxyDers
   signal on halt name halted
   use arg route
   if route~proxy~scheme \== "https" then return .nil
@@ -377,9 +378,12 @@ halted:
   r = self~shakeHands(route~proxy~host, options, left)
   no = "no TLS connection to the proxy: "
   select case r[1]
-    when "OK" then
-      if options~pinned(self~nPeerCertificates) then return .nil
-      else return .array~of(no"certificate is not one of those pinned", "", 0, "")
+    when "OK" then do
+      presented = self~nPeerCertificates
+      if \options~pinned(presented) then return .array~of(no"certificate is not one of those pinned", "", 0, "")
+      proxyDers = presented[2]               -- for proxyCertificate
+      return .nil
+    end
     when "TIMEOUT" then return .array~of(no"timed out", "ETIMEDOUT", 0, "")
     otherwise return .array~of(no || r[2], r[3], r[4], r[5])
   end
@@ -1700,6 +1704,31 @@ halted:
   return chain~copy
 halted:
   raise propagate
+
+/** proxyCertificate: the certificate that the https:// proxy of viaProxy
+    presented, a Certificate, verified as proxyOptions said; .nil if the
+    connection goes through no such proxy. peerCertificate is the host's.
+    Still there once the socket is closed. */
+::method proxyCertificate unguarded
+  use strict arg
+  chain = self~proxyChain
+  if chain~items == 0 then return .nil
+  return chain[1]
+
+/** proxyCertificates: an array of the certificates that the https:// proxy
+    presented, its own first, as peerCertificates has the host's; empty if
+    the connection goes through no such proxy. */
+::method proxyCertificates unguarded
+  use strict arg
+  return self~proxyChain~copy
+
+-- The https:// proxy's certificates, as Certificates (made once).
+::method proxyChain private unguarded
+  expose proxyDers proxyChainKept
+  if var("proxyChainKept") then return proxyChainKept
+  if \var("proxyDers") then return .array~new
+  proxyChainKept = certificateChain(proxyDers)
+  return proxyChainKept
 
 /** stapledResponse: the OCSP response the server stapled for its
     certificate, an OCSPResponse, checked in the handshake (see

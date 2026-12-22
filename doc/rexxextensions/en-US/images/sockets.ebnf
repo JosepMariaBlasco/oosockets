@@ -231,6 +231,12 @@ socket_stapledResponses
 socket_protocol
          ::= 'protocol'
 
+socket_proxyCertificate
+         ::= 'proxyCertificate'
+
+socket_proxyCertificates
+         ::= 'proxyCertificates'
+
 socket_read
          ::= 'read' ( '(' max ')' )?
 

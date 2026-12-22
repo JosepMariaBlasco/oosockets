@@ -1005,7 +1005,8 @@ system says, which is enough unless a company signs its proxy&apos;s itself:</pa
 <programlisting language="rexx">
 company = .TLSOptions~new~~trust("company-ca.pem")
 s = .TLSSocket~viaProxy("https://proxy.example:3129", "www.example.org", 443, , , company)
-say s~secure              -- 1
+say s~peerCertificate     -- CN=www.example.org
+say s~proxyCertificate    -- CN=proxy.example
 s~close
 
 ::requires "oosockets.cls"
@@ -1014,7 +1015,10 @@ s~close
 
 <para>What a socket says of its TLS (<methodname>secure</methodname>,
 <methodname>protocol</methodname>, <methodname>peerCertificate</methodname>...)
-is of the connection with the host.  A <classname>TCPSocket</classname> through an
+is of the connection with the host; only
+<link linkend="mthTCPSocketProxyCertificate">proxyCertificate</link> and
+<link linkend="mthTCPSocketProxyCertificates">proxyCertificates</link> are of the
+one with the proxy.  A <classname>TCPSocket</classname> through an
 <literal>https://</literal> proxy is not secure: the proxy sees what is sent, and
 so does whoever is between the proxy and the host.</para>
 
@@ -2416,6 +2420,10 @@ new = .TCPSocket~new("localhost", 8888)    -- oosockets.cls's TCPSocket
 <indexterm><primary>TCPSocket class</primary>
 <secondary>protocol method</secondary></indexterm>
 <indexterm><primary>TCPSocket class</primary>
+<secondary>proxyCertificate method</secondary></indexterm>
+<indexterm><primary>TCPSocket class</primary>
+<secondary>proxyCertificates method</secondary></indexterm>
+<indexterm><primary>TCPSocket class</primary>
 <secondary>read method</secondary></indexterm>
 <indexterm><primary>TCPSocket class</primary>
 <secondary>readable method</secondary></indexterm>
@@ -2571,6 +2579,8 @@ methods it inherits read and write lines with
    <member><xref linkend="mthTCPSocketPeerCertificate" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPSocketPeerCertificates" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPSocketProtocol" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthTCPSocketProxyCertificate" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthTCPSocketProxyCertificates" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPSocketRead" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPSocketReadable" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPSocketReadTimeout" xrefstyle="select:title"/></member>
@@ -4241,6 +4251,50 @@ empty string returned.</para>
 </section>
 
 
+<!-- proxyCertificate method -->
+<section id="mthTCPSocketProxyCertificate"><title>&added53; proxyCertificate</title>
+<indexterm><primary>proxyCertificate method</primary>
+<secondary>of TCPSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/socket_proxyCertificate.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns the certificate that an <literal>https</literal> proxy presented
+when <link linkend="mthTCPSocketViaProxy">viaProxy</link> connected through it, as
+a <xref linkend="clsCertificate" xrefstyle="select:title"/> object;
+<literal>.nil</literal> if the connection goes through no proxy, or through one
+of another kind.  It has been verified, as
+<emphasis role="italic">proxyOptions</emphasis> says.  The host&apos;s is
+<link linkend="mthTCPSocketPeerCertificate">peerCertificate</link>.  It is still
+returned once the socket is closed.  <xref linkend="exaSocketsProxyTLS"
+xrefstyle="select:label"/> shows both.</para>
+</section>
+
+
+<!-- proxyCertificates method -->
+<section id="mthTCPSocketProxyCertificates"><title>&added53; proxyCertificates</title>
+<indexterm><primary>proxyCertificates method</primary>
+<secondary>of TCPSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/socket_proxyCertificates.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns an <classname>Array</classname> of the certificates that an
+<literal>https</literal> proxy presented, as
+<link linkend="mthTCPSocketPeerCertificates">peerCertificates</link> has the
+host&apos;s: the proxy&apos;s own first (what
+<methodname>proxyCertificate</methodname> returns), then those it sent to help
+verify it.  The array is empty if the connection goes through no such proxy; it
+is a new array at every call.</para>
+</section>
+
+
 <!-- read method -->
 <section id="mthTCPSocketRead"><title>&added53; read</title>
 <indexterm><primary>read method</primary>
@@ -4957,7 +5011,8 @@ setting it raises <literal>88.938</literal>.</para>
 <methodname>remoteAddress</methodname> and <methodname>remotePort</methodname>
 are the proxy&apos;s; its string is the host&apos;s and the port, and
 <link linkend="mthTCPSocketStartTLS">startTLS</link> checks the certificate of
-the host.</para>
+the host.  That of an <literal>https</literal> proxy is its
+<link linkend="mthTCPSocketProxyCertificate">proxyCertificate</link>.</para>
 
 <para>If it fails, a <literal>SYNTAX</literal> condition (<literal>48.3</literal>) says who
 failed.  Nothing listens at the proxy&apos;s address, the certificate of an
