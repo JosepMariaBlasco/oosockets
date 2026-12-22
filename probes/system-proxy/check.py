@@ -36,14 +36,14 @@ P = "http://127.0.0.1:18080/"
 env = {k: v for k, v in os.environ.items() if not k.lower().endswith("_proxy") and k != "OOSOCKETS_TEST_SYSTEM_PROXY"}
 bad = 0
 
-def ask(target, timeout="", discovery="1"):
+def ask(target, timeout="", discovery="1", all=False):
     t = time.time()
-    r = subprocess.run(["rexx", os.path.join(here, "ask.rex"), target, timeout or "-", discovery], env=env, capture_output=True, text=True, timeout=90)
+    r = subprocess.run(["rexx", os.path.join(here, "ask.rex"), target, timeout or "-", discovery] + (["all"] if all else []), env=env, capture_output=True, text=True, timeout=90)
     return r.stdout.strip() + r.stderr.strip(), time.time() - t
 
-def check(what, target, want, timeout="", discovery="1", within=None):
+def check(what, target, want, timeout="", discovery="1", within=None, all=False):
     global bad
-    got, t = ask(target, timeout, discovery)
+    got, t = ask(target, timeout, discovery, all)
     ok = (want is None or got == want) and (within is None or t < within)
     bad += not ok
     print(f"{'ok ' if ok else 'BAD'} {what}: {target} -> {got}" + ("" if ok else f" (not {want})") + f" {t:.1f} s", flush=True)
@@ -88,12 +88,16 @@ try:
     check("proxies", "wss://a.example", "http://b.example:2/", discovery="0")
     for h in "x.local", "10.1.2.3", "plain", "localhost": check("exceptions", h, "none", discovery="0")
     socks()
-    check("SOCKS", "a.example", "socks5h://c.example:3", discovery="0")
+    # Windows' socks= is SOCKS4, macOS's own SOCKS proxy SOCKS5 (as Chromium)
+    check("SOCKS", "a.example", "socks4://c.example:3" if WIN else "socks5h://c.example:3", discovery="0")
     script(P + "proxy.pac")
     for d in "0", "1":
         check("a script, discovery " + d, "a.example", "http://pac.example:3128/", discovery=d, within=30)
     check("a script", "direct.example", "none", discovery="0")
-    check("a script", "two.example", "socks5h://b.example:2", discovery="0")
+    # a script's SOCKS is SOCKS4, as the browsers take it
+    check("a script", "two.example", "socks4://b.example:2", discovery="0")
+    check("a script, all", "two.example", "socks4://b.example:2 http://a.example:1/ none", discovery="0", all=True)
+    check("a script, all", "tls.example", "http://d.example:4/", discovery="0", all=True)
     check("a script", "tls.example", "http://d.example:4/", discovery="0")
     check("a script sees no path", "https://url.example/secret?x", "http://n20.example:1/", discovery="0")
     check("a script", "http://a.example:81", "http://pac.example:3128/", discovery="0")
