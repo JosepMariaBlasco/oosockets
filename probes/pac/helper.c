@@ -50,7 +50,7 @@ static const char *sandbox(void)
     struct rlimit z = {0, 0}, cpu = {30, 30}, mem = {128u << 20, 128u << 20};
     /* the engine's own limit (32 MB) holds only while the engine is sound */
     setrlimit(RLIMIT_DATA, &mem);
-#ifdef RLIMIT_AS
+#if defined(RLIMIT_AS) && !defined(__NetBSD__)      /* there, 128 MB of addresses are not enough to start with */
     setrlimit(RLIMIT_AS, &mem);
 #endif
     setrlimit(RLIMIT_CORE, &z); setrlimit(RLIMIT_FSIZE, &z); setrlimit(RLIMIT_CPU, &cpu);
