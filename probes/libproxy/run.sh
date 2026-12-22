@@ -6,6 +6,8 @@
 # gsettings, dconf and dbus-run-session; scripts need python3 (the server).
 # v65, 22/12/2026: for v87's design (A, B or C, asked to Rony).
 set -u
+# where the BSDs' packages put it, for dlopen
+export LD_LIBRARY_PATH="/usr/pkg/lib:/usr/local/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 here="$(cd "$(dirname "$0")" && pwd)"
 work="$(mktemp -d)"; cd "$work"
 cc -O2 -o lp "$here/lp.c" -ldl 2>/dev/null || cc -O2 -o lp "$here/lp.c" || { echo "cannot build lp.c"; exit 1; }

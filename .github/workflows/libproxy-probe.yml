@@ -61,7 +61,7 @@ jobs:
             /usr/sbin/pkg_add bash coreutils libproxy python312 || true
             ln -sf /usr/pkg/bin/python3.12 /usr/pkg/bin/python3 || true
             ln -sf /usr/pkg/bin/gtimeout /usr/pkg/bin/timeout || true
-          run: bash probes/libproxy/run.sh
+          run: PATH="/usr/pkg/bin:$PATH" bash probes/libproxy/run.sh
 
   openbsd:
     name: openbsd
