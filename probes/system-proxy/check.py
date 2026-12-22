@@ -97,8 +97,8 @@ try:
     # a script's SOCKS is SOCKS4, as the browsers take it
     check("a script", "two.example", "socks4://b.example:2", discovery="0")
     check("a script, all", "two.example", "socks4://b.example:2 http://a.example:1/ none", discovery="0", all=True)
-    check("a script, all", "tls.example", "http://d.example:4/", discovery="0", all=True)
-    check("a script", "tls.example", "http://d.example:4/", discovery="0")
+    check("a script, all", "tls.example", "https://c.example:3/ http://d.example:4/", discovery="0", all=True)
+    check("a script", "tls.example", "https://c.example:3/", discovery="0")
     check("a script sees no path", "https://url.example/secret?x", "http://n20.example:1/", discovery="0")
     check("a script", "http://a.example:81", "http://pac.example:3128/", discovery="0")
     check("a script and this machine", "localhost", "none", discovery="0")
