@@ -13597,7 +13597,8 @@ The arguments are <methodname>proxyFor</methodname>&apos;s.</para>
 proxies and <literal>.nil</literal>.  Otherwise the Array has one item, the one
 that <methodname>proxyFor</methodname> returns.  A script&apos;s
 <literal>HTTPS c.example:443</literal> is a proxy that is reached over TLS,
-<literal>https://c.example/</literal>.</para>
+<literal>https://c.example/</literal>; macOS itself leaves it out, as if the script
+had not named it.</para>
 
 <example id="exaNetworkProxiesFor"><title>The proxies of a host</title>
 <programlisting language="rexx">
