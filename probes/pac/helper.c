@@ -20,6 +20,26 @@
 #include <sys/mman.h>
 #include <linux/seccomp.h>
 #include <linux/filter.h>
+#include <linux/audit.h>
+/* The numbers of the calls are this architecture's alone: from x86_64, int $0x80 makes i386's, where 15 is
+   chmod and not rt_sigreturn (Rony, 22/12/2026). One that is not here does not build: no filter without it. */
+#if defined(__x86_64__)
+#define OUR_ARCH AUDIT_ARCH_X86_64
+#elif defined(__i386__)
+#define OUR_ARCH AUDIT_ARCH_I386
+#elif defined(__aarch64__) && defined(__AARCH64EL__)
+#define OUR_ARCH AUDIT_ARCH_AARCH64
+#elif defined(__arm__) && defined(__ARMEL__)
+#define OUR_ARCH AUDIT_ARCH_ARM
+#elif defined(__powerpc64__) && defined(__LITTLE_ENDIAN__)
+#define OUR_ARCH AUDIT_ARCH_PPC64LE
+#elif defined(__s390x__)
+#define OUR_ARCH AUDIT_ARCH_S390X
+#elif defined(__riscv) && __riscv_xlen == 64
+#define OUR_ARCH AUDIT_ARCH_RISCV64
+#else
+#error "seccomp: which AUDIT_ARCH is this?"
+#endif
 #elif defined(__FreeBSD__)
 #include <sys/capsicum.h>
 #elif defined(__sun)
@@ -27,7 +47,12 @@
 #endif
 static const char *sandbox(void)
 {
-    struct rlimit z = {0, 0}, cpu = {30, 30};
+    struct rlimit z = {0, 0}, cpu = {30, 30}, mem = {128u << 20, 128u << 20};
+    /* the engine's own limit (32 MB) holds only while the engine is sound */
+    setrlimit(RLIMIT_DATA, &mem);
+#ifdef RLIMIT_AS
+    setrlimit(RLIMIT_AS, &mem);
+#endif
     setrlimit(RLIMIT_CORE, &z); setrlimit(RLIMIT_FSIZE, &z); setrlimit(RLIMIT_CPU, &cpu);
 #ifdef RLIMIT_NPROC
     setrlimit(RLIMIT_NPROC, &z);
@@ -39,7 +64,14 @@ static const char *sandbox(void)
 #elif defined(__linux__)
 #define OK(n) BPF_JUMP(BPF_JMP|BPF_JEQ|BPF_K, n, 0, 1), BPF_STMT(BPF_RET|BPF_K, SECCOMP_RET_ALLOW)
     struct sock_filter f[] = {
+        BPF_STMT(BPF_LD|BPF_W|BPF_ABS, offsetof(struct seccomp_data, arch)),
+        BPF_JUMP(BPF_JMP|BPF_JEQ|BPF_K, OUR_ARCH, 1, 0),
+        BPF_STMT(BPF_RET|BPF_K, SECCOMP_RET_KILL_PROCESS),
         BPF_STMT(BPF_LD|BPF_W|BPF_ABS, offsetof(struct seccomp_data, nr)),
+#if defined(__x86_64__)
+        BPF_JUMP(BPF_JMP|BPF_JGE|BPF_K, 0x40000000, 0, 1),      /* x32's */
+        BPF_STMT(BPF_RET|BPF_K, SECCOMP_RET_KILL_PROCESS),
+#endif
         OK(__NR_read), OK(__NR_write), OK(__NR_brk), OK(__NR_munmap), OK(__NR_mremap),
 #ifdef __NR_mmap
         OK(__NR_mmap),
@@ -101,8 +133,20 @@ int main(int argc, char **argv)
     JSValue g = JS_GetGlobalObject(c);
     JS_SetPropertyStr(c, g, "dnsResolve", JS_NewCFunctionMagic(c, ask, "dnsResolve", 1, JS_CFUNC_generic_magic, 'D'));
     JS_SetPropertyStr(c, g, "myIpAddress", JS_NewCFunctionMagic(c, ask, "myIpAddress", 0, JS_CFUNC_generic_magic, 'M'));
+#if defined(__linux__) && defined(__x86_64__)
+    if (argc > 1 && !strcmp(argv[1], "--i386"))
+        if (mmap((void *)0x10000000, 4096, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0) == MAP_FAILED) return 4;
+#endif
     const char *box = sandbox(); say('B', box);
     if (argc > 1 && !strcmp(argv[1], "--escape")) { FILE *f = fopen("/etc/passwd", "r"); say('X', f ? "OPENED A FILE" : strerror(errno)); }
+#if defined(__linux__) && defined(__x86_64__)
+    if (argc > 1 && !strcmp(argv[1], "--i386")) {        /* i386's chmod(path, 0777), below 4 GB */
+        char *low = (char *)0x10000000; long r = 15;
+        memcpy(low, "/tmp/oosockets-pac-arch", 24);
+        __asm__ volatile ("int $0x80" : "+a"(r) : "b"((long)low), "c"(0777L) : "memory", "r8", "r9", "r10", "r11");
+        say('X', r == 0 ? "CHANGED A FILE'S MODE" : "AN i386 CALL CAME BACK");
+    }
+#endif
     run(c, LIB, sizeof LIB - 1, "lib", 0); run(c, s, n, "pac", 0); run(c, q, m, "call", 1);
     return 0;
 }

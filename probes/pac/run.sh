@@ -16,5 +16,9 @@ for e in quickjs quickjs-ng; do
   strip helper; echo "RESULT $e: builds, $(wc -c < helper | tr -d ' ') bytes"
   for t in scripts/*.pac; do echo "  $(basename $t): $(./parent $t 1000)"; done
   echo "  opens a file: $(./parent scripts/01-classic.pac 1000 --escape)"
+  if [ "$(uname -sm)" = "Linux x86_64" ] && [ "$CFLAGS" != -m32 ]; then
+    f=/tmp/oosockets-pac-arch; : > $f; chmod 600 $f
+    echo "  an i386 call: $(./parent scripts/01-classic.pac 1000 --i386) mode $(ls -l $f | cut -c1-10)"; rm -f $f
+  fi
 done
 exit 0
