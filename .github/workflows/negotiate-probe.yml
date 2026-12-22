@@ -1,0 +1,102 @@
+name: Negotiate probe
+
+# GSS-API on every Unix, SSPI on Windows, for v90: probes/negotiate (22/12/2026)
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - probes/negotiate/**
+      - .github/workflows/negotiate-probe.yml
+
+permissions:
+  contents: read
+
+env:
+  DEBIAN_FRONTEND: noninteractive
+
+jobs:
+  linux:
+    name: ${{ matrix.where }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { where: debian-12, image: 'debian:12', install: 'apt-get update -qq && apt-get install -y -qq gcc libc6-dev libgssapi-krb5-2 > /dev/null 2>&1' }
+          - { where: debian-13 heimdal, image: 'debian:13', install: 'apt-get update -qq && apt-get install -y -qq gcc libc6-dev libgssapi3t64-heimdal > /dev/null 2>&1 || apt-get install -y -qq libgssapi3-heimdal' }
+          - { where: fedora-43, image: 'fedora:43', install: 'dnf install -y -q gcc gawk krb5-libs > /dev/null 2>&1' }
+          - { where: alpine (musl), image: 'alpine:latest', install: 'apk add -q gcc musl-dev krb5-libs' }
+          - { where: opensuse-leap-15, image: 'opensuse/leap:15', install: 'zypper -n -q --gpg-auto-import-keys install gcc gawk krb5 > /dev/null 2>&1' }
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -qq && sudo -E apt-get install -y -qq krb5-kdc krb5-admin-server krb5-user > /dev/null 2>&1; sudo sh probes/negotiate/kdc.sh
+      - run: docker run --rm --network host -v "$PWD:/w" -w /w ${{ matrix.image }} sh -c '${{ matrix.install }}; sh probes/negotiate/run.sh'
+
+  macos:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix: { os: [macos-15, macos-15-intel] }
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install krb5 > /dev/null 2>&1; sh probes/negotiate/kdc.sh "$(brew --prefix krb5)/sbin"
+      - run: |
+          printf '#include <GSS/GSS.h>\n#include <stdio.h>\nint main(void){printf("Apple: gss_OID_desc %%lu, set %%lu, buffer %%lu, bindings %%lu\\n",sizeof(gss_OID_desc),sizeof(gss_OID_set_desc),sizeof(gss_buffer_desc),sizeof(struct gss_channel_bindings_struct));}' > s.c
+          cc -w s.c -framework GSS -o s && ./s
+          sh probes/negotiate/run.sh
+
+  vm:
+    name: ${{ matrix.os }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix: { os: [freebsd-14, freebsd-15, netbsd, openbsd, dragonfly, openindiana, solaris] }
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -qq && sudo -E apt-get install -y -qq krb5-kdc krb5-admin-server krb5-user > /dev/null 2>&1; sudo sh probes/negotiate/kdc.sh; sudo ufw disable || true
+      - if: matrix.os == 'freebsd-14'
+        uses: vmactions/freebsd-vm@v1
+        with: { release: "14.3", usesh: true, run: sh probes/negotiate/run.sh gateway }
+      - if: matrix.os == 'freebsd-15'
+        uses: vmactions/freebsd-vm@v1
+        with: { release: "15.0", usesh: true, run: sh probes/negotiate/run.sh gateway }
+      - if: matrix.os == 'netbsd'
+        uses: vmactions/netbsd-vm@v1
+        with: { usesh: true, run: sh probes/negotiate/run.sh gateway }
+      - if: matrix.os == 'openbsd'
+        uses: vmactions/openbsd-vm@v1
+        with: { usesh: true, prepare: pkg_add heimdal-libs || pkg_add heimdal || true, run: sh probes/negotiate/run.sh gateway }
+      - if: matrix.os == 'dragonfly'
+        uses: vmactions/dragonflybsd-vm@v1
+        with: { usesh: true, prepare: pkg install -y krb5 || true, run: sh probes/negotiate/run.sh gateway }
+      - if: matrix.os == 'openindiana'
+        uses: vmactions/openindiana-vm@v1
+        with: { usesh: true, prepare: 'pkg install -q --accept gcc-13 || true', run: sh probes/negotiate/run.sh gateway }
+      - if: matrix.os == 'solaris'
+        uses: vmactions/solaris-vm@v1
+        with: { release: "11.4-gcc", usesh: true, run: CFLAGS=-m64 sh probes/negotiate/run.sh gateway }
+
+  windows:
+    name: ${{ matrix.os }} ${{ matrix.arch }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-2022, arch: amd64 }
+          - { os: windows-2022, arch: amd64_x86 }
+          - { os: windows-2025, arch: amd64 }
+    steps:
+      - uses: actions/checkout@v4
+      - shell: cmd
+        run: |
+          net user probeana Secret-9test /add
+          for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do call "%%i\VC\Auxiliary\Build\vcvarsall.bat" ${{ matrix.arch }}
+          cl /nologo /EHsc /W3 probes\negotiate\sspi.cpp /Fe:sspi.exe || exit /b 1
+          sspi.exe
+          net user probeana /delete
