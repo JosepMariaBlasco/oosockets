@@ -33,7 +33,8 @@ return testResult
   end
 
 ::constant variables (.array~of("http_proxy", "HTTP_PROXY", "https_proxy", "HTTPS_PROXY", "all_proxy", "ALL_PROXY", -
-                                "no_proxy", "NO_PROXY", "REQUEST_METHOD", "OOSOCKETS_TEST_SYSTEM_PROXY"))
+                                "no_proxy", "NO_PROXY", "REQUEST_METHOD", "OOSOCKETS_TEST_SYSTEM_PROXY", -
+                                "XDG_CURRENT_DESKTOP", "XDG_CONFIG_HOME", "XDG_CONFIG_DIRS", "OOSOCKETS_A_PROXY", "OOSOCKETS_NO_PROXY"))
 
 ::method set private
   use arg name, new
@@ -230,7 +231,7 @@ return testResult
 
 -- RFC 7616's own examples (3.9.1, 3.9.2): MD5, SHA-256, SHA-512-256 with
 -- userhash and a name that is not ASCII. The values, computed with Python's
--- hashlib (3.9.2's in the RFC are wrong: its errata).
+-- hashlib (3.9.2's in the RFC are wrong: erratum 4897, whose values are these).
 ::method test_digest_rfc_7616
   d = .DigestProbe~new
   p = .directory~new
@@ -740,6 +741,105 @@ return testResult
   self~assertFails(self~failure(oo:Network, "proxyFor", .array~of("b.example")), "48.3", -
     "the system's settings have a proxy that is not one: its port is not a whole number from 1 to 65535 (http://u:***@p:x)", "EINVAL", "PROXY", "OTHER")
 
+-- What the desktops of the other Unix systems have.
+::method test_a_desktops_settings
+  if \testSwitches() then return
+  ex = "*.local,10.0.0.0/8,.q.example,<local>,::1,http://u.example/"
+  cases = .array~of( -
+    "DESKTOP|a 1|b 2|c 3||0",                      "a.example",         "http://b:2/", -
+    "DESKTOP|a 1|b 2|c 3||0",                      "http://a.example",  "http://a:1/", -
+    "DESKTOP|a 1|b 2|c 3||0",                      "ws://a.example",    "http://a:1/", -
+    "DESKTOP|a 1||c 3||0",                         "a.example",         "socks5h://c:3", -
+    "DESKTOP|a 1||||0",                            "a.example",         "-", -
+    "DESKTOP||||" || "|0",                         "a.example",         "-", -
+    "DESKTOP|||c||0",                              "a.example",         "socks5h://c", -
+    "DESKTOP|||socks://c 3||0",                    "a.example",         "socks5h://c:3", -
+    "DESKTOP|||socks4://c 3||0",                   "a.example",         "socks4://c:3", -
+    "DESKTOP|||socks5://c:3||0",                   "a.example",         "socks5://c:3", -
+    "DESKTOP||http://b 8080|||0",                  "a.example",         "http://b:8080/", -
+    "DESKTOP||http://b:8080/|||0",                 "a.example",         "http://b:8080/", -
+    "DESKTOP||https://b 8080|||0",                 "a.example",         "http://b:8080/", -
+    "DESKTOP||b 0|||0",                            "a.example",         "http://b/", -
+    "DESKTOP||http://u:p@b 8|||0",                 "a.example",         "http://u:p@b:8/", -
+    "DESKTOP||2001:db8::1 8|||0",                  "a.example",         "http://[2001:db8::1]:8/", -
+    "DESKTOP||[2001:db8::1]:8|||0",                "a.example",         "http://[2001:db8::1]:8/", -
+    "DESKTOP|a 1|b 2|||0|ana|x:y@z",               "http://a.example",  "http://ana:x:y%40z@a:1/", -
+    "DESKTOP|a 1|b 2|||0|ana|x:y@z",               "a.example",         "http://b:2/", -
+    "DESKTOP|a 1|b 2|||0||",                       "http://a.example",  "http://a:1/", -
+    "DESKTOP||b 2||"ex"|0",                        "x.local",           "-", -
+    "DESKTOP||b 2||"ex"|0",                        "10.1.2.3",          "-", -
+    "DESKTOP||b 2||"ex"|0",                        "w.q.example",       "-", -
+    "DESKTOP||b 2||"ex"|0",                        "plain",             "-", -
+    "DESKTOP||b 2||"ex"|0",                        "u.example",         "-", -
+    "DESKTOP||b 2||"ex"|0",                        "2001:db8::1",       "http://b:2/", -
+    "DESKTOP||b 2||"ex"|0",                        "notq.example",      "http://b:2/", -
+    "DESKTOP||b 2||"ex"|1",                        "x.local",           "http://b:2/", -
+    "DESKTOP||b 2||"ex"|1",                        "a.example",         "-")
+  do i = 1 to cases~items by 3
+    self~set("OOSOCKETS_TEST_SYSTEM_PROXY", cases[i])
+    self~assertSame(cases[i + 2], self~proxyFor(cases[i + 1]), cases[i] "|" cases[i + 1])
+  end
+  self~set("OOSOCKETS_TEST_SYSTEM_PROXY", "DESKTOP||b:x|||0")
+  self~assertFails(self~failure(oo:Network, "proxyFor", .array~of("a.example")), "48.3", -
+    "the system's settings have a proxy that is not one: its port is not a whole number from 1 to 65535 (http://b:x)", "EINVAL", "PROXY", "OTHER")
+
+-- KDE's file, kioslaverc, the user's and the system's.
+::method test_kdes_file
+  parse source system .
+  if system~left(3)~upper == "WIN" | system~upper == "DARWIN" | system~upper~startsWith("MAC") then return
+  self~set("OOSOCKETS_TEST_SYSTEM_PROXY", "")
+  user = .File~new(.File~temporaryPath"/oosockets-kde-"random(1, 999999)); user~makeDir
+  all = .File~new(user"/all"); all~makeDir
+  self~set("XDG_CONFIG_HOME", user~absolutePath)
+  self~set("XDG_CONFIG_DIRS", all~absolutePath)
+  self~set("XDG_CURRENT_DESKTOP", "KDE")
+  do
+    self~kde(user, .array~of("# a comment", "[Other]", "ProxyType=0", "", "[Proxy Settings]", "ProxyType=1", -
+      "httpProxy=http://a.example 1", "httpsProxy[$e]=http://b.example:2", "NoProxyFor=.corp.example,10.0.0.0/8", "[Other]", "ProxyType=3"))
+    self~assertSame("http://b.example:2/", self~proxyFor("w.example"))
+    self~assertSame("http://a.example:1/", self~proxyFor("http://w.example"))
+    self~assertSame("-", self~proxyFor("w.corp.example"))
+    self~assertSame("-", self~proxyFor("10.1.1.1"))
+    self~set("https_proxy", "http://environment")          -- it comes first
+    self~assertSame("http://environment/", self~proxyFor("w.example"))
+    self~set("https_proxy", "")
+    self~kde(user, .array~of("[Proxy Settings][$i]", "ProxyType=1", "httpsProxy=b 2", "NoProxyFor=.corp.example", "ReversedException=true"))
+    self~assertSame("http://b:2/", self~proxyFor("w.corp.example"))
+    self~assertSame("-", self~proxyFor("w.example"))
+    -- the names of variables
+    self~kde(user, .array~of("[Proxy Settings]", "ProxyType=4", "httpsProxy=OOSOCKETS_A_PROXY", "NoProxyFor=OOSOCKETS_NO_PROXY"))
+    self~set("OOSOCKETS_A_PROXY", "v:4"); self~set("OOSOCKETS_NO_PROXY", "n.example")
+    self~assertSame("http://v:4/", self~proxyFor("w.example"))
+    self~assertSame("-", self~proxyFor("n.example"))
+    -- none, and the two that are a script, not run
+    do type over .array~of(0, 2, 3)
+      self~kde(user, .array~of("[Proxy Settings]", "ProxyType="type, "httpsProxy=b 2", "Proxy Config Script=http://127.0.0.1:1/x"))
+      self~assertSame("-", self~proxyFor("w.example"), type)
+    end
+    -- the system's file, for what the user's has not
+    self~kde(user, .array~of("[Proxy Settings]", "httpsProxy=mine 2"))
+    self~kde(all, .array~of("[Proxy Settings]", "ProxyType=1", "httpsProxy=theirs 1", "socksProxy=s 3"))
+    self~assertSame("http://mine:2/", self~proxyFor("w.example"))
+    self~assertSame("socks5h://s:3", self~proxyFor("http://w.example"))
+    -- only on KDE
+    self~set("XDG_CURRENT_DESKTOP", "")
+    self~assertSame("-", self~proxyFor("w.example"))
+    self~set("XDG_CURRENT_DESKTOP", "X:KDE")
+    self~assertSame("http://mine:2/", self~proxyFor("w.example"))
+    x = .File~new(user"/kioslaverc")~delete; x = .File~new(all"/kioslaverc")~delete
+    self~assertSame("-", self~proxyFor("w.example"))
+  finally
+    x = .File~new(user"/kioslaverc")~delete; x = .File~new(all"/kioslaverc")~delete
+    x = all~delete; x = user~delete
+  end
+
+::method kde private
+  use arg dir, lines
+  f = .Stream~new(dir~absolutePath"/kioslaverc")
+  f~open("write replace")
+  do line over lines; f~lineOut(line); end
+  f~close
+
 -- All that a script gives, in order; .nil, direct.
 ::method test_proxiesfor
   if \testSwitches() then return
@@ -817,8 +917,13 @@ return testResult
   self~assertFails(c, "48.3", "no connection to the proxy: connection refused (127.0.0.1, port" dead")", "ECONNREFUSED", "SOCKET", "REFUSED")
   -- TLSSocket's too, and what is wrong in an item at once
   c = self~failure(oo:TLSSocket, "viaProxy", .array~of(.array~of("http://127.0.0.1:"dead, "ftp://p"), "h", 443, .nil, 20))
-  self~assertSame("88.917", c~code)
+  self~assertFails(c, "88.917", 'Argument proxy item 2 must be the URL of an HTTP, SOCKS4, SOCKS4a, SOCKS5 or SOCKS5h proxy; found ftp://p.')
   self~assertSame("88.917", self~failure(oo:TCPSocket, "viaProxy", .array~of(.array~new, "h", 80))~code)
+  -- which item is wrong, before any is connected to
+  c = self~failure(oo:TCPSocket, "viaProxy", .array~of(.array~of("http://127.0.0.1:"dead, .nil, "no url"), "h", 80, 20))
+  self~assertFails(c, "88.917", 'Argument proxy item 3 must be .nil or a proxy''s URL: it has no scheme, such as "https://"; found no url.')
+  c = self~failure(oo:TCPSocket, "viaProxy", .array~of(.array~of("http://127.0.0.1:"dead), "a b", 80, 20))
+  self~assertFails(c, "88.917", "Argument host must be")
 
 -- Whatever this machine's settings are, they are read, and in time.
 ::method test_the_systems_settings_are_read

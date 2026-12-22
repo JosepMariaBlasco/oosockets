@@ -13668,10 +13668,25 @@ know, in lowercase or, if that is not set, in capitals:</para>
 </variablelist>
 
 <para>If they give no proxy, and <literal>no_proxy</literal> does not have the
-host, the settings of the system come next, on Windows and on macOS: those of
-the user, which the browsers use, and on Windows, if the user has none, as a
-service, those of the machine (<literal>netsh winhttp</literal>).  They may
-be:</para>
+host, the settings of the system come next, those of the user, which the
+browsers use:</para>
+
+<variablelist>
+ <varlistentry><term>Windows</term>
+ <listitem><para>The user&apos;s settings, and if the user has none, as a service,
+ those of the machine (<literal>netsh winhttp</literal>).</para></listitem></varlistentry>
+ <varlistentry><term>macOS</term>
+ <listitem><para>The settings of the network in use.</para></listitem></varlistentry>
+ <varlistentry><term>The other systems</term>
+ <listitem><para>The settings of the desktop that the environment variable
+ <literal>XDG_CURRENT_DESKTOP</literal> names: GNOME&apos;s, which several others
+ use too (Cinnamon, MATE, Unity, Pantheon, Deepin, UKUI, COSMIC), and those of KDE
+ Plasma 5 and later (its file <literal>kioslaverc</literal>).  A program that no
+ desktop started, such as a service or one run by <literal>cron</literal>, has
+ none; use the environment variables there.</para></listitem></varlistentry>
+</variablelist>
+
+<para>They may be:</para>
 
 <itemizedlist>
 <listitem><para>a proxy, for all or for each scheme, and the hosts that have
@@ -13689,13 +13704,22 @@ program.</para></listitem>
 </itemizedlist>
 
 <para>A script that cannot be found, fetched or run in time counts as none: the
-other settings are used, or no proxy, as the browsers do.  A script may name
+other settings are used, or no proxy, as the browsers do.  Scripts are run on
+Windows (8 or later) and on macOS; on the other systems they are not yet, and a
+desktop whose settings are a script, or discovery, counts as one without a proxy.
+A script may name
 several proxies: the first that <methodname>viaProxy</methodname> knows is
 returned, and <link linkend="mthNetworkProxiesFor">proxiesFor</link> returns them
 all.  A script&apos;s <literal>SOCKS</literal> is a SOCKS4 proxy, as the browsers
 take it, and so is Windows&apos; <literal>socks=</literal>; macOS&apos;s own SOCKS
-proxy is a SOCKS5 one.  Scripts need Windows 8 or later.  The other systems have no settings
-of their own that all programs know.</para>
+proxy, and a desktop&apos;s, is a SOCKS5 one (a desktop&apos;s may also be written
+<literal>socks4://proxy.example</literal>).</para>
+
+<para>The hosts that a desktop leaves out are read as those of
+<literal>no_proxy</literal>, and KDE&apos;s <literal>&lt;local&gt;</literal> is any
+name without a dot.  A user and a password that GNOME&apos;s settings have for the
+HTTP proxy, or that KDE&apos;s have in the proxy itself, are in the URL
+returned.</para>
 
 <note><para>With discovery on, whoever is on the same local network may answer,
 and name a proxy of its own.  It cannot read or change what goes through a

@@ -1,0 +1,112 @@
+name: Desktop proxies
+
+# What src/sysproxy.h reads of GNOME's and KDE's real settings, on every Unix
+# system but macOS: probes/desktop-proxies (v87, 22/12/2026).
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - src/sysproxy.h
+      - probes/desktop-proxies/**
+      - .github/workflows/desktop-proxies.yml
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    name: ${{ matrix.where }}
+    runs-on: ubuntu-24.04
+    container: ${{ matrix.image }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { where: ubuntu-22.04, image: 'ubuntu:22.04', install: 'apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -y -q g++ libglib2.0-bin gsettings-desktop-schemas dconf-cli dconf-gsettings-backend dbus dbus-x11' }
+          - { where: ubuntu-26.04, image: 'ubuntu:26.04', install: 'apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -y -q g++ libglib2.0-bin gsettings-desktop-schemas dconf-cli dconf-gsettings-backend dbus dbus-bin' }
+          - { where: debian-12, image: 'debian:12', install: 'apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -y -q g++ libglib2.0-bin gsettings-desktop-schemas dconf-cli dconf-gsettings-backend dbus dbus-x11' }
+          - { where: fedora-43, image: 'fedora:43', install: 'dnf install -y -q gcc-c++ gsettings-desktop-schemas dconf glib2 dbus-daemon' }
+          - { where: archlinux, image: 'archlinux:latest', install: 'pacman -Syu --noconfirm --quiet gcc gsettings-desktop-schemas dconf glib2 dbus' }
+          - { where: opensuse-leap-15, image: 'opensuse/leap:15', install: 'zypper -n -q --gpg-auto-import-keys install tar gzip gcc-c++ glib2-tools gsettings-desktop-schemas dconf dbus-1' }
+          - { where: centos-stream-10, image: 'quay.io/centos/centos:stream10', install: 'dnf install -y -q gcc-c++ gsettings-desktop-schemas dconf glib2 dbus-daemon' }
+    steps:
+      - run: ${{ matrix.install }}
+      - uses: actions/checkout@v4
+      - run: sh probes/desktop-proxies/run.sh
+
+  freebsd:
+    name: freebsd 14.3
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: vmactions/freebsd-vm@v1
+        timeout-minutes: 30
+        with:
+          release: "14.3"
+          usesh: true
+          prepare: pkg install -y gsettings-desktop-schemas dconf glib dbus
+          run: sh probes/desktop-proxies/run.sh
+
+  netbsd:
+    name: netbsd
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: vmactions/netbsd-vm@v1
+        timeout-minutes: 30
+        with:
+          usesh: true
+          prepare: |
+            others=$(sed -n 's/^PKG_PATH=//p' /etc/pkg_install.conf | tr ';' '\n' | grep -v '//cdn\.NetBSD\.org' | paste -s -d ';' -)
+            if [ -n "$others" ]; then echo "PKG_PATH=$others" > /etc/pkg_install.conf; fi
+            /usr/sbin/pkg_add glib2 dconf gsettings-desktop-schemas dbus || true
+          run: PATH="/usr/pkg/bin:$PATH" sh probes/desktop-proxies/run.sh
+
+  openbsd:
+    name: openbsd
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: vmactions/openbsd-vm@v1
+        timeout-minutes: 30
+        with:
+          usesh: true
+          prepare: pkg_add glib2 dconf gsettings-desktop-schemas dbus || true
+          run: sh probes/desktop-proxies/run.sh
+
+  dragonfly:
+    name: dragonfly
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: vmactions/dragonflybsd-vm@v1
+        timeout-minutes: 30
+        with:
+          usesh: true
+          prepare: pkg install -y gsettings-desktop-schemas dconf glib dbus || true
+          run: sh probes/desktop-proxies/run.sh
+
+  openindiana:
+    name: openindiana
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: vmactions/openindiana-vm@v1
+        timeout-minutes: 30
+        with:
+          usesh: true
+          prepare: pkg install -q --accept gcc-13 gnome/gsettings-desktop-schemas gnome/config/dconf || pkg install -q --accept gcc-13 || true
+          run: sh probes/desktop-proxies/run.sh
+
+  solaris:
+    name: solaris 11.4
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: vmactions/solaris-vm@v1
+        timeout-minutes: 30
+        with:
+          release: "11.4-gcc"
+          usesh: true
+          run: sh probes/desktop-proxies/run.sh
