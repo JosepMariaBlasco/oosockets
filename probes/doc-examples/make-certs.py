@@ -27,6 +27,8 @@ hosts=['www.example.org','www.example.com','server.example.org','mail.example.or
 sk=key(); sc=cert('www.example.org',sk,'Example CA',ck,False,hosts,U.SERVER_AUTH,0x0A1B2C+1)
 p12('server.p12',sk,sc,[ca]); p12('www.example.org.p12',sk,sc,[ca]); p12('mail.example.org.p12',sk,sc,[ca]); w('www.pem',pk(sk)+sc.public_bytes(P)+ca.public_bytes(P))
 w('old.pem',pk(sk)+sc.public_bytes(P))
+ok=key(); oc=cert('Company CA',ok,'Company CA',ok,True); w('company-ca.pem',oc.public_bytes(P))
+xk=key(); xc=cert('proxy.example',xk,'Company CA',ok,False,['proxy.example'],U.SERVER_AUTH); w('proxy.pem',pk(xk)+xc.public_bytes(P))
 ak=key(); ac=cert('Ada',ak,'Example Clients CA',lk,False,(),U.CLIENT_AUTH); p12('ada.p12',ak,ac,[cl])
 r=x509.RevokedCertificateBuilder().serial_number(0x0A1B2C).revocation_date(now-d).add_extension(x509.CRLReason(x509.ReasonFlags.key_compromise),False).build()
 def crl(cn,k,f): w(f,x509.CertificateRevocationListBuilder().issuer_name(name(cn)).last_update(now).next_update(now+7*d).add_extension(x509.CRLNumber(1),False).add_extension(x509.AuthorityKeyIdentifier.from_issuer_public_key(k.public_key()),False).add_revoked_certificate(r).sign(k,hashes.SHA256()).public_bytes(D))

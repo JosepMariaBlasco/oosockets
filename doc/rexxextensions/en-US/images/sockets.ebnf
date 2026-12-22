@@ -208,7 +208,7 @@ socket_urgentInline
          ::= 'urgentInline' ( '=' ( '.true' | '.false' ) )?
 
 socket_viaProxy
-         ::= 'viaProxy(' ( proxy | proxies | '.nil' ) ',' host ',' port ( ',' connectTimeout )? ')'
+         ::= 'viaProxy(' ( proxy | proxies | '.nil' ) ',' host ',' port ( ',' connectTimeout? ( ',' proxyOptions )? )? ')'
 
 socket_option
          ::= 'option(' name ( ',' value )? ')'
@@ -336,7 +336,7 @@ tlsSocket_new
          ::= 'new(' host ',' port ( ',' options? ( ',' connectTimeout? ( ',' localAddress? ( ',' localPort )? )? )? )? ')'
 
 tlsSocket_viaProxy
-         ::= 'viaProxy(' ( proxy | proxies | '.nil' ) ',' host ',' port ( ',' options? ( ',' connectTimeout )? )? ')'
+         ::= 'viaProxy(' ( proxy | proxies | '.nil' ) ',' host ',' port ( ',' options? ( ',' connectTimeout? ( ',' proxyOptions )? )? )? ')'
 
 tlsSocket_adopt
          ::= 'adopt(' handle ( ',' host? ( ',' options? ( ',' connectTimeout )? )? )? ')'
