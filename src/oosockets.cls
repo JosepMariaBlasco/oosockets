@@ -289,21 +289,103 @@ halted:
   raise propagate
 
 -- HTTP's CONNECT (RFC 9110, 9.3.6): .nil, or an Array: why not, the
--- error's name and its number (HTTP's).
+-- error's name and its number (HTTP's). With a user, the first request goes
+-- without the password, and the second answers what the proxy asked for:
+-- Digest (RFC 7616) if it offers it, else Basic (RFC 7617), so that a
+-- password never goes in clear to a proxy that takes Digest. The same
+-- connection, if the proxy keeps it, else a new one.
 ::method askHttpProxy private
   signal on halt name halted
   use arg route
   crlf = "0D0A"x
   where = hostAndPort(route~host, route~port)
-  request = "CONNECT" where "HTTP/1.1" || crlf || "Host:" where || crlf
   user = route~proxy~user
-  if user \== .nil then
-    request ||= "Proxy-Authorization: Basic" (user":"route~password)~encodeBase64 || crlf
-  why = self~tellProxy(route, request || crlf)
-  if why \== .nil then return why
-  room = 16384                               -- what the answer may take: it is read byte by byte
+  auth = ""; sent = ""; stale = .false
+  loop
+    request = "CONNECT" where "HTTP/1.1" || crlf || "Host:" where || crlf
+    if auth \== "" then request ||= "Proxy-Authorization:" auth || crlf
+    why = self~tellProxy(route, request || crlf)
+    if why \== .nil then return why
+    a = self~hearHttpProxy(route)
+    if a~isA(.Array) then return a
+    code = a~code
+    if code < 300 then return .nil
+    -- the first Digest whose algorithm is known; else Basic
+    known = .nil; names = ""
+    do c over a~challenges
+      names ||= " " || c[1]
+      if c[1]~lower == "digest", digestAlgorithm(c[2]) \== .nil then do
+        if known == .nil then known = c
+        else if known[1]~lower == "basic" then known = c
+      end
+      else if c[1]~lower == "basic", known == .nil then known = c
+    end
+    again = .false
+    select
+      when user == .nil then nop
+      when code \== 407 & code \== 401 then nop
+      when sent == "" then do                  -- the proxy asks: answer it
+        if known == .nil, a~challenges~items == 0 then known = .array~of("Basic", .directory~new)
+        if known \== .nil then again = .true
+      end
+      -- a Digest nonce that has only run out: once more, with the new one
+      when sent == "digest", \stale, known \== .nil, known[1]~lower == "digest", -
+           known[2]["stale"] \== .nil, known[2]["stale"]~lower == "true" then do
+        stale = .true; again = .true
+      end
+      otherwise nop
+    end
+    if \again then leave
+    sent = known[1]~lower
+    if sent == "basic" then auth = "Basic" (user":"route~password)~encodeBase64~translate("", "0d0a"x)
+    else auth = self~digestAnswer(route, known[2], where)
+    if a~keeps then do                         -- what is left of the answer
+      if a~length > 0 then do
+        r = self~hearProxy(route, a~length)
+        if r[1] \== "OK" then return r[2]
+      end
+    end
+    else do
+      why = self~proxyAgain(route)
+      if why \== .nil then return why
+    end
+  end
+  reason = a~reason
+  answer = (code reason)~strip
+  select
+    when code == 401, sent \== "" then        -- tinyproxy's
+      return .array~of("the proxy did not accept the user and the password:" answer, "EACCES", code)
+    when code \== 407 then do
+      select case code
+        when 401, 403 then n = "EACCES"
+        when 504      then n = "ETIMEDOUT"
+        otherwise          n = "HTTP"
+      end
+      return .array~of("the proxy refused the connection:" answer, n, code)
+    end
+    when known == .nil, names \== "" then do
+      names = urlVisible(names~space(1, ","))
+      return .array~of("the proxy asks for a kind of authentication that is not known here:" names~left(min(100, names~length)), "EACCES", code)
+    end
+    when user == .nil then return .array~of("the proxy asks for a user and a password:" answer, "EACCES", code)
+    otherwise return .array~of("the proxy did not accept the user and the password:" answer, "EACCES", code)
+  end
+halted:
+  raise propagate
+
+-- An HTTP proxy's answer, after the 1xx: a Directory (code, reason,
+-- challenges: an Array of Arrays, the scheme and a Directory of its
+-- parameters, by lowercase name; keeps: whether the connection can be used
+-- again; length: the bytes of the body), or an Array: why not (see
+-- askHttpProxy). It is read byte by byte, so that no byte of the host's is
+-- read; at most 16,384 bytes.
+::method hearHttpProxy private
+  signal on halt name halted
+  use arg route
+  room = 16384
   loop until code >= 200                     -- 1xx: another answer follows
-    code = ""; schemes = ""
+    code = ""; reason = ""; version = ""
+    headers = .array~new
     loop first = .true by 0
       line = .mutableBuffer~new
       do until ch == "0A"x
@@ -322,33 +404,103 @@ halted:
         first = .false
       end
       else if line == "" then leave
-      else do
-        parse var line header ":" value
-        if header~strip~lower == "proxy-authenticate" then schemes ||= " " || value~word(1)
-      end
+      else if line~left(1) == " " | line~left(1) == "09"x, headers~items > 0 then
+        headers[headers~items] ||= " " || line~strip   -- an old folded line
+      else headers~append(line)
     end
   end
-  if code < 300 then return .nil
-  reason = urlVisible(reason~strip~left(min(100, reason~strip~length)))
-  answer = (code reason)~strip
-  select
-    when code == 401, user \== .nil then       -- tinyproxy's
-      return .array~of("the proxy did not accept the user and the password:" answer, "EACCES", code)
-    when code \== 407 then do
-      select case code
-        when 401, 403 then n = "EACCES"
-        when 504      then n = "ETIMEDOUT"
-        otherwise          n = "HTTP"
+  a = .directory~new
+  a~code = code
+  a~reason = urlVisible(reason~strip~left(min(100, reason~strip~length)))
+  a~challenges = .array~new
+  connection = ""; length = .nil; chunked = .false
+  do h over headers
+    parse var h name ":" value
+    select case name~strip~lower
+      when "proxy-authenticate" then
+        do c over proxyChallenges(value)
+          a~challenges~append(c)
+        end
+      when "connection", "proxy-connection" then connection ||= "," || value~lower
+      when "content-length" then do
+        value = value~strip
+        if value~length > 0, value~length < 10, value~verify("0123456789") == 0 then length = value + 0
+        else chunked = .true                   -- not to be trusted: not used again
       end
-      return .array~of("the proxy refused the connection:" answer, n, code)
+      when "transfer-encoding" then chunked = .true
+      otherwise nop
     end
-    when schemes \== "", schemes~lower~wordPos("basic") == 0 then
-      return .array~of("the proxy asks for a kind of authentication that is not known here:" urlVisible(schemes~space(1, ","))~left(min(100, urlVisible(schemes~space(1, ","))~length)), "EACCES", code)
-    when user == .nil then return .array~of("the proxy asks for a user and a password:" answer, "EACCES", code)
-    otherwise return .array~of("the proxy did not accept the user and the password:" answer, "EACCES", code)
+  end
+  words = connection~translate(" ", ",")~space(1)
+  if version == "HTTP/1.0" then a~keeps = wordPos("keep-alive", words) > 0
+  else a~keeps = wordPos("close", words) == 0
+  if chunked | length == .nil then a~keeps = .false
+  if length \== .nil, length > 1048576 then a~keeps = .false
+  a~length = length
+  return a
+halted:
+  raise propagate
+
+-- A new connection to the proxy, for the second request when it closed the
+-- first: .nil, or why not (see askHttpProxy).
+::method proxyAgain private
+  expose buffer atEnd
+  signal on halt name halted
+  use arg route
+  self~nFree
+  buffer = ""; atEnd = .false
+  timeout = route~timeLeft
+  if timeout == .nil then timeout = -1
+  else if timeout <= 0 then return .array~of("the proxy did not answer in time", "ETIMEDOUT", 0)
+  r = self~nConnect(route~proxy~host, route~proxy~port, timeout, 0, "", 0, .Network~lookupLeft)
+  loop while r[1] == "AGAIN"
+    r = self~nConnectMore(r[2])
+  end
+  select case r[1]
+    when "OK" then return .nil
+    when "TIMEOUT" then return .array~of("no connection to the proxy: timed out", "ETIMEDOUT", 0)
+    otherwise return .array~of("no connection to the proxy:" r[2], r[3], r[4])
   end
 halted:
   raise propagate
+
+-- Digest's Proxy-Authorization (RFC 7616) for a challenge's parameters; the
+-- method is CONNECT, but in the tests.
+::method digestAnswer private
+  use arg route, p, where, method = "CONNECT"
+  algorithm = digestAlgorithm(p)
+  hash = algorithm~changeStr("-sess", "")
+  user = route~proxy~user; password = route~password
+  realm = p["realm"]; if realm == .nil then realm = ""
+  nonce = p["nonce"]; if nonce == .nil then nonce = ""
+  qops = ""
+  if p["qop"] \== .nil then qops = p["qop"]~lower~translate(" ", ",")~space(1)
+  qop = ""
+  if wordPos("auth", qops) > 0 then qop = "auth"
+  else if wordPos("auth-int", qops) > 0 then qop = "auth-int"
+  cnonce = self~nRandomHex(16)
+  ha1 = self~nDigest(hash, user":"realm":"password)
+  if algorithm~endsWith("-sess") then ha1 = self~nDigest(hash, ha1":"nonce":"cnonce)
+  a2 = method":"where
+  if qop == "auth-int" then a2 ||= ":" || self~nDigest(hash, "")
+  ha2 = self~nDigest(hash, a2)
+  if qop == "" then response = self~nDigest(hash, ha1":"nonce":"ha2)
+  else response = self~nDigest(hash, ha1":"nonce":00000001:"cnonce":"qop":"ha2)
+  hashed = .false
+  if p["userhash"] \== .nil then hashed = p["userhash"]~lower == "true"
+  if hashed then answer = 'Digest username="'self~nDigest(hash, user":"realm)'"'
+  else if user~verify(xrange("20"x, "7E"x)) == 0, user~pos('"') == 0, user~pos("\") == 0 then
+    answer = 'Digest username="'user'"'
+  else answer = "Digest username*=UTF-8''" || digestEncoded(user)
+  answer ||= ', realm="'quotedText(realm)'", nonce="'quotedText(nonce)'", uri="'where'", algorithm='algorithm
+  answer ||= ', response="'response'"'
+  if qop \== "" then answer ||= ", qop="qop", nc=00000001, cnonce=" || '"'cnonce'"'
+  if p["opaque"] \== .nil then answer ||= ', opaque="'quotedText(p["opaque"])'"'
+  if hashed then answer ||= ", userhash=true"
+  return answer
+
+::method nDigest private external "LIBRARY oosockets proxy_digest"
+::method nRandomHex private external "LIBRARY oosockets proxy_random_hex"
 
 -- SOCKS5 (RFC 1928, and 1929 for the user and the password): as
 -- askHttpProxy; the numbers are SOCKS5's.
@@ -8121,6 +8273,100 @@ halted:
   expose timeout started
   if timeout == .nil then return .nil
   return timeout - (.DateTime~new - started)~totalSeconds
+
+-- A Proxy-Authenticate header's challenges (RFC 9110, 11.6.1; several may
+-- be in one header, between commas): an Array of Arrays, the scheme and a
+-- Directory of its parameters by lowercase name, unquoted.
+::routine proxyChallenges
+  use arg text
+  out = .array~new
+  tchar = xrange("a", "z") || xrange("A", "Z") || "0123456789!#$%&'*+-.^_`|~"
+  i = 1; n = text~length
+  loop while i <= n
+    -- the scheme
+    i = skipBlanks(text, i, .true)
+    if i > n then leave
+    e = text~verify(tchar, "N", i); if e == 0 then e = n + 1
+    if e == i then do; i += 1; iterate; end   -- not a token: passed over
+    params = .directory~new
+    out~append(.array~of(text~substr(i, e - i), params))
+    i = e
+    -- its parameters, or a token68
+    loop
+      j = skipBlanks(text, i, .false)
+      if j > n then do; i = j; leave; end
+      if text~subchar(j) == "," then do
+        k = skipBlanks(text, j + 1, .true)
+        e = text~verify(tchar, "N", k); if e == 0 then e = n + 1
+        if e == k | text~subchar(skipBlanks(text, e, .false)) \== "=" then do; i = j + 1; leave; end   -- the next challenge
+        j = k
+      end
+      e = text~verify(tchar, "N", j); if e == 0 then e = n + 1
+      name = text~substr(j, e - j)
+      k = skipBlanks(text, e, .false)
+      if name == "" | text~subchar(k) \== "=" | text~subchar(k + 1) == "=" then do   -- a token68
+        e = text~verify(tchar || "/", "N", j); if e == 0 then e = n + 1
+        e = text~verify("=", "N", e); if e == 0 then e = n + 1
+        i = max(e, j + 1); iterate
+      end
+      k = skipBlanks(text, k + 1, .false)
+      if text~subchar(k) == '"' then do
+        value = .mutableBuffer~new
+        k += 1
+        loop while k <= n, text~subchar(k) \== '"'
+          if text~subchar(k) == "\" then k += 1
+          value~append(text~subchar(k)); k += 1
+        end
+        value = value~string; k += 1
+      end
+      else do
+        e = text~verify(tchar, "N", k); if e == 0 then e = n + 1
+        value = text~substr(k, e - k); k = e
+      end
+      if params[name~lower] == .nil then params[name~lower] = value
+      i = k
+    end
+  end
+  return out
+
+-- The first character at or after i that is not a blank (nor a comma, if
+-- commas too): n + 1 if none.
+::routine skipBlanks
+  use arg text, i, commas
+  set = " " || "09"x
+  if commas then set ||= ","
+  p = text~verify(set, "N", i)
+  if p == 0 then return text~length + 1
+  return p
+
+-- A Digest challenge's algorithm, as written in the answer, if known here:
+-- MD5 (if none is named), SHA-256, SHA-512-256, and their -sess forms; .nil,
+-- another.
+::routine digestAlgorithm
+  use arg p
+  a = p["algorithm"]
+  if a == .nil then return "MD5"
+  known = "MD5 MD5-sess SHA-256 SHA-256-sess SHA-512-256 SHA-512-256-sess"
+  w = wordPos(a~upper, known~upper)
+  if w == 0 then return .nil
+  return known~word(w)
+
+-- A text inside a quoted string: '"' and "\" escaped.
+::routine quotedText
+  use arg text
+  return text~changeStr("\", "\\")~changeStr('"', '\"')
+
+-- RFC 8187's encoding of a UTF-8 text (for username*).
+::routine digestEncoded
+  use arg text
+  out = .mutableBuffer~new
+  keep = xrange("a", "z") || xrange("A", "Z") || "0123456789!#$&+-.^_`|~"
+  do i = 1 to text~length
+    c = text~subchar(i)
+    if keep~pos(c) > 0 then out~append(c)
+    else out~append("%" || c~c2x)
+  end
+  return out~string
 
 -- An address's bytes, 4 or 16 (an IPv4 one written as IPv6: 4), or .nil.
 ::routine addressBytes

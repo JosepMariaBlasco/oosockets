@@ -86,17 +86,111 @@ return testResult
     proxy~close; peer~close
   end
 
+-- With a user, the first request goes without the password, and the second
+-- answers the proxy's challenge, on the same connection if it is kept.
 ::method test_http_user_and_password
   proxy = .ProxyPeer~new
   do
-    asked = proxy~start("run", .array~of("HEAD", ok()))
+    asked = proxy~start("run", .array~of("HEAD", challenge('Basic realm="r"', "Content-Length: 5") || "abcde", "HEAD", ok()))
     s = oo:TCPSocket~viaProxy(oo:URL~new("http://ana:p%40s%3As@127.0.0.1:"proxy~port), "::1", 80, 20)
     s~close
+    r = asked~result
+    self~assertSame("CONNECT [::1]:80 HTTP/1.1" || crlf() || "Host: [::1]:80" || crlf(2), r[1])
     self~assertSame("CONNECT [::1]:80 HTTP/1.1" || crlf() || "Host: [::1]:80" || crlf() || -
-                    "Proxy-Authorization: Basic" "ana:p@s:s"~encodeBase64 || crlf(2), asked~result[1])
+                    "Proxy-Authorization: Basic" "ana:p@s:s"~encodeBase64 || crlf(2), r[2])
   finally
     proxy~close
   end
+
+-- A proxy that takes no password is not sent one.
+::method test_http_user_not_asked_for
+  proxy = .ProxyPeer~new
+  do
+    asked = proxy~start("run", .array~of("HEAD", ok()))
+    s = oo:TCPSocket~viaProxy("http://ana:secret@127.0.0.1:"proxy~port, "h", 80, 20)
+    s~close
+    self~assertSame(0, asked~result[1]~pos("Proxy-Authorization"))
+  finally
+    proxy~close
+  end
+
+-- Digest when the proxy offers it, even after Basic; a new connection if the
+-- proxy closes the first (HTTP/1.0, no Content-Length, "Connection: close").
+::method test_http_digest
+  do keep over .array~of(.true, .false)
+    proxy = .ProxyPeer~new
+    do
+      offer = challenge('Basic realm="r", Digest realm="r", nonce="n1", qop="auth-int, auth", opaque="o\"1", algorithm=SHA-256')
+      if keep then asked = proxy~start("run", .array~of("HEAD", offer || "Content-Length: 0" || crlf(2), "HEAD", ok()))
+      else asked = proxy~start("runTwice", .array~of("HEAD", "HTTP/1.0" offer~substr(10) || "Connection: close" || crlf(2), "CLOSE"), -
+                                           .array~of("HEAD", ok()))
+      s = oo:TCPSocket~viaProxy("http://ana:secret@127.0.0.1:"proxy~port, "h.example", 443, 20)
+      s~close
+      r = asked~result
+      parse value r[2] with "Proxy-Authorization: " auth (crlf())
+      self~assertTrue(auth~startsWith('Digest username="ana", realm="r", nonce="n1", uri="h.example:443", algorithm=SHA-256, response="'), auth)
+      parse var auth 'response="' response '"'
+      self~assertSame(64, response~length, auth)
+      self~assertTrue(auth~pos(', qop=auth, nc=00000001, cnonce="') > 0, auth)
+      self~assertTrue(auth~endsWith(', opaque="o\"1"'), auth)
+      self~assertSame(0, r[2]~pos("secret"))
+    finally
+      proxy~close
+    end
+  end
+
+-- A nonce that has run out ("stale"): once more, with the new one.
+::method test_http_digest_stale
+  proxy = .ProxyPeer~new
+  do
+    stale = challenge('Digest realm="r", nonce="n2", stale=TRUE') || "Content-Length: 0" || crlf(2)
+    asked = proxy~start("run", .array~of("HEAD", challenge('Digest realm="r", nonce="n1"') || "Content-Length: 0" || crlf(2), -
+                                         "HEAD", stale, "HEAD", ok()))
+    s = oo:TCPSocket~viaProxy("http://ana:secret@127.0.0.1:"proxy~port, "h", 80, 20)
+    s~close
+    r = asked~result
+    self~assertTrue(r[2]~pos('nonce="n1", uri="h:80", algorithm=MD5, response="') > 0, r[2])
+    self~assertTrue(r[3]~pos('nonce="n2"') > 0, r[3])
+  finally
+    proxy~close
+  end
+  -- not a third time
+  proxy = .ProxyPeer~new
+  do
+    asked = proxy~start("run", .array~of("HEAD", stale, "HEAD", stale, "HEAD", stale))
+    c = self~failure(oo:TCPSocket, "viaProxy", .array~of("http://ana:secret@127.0.0.1:"proxy~port, "h", 80, 20))
+    self~assertFails(c, "48.3", "the proxy did not accept the user and the password: 407 Who (", "EACCES", "PROXY", "PERMISSION")
+    self~assertSame(3, asked~result~items)
+  finally
+    proxy~close
+  end
+
+-- RFC 7616's own examples (3.9.1, 3.9.2): MD5, SHA-256, SHA-512-256 with
+-- userhash and a name that is not ASCII. The values, computed with Python's
+-- hashlib (3.9.2's in the RFC are wrong: its errata).
+::method test_digest_rfc_7616
+  d = .DigestProbe~new
+  p = .directory~new
+  p["realm"] = "http-auth@example.org"; p["qop"] = "auth, auth-int"
+  p["nonce"] = "7ypf/xlj9XXwfDPEoM4URrv/xwf94BcCAzFZH4GiTo0v"
+  p["opaque"] = "FQhe/qaU925kfnzjCev0ciny7QMkPqMAFRtzCUYo5tdS"
+  d~cnonce = "f2/wE4q74E6zIJEtWaHKaf5wv/H5QzzpXusqGemxURZJ"
+  route = .Directory~new; route~proxy = .Directory~new; route~proxy~user = "Mufasa"; route~password = "Circle of Life"
+  a = d~answer(route, p, "/dir/index.html")
+  self~assertSame('Digest username="Mufasa", realm="http-auth@example.org", nonce="7ypf/xlj9XXwfDPEoM4URrv/xwf94BcCAzFZH4GiTo0v", uri="/dir/index.html", algorithm=MD5, response="8ca523f5e9506fed4657c9700eebdbec", qop=auth, nc=00000001, cnonce="f2/wE4q74E6zIJEtWaHKaf5wv/H5QzzpXusqGemxURZJ", opaque="FQhe/qaU925kfnzjCev0ciny7QMkPqMAFRtzCUYo5tdS"', a)
+  p["algorithm"] = "sha-256"
+  self~assertTrue(d~answer(route, p, "/dir/index.html")~pos('algorithm=SHA-256, response="753927fa0e85d155564e2e272a28d1802ca10daf4496794697cf8db5856cb6c1"') > 0)
+  p = .directory~new
+  p["realm"] = "api@example.org"; p["qop"] = "auth"; p["algorithm"] = "SHA-512-256"; p["userhash"] = "true"
+  p["nonce"] = "5TsQWLVdgBdmrQ0XsxbDODV+57QdFR34I9HAbC/RVvkK"
+  d~cnonce = "NTg6RKcb9boFIAS3KrFK9BGeh+iDa/sm6jUMp2wds69v"
+  route~proxy~user = "J" || "C3A4"x || "s" || "C3B8"x || "n Doe"; route~password = "Secret, or not?"
+  a = d~answer(route, p, "/doe.json")
+  self~assertTrue(a~startsWith('Digest username="793263caabb707a56211940d90411ea4a575adeccb7e360aeb624ed06ece9b0b"'), a)
+  self~assertTrue(a~pos('response="3798d4131c277846293534c3edc11bd8a5e4cdcbff78b05db9d95eeb1cec68a5"') > 0, a)
+  self~assertTrue(a~endsWith(", userhash=true"), a)
+  p~remove("userhash")
+  self~assertTrue(d~answer(route, p, "/doe.json")~startsWith("Digest username*=UTF-8''J%C3%A4s%C3%B8n%20Doe, "))
 
 -- What the host sends first can come in the same packet as the answer.
 ::method test_what_comes_after_the_answer_is_kept
@@ -123,6 +217,8 @@ return testResult
     "407 Who", "", "the proxy asks for a user and a password: 407 Who (", "EACCES", "PERMISSION", -
     "407 Who", "ana:secret@", "the proxy did not accept the user and the password: 407 Who (", "EACCES", "PERMISSION", -
     "401 No", "ana:secret@", "the proxy did not accept the user and the password: 401 No (", "EACCES", "PERMISSION", -
+    "407 Who" || crlf() || "Proxy-Authenticate: Digest realm=x, nonce=y, algorithm=SHA3", "", -
+      "the proxy asks for a kind of authentication that is not known here: Digest (", "EACCES", "PERMISSION", -
     "407 Who" || crlf() || "Proxy-Authenticate: Negotiate" || crlf() || "proxy-authenticate: NTLM", "ana:secret@", -
       "the proxy asks for a kind of authentication that is not known here: Negotiate,NTLM (", "EACCES", "PERMISSION", -
     "407 Who" || crlf() || "Proxy-Authenticate: Negotiate" || crlf() || 'Proxy-Authenticate: Basic realm="x"', "", -
@@ -130,7 +226,11 @@ return testResult
   do i = 1 to cases~items by 5
     proxy = .ProxyPeer~new
     do
-      asked = proxy~start("run", .array~of("HEAD", "HTTP/1.1" cases[i] || crlf(2)))
+      -- with a user, the proxy asks first
+      if cases[i + 1] \== "", cases[i]~pos("Negotiate") == 0 then
+        steps = .array~of("HEAD", challenge("Basic") || "Content-Length: 0" || crlf(2), "HEAD", "HTTP/1.1" cases[i] || crlf(2))
+      else steps = .array~of("HEAD", "HTTP/1.1" cases[i] || crlf(2))
+      asked = proxy~start("run", steps)
       c = self~failure(oo:TCPSocket, "viaProxy", .array~of("http://"cases[i + 1]"127.0.0.1:"proxy~port, "h.example", 80, 20))
       self~assertFails(c, "48.3", "Socket error:" cases[i + 2], cases[i + 3], "PROXY", cases[i + 4])
       self~assertSame(cases[i]~left(3), c~additional[3])
@@ -608,6 +708,24 @@ return testResult
 ::routine ok
   return "HTTP/1.1 200 Connection established" || crlf(2)
 
+-- A 407 with a challenge, and other headers; the empty line after them is
+-- the caller's.
+::routine challenge
+  use arg offer, more = ""
+  text = "HTTP/1.1 407 Who" || crlf() || "Proxy-Authenticate:" offer || crlf()
+  if more \== "" then text ||= more || crlf(2)
+  return text
+
+-- digestAnswer, for RFC 7616's examples: a cnonce of the test's, and GET.
+::class DigestProbe subclass oo:TCPSocket
+::attribute cnonce
+::method init
+::method nRandomHex
+  return self~cnonce
+::method answer
+  use arg route, p, uri
+  return self~digestAnswer(route, p, uri, "GET")
+
 ::class ProxyPeer
 ::method init unguarded
   expose srv
@@ -660,6 +778,11 @@ return testResult
     if other \== .nil then other~close
   end
   return got
+
+-- run twice, one client after the other: the second with port.
+::method runTwice unguarded
+  use strict arg first, second, port = .nil
+  return self~run(first)~appendAll(self~run(second, port))
 
 ::method pump unguarded
   use arg from, to

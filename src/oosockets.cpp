@@ -179,6 +179,7 @@
 #include "ossl.h"                           // OpenSSL loaded when first used
 #include "idna.h"                           // internationalized host names (R3)
 #include "sysproxy.h"                       // the system's proxy settings (R11)
+#include "digest.h"                         // HTTP Digest's hashes, for proxies
 
 #ifdef __APPLE__
   #include <AvailabilityMacros.h>          // MAC_OS_X_VERSION_MAX_ALLOWED: the SDK's age
@@ -10997,6 +10998,34 @@ RexxMethod1(logical_t, tls_short_lived, RexxStringObject, der)
 {
     CertFacts c = certFacts(std::string(context->StringData(der), context->StringLength(der)));
     return c.ok && shortLived(c);
+}
+
+// nDigest(name, data): Digest's hash (RFC 7616) of data, "MD5", "SHA-256" or
+// "SHA-512-256", in lowercase hexadecimal; .nil for another name.
+RexxMethod2(RexxObjectPtr, proxy_digest, CSTRING, name, RexxStringObject, data)
+{
+    std::string out;
+    if (!httpdigest::httpDigest(name, std::string(context->StringData(data), context->StringLength(data)), out))
+    {
+        return context->Nil();
+    }
+    return context->NewString(out.data(), out.size());
+}
+
+// nRandomHex(n): n random bytes, from the system's randomness, in lowercase
+// hexadecimal (a Digest answer's cnonce).
+RexxMethod1(RexxStringObject, proxy_random_hex, int, n)
+{
+    static const char hex[] = "0123456789abcdef";
+    std::random_device rd;
+    std::string out;
+    for (int i = 0; i < n; i++)
+    {
+        unsigned b = rd() & 0xFF;
+        out.push_back(hex[b >> 4]);
+        out.push_back(hex[b & 15]);
+    }
+    return context->NewString(out.data(), out.size());
 }
 
 RexxMethod1(RexxArrayObject, tls_sha256, RexxStringObject, data)
@@ -24978,6 +25007,8 @@ static RexxMethodEntry oosockets_methods[] =
     REXX_METHOD(socket_peer_certificates, socket_peer_certificates),
     REXX_METHOD(socket_accepted_issuers, socket_accepted_issuers),
     REXX_METHOD(tls_sha256,      tls_sha256),
+    REXX_METHOD(proxy_digest,    proxy_digest),
+    REXX_METHOD(proxy_random_hex, proxy_random_hex),
     REXX_METHOD(tls_short_lived, tls_short_lived),
     REXX_METHOD(tls_store_problem, tls_store_problem),
     REXX_METHOD(socket_stapled,  socket_stapled),
