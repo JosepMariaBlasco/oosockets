@@ -811,11 +811,9 @@ return testResult
     self~set("OOSOCKETS_A_PROXY", "v:4"); self~set("OOSOCKETS_NO_PROXY", "n.example")
     self~assertSame("http://v:4/", self~proxyFor("w.example"))
     self~assertSame("-", self~proxyFor("n.example"))
-    -- none, and the two that are a script, not run
-    do type over .array~of(0, 2, 3)
-      self~kde(user, .array~of("[Proxy Settings]", "ProxyType="type, "httpsProxy=b 2", "Proxy Config Script=http://127.0.0.1:1/x"))
-      self~assertSame("-", self~proxyFor("w.example"), type)
-    end
+    -- none (scripts: ProxyScripts.testGroup)
+    self~kde(user, .array~of("[Proxy Settings]", "ProxyType=0", "httpsProxy=b 2", "Proxy Config Script=/x"))
+    self~assertSame("-", self~proxyFor("w.example"))
     -- the system's file, for what the user's has not
     self~kde(user, .array~of("[Proxy Settings]", "httpsProxy=mine 2"))
     self~kde(all, .array~of("[Proxy Settings]", "ProxyType=1", "httpsProxy=theirs 1", "socksProxy=s 3"))

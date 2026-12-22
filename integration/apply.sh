@@ -3,7 +3,9 @@
 # to go into ooRexx (RFE #889; Rony G. Flatscher, the user, 1/12/2026):
 #   integration/apply.sh <working copy of main/trunk>
 # - src/ (oosockets.cls, oosockets.cpp, ossl.h, ossl_decl.h,
-#   idna.h, idna_data.h, capture.h, sysproxy.h, digest.h) -> extensions/sockets/
+#   idna.h, idna_data.h, capture.h, sysproxy.h, digest.h, pac.cpp,
+#   pac_solaris.h) -> extensions/sockets/; quickjs/, if it is here
+#   (scripts/get-quickjs.sh) -> extensions/sockets/quickjs/
 # - integration/main-trunk.patch: the library in CMakeLists.txt, and the two
 #   files in the Windows installers' lists.
 # The sources live in src/ only; the patch has only what changes in ooRexx's
@@ -15,6 +17,7 @@ wc="$1"
 mkdir -p "$wc/extensions/sockets"
 cp "$here/../src/oosockets.cls" "$here/../src/oosockets.cpp" "$here/../src/ossl.h" "$here/../src/ossl_decl.h" \
    "$here/../src/idna.h" "$here/../src/idna_data.h" "$here/../src/capture.h" "$here/../src/sysproxy.h" "$here/../src/digest.h" \
+   "$here/../src/pac.cpp" "$here/../src/pac_solaris.h" \
    "$wc/extensions/sockets/"
 # main/trunk r13722 to the renaming had the package as sockets.cls
 rm -f "$wc/extensions/sockets/sockets.cls"
@@ -33,5 +36,15 @@ else
   else
     (cd "$wc" && patch -p0) < "$here/main-trunk.patch" >&2
   fi
+fi
+# v88: the program that runs proxy scripts, after the library
+if [ -f "$here/../quickjs/quickjs.c" ]; then
+  mkdir -p "$wc/extensions/sockets/quickjs"
+  cp "$here"/../quickjs/* "$wc/extensions/sockets/quickjs/"
+fi
+if ! grep -q oosockets-pac "$wc/CMakeLists.txt"; then
+  sed "/^create_install_symlink(oosockets)/r $here/pac.cmake" "$wc/CMakeLists.txt" > "$wc/CMakeLists.new"
+  mv "$wc/CMakeLists.new" "$wc/CMakeLists.txt"
+  grep -q oosockets-pac "$wc/CMakeLists.txt" || { echo "CMakeLists.txt: no place for oosockets-pac" >&2; exit 1; }
 fi
 echo "ooSockets is in $wc (extensions/sockets, CMakeLists.txt, platform/windows/install)" >&2

@@ -1,0 +1,456 @@
+#!/usr/bin/env rexx
+/* Proxy scripts (PAC) on the Unix systems other than macOS: Network~proxyFor
+   with a desktop's settings that name one (KDE's, a file of the test's). The
+   program that runs them, oosockets-pac, is next to the library; without it
+   there is nothing to test, unless OOSOCKETS_PAC is 1.                      */
+
+  parse source . . fileSpec
+  group = .TestGroup~new(fileSpec)
+  group~add(.ProxyScripts.testGroup)
+  if group~isAutomatedTest then return group
+  testResult = group~suite~execute~~print
+return testResult
+
+::requires 'ooTest.frm'
+::requires 'oosockets.cls' namespace oo
+::requires 'peer.cls'
+
+::class "ProxyScripts.testGroup" subclass ooTestCase public
+
+::constant variables (.array~of("http_proxy", "HTTP_PROXY", "https_proxy", "HTTPS_PROXY", "all_proxy", "ALL_PROXY", -
+                                "no_proxy", "NO_PROXY", "REQUEST_METHOD", "OOSOCKETS_TEST_SYSTEM_PROXY", "OOSOCKETS_TEST_PAC", -
+                                "XDG_CURRENT_DESKTOP", "XDG_CONFIG_HOME", "XDG_CONFIG_DIRS", "TZ", "SSL_CERT_FILE"))
+
+::method setUp
+  expose saved dir
+  saved = .array~new
+  do name over self~variables
+    saved~append(.array~of(name, value(name, "", "ENVIRONMENT")))
+  end
+  dir = .File~new(.File~temporaryPath"/oosockets pac"random(1, 999999)); dir~makeDir
+  call value "XDG_CONFIG_HOME", dir~absolutePath, "ENVIRONMENT"
+  call value "XDG_CONFIG_DIRS", dir~absolutePath, "ENVIRONMENT"
+  call value "XDG_CURRENT_DESKTOP", "KDE", "ENVIRONMENT"
+
+::method tearDown
+  expose saved dir
+  do i = saved~items to 1 by -1
+    call value saved[i][1], saved[i][2], "ENVIRONMENT"
+  end
+  do f over dir~listFiles
+    x = f~delete
+  end
+  x = dir~delete
+
+-- Whether there is anything to test here.
+::method scripts private
+  parse source system .
+  if system~left(3)~upper == "WIN" | system~upper == "DARWIN" | system~upper~startsWith("MAC") then return .false
+  if pacAvailable() then return .true
+  if value("OOSOCKETS_PAC", , "ENVIRONMENT") == 1 then self~fail("oosockets-pac is not next to the library")
+  return .false
+
+-- The settings name the script at address.
+::method settings private
+  expose dir
+  use arg address, type = 2
+  self~write("kioslaverc", "[Proxy Settings]" || "0A"x || "ProxyType="type || "0A"x || "Proxy Config Script="address || "0A"x)
+
+::method write private
+  expose dir
+  use arg name, text
+  f = .Stream~new(dir~absolutePath"/"name)
+  f~open("write replace")
+  f~charOut(text)
+  f~close
+  return dir~absolutePath"/"name
+
+-- The settings name a file with this script.
+::method script private
+  use arg text
+  self~settings(self~write("proxy.pac", text))
+
+-- The settings' script returns this expression.
+::method returns private
+  use arg expression
+  self~script("function FindProxyForURL(url, host) { return" expression"; }")
+
+-- The proxies for a target, between blanks; "-", none.
+::method proxies private
+  use arg target = "a.example", timeout = 20
+  out = .array~new
+  do p over oo:Network~proxiesFor(target, timeout)
+    if p == .nil then out~append("-")
+    else out~append(p~string)
+  end
+  return out~makeString("L", " ")
+
+::method test_what_a_script_returns
+  if \self~scripts then return
+  cases = .array~of( -
+    "PROXY p.example:3128",                       "http://p.example:3128/", -
+    "PROXY p.example",                            "http://p.example/", -
+    "PROXY a:1; PROXY b:2;DIRECT",                "http://a:1/ http://b:2/ -", -
+    "DIRECT",                                     "-", -
+    "",                                           "-", -
+    "direct ; proxy  a:1 ;",                      "- http://a:1/", -
+    "SOCKS s:1; SOCKS4 s:4; SOCKS5 s:5",          "socks4://s:1 socks4://s:4 socks5h://s:5", -
+    "HTTP h:1",                                   "http://h:1/", -
+    "HTTPS t:1; PROXY a:1",                       "http://a:1/", -
+    "HTTPS t:1",                                  "https://t:1/", -
+    "PROXY [2001:db8::1]:8",                      "http://[2001:db8::1]:8/", -
+    "PROXY",                                      "-", -
+    "QUIC q:1; PROXY a:x; PROXY u:p@a:1; PROXY a:1/x; PROXY a:1 b; DIRECT x; PROXY c:3", "http://c:3/")
+  do i = 1 to cases~items by 2
+    self~returns("'"cases[i]"'")
+    self~assertSame(cases[i + 1], self~proxies, cases[i])
+  end
+  self~returns("'HTTPS t:1; PROXY a:1'")
+  self~assertSame("http://a:1/", oo:Network~proxyFor("a.example")~string)
+  self~returns("'DIRECT'")
+  self~assertSame(.nil, oo:Network~proxyFor("a.example"))
+
+-- The scheme, the host and the port, and nothing else.
+::method test_what_a_script_is_told
+  if \self~scripts then return
+  cases = .array~of( -
+    "https://u:secret@A.example/path?q#f",        "https://a.example/ a.example", -
+    "http://a.example:8080/path",                 "http://a.example:8080/ a.example", -
+    "ws://a.example/x",                           "http://a.example/ a.example", -
+    "a.example",                                  "https://a.example/ a.example", -
+    "https://[2001:db8::1]/",                     "https://[2001:db8::1]/ 2001:db8::1")
+  do i = 1 to cases~items by 2
+    self~returns("url + ' ' + host === '"cases[i + 1]"' ? 'PROXY yes:1' : 'PROXY no:1'")
+    self~assertSame("http://yes:1/", self~proxies(cases[i]), cases[i])
+  end
+
+-- PAC's functions, each expression with what it must give.
+::method test_the_functions
+  if \self~scripts then return
+  checks = .array~of( -
+    "isPlainHostName('a')",                              "true", -
+    "isPlainHostName('a.b')",                            "false", -
+    "isPlainHostName('::1')",                            "false", -
+    "dnsDomainIs('www.a.b', '.a.b')",                    "true", -
+    "dnsDomainIs('b', '.a.b')",                          "false", -
+    "localHostOrDomainIs('www', 'www.a.b')",             "true", -
+    "localHostOrDomainIs('ww', 'www.a.b')",              "false", -
+    "dnsDomainLevels('a.b.c')",                          "2", -
+    "isResolvable('192.0.2.1')",                         "true", -
+    "isResolvable('nothere.invalid')",                   "false", -
+    "dnsResolve('nothere.invalid')",                     "null", -
+    "dnsResolve('')",                                    "null", -
+    "dnsResolve('127.0.0.1')",                           "'127.0.0.1'", -
+    "dnsResolveEx('nothere.invalid')",                   "''", -
+    "isResolvableEx('2001:db8::1')",                     "true", -
+    "dnsResolveEx('2001:db8::1')",                       "'2001:db8::1'", -
+    "isInNet(myIpAddress(), '0.0.0.0', '0.0.0.0') || myIpAddress().indexOf(':') > 0", "true", -
+    "sortIpAddressList(myIpAddressEx()) !== false || myIpAddressEx() === ''", "true", -
+    "isInNet('10.1.2.3', '10.0.0.0', '255.0.0.0')",      "true", -
+    "isInNet('200.1.1.1', '200.0.0.0', '255.0.0.0')",    "true", -
+    "isInNet('11.1.2.3', '10.0.0.0', '255.0.0.0')",      "false", -
+    "isInNetEx('10.1.2.200', '10.1.2.0/25')",            "false", -
+    "isInNetEx('10.1.2.3', '10.1.2.0/25')",              "true", -
+    "isInNetEx('2001:db8::1', '2001:db8::/32')",         "true", -
+    "isInNetEx('2001:db9::1', '2001:db8::/32')",         "false", -
+    "isInNetEx('::ffff:10.1.1.1', '10.0.0.0/8')",        "true", -
+    "isInNetEx('1::2::3', '::/0')",                      "false", -
+    "sortIpAddressList('10.2.3.9;2001:db8::9;::1; 9.0.0.1')", "'::1;2001:db8::9;9.0.0.1;10.2.3.9'", -
+    "sortIpAddressList('x;1.1.1.1')",                    "false", -
+    "shExpMatch('http://a.b/x', '*.b/*')",               "true", -
+    "shExpMatch('abc', 'a?')",                           "false", -
+    "shExpMatch('a+b', 'a+b')",                          "true", -
+    "shExpMatch(new Array(5000).join('a'), new Array(40).join('*a') + 'c')", "false", -
+    "alert('x')",                                        "undefined")
+  self~checked(checks, "")
+
+-- The functions that look at the clock, set at 23 December 2026, a Wednesday,
+-- 00:30:15 UTC, in a zone six hours to the west: there it is 18:30, Tuesday.
+::method test_the_functions_of_the_clock
+  if \self~scripts then return
+  clock = "var Real = Date; Date = function () { return new Real(Real.UTC(2026, 11, 23, 0, 30, 15)); };"
+  call value "TZ", "UTC0", "ENVIRONMENT"
+  self~checked(.array~of( -
+    "weekdayRange('WED')", "true",               "weekdayRange('FRI', 'WED')", "true", -
+    "weekdayRange('THU', 'TUE')", "false",       "weekdayRange('X')", "false", -
+    "dateRange(23)", "true",                     "dateRange('DEC')", "true", -
+    "dateRange(2026)", "true",                   "dateRange(2025)", "false", -
+    "dateRange(20, 25)", "true",                 "dateRange(24, 22)", "false", -
+    "dateRange('NOV', 'FEB')", "true",           "dateRange('JAN', 'NOV')", "false", -
+    "dateRange(20, 'DEC', 5, 'JAN')", "true",    "dateRange(24, 'DEC', 5, 'JAN')", "false", -
+    "dateRange('DEC', 2026, 'JAN', 2027)", "true", "dateRange(24, 'DEC', 2026, 1, 'JAN', 2027)", "false", -
+    "dateRange(1, 'JAN', 2)", "false",           "dateRange()", "false", -
+    "timeRange(0)", "true",                      "timeRange(9, 17)", "false", -
+    "timeRange(0, 30, 0, 30)", "true",           "timeRange(23, 0, 1, 0)", "true", -
+    "timeRange(0, 31, 0, 40)", "false",          "timeRange(0, 30, 16, 0, 30, 20)", "false"), clock)
+  call value "TZ", "CST6", "ENVIRONMENT"
+  self~checked(.array~of( -
+    "weekdayRange('TUE')", "true",               "weekdayRange('WED', 'GMT')", "true", -
+    "dateRange(22)", "true",                     "dateRange(23, 'GMT')", "true", -
+    "timeRange(18)", "true",                     "timeRange(0, 'GMT')", "true"), clock)
+
+::method checked private
+  use arg checks, before
+  text = before || "0A"x || "function FindProxyForURL(url, host) {"
+  do i = 1 to checks~items by 2
+    text ||= "0A"x || "if (("checks[i]") !== ("checks[i + 1]")) return 'PROXY check:"i"';"
+  end
+  self~script(text || "0A"x || "return 'PROXY good:1'; }")
+  got = self~proxies
+  parse var got "check:" n "/"
+  if n \== "" then self~fail(checks[n] "is not" checks[n + 1])
+  self~assertSame("http://good:1/", got)
+
+-- What browsers take.
+::method test_how_scripts_are_written
+  if \self~scripts then return
+  self~script("const FindProxyForURL = (url, host) => `PROXY ${host}:1`;")
+  self~assertSame("http://a.example:1/", self~proxies)
+  self~script("n = 7; function FindProxyForURL(url, host) { for (i = 0; i < 1; i++) n++; return 'PROXY p:' + n; }")
+  self~assertSame("http://p:8/", self~proxies)
+  self~script("// caf" || "E9"x || "0A"x || "function FindProxyForURL() { return 'PROXY latin1:1'; }")
+  self~assertSame("http://latin1:1/", self~proxies)
+  self~script("EFBBBF"x || "function FindProxyForURL() { return 'PROXY mark:1'; }")
+  self~assertSame("http://mark:1/", self~proxies)
+  -- a large one
+  self~script("var hosts = {" || '"some.host.example.net": 1, '~copies(20000) || '"a.example": 2};' -
+    "function FindProxyForURL(url, host) { return 'PROXY p:' + hosts[host]; }")
+  self~assertSame("http://p:2/", self~proxies)
+
+-- One that fails is as none.
+::method test_scripts_that_fail
+  if \self~scripts then return
+  do text over .array~of("", "var x;", "function (", "function FindProxyForURL() { throw 1; }", -
+      "function FindProxyForURL() { return null; }", "function FindProxyForURL() { return FindProxyForURL() + 1; }", -
+      "function FindProxyForURL() { var a = []; while (1) a.push(new Array(10000).join('x') + a.length); }", -
+      "function FindProxyForURL() { return new Array(100000).join('x'); }", -
+      "function FindProxyForURL() { for (var i = 0; i < 101; i++) dnsResolve('127.0.0.1'); return 'PROXY a:1'; }", -
+      "function FindProxyForURL() { std.exit(0); }")
+    self~script(text)
+    self~assertSame("-", self~proxies, text)
+  end
+  self~returns("(function () { for (var i = 0; i < 100; i++) dnsResolve('127.0.0.1'); return 'PROXY a:1'; })()")
+  self~assertSame("http://a:1/", self~proxies)
+
+::method test_scripts_that_do_not_end
+  if \self~scripts then return
+  do text over .array~of("while (1);", "/^(a+)+$/.test(new Array(40).join('a') + 'b');")
+    self~script("function FindProxyForURL() {" text "return 'PROXY a:1'; }")
+    call time "R"
+    self~assertSame("-", self~proxies("a.example", 1), text)
+    self~assertTrue(time("E") >= 0.9, time("E"))
+    self~assertTrue(time("E") < 6, time("E"))
+  end
+
+::method test_a_halt_ends_it
+  if \self~scripts then return
+  self~script("while (1);")
+  waiter = .ScriptWaiter~new
+  m = waiter~start("wait")
+  call SysSleep 0.5
+  call time "R"
+  m~halt
+  self~assertSame("HALT", m~result)
+  self~assertTrue(time("E") < 5, time("E"))
+
+::method test_several_at_once
+  if \self~scripts then return
+  self~returns("'PROXY ' + host + ':1'")
+  all = .array~new
+  do i = 1 to 8
+    all~append(.ScriptWaiter~new~start("ask", "h"i".example"))
+  end
+  do i = 1 to 8
+    self~assertSame("http://h"i".example:1/", all[i]~result)
+  end
+
+-- What the settings may name.
+::method test_a_scripts_file
+  expose dir
+  if \self~scripts then return
+  text = "function FindProxyForURL() { return 'PROXY a:1'; }"
+  path = self~write("a script.pac", text)
+  do address over .array~of(path, "file://"path~changeStr(" ", "%20"), "file://localhost"path~changeStr(" ", "%20"), "FILE://"path)
+    self~settings(address)
+    self~assertSame("http://a:1/", self~proxies, address)
+  end
+  x = self~write("large.pac", text || " "~copies(1048576 - text~length))
+  self~settings(dir~absolutePath"/large.pac")
+  self~assertSame("http://a:1/", self~proxies)
+  x = self~write("large.pac", text || " "~copies(1048577 - text~length))
+  self~assertSame("-", self~proxies)
+  "mkfifo '"dir~absolutePath"/pipe'"
+  do address over .array~of(dir~absolutePath, dir~absolutePath"/none", dir~absolutePath"/pipe", "file://elsewhere.example"path, "file:///%zz", "ftp://a.example/x", "nothing")
+    self~settings(address)
+    self~assertSame("-", self~proxies("a.example", 5), address)
+  end
+
+::method test_fetching_a_script
+  if \self~scripts then return
+  web = .ScriptServer~new
+  do
+    base = "http://127.0.0.1:"web~port
+    web~pages["/a"] = web~page("function FindProxyForURL() { return 'PROXY a:1'; }")
+    web~pages["/moved"] = web~moved("/a")
+    web~pages["/away"] = web~moved("file:///etc/passwd")
+    web~pages["/round"] = web~moved("/round")
+    web~pages["/large"] = web~page(" "~copies(1048577))
+    web~start("serve")
+    self~settings(base"/a")
+    self~assertSame("http://a:1/", self~proxies)
+    self~assertSame("http://a:1/", self~proxies("b.example"))
+    self~assertSame(1, web~asked["/a"], "it is kept")
+    self~settings(base"/moved")
+    self~assertSame("http://a:1/", self~proxies)
+    do path over .array~of("/none", "/away", "/round", "/large")
+      self~settings(base || path)
+      self~assertSame("-", self~proxies, path)
+    end
+    -- that it was not there is kept too
+    n = web~asked["/none"]
+    self~settings(base"/none")
+    self~assertSame("-", self~proxies)
+    self~assertSame(n, web~asked["/none"])
+  finally
+    web~close
+  end
+
+-- The time is the fetching's too; and one who can wait longer asks again.
+::method test_a_script_that_does_not_come
+  if \self~scripts then return
+  web = .ScriptServer~new
+  do
+    web~pages["/slow"] = web~page("function FindProxyForURL() { return 'PROXY a:1'; }")
+    web~slow = 2
+    web~start("serve")
+    self~settings("http://127.0.0.1:"web~port"/slow")
+    call time "R"
+    self~assertSame("-", self~proxies("a.example", 0.5))
+    self~assertTrue(time("E") < 1.9, time("E"))
+    self~assertSame("http://a:1/", self~proxies("a.example", 20))
+  finally
+    web~close
+  end
+
+-- https://: the certificate is looked at. This one's authority is no one's.
+::method test_a_script_over_https
+  if \self~scripts | \tlsAvailable() then return
+  srv = oo:TLSServerSocket~new(0, serverOptions("server.pem"), "127.0.0.1")
+  do
+    m = .ScriptWaiter~new~start("tls", srv)
+    self~settings("https://localhost:"srv~localPort"/a")
+    self~assertSame("-", self~proxies)
+    self~assertSame("REFUSED", m~result)
+    -- and with the system's trust in it
+    call value "SSL_CERT_FILE", certFile("ca.pem"), "ENVIRONMENT"
+    m = .ScriptWaiter~new~start("tls", srv)
+    self~settings("https://localhost:"srv~localPort"/b")
+    self~assertSame("http://a:1/", self~proxies)
+    self~assertSame("GET /b HTTP/1.1", m~result)
+  finally
+    srv~close
+  end
+
+-- Off, nobody is asked.
+::method test_no_discovery
+  if \self~scripts then return
+  self~settings("", 3)
+  net = oo:Network
+  do
+    net~proxyDiscovery = .false
+    call time "R"
+    self~assertSame("-", self~proxies)
+    self~assertTrue(time("E") < 2, time("E"))
+  finally
+    net~proxyDiscovery = .true
+  end
+
+-- What the program that runs a script has given up, tried from inside.
+::method test_what_the_program_cannot_do
+  if \self~scripts | \testSwitches() then return
+  self~returns("'PROXY nothing:1'")
+  call value "OOSOCKETS_TEST_PAC", "inherited", "ENVIRONMENT"
+  self~assertSame("http://nothing:1/", self~proxies)
+  -- a call of i386's from x86_64, whose numbers mean others (Rony, 22/12/2026)
+  call value "OOSOCKETS_TEST_PAC", "i386", "ENVIRONMENT"
+  self~assertTrue(self~proxies~pos("i386") == 0)
+  parse source system .
+  if system~upper~pos("DRAGON") > 0 then return        -- it does open files
+  call value "OOSOCKETS_TEST_PAC", "file", "ENVIRONMENT"
+  self~assertTrue(self~proxies~pos("opened") == 0)
+
+/* ---- helpers ------------------------------------------------------------------- */
+
+::routine pacAvailable external "LIBRARY oosockets oosockets_pac_available"
+
+::class ScriptWaiter
+::method wait unguarded
+  do
+    x = oo:Network~proxiesFor("a.example", 20)
+  catch halt
+    return "HALT"
+  end
+  return "ENDED"
+
+::method ask unguarded
+  use arg host
+  return oo:Network~proxyFor(host, 20)~string
+
+::method tls unguarded
+  use arg srv
+  do
+    c = srv~accept
+    c~readTimeout = 10
+    x = c~lineIn
+    text = "function FindProxyForURL() { return 'PROXY a:1'; }"
+    c~charOut("HTTP/1.1 200 OK" || "0D0A0D0A"x || text)
+    c~close
+  catch any
+    return "REFUSED"
+  end
+  return x
+
+-- A web server, one client after the other.
+::class ScriptServer
+::attribute pages
+::attribute asked
+::attribute slow
+::method init
+  expose srv pages asked slow
+  srv = oo:TCPServerSocket~new(0, "127.0.0.1")
+  pages = .stringTable~new; asked = .stringTable~new; slow = 0
+::method port unguarded
+  expose srv
+  return srv~localPort
+::method page
+  use arg text
+  return "HTTP/1.1 200 OK" || "0D0A"x || "Content-Length:" text~length || "0D0A0D0A"x || text
+::method moved
+  use arg to
+  return "HTTP/1.1 302 Found" || "0D0A"x || "Location:" to || "0D0A"x || "Content-Length: 0" || "0D0A0D0A"x
+::method serve unguarded
+  expose srv pages asked slow
+  loop
+    c = .nil
+    do
+      c = srv~accept
+      c~readTimeout = 10; c~writeTimeout = 10
+      parse value c~lineIn with . path .
+      do while c~lineIn \== ""; end
+      n = asked[path]
+      if n == .nil then n = 0
+      asked[path] = n + 1
+      wait = slow; slow = 0
+      if wait > 0 then call SysSleep wait
+      answer = pages[path]
+      if answer == .nil then answer = "HTTP/1.1 404 Not Found" || "0D0A"x || "Content-Length: 0" || "0D0A0D0A"x
+      c~charOut(answer)
+    catch any
+      if c == .nil then return
+    finally
+      if c \== .nil then c~close
+    end
+  end
+::method close unguarded
+  expose srv
+  srv~close

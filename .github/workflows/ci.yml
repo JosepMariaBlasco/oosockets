@@ -115,6 +115,7 @@ jobs:
 
       - name: Build
         run: |
+          if [ "$RUNNER_OS" = Linux ]; then scripts/get-quickjs.sh; echo "OOSOCKETS_PAC=1" >> "$GITHUB_ENV"; fi
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DOOREXX_HOME="$OOREXX_HOME" ${{ matrix.arch == 'x86' && '-A Win32' || '' }}
           cmake --build build --config Release
           if [ "$RUNNER_OS" = Windows ]; then

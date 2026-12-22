@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(oosockets VERSION 0.1.0 LANGUAGES CXX)
+project(oosockets VERSION 0.1.0 LANGUAGES C CXX)
 
 # Builds the native library of oosockets.cls against an installed ooRexx:
 #   cmake -S . -B build -DOOREXX_HOME=/path/to/oorexx
@@ -95,6 +95,31 @@ if(MSVC)
   target_compile_options(oosockets PRIVATE /W4)
 else()
   target_compile_options(oosockets PRIVATE -Wall -Wextra)
+endif()
+
+# The program that runs proxy scripts, with its JavaScript engine (src/pac.cpp),
+# next to the library: Windows and macOS run them themselves. The engine is not
+# in this repository yet: scripts/get-quickjs.sh brings it; without it a script
+# counts as no proxy.
+if(NOT WIN32 AND NOT APPLE AND EXISTS "${CMAKE_SOURCE_DIR}/quickjs/quickjs.c")
+  add_executable(oosockets-pac src/pac.cpp quickjs/quickjs.c quickjs/libregexp.c
+                 quickjs/libunicode.c quickjs/dtoa.c)
+  target_include_directories(oosockets-pac SYSTEM PRIVATE quickjs)
+  target_compile_definitions(oosockets-pac PRIVATE _GNU_SOURCE __EXTENSIONS__)
+  if(OOSOCKETS_TEST_SWITCHES)
+    target_compile_definitions(oosockets-pac PRIVATE OOSOCKETS_TEST_SWITCHES)
+  endif()
+  set_target_properties(oosockets-pac PROPERTIES C_STANDARD 11
+    RUNTIME_OUTPUT_DIRECTORY "$<TARGET_FILE_DIR:oosockets>")
+  set_source_files_properties(quickjs/quickjs.c quickjs/libregexp.c quickjs/libunicode.c
+    quickjs/dtoa.c PROPERTIES COMPILE_OPTIONS "-w")
+  if(CMAKE_SYSTEM_NAME STREQUAL "SunOS")
+    # names that the system's headers have too
+    target_compile_options(oosockets-pac PRIVATE "$<$<COMPILE_LANGUAGE:C>:SHELL:-include ${CMAKE_SOURCE_DIR}/src/pac_solaris.h>")
+    target_link_libraries(oosockets-pac PRIVATE socket nsl)
+  endif()
+  target_link_libraries(oosockets-pac PRIVATE m Threads::Threads)
+  install(TARGETS oosockets-pac RUNTIME DESTINATION lib)
 endif()
 
 # oosockets.cls next to the library, so that one directory is all a program

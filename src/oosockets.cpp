@@ -13682,9 +13682,9 @@ RexxMethod3(RexxArrayObject, network_system_proxy, CSTRING, url, int, ms, logica
 #if defined(_WIN32) || defined(__APPLE__)
         std::string key = std::string(discover ? "1" : "0") + std::to_string(ms) + " " + url;
 #else
-        // a desktop's settings are the same for every URL: one thread at most,
-        // even if it never ends
-        std::string key;
+        // a desktop's settings are the same for every URL: two threads at most
+        // (with discovery and without it), even if they never end
+        std::string key = discover ? "1" : "0";
 #endif
         std::shared_ptr<ProxyAsked> p;
         {
@@ -24064,47 +24064,15 @@ static std::string pingPath(bool v6)
     return "";
 }
 
-// One echo of the system's ping to a numeric address, in a child of its
-// own: -1 if it cannot be started. It inherits no file or socket of the
-// program's, and only PATH and LC_ALL as its environment; in a process group
-// of its own, a Ctrl-C of the terminal's is for the program alone, which
-// ends the child.
-static pid_t pingStart(const std::string &path, const std::string &address, bool v6)
+// Starts a program in a child of its own: -1 if it cannot be. It inherits no
+// file or socket of the program's but io, a socket, for its input and output
+// (-1: none; never one on macOS), and only envp as its environment; in a
+// process group of its own, a Ctrl-C of the terminal's is for the program
+// alone, which ends the child.
+static pid_t childStart(const std::string &path, std::vector<char *> &argv, char *const *envp, int io)
 {
-    (void)v6;
-    std::vector<std::string> args;
-    args.push_back(path.substr(path.rfind('/') + 1));
-#if defined(__sun)
-    args.push_back("-n");
-    if (v6)
-    {
-        args.push_back("-A");
-        args.push_back("inet6");
-    }
-    args.push_back(address);
-    args.push_back("10");
-#else
-    // busybox's knows no -n, which the others need: no reverse lookup
-    char real[PATH_MAX];
-    std::string is = realpath(path.c_str(), real) != nullptr ? real : path;
-    if (is.substr(is.rfind('/') + 1) != "busybox")
-    {
-        args.push_back("-n");
-    }
-    args.push_back("-c");
-    args.push_back("1");
-    args.push_back(address);
-#endif
-    std::vector<char *> argv;
-    for (std::string &a : args)
-    {
-        argv.push_back(&a[0]);
-    }
-    argv.push_back(nullptr);
-    char env1[] = "PATH=/usr/bin:/bin:/usr/sbin:/sbin";
-    char env2[] = "LC_ALL=C";
-    char *envp[] = { env1, env2, nullptr };
 #ifdef __APPLE__
+    (void)io;
     posix_spawn_file_actions_t files;
     posix_spawnattr_t attr;
     posix_spawn_file_actions_init(&files);
@@ -24154,8 +24122,9 @@ static pid_t pingStart(const std::string &path, const std::string &address, bool
         {
             sigaction(i, &sa, nullptr);
         }
-        int in = open("/dev/null", O_RDWR);
-        if (in < 0 || dup2(in, 0) < 0 || dup2(in, 1) < 0 || dup2(in, 2) < 0)
+        int nothing = open("/dev/null", O_RDWR);
+        int in = io >= 0 ? io : nothing;
+        if (nothing < 0 || dup2(in, 0) < 0 || dup2(in, 1) < 0 || dup2(nothing, 2) < 0)
         {
             _exit(127);
         }
@@ -24183,9 +24152,49 @@ static pid_t pingStart(const std::string &path, const std::string &address, bool
 #endif
 }
 
-// A child's end: 0 it still runs, 1 it got an answer, 2 it did not (or
-// nobody knows).
-static int pingEnded(pid_t pid)
+// One echo of the system's ping to a numeric address, in a child of its
+// own (childStart), with only PATH and LC_ALL as its environment.
+static pid_t pingStart(const std::string &path, const std::string &address, bool v6)
+{
+    (void)v6;
+    std::vector<std::string> args;
+    args.push_back(path.substr(path.rfind('/') + 1));
+#if defined(__sun)
+    args.push_back("-n");
+    if (v6)
+    {
+        args.push_back("-A");
+        args.push_back("inet6");
+    }
+    args.push_back(address);
+    args.push_back("10");
+#else
+    // busybox's knows no -n, which the others need: no reverse lookup
+    char real[PATH_MAX];
+    std::string is = realpath(path.c_str(), real) != nullptr ? real : path;
+    if (is.substr(is.rfind('/') + 1) != "busybox")
+    {
+        args.push_back("-n");
+    }
+    args.push_back("-c");
+    args.push_back("1");
+    args.push_back(address);
+#endif
+    std::vector<char *> argv;
+    for (std::string &a : args)
+    {
+        argv.push_back(&a[0]);
+    }
+    argv.push_back(nullptr);
+    char env1[] = "PATH=/usr/bin:/bin:/usr/sbin:/sbin";
+    char env2[] = "LC_ALL=C";
+    char *envp[] = { env1, env2, nullptr };
+    return childStart(path, argv, envp, -1);
+}
+
+// A child's end: 0 it still runs, 1 it ended well (ping: an answer), 2
+// it did not (or nobody knows).
+static int childEnded(pid_t pid)
 {
     int status = 0;
     pid_t r = waitpid(pid, &status, WNOHANG);
@@ -24197,7 +24206,7 @@ static int pingEnded(pid_t pid)
 }
 
 // Ends a child and waits for it, so that no zombie is left.
-static void pingStop(pid_t pid)
+static void childStop(pid_t pid)
 {
     auto wait = [pid]()
     {
@@ -24287,7 +24296,7 @@ static void echoClose(EchoTo &a)
 #else
     for (pid_t p : a.pings)
     {
-        pingStop(p);
+        childStop(p);
     }
     a.pings.clear();
 #endif
@@ -24311,7 +24320,7 @@ void EchoRun::end()
     {
         if (p > 0)
         {
-            pingStop(p);
+            childStop(p);
         }
         p = -1;
     }
@@ -24818,7 +24827,7 @@ RexxMethod1(RexxArrayObject, echo_wait, CSELF, cself)
         {
             if (run->check[f] > 0)
             {
-                int ended = pingEnded(run->check[f]);
+                int ended = childEnded(run->check[f]);
                 if (ended != 0)
                 {
                     run->check[f] = -1;
@@ -24876,7 +24885,7 @@ RexxMethod1(RexxArrayObject, echo_wait, CSELF, cself)
                 int f = a.v6() ? 1 : 0;
                 for (size_t i = 0; i < a.pings.size(); )
                 {
-                    int ended = pingEnded(a.pings[i]);
+                    int ended = childEnded(a.pings[i]);
                     if (ended == 1)
                     {
                         a.pings.erase(a.pings.begin() + i);
@@ -25058,6 +25067,225 @@ RexxMethod1(int, echo_end, CSELF, cself)
     return 0;
 }
 
+
+/*----------------------------------------------------------------------------*/
+/* Proxy scripts (PAC)                                                        */
+/*----------------------------------------------------------------------------*/
+
+// The Unix systems other than macOS have no JavaScript engine of their own: a
+// script is run by a program of ours, oosockets-pac (pac.cpp), next to this
+// library, that has nothing but a socket to here. oosockets.cls fetches the
+// script and answers what it asks (ScriptRun); here the program is started,
+// heard and ended. What it says is not to be trusted: a script may have taken
+// it over.
+
+#if !defined(_WIN32) && !defined(__APPLE__)
+
+struct PacRun
+{
+    int fd = -1;
+    pid_t pid = -1;
+    std::string out;                        // what is still to be written to it
+    std::string in;                         // what has come, up to a line's end
+    ~PacRun()
+    {
+        if (fd != -1)
+        {
+            close(fd);
+        }
+        if (pid > 0)
+        {
+            childStop(pid);
+        }
+    }
+};
+
+static const size_t PAC_LINE = 8192;
+
+// The program's path, next to this library and nowhere else; "", there is none.
+static std::string pacProgram()
+{
+    Dl_info info;
+    char real[PATH_MAX];
+    if (dladdr((void *)&lookupThreads, &info) == 0 || info.dli_fname == nullptr
+        || realpath(info.dli_fname, real) == nullptr)
+    {
+        return "";
+    }
+    std::string path = real;
+    path = path.substr(0, path.rfind('/') + 1) + "oosockets-pac";
+    struct stat st;
+    return stat(path.c_str(), &st) == 0 && S_ISREG(st.st_mode) && access(path.c_str(), X_OK) == 0 ? path : "";
+}
+
+#endif
+
+// Whether a script can be run here.
+RexxRoutine0(logical_t, oosockets_pac_available)
+{
+#if !defined(_WIN32) && !defined(__APPLE__)
+    return pacProgram().empty() ? 0 : 1;
+#else
+    return 0;
+#endif
+}
+
+// ScriptRun's start: "OK", or "ERROR".
+RexxMethod3(RexxArrayObject, pac_start, RexxStringObject, script, CSTRING, url, CSTRING, host)
+{
+#if !defined(_WIN32) && !defined(__APPLE__)
+    std::string path = pacProgram();
+    int pair[2];
+    if (path.empty() || socketpair(AF_UNIX, SOCK_STREAM, 0, pair) != 0)
+    {
+        return statusResult(context, "ERROR");
+    }
+    std::unique_ptr<PacRun> run(new PacRun);
+    run->fd = pair[0];
+    prepareSocket(pair[0]);
+    prepareSocket(pair[1]);
+    setBlocking(pair[0], false);
+    std::vector<std::string> args(1, "oosockets-pac");
+  #ifdef OOSOCKETS_TEST_SWITCHES
+    // OOSOCKETS_TEST_PAC: for the tests only, what the program is to try
+    if (const char *test = getenv("OOSOCKETS_TEST_PAC"))
+    {
+        args.push_back(test);
+    }
+  #endif
+    std::vector<char *> argv;
+    for (std::string &a : args)
+    {
+        argv.push_back(&a[0]);
+    }
+    argv.push_back(nullptr);
+    // the time zone, for the functions that look at the clock
+    const char *tz = getenv("TZ");
+    std::string zone = std::string("TZ=") + (tz != nullptr ? tz : "");
+    char *envp[] = { tz != nullptr ? &zone[0] : nullptr, nullptr };
+    run->pid = childStart(path, argv, envp, pair[1]);
+    close(pair[1]);
+    if (run->pid <= 0)
+    {
+        return statusResult(context, "ERROR");
+    }
+    size_t length = context->StringLength(script);
+    run->out = std::to_string(length) + " " + std::to_string(strlen(url)) + " " + std::to_string(strlen(host)) + "\n";
+    run->out.append(context->StringData(script), length);
+    run->out += url;
+    run->out += host;
+    context->SetObjectVariable("CSELF", context->NewPointer(run.release()));
+    return statusResult(context, "OK");
+#else
+    (void)script;
+    (void)url;
+    (void)host;
+    return statusResult(context, "ERROR");
+#endif
+}
+
+// ScriptRun's wait, a slice at most: "AGAIN"; "SAYS" and a line, one of
+// pac.cpp's; "ENDED", the program is no more, or says what it should not.
+RexxMethod1(RexxArrayObject, pac_wait, CSELF, cself)
+{
+#if !defined(_WIN32) && !defined(__APPLE__)
+    PacRun *run = (PacRun *)cself;
+    if (run == nullptr)
+    {
+        return statusResult(context, "ENDED");
+    }
+    Clock::time_point slice = Clock::now() + std::chrono::milliseconds(SLICE_MS);
+    for (;;)
+    {
+        size_t end = run->in.find('\n');
+        if (end != std::string::npos)
+        {
+            std::string line = run->in.substr(0, end);
+            run->in.erase(0, end + 1);
+            RexxArrayObject r = statusResult(context, "SAYS");
+            context->ArrayAppendString(r, line.data(), line.size());
+            return r;
+        }
+        if (run->in.size() > PAC_LINE)
+        {
+            return statusResult(context, "ENDED");
+        }
+        int ms = (int)std::chrono::duration_cast<std::chrono::milliseconds>(slice - Clock::now()).count();
+        if (ms <= 0)
+        {
+            return statusResult(context, "AGAIN");
+        }
+        struct pollfd p;
+        p.fd = run->fd;
+        p.events = run->out.empty() ? POLLIN : POLLIN | POLLOUT;
+        p.revents = 0;
+        if (poll(&p, 1, ms) <= 0)
+        {
+            continue;
+        }
+        if ((p.revents & POLLOUT) != 0)
+        {
+            ssize_t n = send(run->fd, run->out.data(), run->out.size(), SEND_FLAGS);
+            if (n > 0)
+            {
+                run->out.erase(0, (size_t)n);
+            }
+            else if (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR)
+            {
+                run->out.clear();           // its last words may still be there
+            }
+        }
+        if ((p.revents & (POLLIN | POLLHUP | POLLERR)) != 0)
+        {
+            char buf[4096];
+            ssize_t n = recv(run->fd, buf, sizeof(buf), 0);
+            if (n > 0)
+            {
+                run->in.append(buf, (size_t)n);
+            }
+            else if (n == 0 || (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR))
+            {
+                return statusResult(context, "ENDED");
+            }
+        }
+    }
+#else
+    (void)cself;
+    return statusResult(context, "ENDED");
+#endif
+}
+
+// ScriptRun's answer to what it asked.
+RexxMethod2(int, pac_answer, CSTRING, text, CSELF, cself)
+{
+#if !defined(_WIN32) && !defined(__APPLE__)
+    PacRun *run = (PacRun *)cself;
+    if (run != nullptr)
+    {
+        run->out += std::string(text) + "\n";
+    }
+#else
+    (void)text;
+    (void)cself;
+#endif
+    return 0;
+}
+
+RexxMethod1(int, pac_end, CSELF, cself)
+{
+#if !defined(_WIN32) && !defined(__APPLE__)
+    PacRun *run = (PacRun *)cself;
+    if (run != nullptr)
+    {
+        context->SetObjectVariable("CSELF", context->NewPointer(nullptr));
+        delete run;
+    }
+#else
+    (void)cself;
+#endif
+    return 0;
+}
+
 static RexxMethodEntry oosockets_methods[] =
 {
     REXX_METHOD(socket_connect,  socket_connect),
@@ -25111,6 +25339,10 @@ static RexxMethodEntry oosockets_methods[] =
     REXX_METHOD(echo_start,      echo_start),
     REXX_METHOD(echo_wait,       echo_wait),
     REXX_METHOD(echo_end,        echo_end),
+    REXX_METHOD(pac_start,       pac_start),
+    REXX_METHOD(pac_wait,        pac_wait),
+    REXX_METHOD(pac_answer,      pac_answer),
+    REXX_METHOD(pac_end,         pac_end),
     REXX_METHOD(sock_close,      sock_close),
     REXX_METHOD(sock_free,       sock_free),
     REXX_METHOD(sock_address,    sock_address),
@@ -25231,6 +25463,7 @@ static RexxRoutineEntry oosockets_routines[] =
 {
     REXX_TYPED_ROUTINE(oosockets_test_staple_unchecked, oosockets_test_staple_unchecked),
     REXX_TYPED_ROUTINE(oosockets_test_switches, oosockets_test_switches),
+    REXX_TYPED_ROUTINE(oosockets_pac_available, oosockets_pac_available),
     REXX_TYPED_ROUTINE(oosockets_test_staple_refresh, oosockets_test_staple_refresh),
     REXX_LAST_ROUTINE()
 };

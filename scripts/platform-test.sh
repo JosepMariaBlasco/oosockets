@@ -31,6 +31,8 @@ grep -q "other.example" /etc/hosts 2>/dev/null ||
   { echo "127.0.0.1 other.example" | as_root tee -a /etc/hosts > /dev/null && echo "===== other.example added" ||
     echo "===== no other.example"; }
 rm -rf build-platform
+scripts/get-quickjs.sh        # what runs proxy scripts (src/pac.cpp)
+export OOSOCKETS_PAC=1        # and its tests are not to be left out
 cmake -S . -B build-platform -DCMAKE_BUILD_TYPE=Release -DOOREXX_HOME="$home" "$@"
 cmake --build build-platform
 scripts/get-oorexxunit.sh

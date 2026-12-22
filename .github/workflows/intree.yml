@@ -89,6 +89,7 @@ jobs:
       - name: ooRexx with ooSockets in its tree
         timeout-minutes: 45
         run: |
+          if [ "$RUNNER_OS" = Linux ]; then scripts/get-quickjs.sh; echo "OOSOCKETS_PAC=1" >> "$GITHUB_ENV"; fi
           home="$(scripts/get-oorexx.sh intree "${{ matrix.build }}" "$RUNNER_TEMP/oorexx")" \
             || { cat "$RUNNER_TEMP"/oorexx/*.log | grep -i -B3 -A8 'sockets\|ossl' | tail -150; exit 1; }
           echo "OOREXX_HOME=$home" >> "$GITHUB_ENV"

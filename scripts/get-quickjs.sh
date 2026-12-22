@@ -1,0 +1,19 @@
+#!/bin/sh
+# The JavaScript engine of src/pac.cpp, QuickJS-ng's release, into quickjs/:
+# only the files that are compiled, and its licence, unchanged. Not in this
+# repository while ooRexx's developers have not said whether it may be in
+# ooRexx's tree (Rony, 22/12/2026).
+set -e
+cd "$(dirname "$0")/.."
+version=0.18.0                                   # and the commit of its tag
+commit=d7215b0ad3fc2c562e8317fd9bca058fd4863804
+t=$(mktemp -d "${TMPDIR:-/tmp}/quickjs.XXXXXX"); trap 'rm -rf "$t"' EXIT
+curl -fsSL --retry 3 "https://codeload.github.com/quickjs-ng/quickjs/tar.gz/$commit" -o "$t/q.tgz"
+(cd "$t" && gzip -dc q.tgz | tar xf -)
+mkdir -p quickjs
+for f in LICENSE quickjs.c quickjs.h quickjs-atom.h quickjs-opcode.h quickjs-c-atomics.h libregexp.c libregexp.h \
+         libregexp-opcode.h libunicode.c libunicode.h libunicode-table.h dtoa.c dtoa.h cutils.h list.h \
+         builtin-array-fromasync.h builtin-iterator-zip.h builtin-iterator-zip-keyed.h; do
+  cp "$t/quickjs-$commit/$f" quickjs/
+done
+echo "QuickJS-ng $version in quickjs/"

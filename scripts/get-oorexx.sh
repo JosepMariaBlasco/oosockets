@@ -37,7 +37,7 @@ own_only() {
   # CentOS; there rexx finds them by its RPATH, before LD_LIBRARY_PATH:
   # CentOS Stream 10 loaded ooRexx's own library, 6/12/2026.)
   rm -f "$1"/bin/oosockets.cls "$1"/bin/oosockets.dll "$1"/lib/oosockets.lib \
-        "$1"/lib/liboosockets.* "$1"/lib64/liboosockets.* "$1"/bin/liboosockets.* 2>/dev/null || true
+        "$1"/lib/liboosockets.* "$1"/lib64/liboosockets.* "$1"/bin/liboosockets.* "$1"/lib/oosockets-pac "$1"/lib64/oosockets-pac 2>/dev/null || true
 }
 
 # trunk: checked out (not exported, so that the build knows its revision
