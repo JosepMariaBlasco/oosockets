@@ -643,9 +643,10 @@ return testResult
     "SETTINGS|http://u:p@p.example:3128|",         "a.example",         "http://u:p@p.example:3128/", -
     "SETTINGS|http=a:1;https=b:2;ftp=c:3;socks=d:4|", "a.example",      "http://b:2/", -
     "SETTINGS|http=a:1;https=b:2;ftp=c:3;socks=d:4|", "ws://a.example", "http://a:1/", -
-    "SETTINGS|http=a:1;socks=d:4|",                "a.example",         "socks5h://d:4", -
+    "SETTINGS|http=a:1;socks=d:4|",                "a.example",         "socks4://d:4", -
     "SETTINGS|HTTP=a:1|",                          "a.example",         "-", -
-    "SETTINGS|socks=socks://d:4|",                 "a.example",         "socks5h://d:4", -
+    "SETTINGS|socks=socks://d:4|",                 "a.example",         "socks4://d:4", -
+    "LIST|socks4 p.example 1080|direct",           "a.example",         "socks4://p.example", -
     "SETTINGS|p:1|*.local;10.*;<local>;q.example", "x.local",           "-", -
     "SETTINGS|p:1|*.local;10.*;<local>;q.example", "10.1.2.3",          "-", -
     "SETTINGS|p:1|*.local;10.*;<local>;q.example", "plain",             "-", -
@@ -676,6 +677,86 @@ return testResult
   self~assertFails(self~failure(oo:Network, "proxyFor", .array~of("b.example")), "48.3", -
     "the system's settings have a proxy that is not one: its port is not a whole number from 1 to 65535 (http://u:***@p:x)", "EINVAL", "PROXY", "OTHER")
 
+-- All that a script gives, in order; .nil, direct.
+::method test_proxiesfor
+  if \testSwitches() then return
+  cases = .array~of( -
+    "LIST|http a 1|socks4 b 2|direct",            "http://a:1/ socks4://b:2 -", -
+    "LIST|https s 443|http a 1|https t 443|direct", "http://a:1/ -", -
+    "LIST|https s 443",                           "https://s/", -
+    "LIST|direct|http a 1",                       "- http://a:1/", -
+    "LIST",                                       "-", -
+    "NONE",                                       "-", -
+    "SETTINGS|p:1|",                              "http://p:1/")
+  do i = 1 to cases~items by 2
+    self~set("OOSOCKETS_TEST_SYSTEM_PROXY", cases[i])
+    list = oo:Network~proxiesFor("a.example")
+    shown = ""
+    do u over list~allItems
+      if u == .nil then shown ||= " -"
+      else shown ||= " " || u~string
+    end
+    self~assertSame(list~last, list~items, cases[i])  -- no gaps
+    self~assertSame(cases[i + 1], shown~strip, cases[i])
+  end
+  -- the environment's is one, and so is this machine's (none)
+  self~set("https_proxy", "socks5h://e:9")
+  self~assertSame("socks5h://e:9", oo:Network~proxiesFor("a.example")[1]~string)
+  self~assertSame(1, oo:Network~proxiesFor("a.example")~items)
+  list = oo:Network~proxiesFor("localhost")
+  self~assertSame(1, list~items)
+  self~assertSame(.nil, list[1])
+
+-- viaProxy with an Array: the next when one cannot be reached, not when one
+-- refuses; .nil, directly.
+::method test_viaproxy_tries_each
+  srv = oo:TCPServerSocket~new(0, "127.0.0.1")
+  dead = srv~localPort
+  srv~close
+  peer = .Peer~new
+  proxy = .ProxyPeer~new
+  do
+    msg = peer~start("echo")
+    asked = proxy~start("run", .array~of("HEAD", ok()), peer~port)
+    list = .array~of("http://127.0.0.1:"dead, oo:URL~new("http://127.0.0.1:"proxy~port), .nil)
+    s = oo:TCPSocket~viaProxy(list, "h.example", 80, 20)
+    self~assertSame(proxy~port, s~remotePort)
+    s~lineOut("bye")
+    s~close
+    x = msg~result; x = asked~result
+  finally
+    proxy~close; peer~close
+  end
+  -- direct at the end
+  peer = .Peer~new
+  do
+    msg = peer~start("echo")
+    s = oo:TCPSocket~viaProxy(.array~of("socks5h://127.0.0.1:"dead, .nil), "127.0.0.1", peer~port, 20)
+    self~assertSame(peer~port, s~remotePort)
+    s~lineOut("bye")
+    s~close
+    x = msg~result
+  finally
+    peer~close
+  end
+  -- a proxy that refuses: no further
+  proxy = .ProxyPeer~new
+  do
+    asked = proxy~start("run", .array~of("HEAD", "HTTP/1.1 403 No" || crlf(2)))
+    c = self~failure(oo:TCPSocket, "viaProxy", .array~of(.array~of("http://127.0.0.1:"proxy~port, .nil), "127.0.0.1", 1, 20))
+    self~assertFails(c, "48.3", "the proxy refused the connection: 403 No (", "EACCES", "PROXY", "PERMISSION")
+    x = asked~result
+  finally
+    proxy~close
+  end
+  -- none can be reached: the last one's error
+  c = self~failure(oo:TCPSocket, "viaProxy", .array~of(.array~of("http://127.0.0.1:"dead, "socks4a://127.0.0.1:"dead), "h", 80, 20))
+  self~assertFails(c, "48.3", "no connection to the proxy: connection refused (127.0.0.1, port" dead")", "ECONNREFUSED", "SOCKET", "REFUSED")
+  -- TLSSocket's too, and what is wrong in an item at once
+  c = self~failure(oo:TLSSocket, "viaProxy", .array~of(.array~of("http://127.0.0.1:"dead, "ftp://p"), "h", 443, .nil, 20))
+  self~assertSame("88.917", c~code)
+  self~assertSame("88.917", self~failure(oo:TCPSocket, "viaProxy", .array~of(.array~new, "h", 80))~code)
+
 -- Whatever this machine's settings are, they are read, and in time.
 ::method test_the_systems_settings_are_read
   self~set("OOSOCKETS_TEST_SYSTEM_PROXY", "")
@@ -697,6 +778,10 @@ return testResult
   end
   self~assertSame("88.927", self~failure(oo:Network, "proxyDiscovery=", .array~of("x"))~code)
   self~assertSame("88.925", self~failure(oo:Network, "proxyFor", .array~of("a.example", -1))~code)
+  -- 0: no time for a script, nor for the network
+  self~assertFails(self~failure(oo:Network, "proxyFor", .array~of("a.example", 0)), "88.917", -
+    "Argument timeout must be .nil or a number of seconds above 0; found 0.")
+  self~assertSame("88.917", self~failure(oo:Network, "proxiesFor", .array~of("a.example", 0))~code)
   self~assertSame("88.917", self~failure(oo:Network, "proxyFor", .array~of("a.example", "x"))~code)
 
 /* ---- The proxy ----------------------------------------------------------------- */

@@ -153,15 +153,55 @@
     TCPSocket connected to host and port through a proxy: its URL, a string
     or a URL, "http://[user:password@]proxy:port" (HTTP's CONNECT),
     "socks5://..." (SOCKS5; the name is looked up here) or "socks5h://..."
-    (the proxy looks it up); .nil, no proxy: as new. Network~proxyFor says
-    which. connectTimeout is for it all. What fails is 48.3; when it was the
+    (the proxy looks it up), "socks4://..." and "socks4a://..." the same with
+    SOCKS4, which has a user but no password; .nil, no proxy: as new.
+    Network~proxyFor says which. Or an Array of them, .nil a direct
+    connection (Network~proxiesFor's): tried in turn, the next only when one
+    cannot be reached. connectTimeout is for it all. What fails is 48.3; when it was the
     proxy that refused, additional[5] is "PROXY". remoteAddress is the
     proxy's. */
 ::method viaProxy class unguarded
   signal on halt name halted
   use strict arg proxy, host, port, connectTimeout = .nil
   if proxy == .nil then return self~new(host, port, connectTimeout)
+  if proxy~isA(.Array) then return self~viaEach(proxy, host, port, connectTimeout, .nil)
   return self~new(.ProxyRoute~new(proxy, host, port, connectTimeout))
+halted:
+  raise propagate
+
+-- viaProxy with an Array of proxies (Network~proxiesFor's): tried in turn,
+-- .nil a direct connection; the next only when one cannot be reached (no
+-- connection to the proxy, or to the host directly), not when a proxy
+-- refuses. All in connectTimeout. options: a TLSSocket's, or .nil.
+::method viaEach class private unguarded
+  signal on halt name halted
+  use arg list, host, port, connectTimeout, options
+  tls = self~isSubclassOf(.TLSSocket) | self == .TLSSocket
+  if list~items == 0 then raise syntax 88.917 array("proxy", "must be .nil, a proxy's URL or an Array of them; found an empty Array")
+  timeout = checkTimeout(connectTimeout, "viaProxy", "connectTimeout")
+  started = .DateTime~new
+  last = list~last
+  do i = 1 to last
+    left = timeout
+    if timeout \== .nil then left = max(0.001, timeout - (.DateTime~new - started)~totalSeconds)
+    p = list[i]
+    do
+      if p == .nil then do
+        if tls then return self~new(host, port, options, left)
+        return self~new(host, port, left)
+      end
+      if tls then return self~new(.ProxyRoute~new(p, host, port, left, 48.4), options)
+      return self~new(.ProxyRoute~new(p, host, port, left))
+    catch c = syntax
+      goOn = i < last & c~code~left(3) == "48."
+      if goOn then do
+        if p == .nil then goOn = wordPos(c~additional[5], "SOCKET NAME") > 0
+        else goOn = c~additional[1]~startsWith("no connection to the proxy:")
+      end
+      if timeout \== .nil, timeout - (.DateTime~new - started)~totalSeconds <= 0 then goOn = .false
+      if \goOn then raise syntax (c~code) additional (c~additional)
+    end
+  end
 halted:
   raise propagate
 
@@ -2710,6 +2750,7 @@ badValue:
   if options \== .nil, \options~isA(.TLSOptions) then
     raise syntax 88.914 array("options", "TLSOptions")
   call clientStaples options, "(" || host~string || ", port" port~string || ")"
+  if proxy~isA(.Array) then return self~viaEach(proxy, host, port, connectTimeout, options)
   return self~new(.ProxyRoute~new(proxy, host, port, connectTimeout, 48.4), options)
 halted:
   raise propagate
@@ -7790,12 +7831,46 @@ halted:
     proxy's URL: 48.3.
     The system's settings may have a script to fetch: timeout, the seconds that
     it may take (.nil, the default: lookupTimeout's, or 10); then, and if it
-    cannot be fetched, it is as if there were none. */
+    cannot be fetched, it is as if there were none; 0 is refused. A script may
+    give several proxies: this is the first; proxiesFor gives them all. */
 ::method proxyFor class unguarded
-  expose proxyDiscovery
   signal on halt name halted
   use strict arg target, timeout = .nil
-  timeout = checkTimeout(timeout, "Network~proxyFor", "timeout")
+  list = self~proxyList(target, timeout, "Network~proxyFor")
+  -- an HTTPS proxy only if there is nothing else: viaProxy says it is not known
+  do p over list
+    if p~left(8) \== "https://" then return proxyMade(p)
+  end
+  return proxyMade(list[1])
+halted:
+  raise propagate
+
+/** proxiesFor(target [, timeout]) (P19): as proxyFor, but every proxy that
+    the settings give, in the order given: an Array, of URLs and of .nil, a
+    direct connection; for viaProxy, which tries them in turn. Only a
+    script gives more than one ("PROXY a:1; PROXY b:2; DIRECT"). An HTTPS
+    proxy, not known yet, is passed over, unless it is all there is. */
+::method proxiesFor class unguarded
+  signal on halt name halted
+  use strict arg target, timeout = .nil
+  list = self~proxyList(target, timeout, "Network~proxiesFor")
+  out = .array~new
+  do p over list
+    if p~left(8) \== "https://" then out~append(proxyMade(p))
+  end
+  if out~items == 0 then out~append(proxyMade(list[1]))
+  return out
+halted:
+  raise propagate
+
+-- proxyFor's and proxiesFor's: an Array of the proxies' URLs, strings, ""
+-- for a direct connection; never empty.
+::method proxyList class private unguarded
+  expose proxyDiscovery
+  signal on halt name halted
+  use arg target, timeout, who
+  timeout = checkTimeout(timeout, who, "timeout")
+  if timeout \== .nil then timeout = checkTimeAbove0(timeout, "timeout")
   if timeout == .nil then timeout = self~lookupTimeout
   if timeout == .nil then timeout = 10
   scheme = ""; port = .nil
@@ -7812,7 +7887,7 @@ halted:
       raise syntax 88.917 array("target", "must be a host or a URL: it" r[2]"; found" urlVisible(target~string))
     host = r[2]
   end
-  if thisMachine(host) then return .nil
+  if thisMachine(host) then return .array~of("")
   if wordPos(scheme, "http ws") > 0 then do
     -- In a CGI program, HTTP_PROXY is the client's: its header "Proxy:"
     -- (httpoxy, CVE-2016-5385 and others). Windows knows no lowercase apart.
@@ -7830,7 +7905,7 @@ halted:
   end
   direct = value("no_proxy", , "ENVIRONMENT")
   if direct == "" then direct = value("NO_PROXY", , "ENVIRONMENT")
-  if proxyLeftOut(direct, host, port) then return .nil
+  if proxyLeftOut(direct, host, port) then return .array~of("")
   if proxy == "" then do
     kind = "https"
     if wordPos(scheme, "http ws") > 0 then kind = "http"
@@ -7843,15 +7918,19 @@ halted:
       r = self~nSystemProxy(asked~string, trunc(min(timeout, 3600) * 1000), proxyDiscovery)
     end
     if r[1] \== "OK" then self~raiseLookup(r, "the system's proxy settings")
-    proxy = systemProxyFrom(r[2], kind, host, port)
-    if proxy == "" then return .nil
-    r = urlParts(proxy)
-    if r[1] == "OK" then return .URL~new(proxy)
-    raise syntax 48.3 additional (failureItems("the system's settings have a proxy that is not one:" r[2] "(" || urlShown(proxy) || ")", "EINVAL", 0, "", "PROXY"))
+    list = systemProxiesFrom(r[2], kind, host, port)
+    if list~items == 0 then return .array~of("")
+    do proxy over list
+      if proxy == "" then iterate
+      r = urlParts(proxy)
+      if r[1] \== "OK" then
+        raise syntax 48.3 additional (failureItems("the system's settings have a proxy that is not one:" r[2] "(" || urlShown(proxy) || ")", "EINVAL", 0, "", "PROXY"))
+    end
+    return list
   end
   if proxy~pos("://") == 0 then proxy = "http://"proxy
   r = urlParts(proxy)
-  if r[1] == "OK" then return .URL~new(proxy)
+  if r[1] == "OK" then return .array~of(proxy)
   raise syntax 48.3 additional (failureItems("the environment variable" name "is not a proxy's URL:" r[2] "(" || urlShown(proxy) || ")", "EINVAL", 0, "", "PROXY"))
 halted:
   raise propagate
@@ -8402,29 +8481,42 @@ halted:
   end
   return .false
 
+-- A proxy's URL as proxyFor gives it: a URL; "", .nil.
+::routine proxyMade
+  use arg text
+  if text == "" then return .nil
+  return .URL~new(text)
+
 -- What the system's settings say (sysproxy.h: an Array) for a URL of this kind
--- ("http", "https"): the proxy's URL, a string; "", none.
-::routine systemProxyFrom
+-- ("http", "https"): an Array of the proxies' URLs, strings, in order, "" for
+-- a direct connection; empty, none. A script's "SOCKS" is SOCKS4, as the
+-- browsers take it (Chromium's proxy_string_util.cc: "Default to v4 for
+-- compatibility"); so is Windows' "socks=" (Chromium's proxy_config.cc);
+-- macOS's own SOCKS proxy is SOCKS5 (Chromium's proxy_chain_util_apple.cc).
+::routine systemProxiesFrom
   use arg says, kind, host, port
+  list = .array~new
   select case says[1]
     when "LIST" then do
-      later = ""
       do entry over says~section(2)
         parse var entry what name number
-        if what == "direct" then return ""
+        if what == "direct" then do
+          list~append("")
+          iterate
+        end
         if name~pos(":") > 0, name~left(1) \== "[" then name = "["name"]"
         if number > 0 then name ||= ":"number
         select case what
-          when "http" then return "http://"name
-          when "socks" then return "socks5h://"name
-          otherwise if later == "" then later = "https://"name
+          when "http" then list~append("http://"name)
+          when "socks" then list~append("socks5h://"name)
+          when "socks4" then list~append("socks4://"name)
+          otherwise list~append("https://"name)   -- viaProxy says that it is not known
         end
       end
-      return later                             -- viaProxy says that it is not known
     end
     when "SETTINGS" then do
       -- "a:1", for all; or "http=a:1;https=b:2;socks=c:3"
-      if windowsLeftOut(says[3], kind, host, port) then return ""
+      if windowsLeftOut(says[3], kind, host, port) then return list
       all = ""; mine = ""; socks = ""
       do item over says[2]~translate("  ", ";" || "09"x)~space(1)~makeArray(" ")
         parse var item what "=" name
@@ -8438,16 +8530,18 @@ halted:
       end
       if mine == "" then mine = all
       if mine \== "" then do
-        if mine~pos("://") > 0 then return mine
-        return "http://"mine
+        if mine~pos("://") > 0 then list~append(mine)
+        else list~append("http://"mine)
       end
-      if socks == "" then return ""
-      parse var socks "://" name
-      if name == "" then name = socks
-      return "socks5h://"name
+      else if socks \== "" then do
+        parse var socks "://" name
+        if name == "" then name = socks
+        list~append("socks4://"name)
+      end
     end
-    otherwise return ""
+    otherwise nop
   end
+  return list
 
 -- Whether Windows' list of what goes without a proxy has the host: items
 -- between ";" or blanks: "[scheme://]host[:port]", where "*" is any
