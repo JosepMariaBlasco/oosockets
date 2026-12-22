@@ -1,0 +1,76 @@
+name: libproxy probe
+
+# What libproxy gives for the desktops' proxy settings (GNOME, KDE), a script,
+# WPAD and a script that never comes, on the systems that package it:
+# probes/libproxy/run.sh (v65, 22/12/2026, for v87's design). Run by hand, or
+# when the probe changes.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - probes/libproxy/**
+      - .github/workflows/libproxy-probe.yml
+
+jobs:
+  linux:
+    name: ${{ matrix.where }}
+    runs-on: ubuntu-24.04
+    container: ${{ matrix.image }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { where: ubuntu-22.04, image: 'ubuntu:22.04', install: 'apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -y -q gcc libproxy1v5 libproxy1-plugin-gsettings libproxy1-plugin-kconfig gsettings-desktop-schemas dconf-cli dconf-gsettings-backend dbus python3 coreutils' }
+          - { where: ubuntu-26.04, image: 'ubuntu:26.04', install: 'apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -y -q gcc libproxy1v5 gsettings-desktop-schemas dconf-cli dconf-gsettings-backend dbus python3' }
+          - { where: debian-12, image: 'debian:12', install: 'apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -y -q gcc libproxy1v5 libproxy1-plugin-gsettings libproxy1-plugin-kconfig gsettings-desktop-schemas dconf-cli dconf-gsettings-backend dbus python3' }
+          - { where: fedora-43, image: 'fedora:43', install: 'dnf install -y -q gcc libproxy gsettings-desktop-schemas dconf glib2 dbus-daemon python3 procps-ng' }
+          - { where: archlinux, image: 'archlinux:latest', install: 'pacman -Syu --noconfirm --quiet gcc libproxy gsettings-desktop-schemas dconf glib2 dbus python' }
+          - { where: opensuse-leap-15, image: 'opensuse/leap:15', install: 'zypper -n -q install gcc libproxy1 libproxy1-config-gnome3 libproxy1-config-kde gsettings-desktop-schemas dconf dbus-1 python3 timezone; zypper -n -q install libproxy1-config-gnome libproxy1-pacrunner-duktape || true' }
+          - { where: centos-stream-10, image: 'quay.io/centos/centos:stream10', install: 'dnf install -y -q gcc libproxy gsettings-desktop-schemas dconf glib2 dbus-daemon python3' }
+    steps:
+      - run: ${{ matrix.install }}
+      - uses: actions/checkout@v4
+      - run: bash probes/libproxy/run.sh
+
+  freebsd:
+    name: freebsd 14.3
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: vmactions/freebsd-vm@v1
+        timeout-minutes: 30
+        with:
+          release: "14.3"
+          usesh: true
+          prepare: pkg install -y bash libproxy gsettings-desktop-schemas dconf glib dbus python3
+          run: bash probes/libproxy/run.sh
+
+  netbsd:
+    name: netbsd
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: vmactions/netbsd-vm@v1
+        timeout-minutes: 30
+        with:
+          usesh: true
+          prepare: |
+            others=$(sed -n 's/^PKG_PATH=//p' /etc/pkg_install.conf | tr ';' '\n' | grep -v '//cdn\.NetBSD\.org' | paste -s -d ';' -)
+            if [ -n "$others" ]; then echo "PKG_PATH=$others" > /etc/pkg_install.conf; fi
+            /usr/sbin/pkg_add bash coreutils libproxy python312 || true
+            ln -sf /usr/pkg/bin/python3.12 /usr/pkg/bin/python3 || true
+            ln -sf /usr/pkg/bin/gtimeout /usr/pkg/bin/timeout || true
+          run: bash probes/libproxy/run.sh
+
+  openbsd:
+    name: openbsd
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: vmactions/openbsd-vm@v1
+        timeout-minutes: 30
+        with:
+          usesh: true
+          prepare: pkg_add bash coreutils libproxy python%3 || pkg_add bash coreutils python%3 || true; ln -sf /usr/local/bin/gtimeout /usr/local/bin/timeout || true
+          run: bash probes/libproxy/run.sh
