@@ -13601,8 +13601,8 @@ Socket error: the proxy asks for the password as Basic, in clear, and Network~pr
 </imageobject>
 </mediaobject>
 
-<para>Whether <link linkend="mthNetworkProxyFor">proxyFor</link> lets the system
-ask the network for its proxy, where the system&apos;s settings say so.
+<para>Whether the network may be asked for the proxy by <link
+linkend="mthNetworkProxyFor">proxyFor</link>, where the system&apos;s settings say so.
 <literal>.true</literal> is the default: the program finds the proxy that the
 browsers of the machine find.  With <literal>.false</literal>, the network is
 never asked; the rest of the settings count as ever.  Any other value raises a
@@ -13627,8 +13627,8 @@ never asked; the rest of the settings count as ever.  Any other value raises a
 <methodname>viaProxy</methodname> of <link
 linkend="mthTCPSocketViaProxy">TCPSocket</link> and <link
 linkend="mthTLSSocketViaProxy">TLSSocket</link>, or <literal>.nil</literal> if
-the connection is to be made directly.  The host is neither connected to nor
-looked up.</para>
+the connection is to be made directly.  The host is not connected to, nor looked
+up, unless a script does it (see below).</para>
 
 <para><emphasis role="bold">Arguments:</emphasis></para>
 <variablelist>
@@ -13637,7 +13637,7 @@ looked up.</para>
  connection is for, a string or a <classname>URL</classname> object.  Anything
  else raises a <literal>SYNTAX</literal> condition (<literal>88.917</literal>).</para></listitem></varlistentry>
  <varlistentry><term><emphasis role="italic">timeout</emphasis></term>
- <listitem><para>The seconds that the system may take to find, fetch and run a
+ <listitem><para>The seconds that it may take to find, fetch and run a
  script (see below); fractions are allowed.  If omitted or
  <literal>.nil</literal>, those of
  <link linkend="mthNetworkLookupTimeout">lookupTimeout</link>, and without it
@@ -13692,28 +13692,49 @@ browsers use:</para>
 <listitem><para>a proxy, for all or for each scheme, and the hosts that have
 none;</para></listitem>
 <listitem><para>the address of a <emphasis role="italic">script</emphasis> (a PAC
-file), which says the proxy of each host.  The system fetches it and runs it.  It
-is told the scheme, the host and the port, and nothing else of a
-URL;</para></listitem>
+file), which says the proxy of each host.  It is told the scheme, the host and
+the port, and nothing else of a URL;</para></listitem>
 <listitem><para>that the network be asked for such a script (<emphasis
 role="italic">discovery</emphasis>, or WPAD: <emphasis role="italic">Automatically
 detect settings</emphasis> on Windows, <emphasis role="italic">Auto Proxy
-Discovery</emphasis> on macOS).  The system does it, only if it is set so, and
+Discovery</emphasis> on macOS, <emphasis role="italic">Automatic</emphasis>
+without an address in GNOME).  It is done only if it is set so, and
 <link linkend="mthNetworkProxyDiscovery">proxyDiscovery</link> turns it off for a
 program.</para></listitem>
 </itemizedlist>
 
 <para>A script that cannot be found, fetched or run in time counts as none: the
-other settings are used, or no proxy, as the browsers do.  Scripts are run on
-Windows (8 or later) and on macOS; on the other systems they are not yet, and a
-desktop whose settings are a script, or discovery, counts as one without a proxy.
-A script may name
+other settings are used, or no proxy, as the browsers do.  A script may name
 several proxies: the first that <methodname>viaProxy</methodname> knows is
 returned, and <link linkend="mthNetworkProxiesFor">proxiesFor</link> returns them
 all.  A script&apos;s <literal>SOCKS</literal> is a SOCKS4 proxy, as the browsers
 take it, and so is Windows&apos; <literal>socks=</literal>; macOS&apos;s own SOCKS
 proxy, and a desktop&apos;s, is a SOCKS5 one (a desktop&apos;s may also be written
 <literal>socks4://proxy.example</literal>).</para>
+
+<para>Windows (8 or later) and macOS fetch the script and run it themselves.  On the
+other systems ooSockets does:</para>
+
+<itemizedlist>
+<listitem><para>The script may be at an <literal>http://</literal>, an
+<literal>https://</literal> or a <literal>file://</literal> address, or be the
+path of a file; it has 1 MiB at most.  One that was fetched is kept for five
+minutes.  With discovery, it is <literal>http://wpad/wpad.dat</literal>, a name
+that is looked up with the domains that the system adds to any
+name.</para></listitem>
+<listitem><para>It is run by a program of its own,
+<literal>oosockets-pac</literal>, installed next to the library, which can only
+compute and talk to the library: where the system allows it, it gives up opening
+files, connecting to anything and starting programs before it looks at the
+script.  The names that the script asks for are looked up by the library, a
+hundred at most.</para></listitem>
+<listitem><para>NetBSD and DragonFly have less to confine a program with, so there
+only a script that the settings name is run, and the network is never asked for
+one: whoever is near could offer it.</para></listitem>
+<listitem><para>A script has the usual functions, Microsoft&apos;s for IPv6
+(<literal>dnsResolveEx</literal> and the others) included;
+<literal>alert</literal> does nothing.</para></listitem>
+</itemizedlist>
 
 <para>The hosts that a desktop leaves out are read as those of
 <literal>no_proxy</literal>, and KDE&apos;s <literal>&lt;local&gt;</literal> is any

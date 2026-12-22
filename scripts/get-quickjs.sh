@@ -4,16 +4,20 @@
 # repository while ooRexx's developers have not said whether it may be in
 # ooRexx's tree (Rony, 22/12/2026).
 set -e
+LC_ALL=C; export LC_ALL
 cd "$(dirname "$0")/.."
 version=0.18.0                                   # and the commit of its tag
 commit=d7215b0ad3fc2c562e8317fd9bca058fd4863804
 t=$(mktemp -d "${TMPDIR:-/tmp}/quickjs.XXXXXX"); trap 'rm -rf "$t"' EXIT
 curl -fsSL --retry 3 "https://codeload.github.com/quickjs-ng/quickjs/tar.gz/$commit" -o "$t/q.tgz"
-(cd "$t" && gzip -dc q.tgz | tar xf -)
+# (Solaris' tar complains of the archive's own header, and ends with 1)
+(cd "$t" && gzip -dc q.tgz | tar xf - 2> /dev/null) || true
 mkdir -p quickjs
 for f in LICENSE quickjs.c quickjs.h quickjs-atom.h quickjs-opcode.h quickjs-c-atomics.h libregexp.c libregexp.h \
          libregexp-opcode.h libunicode.c libunicode.h libunicode-table.h dtoa.c dtoa.h cutils.h list.h \
          builtin-array-fromasync.h builtin-iterator-zip.h builtin-iterator-zip-keyed.h; do
   cp "$t/quickjs-$commit/$f" quickjs/
 done
+sum=$(cat quickjs/*.c quickjs/*.h | cksum | cut -d' ' -f1,2)
+[ "$sum" = "535986370 2829087" ] || { echo "quickjs/ is not what it was: $sum" >&2; exit 1; }
 echo "QuickJS-ng $version in quickjs/"
