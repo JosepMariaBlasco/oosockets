@@ -1,0 +1,104 @@
+name: PAC probe
+
+# A proxy script run by ourselves, on every Unix system: probes/pac (22/12/2026)
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - probes/pac/**
+      - .github/workflows/pac-probe.yml
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    name: ${{ matrix.where }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { where: ubuntu-22.04, image: 'ubuntu:22.04', install: 'apt-get update -qq && apt-get install -y -qq gcc libc6-dev > /dev/null 2>&1' }
+          - { where: debian-12, image: 'debian:12', install: 'apt-get update -qq && apt-get install -y -qq gcc libc6-dev > /dev/null 2>&1' }
+          - { where: fedora-43, image: 'fedora:43', install: 'dnf install -y -q gcc gawk > /dev/null 2>&1' }
+          - { where: alpine (musl), image: 'alpine:latest', install: 'apk add -q gcc musl-dev' }
+          - { where: opensuse-leap-15, image: 'opensuse/leap:15', install: 'zypper -n -q --gpg-auto-import-keys install gcc gawk > /dev/null 2>&1' }
+          - { where: i386, image: 'ubuntu:24.04', cflags: '-m32', install: 'apt-get update -qq && apt-get install -y -qq gcc-multilib > /dev/null 2>&1' }
+    steps:
+      - uses: actions/checkout@v4
+      - run: sh probes/pac/engines.sh
+      - run: docker run --rm -e CFLAGS='${{ matrix.cflags }}' -v "$PWD:/w" -w /w ${{ matrix.image }} sh -c '${{ matrix.install }}; sh probes/pac/run.sh'
+
+  arm:
+    name: aarch64 and armv7
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: sh probes/pac/engines.sh && sh probes/pac/run.sh
+      - run: |
+          docker run --rm --platform linux/arm/v7 debian:13 uname -m || docker run --rm --privileged tonistiigi/binfmt --install arm
+          docker run --rm --platform linux/arm/v7 -v "$PWD:/w" -w /w debian:13 sh -c 'apt-get update -qq && apt-get install -y -qq gcc libc6-dev > /dev/null 2>&1; sh probes/pac/run.sh'
+
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: sh probes/pac/engines.sh && sh probes/pac/run.sh
+
+  freebsd:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sh probes/pac/engines.sh
+      - uses: vmactions/freebsd-vm@v1
+        timeout-minutes: 30
+        with: { release: "14.3", usesh: true, run: sh probes/pac/run.sh }
+
+  netbsd:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sh probes/pac/engines.sh
+      - uses: vmactions/netbsd-vm@v1
+        timeout-minutes: 30
+        with: { usesh: true, run: sh probes/pac/run.sh }
+
+  openbsd:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sh probes/pac/engines.sh
+      - uses: vmactions/openbsd-vm@v1
+        timeout-minutes: 30
+        with: { usesh: true, run: sh probes/pac/run.sh }
+
+  dragonfly:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sh probes/pac/engines.sh
+      - uses: vmactions/dragonflybsd-vm@v1
+        timeout-minutes: 30
+        with: { usesh: true, run: sh probes/pac/run.sh }
+
+  openindiana:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sh probes/pac/engines.sh
+      - uses: vmactions/openindiana-vm@v1
+        timeout-minutes: 30
+        with: { usesh: true, prepare: 'pkg install -q --accept gcc-13 || true', run: sh probes/pac/run.sh }
+
+  solaris:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sh probes/pac/engines.sh
+      - uses: vmactions/solaris-vm@v1
+        timeout-minutes: 30
+        with: { release: "11.4-gcc", usesh: true, run: sh probes/pac/run.sh }

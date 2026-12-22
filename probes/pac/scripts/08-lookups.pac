@@ -1,0 +1,1 @@
+function FindProxyForURL(u,h){ return !isResolvable("nothere.example") && isInNet(h,"10.0.0.0","255.0.0.0") && isInNet(myIpAddress(),"192.0.2.0","255.255.255.0") && weekdayRange("SUN","SAT") ? "PROXY dns:1; DIRECT" : "DIRECT"; }
