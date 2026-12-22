@@ -10,8 +10,8 @@ $CC $CFLAGS -O2 -w -D_GNU_SOURCE -D__EXTENSIONS__ parent.c -o parent $L || { ech
 for e in quickjs quickjs-ng; do
   q=engines/$e; s="$q/quickjs.c $q/libregexp.c $q/libunicode.c $q/dtoa.c"; [ -f $q/cutils.c ] && s="$s $q/cutils.c"
   rm -f helper
-  if ! $CC $CFLAGS -O2 -w -D_GNU_SOURCE -D__EXTENSIONS__ -DCONFIG_VERSION='"x"' -I$q helper.c $s -o helper $L > build.log 2>&1; then
-    echo "RESULT $e: DOES NOT BUILD"; grep -i -E 'error|undefined' build.log | head -12; continue
+  if ! $CC $CFLAGS -O2 -w -D_GNU_SOURCE -D__EXTENSIONS__ -DCONFIG_VERSION='"x"' -include compat.h -I$q helper.c $s -o helper $L > build.log 2>&1; then
+    echo "RESULT $e: DOES NOT BUILD"; head -50 build.log; continue
   fi
   strip helper; echo "RESULT $e: builds, $(wc -c < helper | tr -d ' ') bytes"
   for t in scripts/*.pac; do echo "  $(basename $t): $(./parent $t 1000)"; done

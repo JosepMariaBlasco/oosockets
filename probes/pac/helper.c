@@ -22,6 +22,8 @@
 #include <linux/filter.h>
 #elif defined(__FreeBSD__)
 #include <sys/capsicum.h>
+#elif defined(__sun)
+#include <priv.h>
 #endif
 static const char *sandbox(void)
 {
@@ -38,13 +40,30 @@ static const char *sandbox(void)
 #define OK(n) BPF_JUMP(BPF_JMP|BPF_JEQ|BPF_K, n, 0, 1), BPF_STMT(BPF_RET|BPF_K, SECCOMP_RET_ALLOW)
     struct sock_filter f[] = {
         BPF_STMT(BPF_LD|BPF_W|BPF_ABS, offsetof(struct seccomp_data, nr)),
-        OK(__NR_read), OK(__NR_write), OK(__NR_brk), OK(__NR_munmap), OK(__NR_mremap), OK(__NR_mmap),
+        OK(__NR_read), OK(__NR_write), OK(__NR_brk), OK(__NR_munmap), OK(__NR_mremap),
+#ifdef __NR_mmap
+        OK(__NR_mmap),
+#endif
+#ifdef __NR_mmap2
+        OK(__NR_mmap2),
+#endif
+#ifdef __NR_clock_gettime64
+        OK(__NR_clock_gettime64),
+#endif
+#ifdef __NR_futex_time64
+        OK(__NR_futex_time64),
+#endif
         OK(__NR_clock_gettime), OK(__NR_gettimeofday), OK(__NR_futex), OK(__NR_exit), OK(__NR_exit_group),
         OK(__NR_rt_sigreturn), OK(__NR_madvise),
         BPF_STMT(BPF_RET|BPF_K, SECCOMP_RET_KILL_PROCESS) };
     struct sock_fprog p = { sizeof f / sizeof *f, f };
     if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) || prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, &p)) return "seccomp failed";
     return "seccomp";
+#elif defined(__sun)
+    /* no privilege left, not even the basic ones: no file, no socket, no fork, no exec */
+    priv_set_t *none = priv_allocset(); if (!none) return "privileges failed";
+    priv_emptyset(none);
+    return setppriv(PRIV_SET, PRIV_PERMITTED, none) || setppriv(PRIV_SET, PRIV_LIMIT, none) ? "privileges failed" : "privileges";
 #else
     { struct rlimit nf = {3, 3}; setrlimit(RLIMIT_NOFILE, &nf); }
     return "limits only";

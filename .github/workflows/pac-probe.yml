@@ -23,7 +23,7 @@ jobs:
           - { where: ubuntu-22.04, image: 'ubuntu:22.04', install: 'apt-get update -qq && apt-get install -y -qq gcc libc6-dev > /dev/null 2>&1' }
           - { where: debian-12, image: 'debian:12', install: 'apt-get update -qq && apt-get install -y -qq gcc libc6-dev > /dev/null 2>&1' }
           - { where: fedora-43, image: 'fedora:43', install: 'dnf install -y -q gcc gawk > /dev/null 2>&1' }
-          - { where: alpine (musl), image: 'alpine:latest', install: 'apk add -q gcc musl-dev' }
+          - { where: alpine (musl), image: 'alpine:latest', install: 'apk add -q gcc musl-dev linux-headers' }
           - { where: opensuse-leap-15, image: 'opensuse/leap:15', install: 'zypper -n -q --gpg-auto-import-keys install gcc gawk > /dev/null 2>&1' }
           - { where: i386, image: 'ubuntu:24.04', cflags: '-m32', install: 'apt-get update -qq && apt-get install -y -qq gcc-multilib > /dev/null 2>&1' }
     steps:
