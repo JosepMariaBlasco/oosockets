@@ -271,8 +271,11 @@ halted:
   expose closed st desc name peerHost peerPort readTimeout writeTimeout
   signal on halt name halted
   use arg route
-  if route~proxy~scheme == "http" then why = self~askHttpProxy(route)
-  else why = self~askSocksProxy(route)
+  select case route~proxy~scheme
+    when "http" then why = self~askHttpProxy(route)
+    when "socks4", "socks4a" then why = self~askSocks4Proxy(route)
+    otherwise why = self~askSocksProxy(route)
+  end
   if why == .nil then do
     peerHost = route~host; peerPort = route~port   -- startTLS's name, and the errors'
     name = hostAndPort(peerHost, peerPort)
@@ -298,7 +301,7 @@ halted:
     request ||= "Proxy-Authorization: Basic" (user":"route~password)~encodeBase64 || crlf
   why = self~tellProxy(route, request || crlf)
   if why \== .nil then return why
-  room = 65536                               -- what the answer may take
+  room = 16384                               -- what the answer may take: it is read byte by byte
   loop until code >= 200                     -- 1xx: another answer follows
     code = ""; schemes = ""
     loop first = .true by 0
@@ -309,7 +312,7 @@ halted:
         ch = r[2]
         line~append(ch)
         room -= 1
-        if room < 0 then return .array~of("the proxy's answer is longer than 65536 bytes", "EPROTO", 0)
+        if room < 0 then return .array~of("the proxy's answer is longer than 16384 bytes", "EPROTO", 0)
       end
       line = line~string~strip("T", "0A"x)~strip("T", "0D"x)
       if first then do
@@ -409,6 +412,33 @@ halted:
   r = self~hearProxy(route, n + 2)
   if r[1] \== "OK" then return r[2]
   return .nil
+halted:
+  raise propagate
+
+-- SOCKS4, and SOCKS4a for a name that the proxy looks up: as askHttpProxy;
+-- the numbers are SOCKS4's (90 to 93). The user is the "user id", sent as
+-- it is; there is no password.
+::method askSocks4Proxy private
+  signal on halt name halted
+  use arg route
+  user = route~proxy~user
+  if user == .nil then user = ""
+  v4 = ipv4Bytes(route~address)
+  if v4 \== .nil then request = "0401"x || route~port~d2c(2) || v4 || user || "00"x
+  else request = "0401"x || route~port~d2c(2) || "00000001"x || user || "00"x || route~address || "00"x
+  why = self~tellProxy(route, request)
+  if why \== .nil then return why
+  r = self~hearProxy(route, 8)
+  if r[1] \== "OK" then return r[2]
+  code = r[2]~subchar(2)~c2d
+  if r[2]~left(1) \== "00"x | code < 90 | code > 93 then
+    return .array~of("the proxy did not answer as a SOCKS4 proxy", "EPROTO", 0)
+  select case code
+    when 90 then return .nil
+    when 91 then return .array~of("the proxy could not connect: it refused or failed", "SOCKS", code)
+    when 92 then return .array~of("the proxy could not connect: it cannot reach this machine's identd", "SOCKS", code)
+    otherwise return .array~of("the proxy could not connect: this machine's identd gave another user", "EACCES", code)
+  end
 halted:
   raise propagate
 
@@ -8018,14 +8048,20 @@ halted:
   if r[1] \== "OK" then
     raise syntax 88.917 array("proxy", "must be .nil or a proxy's URL:" r[2]"; found" urlShown(text))
   proxy = .URL~new(text)
-  if wordPos(proxy~scheme, "http socks5 socks5h") == 0 then
-    raise syntax 88.917 array("proxy", "must be the URL of an HTTP, SOCKS5 or SOCKS5h proxy; found" urlShown(text))
+  if wordPos(proxy~scheme, "http socks4 socks4a socks5 socks5h") == 0 then
+    raise syntax 88.917 array("proxy", "must be the URL of an HTTP, SOCKS4, SOCKS4a, SOCKS5 or SOCKS5h proxy; found" urlShown(text))
   password = proxy~password
   if password == .nil then password = ""
   if proxy~user \== .nil then do
     if proxy~scheme == "http" then do
       if proxy~user~pos(":") > 0 then
         raise syntax 88.917 array("proxy", 'must have a user without ":"; found' urlShown(text))
+    end
+    else if proxy~scheme~left(6) == "socks4" then do
+      if proxy~password \== .nil then
+        raise syntax 88.917 array("proxy", "must have no password, since SOCKS4 has none; found" urlShown(text))
+      if proxy~user~length > 255 | proxy~user~pos("00"x) > 0 then
+        raise syntax 88.917 array("proxy", "must have a user of at most 255 bytes, without NUL; found" urlShown(text))
     end
     else if proxy~user == "" | proxy~user~length > 255 | password == "" | password~length > 255 then
       raise syntax 88.917 array("proxy", "must have a user and a password of 1 to 255 bytes, or none; found" urlShown(text))
@@ -8045,6 +8081,23 @@ halted:
   port = r[2]
   timeout = checkTimeout(timeout, "viaProxy", "connectTimeout")
   address = host
+  if proxy~scheme~left(6) == "socks4", ipv6Bytes(host) \== .nil then
+    raise syntax 88.917 array("host", "must be an IPv4 address or a name, since a SOCKS4 proxy knows no other; found" host)
+  if proxy~scheme == "socks4", ipv4Bytes(host) == .nil then do
+    -- the name is looked up here, and only IPv4 can be sent
+    do
+      addresses = .Network~resolve(host, timeout)
+    catch c = syntax
+      raise syntax (code) additional (c~additional)
+    end
+    address = .nil
+    do a over addresses until address \== .nil
+      if a~pos(":") == 0 then address = a
+    end
+    if address == .nil then
+      raise syntax (code) additional (failureItems("the host has no IPv4 address, and a SOCKS4 proxy knows no other (" || -
+        host || ", port" port", through" hostAndPort(proxy~host, proxy~port)")", "EAFNOSUPPORT", 0, "", "PROXY"))
+  end
   if proxy~scheme == "socks5", ipv4Bytes(host) == .nil, ipv6Bytes(host) == .nil then do
     -- the name is looked up here; an IPv4 address, if it has one: many
     -- proxies have no IPv6
