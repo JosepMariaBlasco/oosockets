@@ -721,7 +721,7 @@ return testResult
   pinned = self~proxyOptions~~pin("00"~copies(32))
   cases = .array~of( -
     "localhost", hosts,             "certificate is not trusted", -
-    "localhost", .nil,              "certificate is not trusted", -
+    "localhost", .nil,              "certificate is ", -   -- macOS: "... valid for longer than the system allows"
     "127.0.0.2", self~proxyOptions, "certificate", -
     "localhost", pinned,            "certificate is not one of those pinned (localhost, port")
   parse source system .
@@ -749,15 +749,15 @@ return testResult
     end
   end
   -- a proxy that does not speak TLS, and one that says nothing
-  peer = .Peer~new
+  proxy = .ProxyPeer~new
   do
-    msg = peer~start("send", "HTTP/1.1 400 Bad" || crlf(2))
-    c = self~failure(oo:TCPSocket, "viaProxy", .array~of("https://127.0.0.1:"peer~port, "h", 443, 20))
+    asked = proxy~start("run", .array~of(5, "HTTP/1.1 400 Bad" || crlf(2)))
+    c = self~failure(oo:TCPSocket, "viaProxy", .array~of("https://127.0.0.1:"proxy~port, "h", 443, 20))
     self~assertFails(c, "48.3", no"handshake failed: ")
-    self~assertTrue(c~message~pos("(127.0.0.1, port" peer~port")") > 0, c~message)
-    x = msg~result
+    self~assertTrue(c~message~pos("(127.0.0.1, port" proxy~port")") > 0, c~message)
+    x = asked~result
   finally
-    peer~close
+    proxy~close
   end
   srv = oo:TCPServerSocket~new(0, "127.0.0.1")
   do
