@@ -23,6 +23,7 @@ on:
       - 'tests/**'
       - 'CMakeLists.txt'
       - 'scripts/platform-*.sh'
+      - 'scripts/get-quickjs.sh'
       - '.github/workflows/platforms.yml'
 
 jobs:
