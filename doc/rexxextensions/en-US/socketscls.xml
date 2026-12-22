@@ -981,8 +981,9 @@ clear, as SOCKS4 and SOCKS5 always do; if the proxy keeps the connection, on
 the same one.  A proxy that asks for none is never sent it.</para>
 
 <note><para>A proxy that is not the one it seems (on a network whose settings
-somebody else chose) may ask for <literal>Basic</literal>, and get the password.
-What travels over TLS after the proxy does not show: the handshake is with the
+somebody else chose) may ask for <literal>Basic</literal>, and get the password:
+<link linkend="mthNetworkProxyBasic">Network~proxyBasic</link> set to
+<literal>.false</literal> refuses to send it so.  What travels over TLS after the proxy does not show: the handshake is with the
 host, whose certificate is checked as ever, and the proxy cannot read it.  A
 proxy that is itself reached over TLS (<literal>https://</literal>) is not
 supported.</para></note>
@@ -12849,6 +12850,8 @@ read-only attribute.</para>
 <indexterm><primary>Network class</primary>
 <secondary>proxiesFor method</secondary></indexterm>
 <indexterm><primary>Network class</primary>
+<secondary>proxyBasic attribute</secondary></indexterm>
+<indexterm><primary>Network class</primary>
 <secondary>proxyDiscovery attribute</secondary></indexterm>
 <indexterm><primary>Network class</primary>
 <secondary>proxyFor method</secondary></indexterm>
@@ -12895,6 +12898,7 @@ xrefstyle="select:title"/>).</para>
    <member><xref linkend="mthNetworkNameServers" xrefstyle="select:title"/></member>
    <member><xref linkend="mthNetworkNameServerTimeout" xrefstyle="select:title"/></member>
    <member><xref linkend="mthNetworkProxiesFor" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthNetworkProxyBasic" xrefstyle="select:title"/></member>
    <member><xref linkend="mthNetworkProxyDiscovery" xrefstyle="select:title"/></member>
    <member><xref linkend="mthNetworkProxyFor" xrefstyle="select:title"/></member>
    <member><xref linkend="mthNetworkResolve" xrefstyle="select:title"/></member>
@@ -13553,6 +13557,37 @@ end
 </section>
 
 
+<!-- proxyBasic attribute -->
+<section id="mthNetworkProxyBasic"><title>&added53; proxyBasic (Class Attribute)</title>
+<indexterm><primary>proxyBasic attribute</primary>
+<secondary>of Network class</secondary></indexterm>
+<indexterm><primary>proxy</primary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/socket_proxyBasic.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Whether <methodname>viaProxy</methodname> (of <link
+linkend="mthTCPSocketViaProxy">TCPSocket</link> and <link
+linkend="mthTLSSocketViaProxy">TLSSocket</link>) may send an HTTP proxy the
+password as <literal>Basic</literal>, which is in clear, when the proxy asks for
+it and offers no <literal>Digest</literal> (see <xref linkend="socketsProxies"
+xrefstyle="select:title"/>).  <literal>.true</literal> is the default.  With
+<literal>.false</literal>, the program fails instead, with a
+<literal>SYNTAX</literal> condition (<literal>48.3</literal>, or
+<literal>48.4</literal> for a <classname>TLSSocket</classname>):</para>
+
+<programlisting>
+Socket error: the proxy asks for the password as Basic, in clear, and Network~proxyBasic is .false: 407 Proxy Authentication Required (www.example.org, port 443, through proxy:3128).
+</programlisting>
+
+<para>Anything but <literal>.true</literal> and <literal>.false</literal> raises a
+<literal>SYNTAX</literal> condition (<literal>88.927</literal>).</para>
+</section>
+
+
 <!-- proxyDiscovery attribute -->
 <section id="mthNetworkProxyDiscovery"><title>&added53; proxyDiscovery (Class Attribute)</title>
 <indexterm><primary>proxyDiscovery attribute</primary>
@@ -13606,7 +13641,7 @@ looked up.</para>
  script (see below); fractions are allowed.  If omitted or
  <literal>.nil</literal>, those of
  <link linkend="mthNetworkLookupTimeout">lookupTimeout</link>, and without it
- 10.  0 is refused (<literal>88.917</literal>): a script needs some
+ 10.  It must be above 0 (<literal>88.917</literal>): a script needs some
  time.</para></listitem></varlistentry>
 </variablelist>
 

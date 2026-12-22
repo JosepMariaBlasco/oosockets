@@ -366,7 +366,11 @@ halted:
       when code \== 407 & code \== 401 then nop
       when sent == "" then do                  -- the proxy asks: answer it
         if known == .nil, a~challenges~items == 0 then known = .array~of("Basic", .directory~new)
-        if known \== .nil then again = .true
+        if known \== .nil then do
+          if known[1]~lower == "basic", \.Network~proxyBasic then
+            return .array~of("the proxy asks for the password as Basic, in clear, and Network~proxyBasic is .false:" (code a~reason)~strip, "EACCES", code)
+          again = .true
+        end
       end
       -- a Digest nonce that has only run out: once more, with the new one
       when sent == "digest", \stale, known \== .nil, known[1]~lower == "digest", -
@@ -519,6 +523,9 @@ halted:
   if wordPos("auth", qops) > 0 then qop = "auth"
   else if wordPos("auth-int", qops) > 0 then qop = "auth-int"
   cnonce = self~nRandomHex(16)
+  if cnonce == .nil then
+    raise syntax (errorCode(self)) additional (failureItems("the system gives no random numbers (" || -
+      route~host || ", port" route~port", through" hostAndPort(route~proxy~host, route~proxy~port)")", "EIO", 0, "", "SOCKET"))
   ha1 = self~nDigest(hash, user":"realm":"password)
   if algorithm~endsWith("-sess") then ha1 = self~nDigest(hash, ha1":"nonce":"cnonce)
   a2 = method":"where
@@ -7453,8 +7460,8 @@ halted:
 -- The class's own state: the limit of the lookups without a timeout of
 -- their own, and the name servers lookup asks, .nil the system's.
 ::method activate class
-  expose limit servers proxyDiscovery
-  limit = .nil; servers = .nil; proxyDiscovery = .true
+  expose limit servers proxyDiscovery proxyBasic
+  limit = .nil; servers = .nil; proxyDiscovery = .true; proxyBasic = .true
 
 /** lookupTimeout (P21): the seconds a lookup of a name may take when it has
     no timeout of its own; .nil, the default: as long as the system's
@@ -7561,7 +7568,8 @@ halted:
   echoes = .Echoes~new
   addresses = self~resolve(host, timeout)
   left = timeout - (.DateTime~new~fullDate - started) / 1000000
-  echoes~nStart(addresses, min(timeout, max(left, 0.001)))
+  r = echoes~nStart(addresses, min(timeout, max(left, 0.001)))
+  if r[1] \== "OK" then self~raiseLookup(r, host)
   do until r[1] \== "AGAIN"
     r = echoes~nWait
   end
@@ -7809,6 +7817,18 @@ halted:
   if r[1] == "OK" then return r[2]
   self~raiseLookup(r, "this machine's addresses")
 
+/** proxyBasic (class attribute): .true (the default), viaProxy may give an
+    HTTP proxy that asks for it the password as Basic, in clear, when it
+    offers no Digest; .false, never: it fails then (Rony, 22/12/2026; curl's
+    --proxy-digest). */
+::attribute proxyBasic get class unguarded
+::attribute proxyBasic set class unguarded
+  expose proxyBasic
+  use strict arg value
+  if value \== .true & value \== .false then
+    raise syntax 88.927 array("proxyBasic", value)
+  proxyBasic = value
+
 /** proxyDiscovery (class attribute): .true (the default), proxyFor lets the
     system ask the network which proxy to use, where the system's settings say
     so (WPAD); .false, never. */
@@ -7869,7 +7889,6 @@ halted:
   expose proxyDiscovery
   signal on halt name halted
   use arg target, timeout, who
-  timeout = checkTimeout(timeout, who, "timeout")
   if timeout \== .nil then timeout = checkTimeAbove0(timeout, "timeout")
   if timeout == .nil then timeout = self~lookupTimeout
   if timeout == .nil then timeout = 10

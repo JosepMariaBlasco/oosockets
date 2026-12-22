@@ -139,6 +139,39 @@ return testResult
     end
   end
 
+-- Network~proxyBasic = .false: never in clear; Digest still.
+::method test_proxy_basic_refused
+  net = oo:Network
+  self~assertSame(.true, net~proxyBasic)
+  do
+    net~proxyBasic = .false
+    do offer over .array~of("Basic realm=""r""", "")
+      proxy = .ProxyPeer~new
+      do
+        if offer == "" then answer = "HTTP/1.1 407 Who" || crlf(2)
+        else answer = challenge(offer, "Content-Length: 0")
+        asked = proxy~start("run", .array~of("HEAD", answer, "CLOSE"))
+        c = self~failure(oo:TCPSocket, "viaProxy", .array~of("http://ana:secret@127.0.0.1:"proxy~port, "h", 80, 20))
+        self~assertFails(c, "48.3", "the proxy asks for the password as Basic, in clear, and Network~proxyBasic is .false: 407 Who (h, port 80, through", "EACCES", "PROXY", "PERMISSION")
+        self~assertSame(1, asked~result~items)
+      finally
+        proxy~close
+      end
+    end
+    proxy = .ProxyPeer~new
+    do
+      asked = proxy~start("run", .array~of("HEAD", challenge('Basic realm="r", Digest realm="r", nonce="n"', "Content-Length: 0"), "HEAD", ok()))
+      s = oo:TCPSocket~viaProxy("http://ana:secret@127.0.0.1:"proxy~port, "h", 80, 20)
+      s~close
+      self~assertTrue(asked~result[2]~pos("Proxy-Authorization: Digest") > 0)
+    finally
+      proxy~close
+    end
+  finally
+    net~proxyBasic = .true
+  end
+  self~assertSame("88.927", self~failure(oo:Network, "proxyBasic=", .array~of("x"))~code)
+
 -- A nonce that has run out ("stale"): once more, with the new one.
 ::method test_http_digest_stale
   proxy = .ProxyPeer~new
@@ -164,6 +197,36 @@ return testResult
   finally
     proxy~close
   end
+
+-- The hashes against their standards' own vectors: RFC 1321's for MD5, and
+-- NIST's (FIPS 180-4's examples: "abc" and the two-block message, and the
+-- empty one) for SHA-256 and SHA-512/256; a million "a" for all three.
+::method test_digest_hashes
+  d = .DigestProbe~new
+  two256 = "abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"
+  two512 = "abcdefghbcdefghicdefghijdefghijkefghijklfghijklmghijklmnhijklmnoijklmnopjklmnopqklmnopqrlmnopqrsmnopqrstnopqrstu"
+  cases = .array~of( -
+    "MD5", "", "d41d8cd98f00b204e9800998ecf8427e", -
+    "MD5", "a", "0cc175b9c0f1b6a831c399e269772661", -
+    "MD5", "abc", "900150983cd24fb0d6963f7d28e17f72", -
+    "MD5", "message digest", "f96b697d7cb7938d525a2f31aaf161d0", -
+    "MD5", "abcdefghijklmnopqrstuvwxyz", "c3fcd3d76192e4007dfb496cca67e13b", -
+    "MD5", xrange("A", "Z") || xrange("a", "z") || "0123456789", "d174ab98d277d9f5a5611c2c9f419d9f", -
+    "MD5", "1234567890"~copies(8), "57edf4a22be3c955ac49da2e2107b67a", -
+    "SHA-256", "", "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", -
+    "SHA-256", "abc", "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", -
+    "SHA-256", two256, "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1", -
+    "SHA-512-256", "", "c672b8d1ef56ed28ab87c3622c5114069bdd3ad7b8f9737498d0c01ecef0967a", -
+    "SHA-512-256", "abc", "53048e2681941ef99b2e29b76b4c7dabe4c2d0c634fc6d46e0e2f13107e7af23", -
+    "SHA-512-256", two512, "3928e184fb8690f840da3988121d31be65cb9d3ef83ee6146feac861e19b563a")
+  do i = 1 to cases~items by 3
+    self~assertSame(cases[i + 2], d~hash(cases[i], cases[i + 1]), cases[i] cases[i + 1]~left(10))
+  end
+  million = "a"~copies(1000000)
+  self~assertSame("7707d6ae4e027c70eea2a935c2296f21", d~hash("MD5", million))
+  self~assertSame("cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0", d~hash("SHA-256", million))
+  self~assertSame("9a59a052930187a97038cae692f30708aa6491923ef5194394dc68d56c74fb21", d~hash("SHA-512-256", million))
+  self~assertSame(.nil, d~hash("SHA-1", "abc"))
 
 -- RFC 7616's own examples (3.9.1, 3.9.2): MD5, SHA-256, SHA-512-256 with
 -- userhash and a name that is not ASCII. The values, computed with Python's
@@ -777,8 +840,9 @@ return testResult
     net~proxyDiscovery = .true
   end
   self~assertSame("88.927", self~failure(oo:Network, "proxyDiscovery=", .array~of("x"))~code)
-  self~assertSame("88.925", self~failure(oo:Network, "proxyFor", .array~of("a.example", -1))~code)
-  -- 0: no time for a script, nor for the network
+  -- 0 and below: no time for a script, nor for the network
+  self~assertFails(self~failure(oo:Network, "proxyFor", .array~of("a.example", -1)), "88.917", -
+    "Argument timeout must be .nil or a number of seconds above 0; found -1.")
   self~assertFails(self~failure(oo:Network, "proxyFor", .array~of("a.example", 0)), "88.917", -
     "Argument timeout must be .nil or a number of seconds above 0; found 0.")
   self~assertSame("88.917", self~failure(oo:Network, "proxiesFor", .array~of("a.example", 0))~code)
@@ -810,6 +874,9 @@ return testResult
 ::method answer
   use arg route, p, uri
   return self~digestAnswer(route, p, uri, "GET")
+::method hash
+  use arg name, data
+  return self~nDigest(name, data)
 
 ::class ProxyPeer
 ::method init unguarded
