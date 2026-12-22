@@ -5,7 +5,8 @@ echo~start("run", srv)
 port = srv~localPort
 bad = 0
 do p over .array~of("http://127.0.0.1:18881", "http://ana:secret@127.0.0.1:18882", "http://127.0.0.1:18883", -
-                    "socks5://127.0.0.1:18884", "socks5h://127.0.0.1:18884", "socks5h://ana:secret@127.0.0.1:18885")
+                    "socks5://127.0.0.1:18884", "socks5h://127.0.0.1:18884", "socks5h://ana:secret@127.0.0.1:18885", -
+                    "http://ana:secret@127.0.0.1:18886", "socks4://ana@127.0.0.1:18887", "socks5h://127.0.0.1:18887")
   do host over .array~of("localhost", "127.0.0.1")
     s = .TCPSocket~viaProxy(p, host, port, 10)
     s~readTimeout = 10
@@ -22,7 +23,8 @@ do p over .array~of("http://127.0.0.1:18881", "http://ana:secret@127.0.0.1:18882
 end
 -- what each refuses, and how it is said
 do p over .array~of("http://127.0.0.1:18882", "http://ana:wrong@127.0.0.1:18882", "http://127.0.0.1:18881", "http://127.0.0.1:18883", -
-                    "socks5h://127.0.0.1:18884", "socks5h://127.0.0.1:18885", "socks5h://ana:wrong@127.0.0.1:18885", "http://127.0.0.1:18884")
+                    "socks5h://127.0.0.1:18884", "socks5h://127.0.0.1:18885", "socks5h://ana:wrong@127.0.0.1:18885", "http://127.0.0.1:18884", -
+                    "http://127.0.0.1:18886", "http://ana:wrong@127.0.0.1:18886", "socks4://127.0.0.1:18887", "socks4a://127.0.0.1:18887")
   do
     s = .TCPSocket~viaProxy(p, "127.0.0.1", 1, 10)          -- nobody listens on 1
     bad += 1

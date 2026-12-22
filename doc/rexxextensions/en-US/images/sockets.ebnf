@@ -90,6 +90,9 @@ socket_proxyDiscovery
 socket_proxyFor
          ::= 'proxyFor(' target ( ',' timeout )? ')'
 
+socket_proxiesFor
+         ::= 'proxiesFor(' target ( ',' timeout )? ')'
+
 socket_localHostName
          ::= 'localHostName'
 
@@ -202,7 +205,7 @@ socket_urgentInline
          ::= 'urgentInline' ( '=' ( '.true' | '.false' ) )?
 
 socket_viaProxy
-         ::= 'viaProxy(' ( proxy | '.nil' ) ',' host ',' port ( ',' connectTimeout )? ')'
+         ::= 'viaProxy(' ( proxy | proxies | '.nil' ) ',' host ',' port ( ',' connectTimeout )? ')'
 
 socket_option
          ::= 'option(' name ( ',' value )? ')'
@@ -330,7 +333,7 @@ tlsSocket_new
          ::= 'new(' host ',' port ( ',' options? ( ',' connectTimeout? ( ',' localAddress? ( ',' localPort )? )? )? )? ')'
 
 tlsSocket_viaProxy
-         ::= 'viaProxy(' ( proxy | '.nil' ) ',' host ',' port ( ',' options? ( ',' connectTimeout )? )? ')'
+         ::= 'viaProxy(' ( proxy | proxies | '.nil' ) ',' host ',' port ( ',' options? ( ',' connectTimeout )? )? ')'
 
 tlsSocket_adopt
          ::= 'adopt(' handle ( ',' host? ( ',' options? ( ',' connectTimeout )? )? )? ')'
