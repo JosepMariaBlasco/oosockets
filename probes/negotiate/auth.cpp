@@ -97,7 +97,7 @@ static void ntlm(const char *title, const Settings &s, const char *binding, bool
 #ifndef _WIN32
 // The proxy's part, with the same library and the proxy's keytab (KRB5_KTNAME):
 // it takes the token, and its answer is checked here; spoilt, it is refused.
-static void checked(const char *title, Settings s, const char *theirs, bool taken, bool spoil)
+static void checked(const char *title, Settings s, const char *theirs, bool taken, bool spoil, const char *who = "ana@EXAMPLE.TEST")
 {
     OM (*accept)(OM *, void **, void *, Buf *, Binding *, void **, Oid **, Buf *, OM *, OM *, void **) = nullptr;
     void *lib = nullptr;
@@ -131,8 +131,8 @@ static void checked(const char *title, Settings s, const char *theirs, bool take
     b.data.length = bound.size();
     b.data.value = &bound[0];
     OM minor = 0, major;
-    void *ctx = nullptr;
-    major = accept(&minor, &ctx, nullptr, &in, bound.empty() ? nullptr : &b, nullptr, nullptr, &out, nullptr, nullptr, nullptr);
+    void *ctx = nullptr, *source = nullptr;
+    major = accept(&minor, &ctx, nullptr, &in, bound.empty() ? nullptr : &b, &source, nullptr, &out, nullptr, nullptr, nullptr);
     bool ok = (major >> 16) == 0, good = ok == taken;
     std::string text = ok ? "taken" : "not taken";
     if (ok && taken)
@@ -142,7 +142,12 @@ static void checked(const char *title, Settings s, const char *theirs, bool take
         // in a NegTokenResp: accept-completed, and the token
         Answer c = l.step(der(0xA1, der(0x30, der(0xA0, std::string("\x0a\x01\x00", 3)) + der(0xA2, der(0x04, reply)))));
         good = !reply.empty() && (spoil ? c.status == Answer::NO : c.status == Answer::DONE && c.token.empty());
-        text += ", an answer of " + std::to_string(reply.size()) + " bytes " + (c.status == Answer::DONE ? "right" : "refused: " + c.text);
+        OM (*display)(OM *, void *, Buf *, Oid **) = nullptr;
+        Buf n = {0, nullptr};
+        if (gssFunction(lib, "gss_display_name", display) && source != nullptr) display(&minor, source, &n, nullptr);
+        std::string user((const char *)n.value, n.length);
+        good = good && user == who;
+        text += ", " + user + ", an answer of " + std::to_string(reply.size()) + " bytes " + (c.status == Answer::DONE ? "right" : "refused: " + c.text);
     }
     bad += !good;
     printf("%s %s: %s\n", good ? "ok " : "BAD", title, text.c_str());
@@ -180,6 +185,8 @@ int main(int argc, char **argv)
         kerberos("a password", settings("ana", "secret-test"), yes);
 #ifndef _WIN32
         if (ticket && takes) checked("a password, the proxy's answer", settings("ana", "secret-test"), "", true, false);
+        if (ticket && takes) checked("another user's password", settings("eva", "secret-test"), "", true, false, "eva@EXAMPLE.TEST");
+        if (ticket) checked("the user logged on, after it", settings(nullptr, ""), "", true, false);
 #endif
         kerberos("a password, ana@example.test", settings("ana@example.test", "secret-test"), yes);
         kerberos("a password, example.test\\ana", settings("ana", "secret-test", "example.test"), yes);

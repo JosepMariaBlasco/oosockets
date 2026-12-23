@@ -19,6 +19,7 @@ C
 KRB5_CONFIG=$W/krb5.conf KRB5_KDC_PROFILE=$W/kdc.conf; export KRB5_CONFIG KRB5_KDC_PROFILE
 kdb5_util create -s -r EXAMPLE.TEST -P master-test > /dev/null
 kadmin.local -q "addprinc -pw secret-test ana" > /dev/null
+kadmin.local -q "addprinc -pw secret-test eva" > /dev/null
 kadmin.local -q "addprinc -randkey HTTP/proxy.example.test" > /dev/null
 kadmin.local -q "ktadd -k $W/http.keytab HTTP/proxy.example.test" > /dev/null
 krb5kdc -P "$W/kdc.pid"; sleep 1

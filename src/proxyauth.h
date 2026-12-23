@@ -590,6 +590,7 @@ struct Gss
     OM (*import_name)(OM *, Buf *, Oid *, void **) = nullptr;
     OM (*release_name)(OM *, void **) = nullptr;
     OM (*acquire_cred_with_password)(OM *, void *, Buf *, OM, OidSet *, int, void **, OidSet **, OM *) = nullptr;
+    OM (*acquire_cred)(OM *, void *, OM, OidSet *, int, void **, OidSet **, OM *) = nullptr;
     OM (*release_cred)(OM *, void **) = nullptr;
     OM (*init_sec_context)(OM *, void *, void **, void *, Oid *, OM, OM, Binding *, Buf *, Oid **, Buf *, OM *, OM *) = nullptr;
     OM (*delete_sec_context)(OM *, void **, Buf *) = nullptr;
@@ -634,7 +635,7 @@ inline const Gss &gssLibrary()
         }
         Gss g;
         if (gssFunction(lib, "gss_import_name", g.import_name) && gssFunction(lib, "gss_release_name", g.release_name)
-            && gssFunction(lib, "gss_release_cred", g.release_cred)
+            && gssFunction(lib, "gss_acquire_cred", g.acquire_cred) && gssFunction(lib, "gss_release_cred", g.release_cred)
             && gssFunction(lib, "gss_init_sec_context", g.init_sec_context)
             && gssFunction(lib, "gss_delete_sec_context", g.delete_sec_context)
             && gssFunction(lib, "gss_display_status", g.display_status)
@@ -896,6 +897,16 @@ private:
                 if (!text.empty())
                 {
                     return no(text, passwordRefused(code));
+                }
+                // a credential of its own: without one, the library may answer with
+                // what it remembers of the user who is logged on
+                OidSet krb5 = {1, krb5Mechanism()};
+                ticket.use(true);
+                major = gss->acquire_cred(&minor, nullptr, 0xffffffffu, &krb5, 1, &cred, nullptr, nullptr);
+                ticket.use(false);
+                if ((major >> 16) != 0)
+                {
+                    return no(why(major, minor));
                 }
 #else
                 if (gss->acquire_cred_with_password == nullptr)
