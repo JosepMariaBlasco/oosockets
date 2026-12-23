@@ -178,12 +178,17 @@ int main(int argc, char **argv)
         }
 #endif
         kerberos("a password", settings("ana", "secret-test"), yes);
+#ifndef _WIN32
+        if (ticket && takes) checked("a password, the proxy's answer", settings("ana", "secret-test"), "", true, false);
+#endif
         kerberos("a password, ana@example.test", settings("ana@example.test", "secret-test"), yes);
         kerberos("a password, example.test\\ana", settings("ana", "secret-test", "example.test"), yes);
         kerberos("a wrong password", settings("ana", "wrong"), denied);
         kerberos("a user it does not know", settings("nobody", "wrong"), 'n');
         kerberos("a proxy it does not know", settings("ana", "secret-test", "", "other.example.test"), 'n');
         kerberos("an address", settings("ana", "secret-test", "", "127.0.0.1"), 'n');
+        // the password's tickets are not left for the user logged on
+        if (!ticket) kerberos("the user logged on, after the passwords", settings(nullptr, ""), 'n');
     }
 #ifdef _WIN32
     if (what == "windows-kerberos")

@@ -17,4 +17,13 @@ KRB5_CONFIG=$PWD/here.conf KRB5_KTNAME=FILE:$PWD/realm/http.keytab; export KRB5_
 rc=0
 KRB5CCNAME=FILE:$PWD/realm/cc ./auth kerberos ticket || rc=1
 KRB5CCNAME=FILE:$PWD/none ./auth kerberos none || rc=1
+# macOS keeps the tickets of every program of the session in one place, whatever KRB5CCNAME says
+if [ "$(uname -s)" = Darwin ]; then
+  /usr/bin/klist -l 2>&1 | grep 'ana@.*API:' && { echo "BAD a ticket was left in the user's cache"; rc=1; }
+  # and with the user logged on there, by Apple's own kinit
+  unset KRB5CCNAME
+  echo secret-test > pw; /usr/bin/kinit --password-file=pw ana@EXAMPLE.TEST; rm pw
+  before=$(/usr/bin/klist -l 2>&1); ./auth kerberos ticket || rc=1
+  [ "$before" = "$(/usr/bin/klist -l 2>&1)" ] || { echo "BAD the user's cache changed"; /usr/bin/klist -l; rc=1; }
+fi
 exit $rc

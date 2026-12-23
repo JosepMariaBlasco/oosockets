@@ -650,6 +650,116 @@ inline const Gss &gssLibrary()
     return gss;
 }
 
+#ifdef __APPLE__
+
+// macOS: gss_acquire_cred_with_password leaves the ticket in the user's own
+// cache, for every program of the session, even once it is released, and fails
+// if KRB5CCNAME names a file that has one (measured, 23/12/2026). So the ticket
+// is asked for with Kerberos.framework, into a cache in memory that is named to
+// GSS-API for this thread, while it needs it.
+class MacTicket
+{
+public:
+    ~MacTicket()
+    {
+        if (cache != nullptr)
+        {
+            cc_destroy(context, cache);
+        }
+        if (context != nullptr)
+        {
+            free_context(context);
+        }
+    }
+
+    // "" or why not; code, the library's number.
+    std::string get(const std::string &who, const std::string &password, const std::string &id, int &code)
+    {
+        void *lib = dlopen("/System/Library/Frameworks/Kerberos.framework/Kerberos", RTLD_NOW | RTLD_LOCAL);
+        void *gss = dlopen("/System/Library/Frameworks/GSS.framework/GSS", RTLD_NOW | RTLD_LOCAL);
+        code = 0;
+        if (lib == nullptr || gss == nullptr || !gssFunction(lib, "krb5_init_context", init_context)
+            || !gssFunction(lib, "krb5_free_context", free_context) || !gssFunction(lib, "krb5_parse_name", parse_name)
+            || !gssFunction(lib, "krb5_free_principal", free_principal)
+            || !gssFunction(lib, "krb5_get_init_creds_password", get_init_creds_password)
+            || !gssFunction(lib, "krb5_free_cred_contents", free_cred_contents)
+            || !gssFunction(lib, "krb5_cc_resolve", cc_resolve) || !gssFunction(lib, "krb5_cc_initialize", cc_initialize)
+            || !gssFunction(lib, "krb5_cc_store_cred", cc_store_cred) || !gssFunction(lib, "krb5_cc_destroy", cc_destroy)
+            || !gssFunction(lib, "krb5_get_error_message", get_error_message)
+            || !gssFunction(lib, "krb5_free_error_message", free_error_message)
+            || (!gssFunction(gss, "gss_krb5_ccache_name", ccache_name) && !gssFunction(lib, "gss_krb5_ccache_name", ccache_name)))
+        {
+            return "this system's Kerberos library takes no password, only a ticket (kinit)";
+        }
+        void *principal = nullptr;
+        alignas(16) char creds[4096];             // a krb5_creds, which nobody looks into here: far smaller
+        memset(creds, 0, sizeof(creds));
+        if ((code = init_context(&context)) != 0)
+        {
+            context = nullptr;
+            return "Kerberos cannot begin (" + std::to_string(code) + ")";
+        }
+        if ((code = parse_name(context, who.c_str(), &principal)) != 0)
+        {
+            return error(code);
+        }
+        code = get_init_creds_password(context, creds, principal, password.c_str(), nullptr, nullptr, 0, nullptr, nullptr);
+        std::string why = code != 0 ? error(code) : "";
+        if (code == 0)
+        {
+            name = "MEMORY:oosockets-" + id;
+            if ((code = cc_resolve(context, name.c_str(), &cache)) != 0 || (code = cc_initialize(context, cache, principal)) != 0
+                || (code = cc_store_cred(context, cache, creds)) != 0)
+            {
+                why = error(code);
+            }
+            free_cred_contents(context, creds);
+        }
+        free_principal(context, principal);
+        return why;
+    }
+
+    void use(bool on)
+    {
+        OM minor;
+        const char *old = nullptr;
+        if (cache != nullptr)
+        {
+            ccache_name(&minor, on ? name.c_str() : nullptr, &old);
+        }
+    }
+
+private:
+    void *context = nullptr, *cache = nullptr;
+    std::string name;
+    int (*init_context)(void **) = nullptr;
+    void (*free_context)(void *) = nullptr;
+    int (*parse_name)(void *, const char *, void **) = nullptr;
+    void (*free_principal)(void *, void *) = nullptr;
+    int (*get_init_creds_password)(void *, void *, void *, const char *, void *, void *, int32_t, const char *, void *) = nullptr;
+    void (*free_cred_contents)(void *, void *) = nullptr;
+    int (*cc_resolve)(void *, const char *, void **) = nullptr;
+    int (*cc_initialize)(void *, void *, void *) = nullptr;
+    int (*cc_store_cred)(void *, void *, void *) = nullptr;
+    int (*cc_destroy)(void *, void *) = nullptr;
+    const char *(*get_error_message)(void *, int) = nullptr;
+    void (*free_error_message)(void *, const char *) = nullptr;
+    OM (*ccache_name)(OM *, const char *, const char **) = nullptr;
+
+    std::string error(int code)
+    {
+        const char *text = get_error_message(context, code);
+        std::string t = text != nullptr ? text : "Kerberos error " + std::to_string(code);
+        if (text != nullptr)
+        {
+            free_error_message(context, text);
+        }
+        return t;
+    }
+};
+
+#endif
+
 inline Oid *krb5Mechanism()
 {
     static Oid oid = {9, (void *)"\x2a\x86\x48\x86\xf7\x12\x01\x02\x02"};
@@ -705,6 +815,9 @@ private:
     const Gss *gss = nullptr;
     void *ctx = nullptr, *name = nullptr, *cred = nullptr;
     bool begun = false;
+#ifdef __APPLE__
+    MacTicket ticket;
+#endif
 
     // What the library says of an error: Kerberos' own text, or else GSS-API's.
     std::string why(OM major, OM minor)
@@ -757,10 +870,6 @@ private:
             }
             if (!set.loggedOn)
             {
-                if (gss->acquire_cred_with_password == nullptr)
-                {
-                    return no("this system's Kerberos library takes no password, only a ticket (kinit)");
-                }
                 // a realm is written in capitals
                 std::string who = set.user, realm = set.domain;
                 size_t at = who.rfind('@');
@@ -777,6 +886,23 @@ private:
                 {
                     who += "@" + realm;
                 }
+#ifdef __APPLE__
+                std::string id;
+                for (unsigned char c : set.random)
+                {
+                    id += std::to_string((int)c) + ".";
+                }
+                int code = 0;
+                std::string text = ticket.get(who, set.password, id, code);
+                if (!text.empty())
+                {
+                    return no(text, passwordRefused(code));
+                }
+#else
+                if (gss->acquire_cred_with_password == nullptr)
+                {
+                    return no("this system's Kerberos library takes no password, only a ticket (kinit)");
+                }
                 void *user = nullptr;
                 if (!import(who, USERNAME, 10, &user, major, minor))
                 {
@@ -790,6 +916,7 @@ private:
                 {
                     return refused(major, minor);
                 }
+#endif
             }
         }
         else if (!spnegoAnswer(in, token))
@@ -828,8 +955,14 @@ private:
                     return no(why(major, minor));
                 }
             }
+#ifdef __APPLE__
+            ticket.use(true);
+#endif
             major = gss->init_sec_context(&minor, cred, &ctx, name, krb5Mechanism(), 2 /* mutual */, 0,
                                           set.binding.empty() ? nullptr : &b, begun ? &input : nullptr, nullptr, &output, nullptr, nullptr);
+#ifdef __APPLE__
+            ticket.use(false);
+#endif
             if (form == 0 && (major & 0xffff0000u) == 0x20000u)     // GSS_S_BAD_NAME
             {
                 if (ctx != nullptr)
@@ -870,8 +1003,12 @@ private:
     // Heimdal's libraries).
     Answer refused(OM major, OM minor)
     {
-        int32_t n = (int32_t)minor;
-        return no(why(major, minor), !set.loggedOn && !begun && (n == -1765328360 || n == -1765328353));
+        return no(why(major, minor), !set.loggedOn && !begun && passwordRefused((int32_t)minor));
+    }
+
+    static bool passwordRefused(int32_t code)
+    {
+        return code == -1765328360 || code == -1765328353;
     }
 };
 
