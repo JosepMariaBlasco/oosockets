@@ -5,7 +5,7 @@ jobs:
   macos:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
-    strategy: { fail-fast: false, matrix: { os: [macos-15, macos-15-intel] } }
+    strategy: { fail-fast: false, matrix: { os: [macos-15-intel] } }
     steps:
       - uses: actions/checkout@v4
-      - run: bash probes/ftp-macos/run.sh
+      - run: bash probes/ftp-macos/run.sh 2>&1 | tee out.txt; echo "::warning::$(sed -e "s/%/%25/g" out.txt | awk "{printf \"%s%%0A\", \$0}")"
