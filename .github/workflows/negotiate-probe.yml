@@ -99,4 +99,15 @@ jobs:
           for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do call "%%i\VC\Auxiliary\Build\vcvarsall.bat" ${{ matrix.arch }}
           cl /nologo /EHsc /W3 probes\negotiate\sspi.cpp /Fe:sspi.exe || exit /b 1
           sspi.exe
+          echo == without the loopback check
+          reg add HKLM\SYSTEM\CurrentControlSet\Control\Lsa /v DisableLoopbackCheck /t REG_DWORD /d 1 /f
+          sspi.exe
           net user probeana /delete
+      - name: Kerberos, with a KDC here
+        if: matrix.arch == 'amd64'
+        shell: cmd
+        run: |
+          ksetup /addkdc EXAMPLE.TEST 127.0.0.1
+          ksetup /addhosttorealmmap .example.test EXAMPLE.TEST
+          ksetup
+          C:\msys64\usr\bin\bash.exe -lc "pacman -Sy --noconfirm --needed heimdal; cd \"$(cygpath '%CD%')\"; bash probes/negotiate/win-kdc.sh" 2>&1

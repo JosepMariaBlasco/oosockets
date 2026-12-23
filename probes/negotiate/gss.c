@@ -25,6 +25,7 @@ typedef struct { OM initType; Buf init; OM accType; Buf acc; Buf app; } Bind;
 static Oid KRB5 = { 9, (void *)"\x2a\x86\x48\x86\xf7\x12\x01\x02\x02" };
 static Oid SPNEGO = { 6, (void *)"\x2b\x06\x01\x05\x05\x02" };
 static Oid HOSTBASED = { 10, (void *)"\x2a\x86\x48\x86\xf7\x12\x01\x02\x01\x04" };
+static Oid PRINCIPAL = { 10, (void *)"\x2a\x86\x48\x86\xf7\x12\x01\x02\x02\x01" };
 static Oid USERNAME = { 10, (void *)"\x2a\x86\x48\x86\xf7\x12\x01\x02\x01\x01" };
 
 #define FUNCTIONS \
@@ -107,7 +108,7 @@ int main(int argc, char **argv)
 {
     void *h, *name = 0, *cred = 0, *ctx = 0, *sctx = 0, *src = 0, *user = 0;
     OM major, minor = 0, flags = 0, m, lack; Buf b, in = { 0, 0 }, out = { 0, 0 }, reply = { 0, 0 };
-    const char *t, *spn = "HTTP@proxy.example.test"; Oid *mech = &SPNEGO; double t0;
+    const char *t, *spn = "HTTP@proxy.example.test"; Oid *mech = &SPNEGO, *type = &HOSTBASED; double t0;
     Bind mine, other, *cb = 0, *scb = 0; OidSet krb = { 1, &KRB5 }, spn2 = { 1, &SPNEGO };
     setvbuf(stdout, 0, _IOLBF, 0);
     if (argc == 2) return libs();
@@ -118,13 +119,16 @@ int main(int argc, char **argv)
     if (strstr(t, "krb5")) mech = &KRB5;
     if (!strcmp(t, "unknown")) spn = "HTTP@other.example.test";
     if (!strcmp(t, "address")) spn = "HTTP@127.0.0.1";
+    /* the name as Kerberos writes it: nothing to look up in the DNS */
+    if (strstr(t, "-princ")) { spn = "HTTP/proxy.example.test"; type = &PRINCIPAL; }
+    if (!strcmp(t, "no-princ-krb5")) spn = "HTTP/other.example.test";
     if (!strncmp(t, "bind", 4)) {
         memset(&mine, 0, sizeof mine); mine.app.value = (void *)"tls-server-end-point:0123456789"; mine.app.length = 31;
         other = mine; other.app.length = 30;
-        cb = &mine; scb = strcmp(t, "bind") ? &other : &mine;
+        cb = &mine; scb = strstr(t, "wrong") ? &other : &mine;
     }
     b.value = (void *)spn; b.length = strlen(spn);
-    major = gss_import_name(&minor, &b, &HOSTBASED, &name);
+    major = gss_import_name(&minor, &b, type, &name);
     if (major >> 16) { printf("import_name"); why(major, minor, mech); return 1; }
     if (!strncmp(t, "pw-", 3)) {
         Buf pw = { 11, (void *)"secret-test" };

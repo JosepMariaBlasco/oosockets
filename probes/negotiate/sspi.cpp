@@ -52,7 +52,7 @@ static void run(const Case &c)
                                                   c.user || c.list ? &id : 0, 0, 0, &cc, &ts);
     if (s) { shown("client's credential", s); return; }
     s = AcquireCredentialsHandleW(0, (LPWSTR)c.package, SECPKG_CRED_INBOUND, 0, 0, 0, 0, &sc, &ts);
-    if (s) { shown("proxy's credential", s); return; }
+    bool noProxy = s != 0;                 // Kerberos: this machine cannot be the proxy
     CtxtHandle cx, sx; bool haveC = false, haveS = false;
     std::string in, mine = c.cb ? bind(c.cb) : "", his = c.scb ? bind(c.scb) : "";
     for (int i = 1; i <= 5; i++) {
@@ -69,6 +69,7 @@ static void run(const Case &c)
         std::string out((char *)ob.pvBuffer, ob.cbBuffer); if (ob.pvBuffer) FreeContextBuffer(ob.pvBuffer);
         printf("[%d] %u bytes%s %s, %llu ms; ", i, (unsigned)out.size(), out.compare(0, 7, "NTLMSSP") == 0 ? " raw NTLM" : "", done ? "done" : "more", GetTickCount64() - t0);
         if (out.empty()) break;
+        if (noProxy) { printf("the client's token: %s\n", out[0] == 0x60 ? "GSS-API's framing" : "other"); return; }
         SecBuffer jb[2] = {{(ULONG)out.size(), SECBUFFER_TOKEN, (void *)out.data()}, {(ULONG)his.size(), SECBUFFER_CHANNEL_BINDINGS, (void *)his.data()}};
         SecBufferDesc jd = {SECBUFFER_VERSION, (ULONG)(his.empty() ? 1 : 2), jb};
         SecBuffer rb = {0, SECBUFFER_TOKEN, 0}; SecBufferDesc rd = {SECBUFFER_VERSION, 1, &rb};
@@ -88,10 +89,12 @@ static void run(const Case &c)
     printf("ended without an answer\n");
 }
 
-int main()
+int main(int argc, char **)
 {
     wchar_t me[256], pc[256]; DWORD n = 256; GetUserNameW(me, &n); n = 256; GetComputerNameW(pc, &n);
     printf("%d bits, user %ls, machine %ls\n", (int)(8 * sizeof(void *)), me, pc);
+    std::wstring own = std::wstring(L"HTTP/") + pc;
+    const wchar_t *M = own.c_str();
     const wchar_t *T = L"HTTP/proxy.example.test", *U = L"probeana", *P = L"Secret-9test";
     Case cases[] = {
         {"NTLM, the user logged on", L"NTLM", 0, 0, 0, 0, T, 0, 0},
@@ -106,10 +109,20 @@ int main()
         {"Negotiate, only Kerberos in the list", L"Negotiate", 0, 0, 0, L"Kerberos", T, 0, 0},
         {"Kerberos, the user logged on", L"Kerberos", 0, 0, 0, 0, T, 0, 0},
         {"Kerberos, ana@EXAMPLE.TEST", L"Kerberos", L"ana@EXAMPLE.TEST", 0, L"secret-test", 0, T, 0, 0},
+        {"NTLM, the user logged on, target this machine", L"NTLM", 0, 0, 0, 0, M, 0, 0},
+        {"NTLM, user and password, target this machine", L"NTLM", U, 0, P, 0, M, 0, 0},
+        {"NTLM, user and password, no target", L"NTLM", U, 0, P, 0, nullptr, 0, 0},
+        {"NTLM, user and password, target localhost", L"NTLM", U, 0, P, 0, L"HTTP/localhost", 0, 0},
+        {"NTLM, wrong password, target this machine", L"NTLM", U, 0, L"wrong", 0, M, 0, 0},
+        {"NTLM, target this machine, binding", L"NTLM", U, 0, P, 0, M, "tls-server-end-point:0123", "tls-server-end-point:0123"},
+        {"Negotiate, user and password, target this machine", L"Negotiate", U, 0, P, 0, M, 0, 0},
         {"NTLM, channel binding", L"NTLM", U, 0, P, 0, T, "tls-server-end-point:0123", "tls-server-end-point:0123"},
         {"NTLM, another channel's binding", L"NTLM", U, 0, P, 0, T, "tls-server-end-point:0123", "tls-server-end-point:4567"},
         {"NTLM, the proxy wants a binding and gets none", L"NTLM", U, 0, P, 0, T, 0, "tls-server-end-point:0123"},
     };
-    for (auto &c : cases) { run(c); fflush(stdout); }
+    for (auto &c : cases) {
+        if (argc > 1 && !strstr(c.title, "EXAMPLE.TEST")) continue;   // with a KDC: only its user's
+        run(c); fflush(stdout);
+    }
     return 0;
 }
