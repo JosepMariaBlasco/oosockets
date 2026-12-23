@@ -8,4 +8,8 @@ jobs:
     strategy: { fail-fast: false, matrix: { os: [macos-15-intel] } }
     steps:
       - uses: actions/checkout@v4
-      - run: bash probes/ftp-macos/run.sh 2>&1 | tee out.txt; echo "::warning::$(sed -e "s/%/%25/g" out.txt | awk "{printf \"%s%%0A\", \$0}")"
+      - run: |
+          bash probes/ftp-macos/run.sh > out.txt 2>&1; cat out.txt
+          python3 -c "import urllib.parse; t=open('out.txt').read(); print('::notice::' + t.replace('%','%25').replace('\r','').replace('\n','%0A')[:60000])"
+      - uses: actions/upload-artifact@v4
+        with: { name: out, path: out.txt }
