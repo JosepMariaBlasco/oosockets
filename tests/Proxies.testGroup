@@ -549,7 +549,8 @@ return testResult
       proxy~close
     end
   end
-  -- what is no answer of a proxy's
+  -- what is no answer of a proxy's (the long one is read byte by byte: slow
+  -- when the garbage collector is made to run very often, hence the 600)
   cases = .array~of("SSH-2.0-x" || crlf(), "the proxy did not answer as an HTTP proxy (", "EPROTO", "OTHER", -
                     many,                  "the proxy's answer is longer than 16384 bytes (", "EPROTO", "OTHER", -
                     "HTTP/1.1 200 OK" || crlf(), "the proxy closed the connection (", "EOF", "CLOSED")
@@ -557,7 +558,7 @@ return testResult
     proxy = .ProxyPeer~new
     do
       asked = proxy~start("run", .array~of("HEAD", cases[i], "CLOSE"))
-      c = self~failure(oo:TCPSocket, "viaProxy", .array~of("http://127.0.0.1:"proxy~port, "h.example", 80, 20))
+      c = self~failure(oo:TCPSocket, "viaProxy", .array~of("http://127.0.0.1:"proxy~port, "h.example", 80, 600))
       self~assertFails(c, "48.3", cases[i + 1], cases[i + 2], "PROXY", cases[i + 3])
       x = asked~result
     finally
