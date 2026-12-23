@@ -1,0 +1,29 @@
+# Rony's check of v90 (23/12/2026): accounts that cannot log on, on Windows.
+name: Rony v90 accounts on Windows
+on:
+  push:
+    branches: [rony/v90-windows]
+permissions:
+  contents: read
+jobs:
+  windows:
+    strategy:
+      fail-fast: false
+      matrix: { os: [windows-2022, windows-2025] }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - shell: cmd
+        run: |
+          for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do call "%%i\VC\Auxiliary\Build\vcvarsall.bat" amd64
+          cl /nologo /EHsc /W3 accounts.cpp /Fe:accounts.exe secur32.lib || exit /b 1
+          echo 127.0.0.1 kdc.example.test proxy.example.test>> C:\Windows\System32\drivers\etc\hosts
+          ksetup /addkdc EXAMPLE.TEST kdc.example.test
+          ksetup /setrealmflags EXAMPLE.TEST tcpsupported
+          ksetup /addhosttorealmmap .example.test EXAMPLE.TEST
+          C:\msys64\usr\bin\bash.exe -lc "pacman -Sy --noconfirm --needed heimdal > /dev/null 2>&1; cd \"$(cygpath '%CD%')\"; bash accounts.sh" > result.txt 2>&1
+          type result.txt
+          exit /b 0
+      - shell: bash
+        run: printf '::notice title=%s::%s\n' "${{ matrix.os }}" "$(tr -d '\r' < result.txt | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
