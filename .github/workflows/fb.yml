@@ -1,0 +1,10 @@
+name: macOS, units
+on: push
+jobs:
+  mac:
+    runs-on: macos-15-intel
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install krb5 > /dev/null 2>&1; sh probes/negotiate/kdc.sh "$(brew --prefix krb5)/sbin"
+      - run: sh probes/negotiate/units.sh
