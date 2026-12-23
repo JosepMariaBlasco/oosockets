@@ -1,0 +1,11 @@
+name: FTP proxy on macOS probe
+on: { push: { branches: [ftp-macos-probe] } }
+permissions: { contents: read }
+jobs:
+  macos:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy: { fail-fast: false, matrix: { os: [macos-15, macos-15-intel] } }
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash probes/ftp-macos/run.sh
