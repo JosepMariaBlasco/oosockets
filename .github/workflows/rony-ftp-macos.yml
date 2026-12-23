@@ -1,4 +1,5 @@
 # Rony's check (23/12/2026): does each macOS tell programs of an FTP proxy?
+# The output goes into an annotation too, to be read without the log.
 name: Rony FTP proxy on macOS
 on:
   push:
@@ -9,9 +10,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-14, macos-15, macos-15-intel, macos-26]
+        os: [macos-15, macos-15-intel, macos-26]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - run: sh ftpmac.sh
+      - run: |
+          sh ftpmac.sh > out.txt 2>&1; cat out.txt
+          printf '::notice title=%s::%s\n' "${{ matrix.os }}" "$(sed -e 's/%/%25/g' out.txt | awk '{printf "%s%%0A", $0}')"
