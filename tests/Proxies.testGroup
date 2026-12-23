@@ -24,9 +24,13 @@ return testResult
   end
   -- the machine's own settings are not looked at (a build with the tests' switches)
   self~set("OOSOCKETS_TEST_SYSTEM_PROXY", "NONE")
+  -- nor its Kerberos, where there is one: no realm and no ticket
+  self~set("KRB5_CONFIG", "/nonexistent/krb5.conf")
+  self~set("KRB5CCNAME", "FILE:/nonexistent/ticket")
 
 ::method tearDown
   expose saved
+  net = oo:Network; net~proxyLogon = "KERBEROS"
   -- backwards: on Windows http_proxy and HTTP_PROXY are one, saved the first time
   do i = saved~items to 1 by -1
     call value saved[i][1], saved[i][2], "ENVIRONMENT"
@@ -34,7 +38,8 @@ return testResult
 
 ::constant variables (.array~of("http_proxy", "HTTP_PROXY", "https_proxy", "HTTPS_PROXY", "ftp_proxy", "FTP_PROXY", "all_proxy", "ALL_PROXY", -
                                 "no_proxy", "NO_PROXY", "REQUEST_METHOD", "OOSOCKETS_TEST_SYSTEM_PROXY", -
-                                "XDG_CURRENT_DESKTOP", "XDG_CONFIG_HOME", "XDG_CONFIG_DIRS", "OOSOCKETS_A_PROXY", "OOSOCKETS_NO_PROXY"))
+                                "XDG_CURRENT_DESKTOP", "XDG_CONFIG_HOME", "XDG_CONFIG_DIRS", "OOSOCKETS_A_PROXY", "OOSOCKETS_NO_PROXY", -
+                                "KRB5_CONFIG", "KRB5CCNAME", "OOSOCKETS_TEST_LOGON_MS"))
 
 ::method set private
   use arg name, new
@@ -228,6 +233,14 @@ return testResult
   self~assertSame("cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0", d~hash("SHA-256", million))
   self~assertSame("9a59a052930187a97038cae692f30708aa6491923ef5194394dc68d56c74fb21", d~hash("SHA-512-256", million))
   self~assertSame(.nil, d~hash("SHA-1", "abc"))
+  -- MD4 (RFC 1320's own), which is NTLM's
+  cases = .array~of("", "31d6cfe0d16ae931b73c59d7e0c089c0", "a", "bde52cb31de33e46245e05fbdbd6fb24", "abc", "a448017aaf21d8525fc10ae87aa6729d", -
+    "message digest", "d9130a8164549fe818874806e1c7014b", "abcdefghijklmnopqrstuvwxyz", "d79e1c308aa5bbcdeea8ed63df412da9", -
+    xrange("A", "Z") || xrange("a", "z") || "0123456789", "043f8582f241db351ce627e153e7f0e4", -
+    "1234567890"~copies(8), "e33b4ddc9c38f2199c3e7b164fcc0536")
+  do i = 1 to cases~items by 2
+    self~assertSame(cases[i + 1], d~hash("MD4", cases[i]), cases[i])
+  end
 
 -- RFC 7616's own examples (3.9.1, 3.9.2): MD5, SHA-256, SHA-512-256 with
 -- userhash and a name that is not ASCII. The values, computed with Python's
@@ -256,6 +269,238 @@ return testResult
   p~remove("userhash")
   self~assertTrue(d~answer(route, p, "/doe.json")~startsWith("Digest username*=UTF-8''J%C3%A4s%C3%B8n%20Doe, "))
 
+/* ---- Negotiate and NTLM ------------------------------------------------------- */
+
+/* The proxy here plays NTLM's part with a second message of its own, and the
+   test checks the third as a server would (MS-NLMP), with hashes that are
+   checked above. Real ones, Kerberos' too: the repository's probes/negotiate. */
+
+::method test_ntlm
+  -- the user, the password (UTF-8), the domain and the user as they are hashed;
+  -- names of several lengths, for every padding of base64
+  cases = .array~of( -
+    "ana:secret",                "ana",  "secret", "",  "ANA", "PROXYBOX", -
+    "EXAMPLE%5Cana:p%40s%3As",   "ana",  "p@s:s",  "EXAMPLE", "ANA", "PROXYBOX1", -
+    "J%C3%B6rg:%C3%A9t%C3%A9",   "J" || "C3B6"x || "rg", "C3A9"x || "t" || "C3A9"x, "", "J" || "C396"x || "RG", "PROXYBOX12", -
+    "ana%40example.org:x",        "ana@example.org", "x", "", "ANA@EXAMPLE.ORG", "P")
+  do i = 1 to cases~items by 6
+    do scheme over .array~of("NTLM", "Negotiate")
+      do chunked over .array~of(.false, .true)
+        second = ntlmSecond(cases[i + 5], .true)
+        if chunked then more = "Transfer-Encoding: chunked" || crlf(2) || "3;x=y" || crlf() || "abc" || crlf() || -
+                               "0A" || crlf() || "0123456789" || crlf() || "0" || crlf() || "X: y" || crlf(2)
+        else more = "Content-Length: 3" || crlf(2) || "abc"
+        proxy = .ProxyPeer~new
+        do
+          asked = proxy~start("run", .array~of("HEAD", challenge(scheme) || more, "HEAD", -
+            challenge(scheme second~encodeBase64~changeStr("0D0A"x, "")) || more, "HEAD", ok() || "hi"))
+          s = oo:TCPSocket~viaProxy("http://"cases[i]"@127.0.0.1:"proxy~port, "h.example", 80, 20)
+          self~assertSame("hi", s~read)
+          s~close
+          r = asked~result
+        finally
+          proxy~close
+        end
+        self~assertSame(3, r~items)
+        self~assertSame(0, r[1]~pos("Proxy-Authorization"))
+        first = sentToken(r[2], scheme); third = sentToken(r[3], scheme)
+        self~assertSame("NTLMSSP" || "0001000000"x, first~left(12))
+        self~assertThird(first, second, third, cases[i + 1], cases[i + 2], cases[i + 3], cases[i + 4], "00"x~copies(16))
+      end
+    end
+  end
+
+-- The third message: its user and domain; NTLMv2's proof, recomputed; the
+-- channel and the proxy's name that it is bound to.
+::method assertThird private
+  use arg first, second, third, user, password, domain, capitals, channel
+  self~assertSame("NTLMSSP" || "0003000000"x, third~left(12))
+  self~assertSame(utf16(user), ntlmField(third, 36))
+  sent = ntlmField(third, 28)
+  if domain \== "" then self~assertSame(utf16(domain), sent)
+  nt = ntlmField(third, 20)
+  proof = nt~left(16); blob = nt~substr(17)
+  self~assertSame("0101000000000000"x, blob~left(8))     -- NTLMv2, nothing older
+  key = hmac(hashOf("MD4", utf16(password)), utf16(capitals) || sent)
+  self~assertSame(hmac(key, second~substr(25, 8) || blob)~c2x, proof~c2x)
+  pairs = avPairs(blob~substr(29))
+  self~assertSame(utf16("HTTP/127.0.0.1")~c2x, pairs[9]~c2x)
+  self~assertSame(channel~c2x, pairs[10]~c2x)
+  if pairs[7] == .nil then return
+  self~assertSame(second~pos(pairs[7]) > 0, .true)
+  -- the whole conversation, sealed (MIC), unless a key was exchanged
+  self~assertTrue(pairs[6]~left(1)~bitAnd("02"x) == "02"x)
+  if third~substr(64, 1)~bitAnd("40"x) == "40"x then return
+  zeros = third~overlay("00"x~copies(16), 73)
+  self~assertSame(hmac(hmac(key, proof), first || second || zeros)~c2x, third~substr(73, 16)~c2x)
+
+-- Without the server's time: no MIC, and an LMv2 beside NTLMv2.
+::method test_ntlm_without_a_time
+  second = ntlmSecond("PROXYBOX", .false)
+  r = self~ntlmWith(second, ok(), .false)
+  self~assertSame(3, r~items)
+  first = sentToken(r[2], "NTLM"); third = sentToken(r[3], "NTLM")
+  self~assertThird(first, second, third, "ana", "secret", "", "ANA", "00"x~copies(16))
+  if (.RexxInfo~platform~upper~left(7) == "WINDOWS") then return
+  lm = ntlmField(third, 12)
+  key = hmac(hashOf("MD4", utf16("secret")), utf16("ANA"))
+  self~assertSame(hmac(key, second~substr(25, 8) || lm~substr(17))~c2x, lm~left(16)~c2x)
+
+-- NTLM up to the third message, and the proxy's answer to it. Returns what the
+-- proxy read, or, failing, the condition.
+::method ntlmWith private
+  use arg second, last, failing, offer = "NTLM", user = "ana:secret@"
+  proxy = .ProxyPeer~new
+  do
+    none = "Content-Length: 0"
+    asked = proxy~start("run", .array~of("HEAD", challenge(offer, none), "HEAD", -
+      challenge("NTLM" second~encodeBase64~changeStr("0D0A"x, ""), none), "HEAD", last, "CLOSE"))
+    c = self~failure(oo:TCPSocket, "viaProxy", .array~of("http://"user"127.0.0.1:"proxy~port, "h", 80, 20))
+    if failing then return c
+    if c \== .nil then self~fail(c~message)
+    return asked~result
+  finally
+    proxy~close
+  end
+
+-- An answer refused is the end: no Basic after it, though it is offered.
+::method test_ntlm_refused
+  offer = 'NTLM, Basic realm="r"'
+  c = self~ntlmWith(ntlmSecond("PROXYBOX", .true), challenge(offer, "Content-Length: 0"), .true, offer)
+  self~assertFails(c, "48.3", "the proxy did not accept the user and the password: 407 Who (h, port 80, through", "EACCES", "PROXY", "PERMISSION")
+  -- another challenge of the proxy's: refused, not answered for ever
+  again = challenge("NTLM" ntlmSecond("PROXYBOX", .true)~encodeBase64~changeStr("0D0A"x, ""), "Content-Length: 0")
+  c = self~ntlmWith(ntlmSecond("PROXYBOX", .true), again, .true)
+  self~assertFails(c, "48.3", "the proxy did not accept the user and the password: 407 Who (", "EACCES", "PROXY", "PERMISSION")
+
+::method test_ntlm_a_message_that_is_none
+  do bad over .array~of("NTLMSSP" || "00"x, "x"~copies(60), ntlmSecond("PROXYBOX", .true)~left(70))
+    c = self~ntlmWith(bad, ok(), .true)
+    self~assertFails(c, "48.3", "the proxy's answer cannot be used (NTLM: ", "EPROTO", "PROXY", "OTHER")
+  end
+
+-- Both steps need the same connection.
+::method test_ntlm_closed_between_the_steps
+  second = "NTLM" ntlmSecond("PROXYBOX", .true)~encodeBase64~changeStr("0D0A"x, "")
+  do how over .array~of("Connection: close", "Content-Length: 0", "")
+    proxy = .ProxyPeer~new
+    do
+      if how == "" then steps = .array~of("HEAD", challenge("NTLM", "Content-Length: 0"), "HEAD", "", "CLOSE")
+      else steps = .array~of("HEAD", challenge("NTLM", "Content-Length: 0"), "HEAD", challenge(second, how), "CLOSE")
+      asked = proxy~start("run", steps)
+      c = self~failure(oo:TCPSocket, "viaProxy", .array~of("http://ana:secret@127.0.0.1:"proxy~port, "h", 80, 20))
+      if c == .nil then self~fail("no error:" how)
+      -- a proxy that closes later: seen when it is read or written
+      if how == "Content-Length: 0" then self~assertSame("PROXY", c~additional[5])
+      else self~assertFails(c, "48.3", "the proxy closed the connection between NTLM's two steps (h, port 80, through", "EOF", "PROXY", "CLOSED")
+      x = asked~result
+    finally
+      proxy~close
+    end
+  end
+
+-- A proxy that does not go on with NTLM's first message, in which there is
+-- nothing of the password: Basic, on another connection. It is offered as
+-- Negotiate, and there is no Kerberos here.
+::method test_ntlm_not_gone_on_with
+  proxy = .ProxyPeer~new
+  do
+    offer = challenge('Negotiate, Basic realm="r"', "Content-Length: 0")
+    asked = proxy~start("runTwice", .array~of("HEAD", offer, "HEAD", offer, "CLOSE"), .array~of("HEAD", ok()))
+    s = oo:TCPSocket~viaProxy("http://ana:secret@127.0.0.1:"proxy~port, "h", 80, 20)
+    s~close
+    r = asked~result
+    self~assertSame("NTLMSSP", sentToken(r[2], "Negotiate")~left(7))
+    self~assertTrue(r[3]~pos("Proxy-Authorization: Basic" "ana:secret"~encodeBase64) > 0, r[3])
+  finally
+    proxy~close
+  end
+
+-- Digest goes before NTLM.
+::method test_digest_before_ntlm
+  proxy = .ProxyPeer~new
+  do
+    asked = proxy~start("run", .array~of("HEAD", challenge('NTLM, Basic realm="r", Digest realm="r", nonce="n"', "Content-Length: 0"), "HEAD", ok()))
+    s = oo:TCPSocket~viaProxy("http://ana:secret@127.0.0.1:"proxy~port, "h", 80, 20)
+    s~close
+    self~assertTrue(asked~result[2]~pos("Proxy-Authorization: Digest") > 0)
+  finally
+    proxy~close
+  end
+
+-- Over https://, NTLM's answer is bound to the proxy's certificate (RFC 5929).
+::method test_ntlm_bound_to_the_channel
+  if \tlsAvailable() then return
+  proxy = .ProxyPeer~new("selfsigned.pem")
+  do
+    none = "Content-Length: 0"
+    second = ntlmSecond("PROXYBOX", .true)
+    asked = proxy~start("run", .array~of("HEAD", challenge("NTLM", none), "HEAD", -
+      challenge("NTLM" second~encodeBase64~changeStr("0D0A"x, ""), none), "HEAD", ok()))
+    s = oo:TCPSocket~viaProxy("https://ana:secret@localhost:"proxy~port, "h", 80, 20, self~proxyOptions)
+    der = s~proxyCertificate~der
+    s~close
+    r = asked~result
+    data = "tls-server-end-point:" || hashOf("SHA-256", der)
+    pairs = avPairs(ntlmField(sentToken(r[3], "NTLM"), 20)~substr(45))
+    self~assertSame(hashOf("MD5", "00"x~copies(16) || data~length~d2c(4)~reverse || data)~c2x, pairs[10]~c2x)
+    self~assertSame(utf16("HTTP/localhost"), pairs[9])
+  finally
+    proxy~close
+  end
+
+::method test_proxy_logon
+  net = oo:Network
+  self~assertSame("KERBEROS", net~proxyLogon)
+  net~proxyLogon = "none"
+  self~assertSame("NONE", net~proxyLogon)
+  do bad over .array~of("x", "", "ALL NONE", .true)
+    self~assertSame("88.916", self~failure(net, "proxyLogon=", .array~of(bad))~code)
+  end
+  -- without a user in the URL: by NTLM only with "ALL", and only on Windows
+  do logon over .array~of("NONE", "KERBEROS", "ALL")
+    net~proxyLogon = logon
+    proxy = .ProxyPeer~new
+    do
+      asked = proxy~start("run", .array~of("HEAD", challenge("Negotiate, NTLM", "Content-Length: 0"), "HEAD", challenge("NTLM", "Content-Length: 0"), "CLOSE"))
+      c = self~failure(oo:TCPSocket, "viaProxy", .array~of("http://127.0.0.1:"proxy~port, "h", 80, 20))
+      self~assertFails(c, "48.3", "the proxy asks for a user and a password: 407 Who", "EACCES", "PROXY", "PERMISSION")
+      self~assertSame(logon == "NONE", c~message~pos("; Kerberos: ") == 0, c~message)
+      self~assertSame(logon == "ALL", c~message~pos("; NTLM: ") > 0, c~message)
+      r = asked~result
+      if logon == "ALL" & (.RexxInfo~platform~upper~left(7) == "WINDOWS") then self~assertSame("NTLMSSP", sentToken(r[2], "NTLM")~left(7))
+      else self~assertSame(1, r~items)
+    finally
+      proxy~close
+    end
+  end
+
+-- A Kerberos server that takes its time: connectTimeout, and HALT.
+::method test_a_logon_that_waits
+  if \testSwitches() then return
+  self~set("OOSOCKETS_TEST_LOGON_MS", "4000")
+  do halted over .array~of(.false, .true)
+    proxy = .ProxyPeer~new
+    do
+      asked = proxy~start("run", .array~of("HEAD", challenge("Negotiate", "Content-Length: 0")))
+      call time "R"
+      if halted then do
+        msg = .LogonWaiter~new~start("run", "http://ana:secret@127.0.0.1:"proxy~port)
+        call sysSleep 1
+        msg~halt
+        self~assertSame("halted", msg~result)
+      end
+      else do
+        c = self~failure(oo:TCPSocket, "viaProxy", .array~of("http://ana:secret@127.0.0.1:"proxy~port, "h", 80, 1))
+        self~assertFails(c, "48.3", "Kerberos did not answer in time (h, port 80, through", "ETIMEDOUT", "PROXY", "TIMEOUT")
+      end
+      self~assertTrue(time("E") < 3.5, time("E"))
+      x = asked~result
+    finally
+      proxy~close
+    end
+  end
+
 -- What the host sends first can come in the same packet as the answer.
 ::method test_what_comes_after_the_answer_is_kept
   proxy = .ProxyPeer~new
@@ -283,15 +528,15 @@ return testResult
     "401 No", "ana:secret@", "the proxy did not accept the user and the password: 401 No (", "EACCES", "PERMISSION", -
     "407 Who" || crlf() || "Proxy-Authenticate: Digest realm=x, nonce=y, algorithm=SHA3", "", -
       "the proxy asks for a kind of authentication that is not known here: Digest (", "EACCES", "PERMISSION", -
-    "407 Who" || crlf() || "Proxy-Authenticate: Negotiate" || crlf() || "proxy-authenticate: NTLM", "ana:secret@", -
-      "the proxy asks for a kind of authentication that is not known here: Negotiate,NTLM (", "EACCES", "PERMISSION", -
-    "407 Who" || crlf() || "Proxy-Authenticate: Negotiate" || crlf() || 'Proxy-Authenticate: Basic realm="x"', "", -
+    "407 Who" || crlf() || "Proxy-Authenticate: Bearer" || crlf() || "proxy-authenticate: Hawk", "ana:secret@", -
+      "the proxy asks for a kind of authentication that is not known here: Bearer,Hawk (", "EACCES", "PERMISSION", -
+    "407 Who" || crlf() || "Proxy-Authenticate: NTLM" || crlf() || 'Proxy-Authenticate: Basic realm="x"', "", -
       "the proxy asks for a user and a password: 407 Who (", "EACCES", "PERMISSION")
   do i = 1 to cases~items by 5
     proxy = .ProxyPeer~new
     do
       -- with a user, the proxy asks first
-      if cases[i + 1] \== "", cases[i]~pos("Negotiate") == 0 then
+      if cases[i + 1] \== "", cases[i]~pos("Bearer") == 0 then
         steps = .array~of("HEAD", challenge("Basic") || "Content-Length: 0" || crlf(2), "HEAD", "HTTP/1.1" cases[i] || crlf(2))
       else steps = .array~of("HEAD", "HTTP/1.1" cases[i] || crlf(2))
       asked = proxy~start("run", steps)
@@ -1286,6 +1531,80 @@ return testResult
   text = "HTTP/1.1 407 Who" || crlf() || "Proxy-Authenticate:" offer || crlf()
   if more \== "" then text ||= more || crlf(2)
   return text
+
+-- NTLM's second message: the target's name; its time, if asked for.
+::routine ntlmSecond
+  use arg target, timed
+  name = utf16(target)
+  info = "0200"x || le2(name~length) || name
+  if timed then info ||= "07000800"x || "00C0A1B2C3D4DC01"x
+  info ||= "00000000"x
+  return "NTLMSSP" || "0002000000"x || le2(name~length)~copies(2) || "38000000"x || "0582890A"x || "0123456789ABCDEF"x || -
+         "00"x~copies(8) || le2(info~length)~copies(2) || (56 + name~length)~d2c(4)~reverse || "0A0000000000000F"x || name || info
+
+::routine le2
+  use arg n
+  return n~d2c(2)~reverse
+
+-- The field of a third message whose length is at this offset.
+::routine ntlmField
+  use arg message, at
+  n = message~substr(at + 1, 2)~reverse~c2d; from = message~substr(at + 5, 4)~reverse~c2d
+  return message~substr(from + 1, n)
+
+-- The pairs of a target's information, by number.
+::routine avPairs
+  use arg info
+  out = .array~new; i = 1
+  loop
+    id = info~substr(i, 2)~reverse~c2d; n = info~substr(i + 2, 2)~reverse~c2d
+    if id == 0 then return out
+    out[id] = info~substr(i + 4, n)
+    i += 4 + n
+  end
+
+-- UTF-8 (of one or two bytes a character) as UTF-16LE.
+::routine utf16
+  use arg text
+  out = ""; i = 1
+  loop while i <= text~length
+    c = text~subchar(i)~c2d
+    if c >= 192 then do
+      i += 1
+      c = (c - 192) * 64 + text~subchar(i)~c2d - 128
+    end
+    out ||= le2(c); i += 1
+  end
+  return out
+
+::routine hashOf
+  use arg name, data
+  return .DigestProbe~new~hash(name, data)~x2c
+
+::routine hmac
+  use arg key, data
+  key = key~left(64, "00"x)
+  return hashOf("MD5", key~bitXor("5C"x~copies(64)) || hashOf("MD5", key~bitXor("36"x~copies(64)) || data))
+
+-- The token of a request's Proxy-Authorization, which must have this scheme.
+::routine sentToken
+  use arg request, scheme
+  parse var request "Proxy-Authorization: " with token (crlf())
+  if with \== scheme then return "?" with
+  return token~decodeBase64
+
+::class LogonWaiter
+::method run
+  use arg proxy
+  do
+    s = oo:TCPSocket~viaProxy(proxy, "h", 80)
+    s~close
+  catch halt
+    return "halted"
+  catch c = syntax
+    return c~message
+  end
+  return "connected"
 
 -- digestAnswer, for RFC 7616's examples: a cnonce of the test's, and GET.
 ::class DigestProbe subclass oo:TCPSocket
