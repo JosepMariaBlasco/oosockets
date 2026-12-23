@@ -70,7 +70,7 @@ else:
     SERVICE = re.search(r"\(\d+\) (.*)\n\(Hardware Port: .*, Device: " + dev + r"\)", names).group(1)
     def ns(option, *a): subprocess.run(["sudo", "networksetup", "-" + option, SERVICE, *a], check=True, stdout=subprocess.DEVNULL)
     def clear():
-        for o in "setwebproxystate", "setsecurewebproxystate", "setftpproxystate", "setsocksfirewallproxystate", "setautoproxystate", "setproxyautodiscovery": ns(o, "off")
+        for o in "setwebproxystate", "setsecurewebproxystate", "setsocksfirewallproxystate", "setautoproxystate", "setproxyautodiscovery": ns(o, "off")
         time.sleep(1)
     def script(url):
         clear()
@@ -78,7 +78,11 @@ else:
         time.sleep(1)
     def proxies():
         clear(); ns("setwebproxy", "a.example", "1"); ns("setsecurewebproxy", "b.example", "2"); ns("setproxybypassdomains", "*.local", "10.0.0.0/8", "plain"); time.sleep(1)
-    def ftp(): ns("setftpproxy", "f.example", "4"); time.sleep(1)
+    def ftp():                                     # networksetup has no FTP proxy any more (macOS 15); lasts until the next change
+        key = "State:/Network/Global/Proxies"
+        subprocess.run(["sudo", "scutil"], input=f"get {key}\nd.add FTPEnable # 1\nd.add FTPProxy f.example\nd.add FTPPort # 4\nset {key}\nquit\n", text=True, check=True)
+        time.sleep(1)
+        print(subprocess.run(["scutil", "--proxy"], capture_output=True, text=True).stdout)
     def socks(): clear(); ns("setsocksfirewallproxy", "c.example", "3"); time.sleep(1)
 
 try:
