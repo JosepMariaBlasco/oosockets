@@ -32,7 +32,7 @@ return testResult
     call value saved[i][1], saved[i][2], "ENVIRONMENT"
   end
 
-::constant variables (.array~of("http_proxy", "HTTP_PROXY", "https_proxy", "HTTPS_PROXY", "all_proxy", "ALL_PROXY", -
+::constant variables (.array~of("http_proxy", "HTTP_PROXY", "https_proxy", "HTTPS_PROXY", "ftp_proxy", "FTP_PROXY", "all_proxy", "ALL_PROXY", -
                                 "no_proxy", "NO_PROXY", "REQUEST_METHOD", "OOSOCKETS_TEST_SYSTEM_PROXY", -
                                 "XDG_CURRENT_DESKTOP", "XDG_CONFIG_HOME", "XDG_CONFIG_DIRS", "OOSOCKETS_A_PROXY", "OOSOCKETS_NO_PROXY"))
 
@@ -905,6 +905,27 @@ return testResult
   self~assertSame("http://plain:8080/", self~proxyFor("http://a.example"))
   self~assertSame("http://plain:8080/", self~proxyFor("ws://a.example"))
 
+-- ftp:// and ftps://: ftp_proxy; without it, what https:// has.
+::method test_the_variables_for_ftp
+  self~set("all_proxy", "http://all")
+  self~assertSame("http://all/", self~proxyFor("ftp://a.example"))
+  self~set("https_proxy", "http://secure"); self~set("http_proxy", "http://plain")
+  self~assertSame("http://secure/", self~proxyFor("ftp://a.example"))
+  self~set("FTP_PROXY", "files:2121")
+  self~assertSame("http://files:2121/", self~proxyFor("ftp://a.example"))
+  self~set("ftp_proxy", "http://ana:x@files")
+  self~assertSame("http://ana:x@files/", self~proxyFor("ftp://a.example/x"))
+  self~assertSame("http://ana:x@files/", self~proxyFor("FTPS://a.example"))
+  self~assertSame("http://secure/", self~proxyFor("sftp://a.example"))
+  self~assertSame("http://secure/", self~proxyFor("a.example"))
+  self~assertSame("http://plain/", self~proxyFor("http://a.example"))
+  self~set("no_proxy", "a.example:21")
+  self~assertSame("-", self~proxyFor("ftp://a.example"))
+  self~assertSame("http://ana:x@files/", self~proxyFor("ftps://a.example"))
+  self~set("no_proxy", ""); self~set("ftp_proxy", "http://p:x")
+  self~assertFails(self~failure(oo:Network, "proxyFor", .array~of("ftp://a.example")), "48.3", -
+    "Socket error: the environment variable ftp_proxy is not a proxy's URL: its port is not a whole number from 1 to 65535 (http://p:x).", "EINVAL", "PROXY", "OTHER")
+
 ::method test_the_variables_in_capitals
   self~set("HTTPS_PROXY", "http://capitals")
   self~assertSame("http://capitals/", self~proxyFor("a.example"))
@@ -989,6 +1010,13 @@ return testResult
     "SETTINGS|http://u:p@p.example:3128|",         "a.example",         "http://u:p@p.example:3128/", -
     "SETTINGS|http=a:1;https=b:2;ftp=c:3;socks=d:4|", "a.example",      "http://b:2/", -
     "SETTINGS|http=a:1;https=b:2;ftp=c:3;socks=d:4|", "ws://a.example", "http://a:1/", -
+    "SETTINGS|http=a:1;https=b:2;ftp=c:3;socks=d:4|", "ftp://a.example",  "http://c:3/", -
+    "SETTINGS|http=a:1;https=b:2;ftp=c:3;socks=d:4|", "ftps://a.example", "http://c:3/", -
+    "SETTINGS|http=a:1;https=b:2;socks=d:4|",      "ftp://a.example",   "http://b:2/", -
+    "SETTINGS|ftp=c:3;socks=d:4|",                 "a.example",         "socks4://d:4", -
+    "SETTINGS|http=a:1;socks=d:4|",                "ftp://a.example",   "socks4://d:4", -
+    "SETTINGS|p:1|",                               "ftp://a.example",   "http://p:1/", -
+    "SETTINGS|ftp=c:3|*.local",                    "ftp://x.local",     "-", -
     "SETTINGS|http=a:1;socks=d:4|",                "a.example",         "socks4://d:4", -
     "SETTINGS|HTTP=a:1|",                          "a.example",         "-", -
     "SETTINGS|socks=socks://d:4|",                 "a.example",         "socks4://d:4", -
@@ -1028,40 +1056,46 @@ return testResult
   if \testSwitches() then return
   ex = "*.local,10.0.0.0/8,.q.example,<local>,::1,http://u.example/"
   cases = .array~of( -
-    "DESKTOP|a 1|b 2|c 3||0",                      "a.example",         "http://b:2/", -
-    "DESKTOP|a 1|b 2|c 3||0",                      "http://a.example",  "http://a:1/", -
-    "DESKTOP|a 1|b 2|c 3||0",                      "ws://a.example",    "http://a:1/", -
-    "DESKTOP|a 1||c 3||0",                         "a.example",         "socks5h://c:3", -
-    "DESKTOP|a 1||||0",                            "a.example",         "-", -
-    "DESKTOP||||" || "|0",                         "a.example",         "-", -
-    "DESKTOP|||c||0",                              "a.example",         "socks5h://c", -
-    "DESKTOP|||socks://c 3||0",                    "a.example",         "socks5h://c:3", -
-    "DESKTOP|||socks4://c 3||0",                   "a.example",         "socks4://c:3", -
-    "DESKTOP|||socks5://c:3||0",                   "a.example",         "socks5://c:3", -
-    "DESKTOP||http://b 8080|||0",                  "a.example",         "http://b:8080/", -
-    "DESKTOP||http://b:8080/|||0",                 "a.example",         "http://b:8080/", -
-    "DESKTOP||https://b 8080|||0",                 "a.example",         "http://b:8080/", -
-    "DESKTOP||b 0|||0",                            "a.example",         "http://b/", -
-    "DESKTOP||http://u:p@b 8|||0",                 "a.example",         "http://u:p@b:8/", -
-    "DESKTOP||2001:db8::1 8|||0",                  "a.example",         "http://[2001:db8::1]:8/", -
-    "DESKTOP||[2001:db8::1]:8|||0",                "a.example",         "http://[2001:db8::1]:8/", -
-    "DESKTOP|a 1|b 2|||0|ana|x:y@z",               "http://a.example",  "http://ana:x:y%40z@a:1/", -
-    "DESKTOP|a 1|b 2|||0|ana|x:y@z",               "a.example",         "http://b:2/", -
-    "DESKTOP|a 1|b 2|||0||",                       "http://a.example",  "http://a:1/", -
-    "DESKTOP||b 2||"ex"|0",                        "x.local",           "-", -
-    "DESKTOP||b 2||"ex"|0",                        "10.1.2.3",          "-", -
-    "DESKTOP||b 2||"ex"|0",                        "w.q.example",       "-", -
-    "DESKTOP||b 2||"ex"|0",                        "plain",             "-", -
-    "DESKTOP||b 2||"ex"|0",                        "u.example",         "-", -
-    "DESKTOP||b 2||"ex"|0",                        "2001:db8::1",       "http://b:2/", -
-    "DESKTOP||b 2||"ex"|0",                        "notq.example",      "http://b:2/", -
-    "DESKTOP||b 2||"ex"|1",                        "x.local",           "http://b:2/", -
-    "DESKTOP||b 2||"ex"|1",                        "a.example",         "-")
+    "DESKTOP|a 1|b 2||c 3||0",                     "a.example",         "http://b:2/", -
+    "DESKTOP|a 1|b 2||c 3||0",                     "http://a.example",  "http://a:1/", -
+    "DESKTOP|a 1|b 2||c 3||0",                     "ws://a.example",    "http://a:1/", -
+    "DESKTOP|a 1|b 2|f 4|c 3||0",                  "ftp://a.example",   "http://f:4/", -
+    "DESKTOP|a 1|b 2|f 4|c 3||0",                  "ftps://a.example",  "http://f:4/", -
+    "DESKTOP|a 1|b 2|f 4|c 3||0",                  "a.example",         "http://b:2/", -
+    "DESKTOP|a 1|b 2||c 3||0",                     "ftp://a.example",   "http://b:2/", -
+    "DESKTOP|a 1|||c 3||0",                        "ftp://a.example",   "socks5h://c:3", -
+    "DESKTOP|a 1|b 2|f 4|||0|ana|x",               "ftp://a.example",   "http://f:4/", -
+    "DESKTOP|a 1|||c 3||0",                        "a.example",         "socks5h://c:3", -
+    "DESKTOP|a 1|||||0",                           "a.example",         "-", -
+    "DESKTOP|||||" || "|0",                        "a.example",         "-", -
+    "DESKTOP||||c||0",                             "a.example",         "socks5h://c", -
+    "DESKTOP||||socks://c 3||0",                   "a.example",         "socks5h://c:3", -
+    "DESKTOP||||socks4://c 3||0",                  "a.example",         "socks4://c:3", -
+    "DESKTOP||||socks5://c:3||0",                  "a.example",         "socks5://c:3", -
+    "DESKTOP||http://b 8080||||0",                 "a.example",         "http://b:8080/", -
+    "DESKTOP||http://b:8080/||||0",                "a.example",         "http://b:8080/", -
+    "DESKTOP||https://b 8080||||0",                "a.example",         "http://b:8080/", -
+    "DESKTOP||b 0||||0",                           "a.example",         "http://b/", -
+    "DESKTOP||http://u:p@b 8||||0",                "a.example",         "http://u:p@b:8/", -
+    "DESKTOP||2001:db8::1 8||||0",                 "a.example",         "http://[2001:db8::1]:8/", -
+    "DESKTOP||[2001:db8::1]:8||||0",               "a.example",         "http://[2001:db8::1]:8/", -
+    "DESKTOP|a 1|b 2||||0|ana|x:y@z",              "http://a.example",  "http://ana:x:y%40z@a:1/", -
+    "DESKTOP|a 1|b 2||||0|ana|x:y@z",              "a.example",         "http://b:2/", -
+    "DESKTOP|a 1|b 2||||0||",                      "http://a.example",  "http://a:1/", -
+    "DESKTOP||b 2|||"ex"|0",                       "x.local",           "-", -
+    "DESKTOP||b 2|||"ex"|0",                       "10.1.2.3",          "-", -
+    "DESKTOP||b 2|||"ex"|0",                       "w.q.example",       "-", -
+    "DESKTOP||b 2|||"ex"|0",                       "plain",             "-", -
+    "DESKTOP||b 2|||"ex"|0",                       "u.example",         "-", -
+    "DESKTOP||b 2|||"ex"|0",                       "2001:db8::1",       "http://b:2/", -
+    "DESKTOP||b 2|||"ex"|0",                       "notq.example",      "http://b:2/", -
+    "DESKTOP||b 2|||"ex"|1",                       "x.local",           "http://b:2/", -
+    "DESKTOP||b 2|||"ex"|1",                       "a.example",         "-")
   do i = 1 to cases~items by 3
     self~set("OOSOCKETS_TEST_SYSTEM_PROXY", cases[i])
     self~assertSame(cases[i + 2], self~proxyFor(cases[i + 1]), cases[i] "|" cases[i + 1])
   end
-  self~set("OOSOCKETS_TEST_SYSTEM_PROXY", "DESKTOP||b:x|||0")
+  self~set("OOSOCKETS_TEST_SYSTEM_PROXY", "DESKTOP||b:x||||0")
   self~assertFails(self~failure(oo:Network, "proxyFor", .array~of("a.example")), "48.3", -
     "the system's settings have a proxy that is not one: its port is not a whole number from 1 to 65535 (http://b:x)", "EINVAL", "PROXY", "OTHER")
 
@@ -1077,9 +1111,10 @@ return testResult
   self~set("XDG_CURRENT_DESKTOP", "KDE")
   do
     self~kde(user, .array~of("# a comment", "[Other]", "ProxyType=0", "", "[Proxy Settings]", "ProxyType=1", -
-      "httpProxy=http://a.example 1", "httpsProxy[$e]=http://b.example:2", "NoProxyFor=.corp.example,10.0.0.0/8", "[Other]", "ProxyType=3"))
+      "httpProxy=http://a.example 1", "httpsProxy[$e]=http://b.example:2", "ftpProxy=http://f.example 4", "NoProxyFor=.corp.example,10.0.0.0/8", "[Other]", "ProxyType=3"))
     self~assertSame("http://b.example:2/", self~proxyFor("w.example"))
     self~assertSame("http://a.example:1/", self~proxyFor("http://w.example"))
+    self~assertSame("http://f.example:4/", self~proxyFor("ftp://w.example"))
     self~assertSame("-", self~proxyFor("w.corp.example"))
     self~assertSame("-", self~proxyFor("10.1.1.1"))
     self~set("https_proxy", "http://environment")          -- it comes first

@@ -13766,8 +13766,12 @@ know, in lowercase or, if that is not set, in capitals:</para>
  <literal>ws</literal>.</para></listitem></varlistentry>
  <varlistentry><term><literal>https_proxy</literal></term>
  <listitem><para>For any other URL, and for a host.</para></listitem></varlistentry>
+ <varlistentry><term><literal>ftp_proxy</literal></term>
+ <listitem><para>For a URL with the scheme <literal>ftp</literal> or
+ <literal>ftps</literal>; if it is not set, <literal>https_proxy</literal>
+ is.</para></listitem></varlistentry>
  <varlistentry><term><literal>all_proxy</literal></term>
- <listitem><para>If the one above is not set.</para></listitem></varlistentry>
+ <listitem><para>If those above for the URL are not set.</para></listitem></varlistentry>
  <varlistentry><term><literal>no_proxy</literal></term>
  <listitem><para>The hosts to connect to directly, separated by commas or blanks.
  Programs differ in how they read it, and this method takes what any of them does:
@@ -13802,7 +13806,8 @@ browsers use:</para>
 
 <itemizedlist>
 <listitem><para>a proxy, for all or for each scheme, and the hosts that have
-none;</para></listitem>
+none; one for FTP is used for <literal>ftp</literal> and <literal>ftps</literal>
+URLs, which without it have that of HTTPS;</para></listitem>
 <listitem><para>the address of a <emphasis role="italic">script</emphasis> (a PAC
 file), which says the proxy of each host.  The system fetches it and runs it.  It
 is told the scheme, the host and the port, and nothing else of a
