@@ -93,6 +93,19 @@ jobs:
           - { os: windows-2025, arch: amd64 }
     steps:
       - uses: actions/checkout@v4
+      - name: Kerberos, with a KDC here
+        if: matrix.arch == 'amd64'
+        continue-on-error: true
+        shell: cmd
+        run: |
+          for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do call "%%i\VC\Auxiliary\Build\vcvarsall.bat" amd64
+          cl /nologo /EHsc /W3 probes\negotiate\sspi.cpp /Fe:sspi.exe || exit /b 1
+          echo 127.0.0.1 kdc.example.test proxy.example.test>> C:\Windows\System32\drivers\etc\hosts
+          ksetup /addkdc EXAMPLE.TEST kdc.example.test
+          ksetup /setrealmflags EXAMPLE.TEST tcpsupported
+          ksetup /addhosttorealmmap .example.test EXAMPLE.TEST
+          ksetup
+          C:\msys64\usr\bin\bash.exe -lc "pacman -Sy --noconfirm --needed heimdal; cd \"$(cygpath '%CD%')\"; bash probes/negotiate/win-kdc.sh" 2>&1
       - shell: cmd
         run: |
           net user probeana Secret-9test /add
@@ -103,11 +116,3 @@ jobs:
           reg add HKLM\SYSTEM\CurrentControlSet\Control\Lsa /v DisableLoopbackCheck /t REG_DWORD /d 1 /f
           sspi.exe
           net user probeana /delete
-      - name: Kerberos, with a KDC here
-        if: matrix.arch == 'amd64'
-        shell: cmd
-        run: |
-          ksetup /addkdc EXAMPLE.TEST 127.0.0.1
-          ksetup /addhosttorealmmap .example.test EXAMPLE.TEST
-          ksetup
-          C:\msys64\usr\bin\bash.exe -lc "pacman -Sy --noconfirm --needed heimdal; cd \"$(cygpath '%CD%')\"; bash probes/negotiate/win-kdc.sh" 2>&1

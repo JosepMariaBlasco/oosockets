@@ -29,6 +29,6 @@ kadmin -l add --password=secret-test --use-defaults ana
 kadmin -l add --random-key --use-defaults HTTP/proxy.example.test
 KDC=$(command -v kdc); [ -n "$KDC" ] || KDC=$(pacman -Qql heimdal | grep '/kdc\(.exe\)\?$' | head -1)
 "$KDC" --config-file=$W/krb5.conf > $W/out.log 2>&1 &
-sleep 3; echo secret-test > pw; kinit --password-file=pw ana && klist
-cd - > /dev/null; ./sspi.exe kerberos
-echo "== the KDC"; tail -30 $W/kdc.log $W/out.log
+sleep 3; umask 077; echo secret-test > pw; kinit --password-file=pw ana && klist
+cd - > /dev/null; ./sspi.exe kerberos; klist.exe 2>/dev/null; /c/Windows/System32/klist.exe
+echo "== the KDC"; tail -n 40 $W/kdc.log; tail -n 20 $W/out.log; netstat -ano | grep -E ":88 "
