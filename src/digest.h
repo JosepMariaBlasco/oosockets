@@ -128,10 +128,10 @@ inline std::string md5(const std::string &data)
 // RFC 1320: what NTLM makes of a password.
 inline std::string md4(const std::string &data)
 {
-    static const int X[48] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
-                              0, 4, 8, 12, 1, 5, 9, 13, 2, 6, 10, 14, 3, 7, 11, 15,
-                              0, 8, 4, 12, 2, 10, 6, 14, 1, 9, 5, 13, 3, 11, 7, 15};
-    static const int R[12] = {3, 7, 11, 19, 3, 5, 9, 13, 3, 9, 11, 15};
+    static const int X[3][16] = {{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15},
+                                 {0, 4, 8, 12, 1, 5, 9, 13, 2, 6, 10, 14, 3, 7, 11, 15},
+                                 {0, 8, 4, 12, 2, 10, 6, 14, 1, 9, 5, 13, 3, 11, 7, 15}};
+    static const int R[3][4] = {{3, 7, 11, 19}, {3, 5, 9, 13}, {3, 9, 11, 15}};
     uint32_t h[4] = {0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476};
     std::string m = padded64(data, false);
     for (size_t at = 0; at < m.size(); at += 64)
@@ -143,16 +143,21 @@ inline std::string md4(const std::string &data)
             w[i] = p[0] | (p[1] << 8) | (p[2] << 16) | ((uint32_t)p[3] << 24);
         }
         uint32_t a = h[0], b = h[1], c = h[2], d = h[3];
-        for (int i = 0; i < 48; i++)
+        for (int round = 0; round < 3; round++)
         {
-            uint32_t f = i < 16 ? (b & c) | (~b & d)
-                       : i < 32 ? ((b & c) | (b & d) | (c & d)) + 0x5a827999
-                       : (b ^ c ^ d) + 0x6ed9eba1;
-            uint32_t t = rol32(a + f + w[X[i]], R[i / 16 * 4 + i % 4]);
-            a = d;
-            d = c;
-            c = b;
-            b = t;
+            for (int i = 0; i < 16; i++)
+            {
+                uint32_t f;
+                if (round == 0)      { f = (b & c) | (~b & d); }
+                else if (round == 1) { f = ((b & c) | (b & d) | (c & d)) + 0x5a827999; }
+                else                 { f = (b ^ c ^ d) + 0x6ed9eba1; }
+                uint32_t t = d;
+                uint32_t sum = a + f + w[X[round][i]];
+                d = c;
+                c = b;
+                b = rol32(sum, R[round][i % 4]);
+                a = t;
+            }
         }
         h[0] += a; h[1] += b; h[2] += c; h[3] += d;
     }

@@ -1536,10 +1536,10 @@ return testResult
 ::routine ntlmSecond
   use arg target, timed
   name = utf16(target)
-  info = "0200"x || le2(name~length) || name
+  info = "0200"x || le2(name~length) || name || "0100"x || le2(name~length) || name
   if timed then info ||= "07000800"x || "00C0A1B2C3D4DC01"x
   info ||= "00000000"x
-  return "NTLMSSP" || "0002000000"x || le2(name~length)~copies(2) || "38000000"x || "0582890A"x || "0123456789ABCDEF"x || -
+  return "NTLMSSP" || "0002000000"x || le2(name~length)~copies(2) || "38000000"x || "05828AA2"x || "0123456789ABCDEF"x || -
          "00"x~copies(8) || le2(info~length)~copies(2) || (56 + name~length)~d2c(4)~reverse || "0A0000000000000F"x || name || info
 
 ::routine le2
