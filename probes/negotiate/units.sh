@@ -8,7 +8,7 @@ if [ "$K" = gateway ]; then
 fi
 uname -a; echo "KDC at $K"
 CXX=${CXX:-c++}; command -v $CXX > /dev/null 2>&1 || CXX=g++
-L=; case $(uname -s) in Linux) L="-ldl -pthread";; esac
+L=-pthread; case $(uname -s) in Linux) L="-ldl -pthread";; esac   # FreeBSD: the library brings the threads in, while a mutex is held
 $CXX $CXXFLAGS -std=c++11 -Wall -Wextra -o auth auth.cpp $L || exit 1
 chmod 600 realm/cc; chown "$(id -u)" realm/cc 2>/dev/null
 sed "s/@KDC@/$K/" krb5.conf.in > here.conf
