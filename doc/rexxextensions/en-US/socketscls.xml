@@ -924,6 +924,9 @@ host and port, with brackets around an IPv6 address:
 <indexterm><primary>SOCKS5</primary></indexterm>
 <indexterm><primary>SOCKS4</primary></indexterm>
 <indexterm><primary>HTTP CONNECT</primary></indexterm>
+<indexterm><primary>Kerberos</primary></indexterm>
+<indexterm><primary>Negotiate authentication</primary></indexterm>
+<indexterm><primary>NTLM</primary></indexterm>
 <indexterm><primary>Digest authentication</primary></indexterm>
 
 <para>In many companies and universities a program cannot connect to a machine
@@ -978,13 +981,65 @@ asks for them:</para>
  not).</para></listitem></varlistentry>
 </variablelist>
 
-<para>An HTTP proxy is first asked without the password, and it says which
-ways of giving it it takes.  The password then goes as
-<literal>Digest</literal> (RFC 7616) if the proxy takes it, which never sends
-the password itself, or else as <literal>Basic</literal>, which sends it in
-clear (but to an <literal>https://</literal> proxy, where TLS hides it), as SOCKS4
-and SOCKS5 always do; if the proxy keeps the connection, on
-the same one.  A proxy that asks for none is never sent it.</para>
+<para>An HTTP proxy is first asked without a user, and it says which ways of
+giving one it takes.  The first of these that it takes and that can be used here
+is used, if the proxy keeps the connection, on the same one:</para>
+
+<variablelist>
+ <varlistentry><term><literal>Negotiate</literal> (RFC 4559)</term>
+ <listitem><para>Kerberos, which companies have (Windows domains, Active
+ Directory): the proxy gets a ticket that is good for it alone, and never the
+ password.</para></listitem></varlistentry>
+ <varlistentry><term><literal>Digest</literal> (RFC 7616)</term>
+ <listitem><para>A proof that the password is known, not the
+ password.</para></listitem></varlistentry>
+ <varlistentry><term><literal>NTLM</literal></term>
+ <listitem><para>The older one of Windows&apos;, which Microsoft calls deprecated, and
+ many companies still have: also a proof, but one against which passwords can be
+ tried by whoever receives it.  Only its version 2 is used.  A proxy may take it under the
+ name <literal>Negotiate</literal> too.</para></listitem></varlistentry>
+ <varlistentry><term><literal>Basic</literal> (RFC 7617)</term>
+ <listitem><para>The password, in clear (but to an <literal>https://</literal>
+ proxy, where TLS hides it), as SOCKS4 and SOCKS5 always send
+ it.</para></listitem></varlistentry>
+</variablelist>
+
+<para>Once the proxy, or Kerberos&apos; server, has refused the password, it is not
+tried in another way: an account may be locked after a few failures.  A proxy that
+asks for no user is never sent one.</para>
+
+<para>With Kerberos no password is needed: if the URL has no user, the one who is
+logged on is presented, on Windows the one of the domain, and elsewhere the one who
+has a ticket (from <command>kinit</command>, or from the system&apos;s logon).  If
+the URL has a user, that one is, never the one who is logged on.  A user of another
+domain is written <literal>DOMAIN%5Cana</literal> (<literal>%5C</literal> is
+<literal>\</literal>) or <literal>ana%40example.org</literal>:</para>
+
+<example id="exaSocketsProxyLogon"><title>A company&apos;s proxy, with the user who is logged on, and with another</title>
+<programlisting language="rexx">
+s = .TLSSocket~viaProxy("http://proxy.example:3128", "www.example.org", 443)
+s~close
+s = .TLSSocket~viaProxy("http://ana%40example.org:secret@proxy.example:3128", "www.example.org", 443)
+s~close
+
+::requires "oosockets.cls"
+</programlisting>
+</example>
+
+<para>The proxy has to be named as Kerberos knows it: by its name, not by its
+address.  Kerberos is Windows&apos; own there, and elsewhere the system&apos;s
+library (GSS-API: MIT&apos;s, Heimdal&apos;s or the system&apos;s own), which is
+loaded when a proxy asks for it; without one, or without a ticket, the next way
+is tried.  FreeBSD 14&apos;s library takes tickets only, no password.  Over
+<literal>https://</literal>, what is sent by Kerberos and NTLM is bound to the
+TLS connection with the proxy (RFC 5929), and is of no use on another.
+<link linkend="mthNetworkProxyLogon">Network~proxyLogon</link> says whether the
+user who is logged on may be presented.</para>
+
+<note><para>Kerberos and NTLM have been tested with squid, samba and MIT&apos;s and
+Heimdal&apos;s Kerberos servers, and on Windows with a user and a password.  The
+user who is logged on to a Windows domain has not been tested, for want of a
+domain.</para></note>
 
 <note><para>A proxy that is not the one it seems (on a network whose settings
 somebody else chose) may ask for <literal>Basic</literal>, and get the password:
@@ -5029,10 +5084,19 @@ Socket error: the proxy could not connect: connection refused (www.example.org, 
 
 <para>In all but the first, the fifth item of the additional information is
 <literal>PROXY</literal>; in the last three, the third is the proxy&apos;s number (HTTP&apos;s 407,
-SOCKS5&apos;s 5, SOCKS4&apos;s 91 to 93).  Of the ways of asking for a password
-that HTTP has, <literal>Digest</literal> (with MD5, SHA-256 or SHA-512/256) and
+SOCKS5&apos;s 5, SOCKS4&apos;s 91 to 93).  Of the ways of asking for a user
+that HTTP has, <literal>Negotiate</literal> (Kerberos), <literal>Digest</literal>
+(with MD5, SHA-256 or SHA-512/256), <literal>NTLM</literal> and
 <literal>Basic</literal> are known; the message names the others when a proxy
-takes only those.  No message shows the password.</para>
+takes only those, and says why one that is known could not be used:</para>
+
+<programlisting>
+Socket error: the proxy asks for a user and a password: 407 Proxy Authentication Required; Kerberos: No Kerberos credentials available (www.example.org, port 80, through proxy:3128).
+Socket error: Kerberos did not accept the user and the password: Preauthentication failed (www.example.org, port 80, through proxy:3128).
+</programlisting>
+
+<para>No message shows the password.  <emphasis role="italic">connectTimeout</emphasis>
+is for Kerberos&apos; server too, which is asked over the network.</para>
 
 <example id="exaTCPSocketViaProxy"><title>Asking a proxy for a connection</title>
 <programlisting language="rexx">
@@ -12966,6 +13030,8 @@ read-only attribute.</para>
 <indexterm><primary>Network class</primary>
 <secondary>proxyFor method</secondary></indexterm>
 <indexterm><primary>Network class</primary>
+<secondary>proxyLogon attribute</secondary></indexterm>
+<indexterm><primary>Network class</primary>
 <secondary>resolve method</secondary></indexterm>
 <indexterm><primary>Network class</primary>
 <secondary>select method</secondary></indexterm>
@@ -13011,6 +13077,7 @@ xrefstyle="select:title"/>).</para>
    <member><xref linkend="mthNetworkProxyBasic" xrefstyle="select:title"/></member>
    <member><xref linkend="mthNetworkProxyDiscovery" xrefstyle="select:title"/></member>
    <member><xref linkend="mthNetworkProxyFor" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthNetworkProxyLogon" xrefstyle="select:title"/></member>
    <member><xref linkend="mthNetworkResolve" xrefstyle="select:title"/></member>
    <member><xref linkend="mthNetworkSelect" xrefstyle="select:title"/></member>
    <member><xref linkend="mthNetworkToASCII" xrefstyle="select:title"/></member>
@@ -13684,7 +13751,7 @@ end
 linkend="mthTCPSocketViaProxy">TCPSocket</link> and <link
 linkend="mthTLSSocketViaProxy">TLSSocket</link>) may send an HTTP proxy the
 password as <literal>Basic</literal>, which is in clear, when the proxy asks for
-it and offers no <literal>Digest</literal> (see <xref linkend="socketsProxies"
+it and nothing better can be used (see <xref linkend="socketsProxies"
 xrefstyle="select:title"/>).  An <literal>https://</literal> proxy may always get it
 so, since TLS hides it.  <literal>.true</literal> is the default.  With
 <literal>.false</literal>, the program fails instead, with a
@@ -13866,6 +13933,46 @@ say .Network~proxyFor("10.1.2.3")           -- The NIL object
 ::requires "oosockets.cls"
 </programlisting>
 </example>
+</section>
+
+
+<!-- proxyLogon attribute -->
+<section id="mthNetworkProxyLogon"><title>&added53; proxyLogon (Class Attribute)</title>
+<indexterm><primary>proxyLogon attribute</primary>
+<secondary>of Network class</secondary></indexterm>
+<indexterm><primary>proxy</primary></indexterm>
+<indexterm><primary>Kerberos</primary></indexterm>
+<indexterm><primary>NTLM</primary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/socket_proxyLogon.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Whether <methodname>viaProxy</methodname> (of <link
+linkend="mthTCPSocketViaProxy">TCPSocket</link> and <link
+linkend="mthTLSSocketViaProxy">TLSSocket</link>) may present the user who is
+logged on to an HTTP proxy that asks for one, when the proxy&apos;s URL names none
+(see <xref linkend="socketsProxies" xrefstyle="select:title"/>):</para>
+
+<variablelist>
+ <varlistentry><term><literal>"KERBEROS"</literal></term>
+ <listitem><para>The default: only by Kerberos, whose ticket is good for that
+ proxy alone.</para></listitem></varlistentry>
+ <varlistentry><term><literal>"ALL"</literal></term>
+ <listitem><para>Also by NTLM, on Windows, as the browsers do.  Whoever receives
+ NTLM&apos;s answer can try passwords against it at leisure, or pass it on to
+ another server, and the proxy may be one that somebody announced on the
+ network: only for a network that is trusted.</para></listitem></varlistentry>
+ <varlistentry><term><literal>"NONE"</literal></term>
+ <listitem><para>Never.</para></listitem></varlistentry>
+</variablelist>
+
+<para>In any case; the value is returned in capitals.  Any other raises a
+<literal>SYNTAX</literal> condition (<literal>88.916</literal>).  A user and a
+password in the URL need no permission: they go by any of the ways that the proxy
+takes.</para>
 </section>
 
 

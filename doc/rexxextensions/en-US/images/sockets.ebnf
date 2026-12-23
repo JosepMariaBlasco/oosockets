@@ -93,6 +93,9 @@ socket_proxyDiscovery
 socket_proxyFor
          ::= 'proxyFor(' target ( ',' timeout )? ')'
 
+socket_proxyLogon
+         ::= 'proxyLogon' ( '=' ( '"KERBEROS"' | '"ALL"' | '"NONE"' ) )?
+
 socket_proxiesFor
          ::= 'proxiesFor(' target ( ',' timeout )? ')'
 

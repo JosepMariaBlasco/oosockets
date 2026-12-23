@@ -152,6 +152,7 @@ static void checked(const char *title, Settings s, const char *theirs, bool take
 
 int main(int argc, char **argv)
 {
+    setvbuf(stdout, nullptr, _IONBF, 0);
     std::string what = argc > 1 ? argv[1] : "";
     if (what == "kerberos")
     {
