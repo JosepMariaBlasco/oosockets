@@ -857,7 +857,6 @@ private:
     Answer kerberos(const std::string &in)
     {
         static const char HOSTBASED[] = "\x2a\x86\x48\x86\xf7\x12\x01\x02\x01\x04";
-        static const char USERNAME[] = "\x2a\x86\x48\x86\xf7\x12\x01\x02\x01\x01";
         static const char PRINCIPAL[] = "\x2a\x86\x48\x86\xf7\x12\x01\x02\x02\x01";
         OM major = 0, minor = 0, m;
         std::string token;
@@ -903,6 +902,7 @@ private:
                 {
                     return no("this system's Kerberos library takes no password, only a ticket (kinit)");
                 }
+                static const char USERNAME[] = "\x2a\x86\x48\x86\xf7\x12\x01\x02\x01\x01";
                 void *user = nullptr;
                 if (!import(who, USERNAME, 10, &user, major, minor))
                 {
