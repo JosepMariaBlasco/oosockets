@@ -416,6 +416,22 @@ return testResult
     proxy~close
   end
 
+-- The same, and Basic refused: the message also says why the first could not
+-- be used.
+::method test_why_an_earlier_way_was_not_used
+  proxy = .ProxyPeer~new
+  do
+    offer = challenge('Negotiate, Basic realm="r"', "Content-Length: 0")
+    asked = proxy~start("runTwice", .array~of("HEAD", offer, "HEAD", offer, "CLOSE"), .array~of("HEAD", offer, "CLOSE"))
+    c = self~failure(oo:TCPSocket, "viaProxy", .array~of("http://ana:secret@127.0.0.1:"proxy~port, "h", 80, 20))
+    self~assertFails(c, "48.3", "the proxy did not accept the user and the password: 407 Who; Kerberos: ", "EACCES", "PROXY", "PERMISSION")
+    self~assertTrue(c~message~pos("; NTLM: the proxy did not go on with it (h, port 80, through") > 0, c~message)
+    self~assertSame(0, c~message~pos("secret"))
+    x = asked~result
+  finally
+    proxy~close
+  end
+
 -- Digest goes before NTLM.
 ::method test_digest_before_ntlm
   proxy = .ProxyPeer~new

@@ -191,6 +191,9 @@ int main(int argc, char **argv)
         kerberos("a password, ana@example.test", settings("ana@example.test", "secret-test"), yes);
         kerberos("a password, example.test\\ana", settings("ana", "secret-test", "example.test"), yes);
         kerberos("a wrong password", settings("ana", "wrong"), denied);
+        kerberos("a locked account", settings("lena", "secret-test"), denied);
+        kerberos("an expired account", settings("olga", "secret-test"), denied);
+        kerberos("an expired password", settings("paul", "secret-test"), denied);
         kerberos("a user it does not know", settings("nobody", "wrong"), 'n');
         kerberos("a proxy it does not know", settings("ana", "secret-test", "", "other.example.test"), 'n');
         kerberos("an address", settings("ana", "secret-test", "", "127.0.0.1"), 'n');
@@ -203,6 +206,9 @@ int main(int argc, char **argv)
         kerberos("a password, ana@EXAMPLE.TEST", settings("ana@EXAMPLE.TEST", "secret-test"), 'y');
         kerberos("a password, EXAMPLE.TEST\\ana", settings("ana", "secret-test", "EXAMPLE.TEST"), 'y');
         kerberos("a wrong password", settings("ana", "wrong", "EXAMPLE.TEST"), 'd');
+        kerberos("a locked account", settings("lena", "secret-test", "EXAMPLE.TEST"), 'd');
+        kerberos("an expired account", settings("olga", "secret-test", "EXAMPLE.TEST"), 'd');
+        kerberos("an expired password, as an unknown user", settings("paul", "secret-test", "EXAMPLE.TEST"), 'n');
         kerberos("a proxy it does not know", settings("ana", "secret-test", "EXAMPLE.TEST", "other.example.test"), 'n');
     }
     if (what == "windows")

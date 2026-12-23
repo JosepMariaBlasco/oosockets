@@ -1005,7 +1005,10 @@ is used, if the proxy keeps the connection, on the same one:</para>
 </variablelist>
 
 <para>Once the proxy, or Kerberos&apos; server, has refused the password, it is not
-tried in another way: an account may be locked after a few failures.  A proxy that
+tried in another way: an account may be locked after a few failures.  The same
+holds when Kerberos&apos; server says that the account is locked, disabled or
+expired, or that its password has expired; Windows does not tell an expired
+password from an unknown user, and there the next way is tried.  A proxy that
 asks for no user is never sent one.</para>
 
 <para>With Kerberos no password is needed: if the URL has no user, the one who is

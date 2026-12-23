@@ -31,12 +31,18 @@ call try "NTLM as Negotiate",                 "http://PROXYBOX%5Cana:secret-test
 call try "Negotiate and Basic: Kerberos",     "http://ana:secret-test@"u":18894", .true
 call try "Negotiate and Basic: Basic",        "http://ana:secret-test@127.0.0.1:18894", .true
 call try "Negotiate and Basic: wrong",        "http://ana:wrong@"u":18894", .false
+refused = "Kerberos did not accept the user and the password: "       -- the end: no Basic
+call try "Negotiate and Basic: locked",       "http://lena:secret-test@"u":18894", .false, refused
+call try "Negotiate and Basic: expired",      "http://olga:secret-test@"u":18894", .false, refused
+call try "Negotiate and Basic: password expired", "http://paul:secret-test@"u":18894", .false, refused
+call try "Negotiate and Basic: no such user", "http://nobody:wrong@"u":18894", .false, -
+         "the proxy did not accept the user and the password: 407 Proxy Authentication Required; Kerberos: "
 srv~close
 if bad > 0 then say bad "not as expected"
 exit bad
 
 try:
-  use arg title, proxy, expected
+  use arg title, proxy, expected, says = ""
   call time "R"
   got = .true; text = ""
   do
@@ -46,8 +52,9 @@ try:
   catch c = syntax
     got = .false; text = c~message~changeStr("Socket error: ", "")
   end
-  say if(got == expected, "ok ", "BAD") title":" if(got, "connected", text) format(time("E"),,2)"s"
-  if got \== expected then bad += 1
+  good = got == expected & text~left(says~length) == says
+  say if(good, "ok ", "BAD") title":" if(got, "connected", text) format(time("E"),,2)"s"
+  if \good then bad += 1
   return
 
 if: procedure

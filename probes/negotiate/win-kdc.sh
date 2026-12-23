@@ -26,6 +26,10 @@ P=/usr/bin:/usr/sbin:/usr/libexec:/usr/lib/heimdal; export PATH=$P:$PATH
 kstash --random-key --key-file=$W/db/mkey
 kadmin -l init --realm-max-ticket-life=1day --realm-max-renewable-life=1day EXAMPLE.TEST
 kadmin -l add --password=secret-test --use-defaults ana
+for u in lena olga paul; do kadmin -l add --password=secret-test --use-defaults $u; done
+kadmin -l modify --attributes=+disallow-all-tix lena
+kadmin -l modify --expiration-time=2020-01-01 olga
+kadmin -l modify --pw-expiration-time=2020-01-01 paul
 kadmin -l add --random-key --use-defaults HTTP/proxy.example.test
 KDC=$(command -v kdc); [ -n "$KDC" ] || KDC=$(pacman -Qql heimdal | grep '/kdc\(.exe\)\?$' | head -1)
 "$KDC" --config-file=$W/krb5.conf > $W/out.log 2>&1 &

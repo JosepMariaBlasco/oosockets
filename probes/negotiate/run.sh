@@ -44,6 +44,9 @@ export KRB5_CONFIG="$W/krb5.conf" KRB5_KDC_PROFILE="$W/kdc.conf"
 { kdb5_util create -s -r EXAMPLE.TEST -P master-test
   kadmin.local -q "addprinc -pw secret-test ana"
   kadmin.local -q "addprinc +requires_preauth -pw secret-test eva"
+  kadmin.local -q "addprinc -pw secret-test -allow_tix lena"
+  kadmin.local -q "addprinc -pw secret-test -expire 2020-01-01 olga"
+  kadmin.local -q "addprinc -pw secret-test -pwexpire 2020-01-01 paul"
   kadmin.local -q "addprinc -randkey HTTP/proxy.example.test"
   kadmin.local -q "ktadd -k $W/http.keytab HTTP/proxy.example.test"; } > "$W/kdc.log" 2>&1
 chmod 644 "$W/http.keytab"
