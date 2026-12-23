@@ -361,6 +361,46 @@ return testResult
       s~close
       end
 
+-- an item of a stem that cannot be a socket crashed the interpreter (bug #2302)
+::method test_select_invalid_items
+   s = SockSocket('AF_INET', 'SOCK_DGRAM', 0)
+   self~assertNotSame(-1, s)
+   do bad over 'z', '', 5.5, -1, '99999999999'
+      do position = 1 to 3
+         do i = 1 to 3
+            stem.i = .stem~new
+            stem.i[0] = 0
+            end
+         stem.position[0] = 2
+         stem.position[1] = s
+         stem.position[2] = bad
+         message = 'argument' position 'with item "'bad'"'
+         self~assertSame(-1, SockSelect(stem.1, stem.2, stem.3, 0), message)
+         self~assertSame('ENOTSOCK', errno, message)
+         -- the stems do not change
+         self~assertSame(2, stem.position[0], message)
+         self~assertSame(s, stem.position[1], message)
+         self~assertSame(bad, stem.position[2], message)
+         end
+      end
+   -- no value at all
+   missing. = .nil
+   missing.0 = 2
+   missing.1 = s
+   self~assertSame(-1, SockSelect('missing.', , , 0))
+   -- a number that no socket has here; on Unix, more than an fd_set can hold
+   do big over 5000, 100000000
+      big.0 = 1
+      big.1 = big
+      self~assertSame(-1, SockSelect(, 'big.', , 0), big)
+      end
+   -- a socket still works
+   good.0 = 1
+   good.1 = s
+   self~assertSame(1, SockSelect(, 'good.', , 0))
+   self~assertSame(s, good.1)
+   self~assertSame(0, SockClose(s))
+
 ::method test_ioctl_fionread
    -- the number of bytes that can be read
    pair = connectedPair(self)
