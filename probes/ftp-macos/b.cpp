@@ -1,6 +1,7 @@
 // CFNetwork with settings made by hand; and FTP's put with SystemConfiguration
 #include <cstdio>
 #include <cstring>
+#include <initializer_list>
 #include <CFNetwork/CFNetwork.h>
 #include <SystemConfiguration/SystemConfiguration.h>
 static CFNumberRef num(int n) { return CFNumberCreate(nullptr, kCFNumberIntType, &n); }
