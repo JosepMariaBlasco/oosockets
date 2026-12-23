@@ -13792,7 +13792,8 @@ browsers use:</para>
  <listitem><para>The user&apos;s settings, and if the user has none, as a service,
  those of the machine (<literal>netsh winhttp</literal>).</para></listitem></varlistentry>
  <varlistentry><term>macOS</term>
- <listitem><para>The settings of the network in use.</para></listitem></varlistentry>
+ <listitem><para>The settings of the network in use.  macOS 15 does not tell
+ programs of a proxy for FTP.</para></listitem></varlistentry>
  <varlistentry><term>The other systems</term>
  <listitem><para>The settings of the desktop that the environment variable
  <literal>XDG_CURRENT_DESKTOP</literal> names: GNOME&apos;s, which several others

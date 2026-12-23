@@ -366,7 +366,9 @@ inline void entries(const Net &net, CFArrayRef list, ProxyAnswer &out, bool from
         }
         // kCFProxyTypeHTTPS: an HTTP proxy, for https:// URLs. A script's
         // "HTTPS h:p" (TLS to the proxy) does not come at all (measured, macOS 15).
-        // kCFProxyTypeFTP: the settings' FTP proxy, an HTTP one too.
+        // kCFProxyTypeFTP: the settings' FTP proxy, which comes twice, first as
+        // an HTTP one, which it is. (macOS 15 keeps one that is set, but leaves it
+        // out of what CFNetworkCopySystemProxySettings gives: measured, v89b.)
         bool http = net.is(d, "kCFProxyTypeHTTP") || net.is(d, "kCFProxyTypeHTTPS") || net.is(d, "kCFProxyTypeFTP");
         if (!http && !net.is(d, "kCFProxyTypeSOCKS"))
         {
@@ -381,7 +383,11 @@ inline void entries(const Net &net, CFArrayRef list, ProxyAnswer &out, bool from
         }
         if (!host.empty())
         {
-            out.push_back(std::string(http ? "http " : fromScript ? "socks4 " : "socks ") + host + " " + std::to_string(port));
+            std::string proxy = std::string(http ? "http " : fromScript ? "socks4 " : "socks ") + host + " " + std::to_string(port);
+            if (out.empty() || out.back() != proxy)
+            {
+                out.push_back(proxy);
+            }
         }
     }
 }

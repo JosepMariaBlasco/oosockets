@@ -63,7 +63,6 @@ if WIN:
     def proxies(): settings(ProxyEnable=1, ProxyServer="http=a.example:1;https=b.example:2;ftp=f.example:4;socks=c.example:3", ProxyOverride="*.local;10.*;<local>")
     def socks(): settings(ProxyEnable=1, ProxyServer="socks=c.example:3")
     def clear(): settings()
-    def ftp(): pass
 else:
     names = subprocess.run(["networksetup", "-listnetworkserviceorder"], capture_output=True, text=True).stdout
     dev = re.search(r"interface: (\S+)", subprocess.run(["route", "-n", "get", "default"], capture_output=True, text=True).stdout).group(1)
@@ -78,11 +77,6 @@ else:
         time.sleep(1)
     def proxies():
         clear(); ns("setwebproxy", "a.example", "1"); ns("setsecurewebproxy", "b.example", "2"); ns("setproxybypassdomains", "*.local", "10.0.0.0/8", "plain"); time.sleep(1)
-    def ftp():                                     # networksetup has no FTP proxy any more (macOS 15); lasts until the next change
-        key = "State:/Network/Global/Proxies"
-        subprocess.run(["sudo", "scutil"], input=f"get {key}\nd.add FTPEnable # 1\nd.add FTPProxy f.example\nd.add FTPPort # 4\nset {key}\nquit\n", text=True, check=True)
-        time.sleep(1)
-        print(subprocess.run(["scutil", "--proxy"], capture_output=True, text=True).stdout)
     def socks(): clear(); ns("setsocksfirewallproxy", "c.example", "3"); time.sleep(1)
 
 try:
@@ -93,9 +87,8 @@ try:
     check("proxies", "a.example", "http://b.example:2/", discovery="0")
     check("proxies", "http://a.example/x?y", "http://a.example:1/", discovery="0")
     check("proxies", "wss://a.example", "http://b.example:2/", discovery="0")
-    if not WIN: check("no FTP proxy", "ftp://a.example", "http://b.example:2/", discovery="0")
-    ftp()
-    for u in "ftp", "ftps": check("the FTP proxy", u + "://a.example/x", "http://f.example:4/", discovery="0")
+    # macOS 15 tells programs of no FTP proxy, even if one is set (measured, v89b)
+    for u in "ftp", "ftps": check("the FTP proxy", u + "://a.example/x", "http://f.example:4/" if WIN else "http://b.example:2/", discovery="0")
     check("the FTP proxy's exceptions", "ftp://x.local", "none", discovery="0")
     check("proxies, FTP's too", "a.example", "http://b.example:2/", discovery="0")
     for h in "x.local", "10.1.2.3", "plain", "localhost": check("exceptions", h, "none", discovery="0")
