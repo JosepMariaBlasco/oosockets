@@ -1,0 +1,17 @@
+# Rony's check (23/12/2026): does each macOS tell programs of an FTP proxy?
+name: Rony FTP proxy on macOS
+on:
+  push:
+    branches: [rony/ftp-macos]
+  workflow_dispatch:
+jobs:
+  macos:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-14, macos-15, macos-15-intel, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: sh ftpmac.sh
