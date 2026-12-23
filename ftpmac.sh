@@ -9,14 +9,14 @@ networksetup -help 2>&1 | grep -i ftp || echo "  (no ftp option in networksetup 
 svc=$(networksetup -listallnetworkservices | sed -n 2p)
 echo "== service: $svc; an HTTPS proxy, then an FTP proxy by networksetup"
 sudo networksetup -setsecurewebproxy "$svc" secproxy.example 3129; echo "  setsecurewebproxy: exit $?"
-sudo networksetup -setftpproxy "$svc" ftpproxy.example 2121 2>&1 | sed 's/^/  /'; echo "  setftpproxy: exit $?"
-networksetup -getftpproxy "$svc" 2>&1 | sed 's/^/  /'
+sudo networksetup -setftpproxy "$svc" ftpproxy.example 2121 > ns.txt 2>&1; echo "  setftpproxy: exit $?, $(wc -l < ns.txt) lines of output: $(head -1 ns.txt)"
+networksetup -getftpproxy "$svc" > ns.txt 2>&1; echo "  getftpproxy: exit $?: $(head -1 ns.txt)"
 sleep 2
 echo "== scutil --proxy"; scutil --proxy | grep -iE 'ftp|https' | sed 's/^/  /'
 ./ftpask
 echo "== an FTP proxy stored by SCPreferences in every service"
 sudo ./ftpset
 sleep 3
-networksetup -getftpproxy "$svc" 2>&1 | sed 's/^/  /'
+networksetup -getftpproxy "$svc" > ns.txt 2>&1; echo "  getftpproxy: exit $?: $(head -1 ns.txt)"
 echo "== scutil --proxy"; scutil --proxy | grep -iE 'ftp|https' | sed 's/^/  /'
 ./ftpask
