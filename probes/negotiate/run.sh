@@ -70,9 +70,9 @@ cat > "$W/smb.conf" <<C
  ntlm auth = ntlmv2-only
 C
 printf 'secret-test\nsecret-test\n' | smbpasswd -c "$W/smb.conf" -s -a ana > /dev/null
-mkdir -p /run/samba
-smbd -F --no-process-group -s "$W/smb.conf" > /dev/null 2>&1 & pids+=($!)
-winbindd -F --no-process-group -s "$W/smb.conf" > /dev/null 2>&1 & pids+=($!)
+mkdir -p /run/samba                  # setsid: at their end they send SIGTERM to their whole process group
+setsid smbd -F --no-process-group -s "$W/smb.conf" > /dev/null 2>&1 & pids+=($!)
+setsid winbindd -F --no-process-group -s "$W/smb.conf" > /dev/null 2>&1 & pids+=($!)
 usermod -a -G winbindd_priv proxy
 
 # squid: Kerberos, NTLM, NTLM as Negotiate, Kerberos and Basic, and over TLS
