@@ -86,9 +86,9 @@ static void attempt(const std::string &w)
     if (w == "sleep") { timespec t = { 0, 1000000 }; res(nanosleep(&t, nullptr) == 0); }
     if (w == "malloc-20M") { std::vector<char *> v; for (int i = 0; i < 20000; i++) { char *p = (char *)malloc(1000 + i % 100); if (!p) res(false); memset(p, 1, 1000); v.push_back(p); }
         for (char *p : v) free(p); char *b = (char *)malloc(20 << 20); if (!b) res(false); memset(b, 1, 20 << 20); b = (char *)realloc(b, 40 << 20); free(b); res(b != nullptr); }
-    if (w == "malloc-touch-300M") { char *b = (char *)malloc(300u << 20); if (!b) res(false); for (size_t i = 0; i < 300u << 20; i += 4096) b[i] = 1; res(true); }
+    if (w == "malloc-touch-300M") { volatile char *b = (volatile char *)malloc(300u << 20); if (!b) res(false); for (size_t i = 0; i < 300u << 20; i += 4096) b[i] = 1; res(true); }
     if (w == "mach-touch-300M") { mach_vm_address_t a = 0; kern_return_t k = mach_vm_allocate(mach_task_self(), &a, 300u << 20, VM_FLAGS_ANYWHERE); if (k) res(false, k);
-        for (size_t i = 0; i < 300u << 20; i += 4096) ((char *)a)[i] = 1; res(true); }
+        for (size_t i = 0; i < 300u << 20; i += 4096) ((volatile char *)a)[i] = 1; res(true); }
     if (w == "random") { unsigned char b[600]; arc4random_buf(b, sizeof b); res(getentropy(b, 16) == 0); }
     if (w == "ignore-xcpu") res(signal(SIGXCPU, SIG_IGN) != SIG_ERR);
     out("?");
@@ -125,17 +125,29 @@ int main(int c, char **v)
                 auto t = std::chrono::steady_clock::now(); while (std::chrono::steady_clock::now() - t < std::chrono::seconds(4)) {} out("ran 4 s"); }
             int which = k == "as" ? RLIMIT_AS : k == "data" ? RLIMIT_DATA : RLIMIT_RSS;
             if (setrlimit(which, &r) != 0) out("setrlimit: " + std::to_string(errno));
-            char *b = (char *)malloc(300u << 20); if (!b) out("held");
+            volatile char *b = (volatile char *)malloc(300u << 20); if (!b) out("held");
             for (size_t i = 0; i < 300u << 20; i += 4096) b[i] = 1; out("300 MB all the same");
         }
+        // the limit that setrlimit takes, then 60 MB (to be had) and 300 MB (not), by malloc and by Mach
+        if (w == "relative-as" || w == "relative-data") {
+            std::string said, why = limitMemory(w == "relative-as" ? RLIMIT_AS : RLIMIT_DATA, 128u << 20, &said); if (!why.empty()) out(why);
+            why = confineBy(v[1]); if (!why.empty()) out("FAILED " + why);
+            volatile char *b = (volatile char *)malloc(60u << 20); said += b ? "; malloc 60 yes" : "; malloc 60 no"; if (b) for (size_t i = 0; i < 60u << 20; i += 4096) b[i] = 1;
+            b = (volatile char *)malloc(300u << 20); said += b ? "; malloc 300 YES" : "; malloc 300 no";
+            size_t small = 0; while (small < 300000) { volatile char *q = (volatile char *)malloc(1000); if (!q) break; q[0] = 1; small++; } said += "; small " + std::to_string(small / 1000) + " MB";
+            mach_vm_address_t a = 0; kern_return_t k = mach_vm_allocate(mach_task_self(), &a, 300u << 20, VM_FLAGS_ANYWHERE); said += "; mach 300 " + std::to_string(k);
+            size_t many = 0; while (many < 300 && mach_vm_allocate(mach_task_self(), &a, 1u << 20, VM_FLAGS_ANYWHERE) == 0) many++; said += "; mach by 1 MB " + std::to_string(many); out(said); }
+        // the program taken over: it stops hearing SIGXCPU, and goes on
+        if (w == "take-cpu") { rlimit one = {1, 1}; setrlimit(RLIMIT_CPU, &one); auto why = confineBy(v[1]); if (!why.empty()) out("FAILED " + why); signal(SIGXCPU, SIG_IGN);
+            auto t = std::chrono::steady_clock::now(); while (std::chrono::steady_clock::now() - t < std::chrono::seconds(4)) {} out("ran 4 s"); }
         if (w == "grow") { auto why = confineBy(v[1]); if (!why.empty()) out("FAILED " + why);
-            for (int i = 0; i < 40; i++) { char *b = (char *)malloc(16 << 20); memset(b, i + 1, 16 << 20); auto t = std::chrono::steady_clock::now(); while (std::chrono::steady_clock::now() - t < std::chrono::milliseconds(20)) {} } out("640 MB"); }
+            for (int i = 0; i < 40; i++) { volatile char *b = (volatile char *)malloc(16 << 20); for (int j = 0; j < 16 << 20; j += 4096) b[j] = 1; auto t = std::chrono::steady_clock::now(); while (std::chrono::steady_clock::now() - t < std::chrono::milliseconds(20)) {} } out("640 MB"); }
         if (w == "inside") { auto a = confineBy("deny"); auto b = confineBy(v[1]); out("first: " + (a.empty() ? "ok" : a) + "; second: " + (b.empty() ? "ok" : b)); }
         std::string why = confineBy(v[1]);
         if (!why.empty()) out("FAILED " + why);
         attempt(w);
     }
-    const char *modes[] = { "none", "pure", "deny", "listed", "killed", "traps" };
+    const char *modes[] = { "none", "pure", "listed", "killed", "traps", "final" };
     int s = socket(AF_INET, SOCK_STREAM, 0); sockaddr_in a = {}; a.sin_family = AF_INET; a.sin_addr.s_addr = htonl(INADDR_LOOPBACK); socklen_t n = sizeof a;
     bind(s, (sockaddr *)&a, n); listen(s, 200); getsockname(s, (sockaddr *)&a, &n);
     std::string pt = std::to_string(ntohs(a.sin_port));
@@ -144,10 +156,12 @@ int main(int c, char **v)
     for (const char **w = WHATS; *w; w++) { printf("%-18s", *w); for (auto m : modes) { printf("%-12s", child(v[0], {m, *w, pt}).c_str()); fflush(stdout); } puts(""); }
     for (auto w : { "limit-cpu", "limit-cpu-ignored" }) for (auto m : modes) { double ms; auto r = child(v[0], {m, w}, &ms); printf("%s %s: %s, %.0f ms\n", w, m, r.c_str(), ms); }
     for (auto w : { "limit-as", "limit-data", "limit-rss" }) printf("%s: %s\n", w, child(v[0], {"none", w}).c_str());
+    for (auto m : modes) printf("take-cpu %s: %s\n", m, child(v[0], {m, "take-cpu"}).c_str());
+    for (auto w : { "relative-as", "relative-data" }) for (auto m : { "none", "final" }) printf("%s %s: %s\n", w, m, child(v[0], {m, w}).c_str());
     for (auto m : modes) printf("inside a sandbox already, %s: %s\n", m, child(v[0], {m, "inside"}).c_str());
     for (auto m : modes) { double t = 0, x; for (int i = 0; i < 20; i++) { child(v[0], {m, "nothing"}, &x); t += x; } printf("start to end, %s: %.1f ms\n", m, t / 20); }
     // the parent watches the child's memory, and ends it over 128 MB
-    for (auto m : { "none", "pure", "deny", "traps" }) {
+    for (auto m : { "none", "pure", "final" }) {
         pid_t pid = fork(); if (pid == 0) { int d = open("/dev/null", O_WRONLY); dup2(d, 1); execl(v[0], v[0], m, "grow", nullptr); _exit(9); }
         uint64_t top = 0; int st, looks = 0, bad = 0;
         while (waitpid(pid, &st, WNOHANG) == 0) { rusage_info_v2 u; if (proc_pid_rusage(pid, RUSAGE_INFO_V2, (rusage_info_t *)&u) == 0) { looks++; if (u.ri_phys_footprint > top) top = u.ri_phys_footprint; if (top > (128u << 20)) kill(pid, SIGKILL); } else bad++; usleep(5000); }
