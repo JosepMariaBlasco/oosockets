@@ -49,7 +49,9 @@
    It hears:  "LENGTH LENGTH LENGTH\n", then the script, the URL and the host.
    It says, a line each:
      "4 NAME", "6 NAME"   dnsResolve's, dnsResolveEx's; it waits for a line: the
-                          address (the addresses, between ";"), or an empty one
+                          address (the addresses, between ";"), or an empty one.
+                          Each is asked once: scripts look at the same host in
+                          every isInNet
      "m", "n"             myIpAddress's, myIpAddressEx's; as well
      "R TEXT"             what FindProxyForURL returned: the end
      "E TEXT"             the script failed: the end                          */
@@ -66,6 +68,7 @@
 #include <sys/types.h>
 #include <sys/time.h>
 #include <sys/resource.h>
+#include <map>
 #include <string>
 #include "quickjs.h"
 
@@ -261,7 +264,7 @@ static const char LIBRARY[] = R"JS(
 // All that is not needed is given up here: "" if it could not be.
 static bool confine()
 {
-    struct rlimit none = {0, 0}, cpu = {60, 60}, memory = {128u << 20, 128u << 20};
+    struct rlimit none = {0, 0}, cpu = {1, 1}, memory = {128u << 20, 128u << 20};
     // the engine's own limit of memory holds only while the engine is sound
     setrlimit(RLIMIT_DATA, &memory);
 #if defined(RLIMIT_AS) && !defined(__NetBSD__)   // there, too little to start with
@@ -269,7 +272,9 @@ static bool confine()
 #endif
     setrlimit(RLIMIT_CORE, &none);
     setrlimit(RLIMIT_FSIZE, &none);
-    setrlimit(RLIMIT_CPU, &cpu);                 // if nobody is left to end it
+    // A second of the processor's, whatever the caller's timeout (Rony,
+    // 23/12/2026); starting the engine takes a few ms of it, waiting none.
+    setrlimit(RLIMIT_CPU, &cpu);
 #ifdef RLIMIT_NPROC
     setrlimit(RLIMIT_NPROC, &none);
 #endif
@@ -408,8 +413,15 @@ static JSValue ask(JSContext *context, JSValueConst, int n, JSValueConst *args, 
             JS_FreeCString(context, s);
         }
     }
-    say((char)kind, name.c_str());
-    std::string heard = hearLine();
+    static std::map<std::string, std::string> known;    // what was asked already
+    std::string question = (char)kind + name;
+    auto found = known.find(question);
+    if (found == known.end())
+    {
+        say((char)kind, name.c_str());
+        found = known.emplace(question, hearLine()).first;
+    }
+    const std::string &heard = found->second;
     if (heard.empty() && kind == '4')
     {
         return JS_NULL;
@@ -488,6 +500,16 @@ static void attempt(const char *what)
         if (fd >= 0)
         {
             say('R', "PROXY opened.a.file:1");
+            _exit(0);
+        }
+    }
+    for (int i = 0; strcmp(what, "asks") == 0 && i < 200; i++)
+    {
+        say('4', "127.0.0.1");              // not once, as ask does
+        hearLine();
+        if (i == 199)
+        {
+            say('R', "PROXY asked.without.end:1");
             _exit(0);
         }
     }

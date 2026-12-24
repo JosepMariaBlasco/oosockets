@@ -24694,20 +24694,21 @@ static int childEnded(pid_t pid)
     return r == pid && WIFEXITED(status) && WEXITSTATUS(status) == 0 ? 1 : 2;
 }
 
-// Ends a child and waits for it, so that no zombie is left.
-static void childStop(pid_t pid)
+// Ends a child and waits for it, so that no zombie is left. Its status: that
+// of its own end, if it had come already; 0, not known.
+static int childStop(pid_t pid)
 {
     auto wait = [pid]()
     {
-        int status;
+        int status = 0;
         while (waitpid(pid, &status, 0) < 0 && errno == EINTR)
         {
         }
+        return status;
     };
     if (kill(pid, SIGKILL) == 0 || errno == ESRCH)
     {
-        wait();
-        return;
+        return wait();
     }
     // it may not be killed (its user is another): it ends by itself, soon
     keepLibraryLoaded();
@@ -24718,6 +24719,7 @@ static void childStop(pid_t pid)
     catch (...)
     {
     }
+    return 0;
 }
 
 #endif
@@ -25576,6 +25578,7 @@ struct PacRun
     pid_t pid = -1;
     std::string out;                        // what is still to be written to it
     std::string in;                         // what has come, up to a line's end
+    bool ended = false;                     // it closed its end: it is ending
     ~PacRun()
     {
         if (fd != -1)
@@ -25734,6 +25737,7 @@ RexxMethod1(RexxArrayObject, pac_wait, CSELF, cself)
             }
             else if (n == 0 || (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR))
             {
+                run->ended = true;
                 return statusResult(context, "ENDED");
             }
         }
@@ -25760,6 +25764,9 @@ RexxMethod2(int, pac_answer, CSTRING, text, CSELF, cself)
     return 0;
 }
 
+// ScriptRun's end. 1: the system had ended the program: its second of the
+// processor was over, it tried what it has given up, or it crashed. (One that
+// closed its socket and went on is ended here, and counts as that too.)
 RexxMethod1(int, pac_end, CSELF, cself)
 {
 #if !defined(_WIN32) && !defined(__APPLE__)
@@ -25767,7 +25774,11 @@ RexxMethod1(int, pac_end, CSELF, cself)
     if (run != nullptr)
     {
         context->SetObjectVariable("CSELF", context->NewPointer(nullptr));
+        int status = childStop(run->pid);
+        bool killed = run->ended && WIFSIGNALED(status);
+        run->pid = -1;
         delete run;
+        return killed ? 1 : 0;
     }
 #else
     (void)cself;

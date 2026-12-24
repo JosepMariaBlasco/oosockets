@@ -13893,8 +13893,7 @@ program.</para></listitem>
 
 <para>A script that cannot be found, fetched or run in time counts as none: the
 other settings are used, or no proxy, as the browsers do.  A script may name
-several proxies: the first that <methodname>viaProxy</methodname> knows is
-returned, and <link linkend="mthNetworkProxiesFor">proxiesFor</link> returns them
+several proxies: the first is returned, and <link linkend="mthNetworkProxiesFor">proxiesFor</link> returns them
 all.  A script&apos;s <literal>SOCKS</literal> is a SOCKS4 proxy, as the browsers
 take it, and so is Windows&apos; <literal>socks=</literal>; macOS&apos;s own SOCKS
 proxy, and a desktop&apos;s, is a SOCKS5 one (a desktop&apos;s may also be written
@@ -13914,8 +13913,11 @@ name.</para></listitem>
 <literal>oosockets-pac</literal>, installed next to the library, which can only
 compute and talk to the library: where the system allows it, it gives up opening
 files, connecting to anything and starting programs before it looks at the
-script.  The names that the script asks for are looked up by the library, a
-hundred at most.</para></listitem>
+script.</para></listitem>
+<listitem><para>A script has a second of the processor&apos;s time, whatever the
+timeout, and the names that it asks for are looked up by the library: the host&apos;s
+own, and ten others at most.  One that needs more is ended, and counts as none; it
+is not run again for a minute.</para></listitem>
 <listitem><para>NetBSD and DragonFly have less to confine a program with, so there
 only a script that the settings name is run, and the network is never asked for
 one: whoever is near could offer it.</para></listitem>

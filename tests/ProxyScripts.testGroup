@@ -96,7 +96,7 @@ return testResult
     "direct ; proxy  a:1 ;",                      "- http://a:1/", -
     "SOCKS s:1; SOCKS4 s:4; SOCKS5 s:5",          "socks4://s:1 socks4://s:4 socks5h://s:5", -
     "HTTP h:1",                                   "http://h:1/", -
-    "HTTPS t:1; PROXY a:1",                       "http://a:1/", -
+    "HTTPS t:1; PROXY a:1",                       "https://t:1/ http://a:1/", -
     "HTTPS t:1",                                  "https://t:1/", -
     "PROXY [2001:db8::1]:8",                      "http://[2001:db8::1]:8/", -
     "PROXY",                                      "-", -
@@ -106,7 +106,7 @@ return testResult
     self~assertSame(cases[i + 1], self~proxies, cases[i])
   end
   self~returns("'HTTPS t:1; PROXY a:1'")
-  self~assertSame("http://a:1/", oo:Network~proxyFor("a.example")~string)
+  self~assertSame("https://t:1/", oo:Network~proxyFor("a.example")~string)
   self~returns("'DIRECT'")
   self~assertSame(.nil, oo:Network~proxyFor("a.example"))
 
@@ -224,23 +224,60 @@ return testResult
       "function FindProxyForURL() { return null; }", "function FindProxyForURL() { return FindProxyForURL() + 1; }", -
       "function FindProxyForURL() { var a = []; while (1) a.push(new Array(10000).join('x') + a.length); }", -
       "function FindProxyForURL() { return new Array(100000).join('x'); }", -
-      "function FindProxyForURL() { for (var i = 0; i < 101; i++) dnsResolve('127.0.0.1'); return 'PROXY a:1'; }", -
       "function FindProxyForURL() { std.exit(0); }")
     self~script(text)
     self~assertSame("-", self~proxies, text)
   end
-  self~returns("(function () { for (var i = 0; i < 100; i++) dnsResolve('127.0.0.1'); return 'PROXY a:1'; })()")
-  self~assertSame("http://a:1/", self~proxies)
 
+-- A second of the processor's, however long the caller would wait; and one that
+-- was ended is not run again for a minute, whatever the URL (Rony, 23/12/2026).
 ::method test_scripts_that_do_not_end
   if \self~scripts then return
   do text over .array~of("while (1);", "/^(a+)+$/.test(new Array(40).join('a') + 'b');")
-    self~script("function FindProxyForURL() {" text "return 'PROXY a:1'; }")
+    self~script("function FindProxyForURL(url, host) { if (host != 'good.example')" text "return 'PROXY a:1'; }")
     call time "R"
-    self~assertSame("-", self~proxies("a.example", 1), text)
-    self~assertTrue(time("E") >= 0.9, time("E"))
-    self~assertTrue(time("E") < 6, time("E"))
+    self~assertSame("-", self~proxies("a.example", 60), text)
+    took = time("E")
+    self~assertTrue(took >= 0.9, took)
+    self~assertTrue(took < 20, took)
+    call time "R"
+    do i = 1 to 10
+      self~assertSame("-", self~proxies("good.example", 60), text)
+    end
+    self~assertTrue(time("E") < took, time("E") "for ten, after" took)
+    -- another script is run at once, and the first is still remembered
+    self~returns("'PROXY b:1'")
+    self~assertSame("http://b:1/", self~proxies)
+    self~script("function FindProxyForURL(url, host) { if (host != 'good.example')" text "return 'PROXY a:1'; }")
+    self~assertSame("-", self~proxies("good.example", 60), text)
   end
+
+-- The caller's time was over before the script's second: that is remembered for
+-- who would wait no longer.
+::method test_a_script_and_a_short_timeout
+  if \self~scripts then return
+  self~script("function FindProxyForURL(url, host) { if (host != 'good.example') while (1); return 'PROXY a:1'; }")
+  call time "R"
+  self~assertSame("-", self~proxies("a.example", 0.3))
+  self~assertTrue(time("E") >= 0.25, time("E"))
+  self~assertTrue(time("E") < 5, time("E"))
+  self~assertSame("-", self~proxies("good.example", 0.3))
+  self~assertSame("http://a:1/", self~proxies("good.example", 20))
+
+-- The host's own name, addresses, and ten other names; each asked once.
+::method test_the_names_a_script_asks_for
+  if \self~scripts then return
+  ask = "function FindProxyForURL(url, host) { for (var i = 0; i < 1000; i++) { isInNet(host, '10.0.0.0', '255.0.0.0');" -
+    "dnsResolve('127.0.0.' + i % 50); dnsResolve('n' + i % HOWMANY + '.invalid'); } return 'PROXY a:1'; }"
+  self~script(ask~changeStr("HOWMANY", 10))
+  self~assertSame("http://a:1/", self~proxies("a.invalid", 60))
+  self~script(ask~changeStr("HOWMANY", 11))
+  self~assertSame("-", self~proxies("a.invalid", 60))
+  -- and it counts as one that had to be ended
+  self~script("function FindProxyForURL(url, host) { if (host != 'good.invalid')" -
+    "for (var i = 0; i < 11; i++) dnsResolve('n' + i + '.invalid'); return 'PROXY a:1'; }")
+  self~assertSame("-", self~proxies("a.invalid", 60))
+  self~assertSame("-", self~proxies("good.invalid", 60))
 
 ::method test_a_halt_ends_it
   if \self~scripts then return
@@ -310,7 +347,18 @@ return testResult
     n = web~asked["/none"]
     self~settings(base"/none")
     self~assertSame("-", self~proxies)
-    self~assertSame(n, web~asked["/none"])
+    self~assertSame("-", self~proxies)
+    self~assertSame(n + 1, web~asked["/none"])
+    -- but nothing is, once the settings have named another (Rony, 22/12/2026)
+    n = web~asked["/a"]
+    self~settings(base"/a")
+    self~assertSame("http://a:1/", self~proxies)
+    self~assertSame(n + 1, web~asked["/a"])
+    self~returns("'PROXY file:1'")
+    self~assertSame("http://file:1/", self~proxies)
+    self~settings(base"/a")
+    self~assertSame("http://a:1/", self~proxies)
+    self~assertSame(n + 2, web~asked["/a"])
   finally
     web~close
   end
@@ -371,11 +419,17 @@ return testResult
   self~returns("'PROXY nothing:1'")
   call value "OOSOCKETS_TEST_PAC", "inherited", "ENVIRONMENT"
   self~assertSame("http://nothing:1/", self~proxies)
+  -- (a script of its own each time: one that was ended is not run again)
+  self~returns("'PROXY nothing:2'")
+  call value "OOSOCKETS_TEST_PAC", "asks", "ENVIRONMENT"
+  self~assertSame("-", self~proxies)
   -- a call of i386's from x86_64, whose numbers mean others (Rony, 22/12/2026)
+  self~returns("'PROXY nothing:3'")
   call value "OOSOCKETS_TEST_PAC", "i386", "ENVIRONMENT"
   self~assertTrue(self~proxies~pos("i386") == 0)
   parse source system .
   if system~upper~pos("DRAGON") > 0 then return        -- it does open files
+  self~returns("'PROXY nothing:4'")
   call value "OOSOCKETS_TEST_PAC", "file", "ENVIRONMENT"
   self~assertTrue(self~proxies~pos("opened") == 0)
 

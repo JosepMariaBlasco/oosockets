@@ -20,4 +20,12 @@ for f in LICENSE quickjs.c quickjs.h quickjs-atom.h quickjs-opcode.h quickjs-c-a
 done
 sum=$(cat quickjs/*.c quickjs/*.h | cksum | cut -d' ' -f1,2)
 [ "$sum" = "535986370 2829087" ] || { echo "quickjs/ is not what it was: $sum" >&2; exit 1; }
+cat > quickjs/VERSION.txt <<END
+QuickJS-ng $version (https://github.com/quickjs-ng/quickjs, commit $commit).
+
+The files here are the release's, unchanged; its licence is in LICENSE. Only
+those that ooSockets' program oosockets-pac (../pac.cpp) needs are here. For a
+new version, put its files of the same names in their place, and its number and
+commit here.
+END
 echo "QuickJS-ng $version in quickjs/"

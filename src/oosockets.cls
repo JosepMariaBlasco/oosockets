@@ -7731,9 +7731,10 @@ halted:
 -- The class's own state: the limit of the lookups without a timeout of
 -- their own, and the name servers lookup asks, .nil the system's.
 ::method activate class
-  expose limit servers proxyDiscovery proxyBasic proxyLogon scripts
+  expose limit servers proxyDiscovery proxyBasic proxyLogon scripts killed
   limit = .nil; servers = .nil; proxyDiscovery = .true; proxyBasic = .true; proxyLogon = "KERBEROS"
   scripts = .stringTable~new                 -- the proxy scripts fetched: see proxyScript
+  killed = .stringTable~new                  -- and those that had to be ended: see scriptProxies
 
 /** lookupTimeout (P21): the seconds a lookup of a name may take when it has
     no timeout of its own; .nil, the default: as long as the system's
@@ -8248,8 +8249,12 @@ halted:
 
 -- What a desktop's script says for a URL (says: sysproxy.h's "SCRIPT" or
 -- "DISCOVER"), in seconds from started, its fetching included: as
--- systemProxiesFrom. Empty if there is no such script, or it fails.
+-- systemProxiesFrom. Empty if there is no such script, or it fails. One that had
+-- to be ended is not run again for a minute (Rony, 23/12/2026), whatever the URL:
+-- every proxyFor would cost its second again. If it was the caller's time that
+-- was over, that is for who would wait no longer.
 ::method scriptProxies class private unguarded
+  expose killed
   signal on halt name halted
   use arg says, url, host, seconds, started
   if \pacAvailable() then return .array~new
@@ -8259,18 +8264,33 @@ halted:
   if says[1] == "SCRIPT" then address = says[2]
   text = self~proxyScript(address, seconds, started)
   if text == .nil then return .array~new
-  return scriptProxiesFrom(runScript(text, url, host~strip("L", "[")~strip("T", "]"), seconds, started))
+  numeric digits 20
+  was = killed[text]
+  if was \== .nil then do
+    age = (.DateTime~new~fullDate - was[1]) / 1000000
+    if age >= 0, age < 60, was[2] == .nil | seconds <= was[2] then return .array~new
+  end
+  r = runScript(text, url, host~strip("L", "[")~strip("T", "]"), seconds, started)
+  if r[1] \== "ANSWER" then do
+    if killed~items > 20 then killed~empty
+    if r[1] == "KILLED" then waited = .nil
+    else waited = seconds
+    killed[text] = .array~of(.DateTime~new~fullDate, waited)
+  end
+  return scriptProxiesFrom(r[2])
 halted:
   raise propagate
 
 -- The script at address, a URL or a path; .nil, it cannot be had. One that was
 -- fetched is kept five minutes; that it could not be, one, for who would wait
--- no longer than was waited then.
+-- no longer than was waited then. Only the last address's: when the settings
+-- name another script, what was kept is dropped at once (Rony, 22/12/2026).
 ::method proxyScript class private unguarded
   expose scripts
   signal on halt name halted
   use arg address, seconds, started
   numeric digits 20
+  if \scripts~hasIndex(address) then scripts~empty
   path = scriptPath(address)
   if path \== .nil then return scriptFile(path)
   left = timeLeft(seconds, started)
@@ -8285,7 +8305,6 @@ halted:
   r = httpFetch(address, "", left, "PAC")
   text = .nil
   if r[1] == "OK" then text = r[2]
-  if scripts~items > 20 then scripts~empty
   scripts[address] = .array~of(text, .DateTime~new~fullDate, seconds)
   return text
 halted:
@@ -9041,33 +9060,47 @@ halted:
   return text
 
 -- What a script (text) returns for a URL and its host, within seconds from
--- started; "" if it fails. The program that runs it only computes: what it
--- needs to know of the network is asked for here.
+-- started: an Array, "ANSWER" and that, "" if it fails; "KILLED" and "", it had
+-- to be ended; "TIME" and "", the time was over while it computed. The program
+-- that runs it only computes: what it needs to know of the network is asked
+-- for here.
 ::routine runScript
   signal on halt name halted
   use arg text, url, host, seconds, started
   run = .ScriptRun~new
-  answer = ""
+  answer = ""; how = "ANSWER"
   if run~nStart(text, url, host)[1] == "OK" then do
-    asked = 0
+    asked = 0; others = .set~new; r = .array~of("SAYS")
     loop
       left = timeLeft(seconds, started)
-      if left <= 0 then leave
+      if left <= 0 then do
+        if r[1] == "AGAIN" then how = "TIME"    -- not if a lookup took it
+        leave
+      end
       r = run~nWait
       if r[1] == "AGAIN" then iterate
       if r[1] \== "SAYS" then leave
       parse value r[2] with kind 2 . 3 what
       if kind == "R" then answer = what
       if wordPos(kind, "4 6 m n") == 0 then leave
-      -- a script has no use for so many: one that lets something out by the
-      -- names it asks for has
+      -- Ten names besides the URL's host (an address is no name: nobody is
+      -- asked): a script has no use for more, one that lets something out by
+      -- the names it asks for has. The program asks each question once, so a
+      -- hundred come only from one that a script has taken over.
       asked += 1
-      if asked > 100 then leave
+      if kind == "4" | kind == "6" then do
+        name = what~lower~strip("T", ".")
+        if name \== "", name \== host~lower~strip("T", "."), addressBytes(name) == .nil then others~put(name)
+      end
+      if asked > 100 | others~items > 10 then do
+        how = "KILLED"
+        leave
+      end
       run~nAnswer(scriptAnswer(kind, what, left))
     end
   end
-  run~nEnd
-  return answer
+  if run~nEnd == 1 then how = "KILLED"
+  return .array~of(how, answer)
 halted:
   if var("run") then run~nEnd
   raise propagate
