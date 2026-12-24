@@ -4856,7 +4856,11 @@ would otherwise be taken as if they had come over TLS.</para>
 <variablelist>
  <varlistentry><term><emphasis role="italic">host</emphasis></term>
  <listitem><para>The name the server&apos;s certificate must be valid for.
- The default is the host this socket was made with.</para></listitem></varlistentry>
+ The default is the host this socket was made with.  A socket that has none,
+ such as those of <link linkend="mthUnixSocketPair">UnixSocket~pair</link>,
+ must be given one: an empty name raises a <literal>SYNTAX</literal>
+ condition (<literal>88.908</literal>), as does one with a NUL character
+ (<literal>88.917</literal>), and the connection stays as it was.</para></listitem></varlistentry>
  <varlistentry><term><emphasis role="italic">options</emphasis></term>
  <listitem><para>A <xref linkend="clsTLSOptions" xrefstyle="select:title"/>
  object: the certificates trusted, the client&apos;s own certificate for a
