@@ -23,6 +23,14 @@ static const char TRAPS[] = "(version 1)(deny default)(deny syscall-unix (with s
     " (machtrap-number MSC_mach_timebase_info_trap))";
 // TRAPS, and nothing about other processes (parent-path)
 static const std::string FINAL = std::string(TRAPS) + "(deny process-info*)";
+// the same, but what is not allowed only fails: no report of a crash
+static std::string quiet()
+{
+    std::string s = FINAL, k = " (with send-signal SIGKILL)"; size_t i;
+    while ((i = s.find(k)) != std::string::npos) s.erase(i, k.size());
+    return s;
+}
+static const std::string QUIET = quiet();
 // setrlimit refuses less than what the process has reserved already: that, and
 // so much more. "" or why not
 #include <sys/resource.h>
@@ -46,7 +54,7 @@ static std::string confineBy(const char *mode)
 {
     if (!strcmp(mode, "none")) return "";
     const char *what = !strcmp(mode, "pure") ? kSBXProfilePureComputation : !strcmp(mode, "deny") ? DENY
-        : !strcmp(mode, "listed") ? LISTED : !strcmp(mode, "killed") ? KILLED : !strcmp(mode, "traps") ? TRAPS : FINAL.c_str();
+        : !strcmp(mode, "listed") ? LISTED : !strcmp(mode, "killed") ? KILLED : !strcmp(mode, "traps") ? TRAPS : !strcmp(mode, "final") ? FINAL.c_str() : QUIET.c_str();
     char *why = nullptr;
     if (sandbox_init(what, !strcmp(mode, "pure") ? SANDBOX_NAMED : 0, &why) == 0) return "";
     std::string s = why ? why : strerror(errno);

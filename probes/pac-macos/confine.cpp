@@ -30,6 +30,7 @@
 #include <chrono>
 #include <vector>
 extern char **environ;
+extern "C" int posix_spawnattr_setjetsam_ext(posix_spawnattr_t *, short, int, int, int) __attribute__((weak_import));
 static void out(const std::string &s) { write(1, s.data(), s.size()); _exit(0); }
 static void res(bool did, int e = errno) { out(did ? "DONE" : "no " + std::to_string(e)); }
 static int port, parentPid;
@@ -130,11 +131,11 @@ int main(int c, char **v)
         }
         // the limit that setrlimit takes, then 60 MB (to be had) and 300 MB (not), by malloc and by Mach
         if (w == "relative-as" || w == "relative-data") {
-            std::string said, why = limitMemory(w == "relative-as" ? RLIMIT_AS : RLIMIT_DATA, 128u << 20, &said); if (!why.empty()) out(why);
+            std::string said, why = limitMemory(w == "relative-as" ? RLIMIT_AS : RLIMIT_DATA, 128u << 20, &said); if (!why.empty()) out(why); setvbuf(stdout, nullptr, _IONBF, 0);
             why = confineBy(v[1]); if (!why.empty()) out("FAILED " + why);
-            volatile char *b = (volatile char *)malloc(60u << 20); said += b ? "; malloc 60 yes" : "; malloc 60 no"; if (b) for (size_t i = 0; i < 60u << 20; i += 4096) b[i] = 1;
-            b = (volatile char *)malloc(300u << 20); said += b ? "; malloc 300 YES" : "; malloc 300 no";
-            size_t small = 0; while (small < 300000) { volatile char *q = (volatile char *)malloc(1000); if (!q) break; q[0] = 1; small++; } said += "; small " + std::to_string(small / 1000) + " MB";
+            volatile char *b = (volatile char *)malloc(60u << 20); said += b ? "; malloc 60 yes" : "; malloc 60 no"; write(1, said.data(), said.size()); said = ""; if (b) for (size_t i = 0; i < 60u << 20; i += 4096) b[i] = 1;
+            b = (volatile char *)malloc(300u << 20); said += b ? "; malloc 300 YES" : "; malloc 300 no"; write(1, said.data(), said.size()); said = "";
+            size_t small = 0; while (small < 1500000) { volatile char *q = (volatile char *)malloc(1000); if (!q) break; q[0] = 1; small++; } said += "; small " + std::to_string(small / 1000) + " MB"; write(1, said.data(), said.size()); said = "";
             mach_vm_address_t a = 0; kern_return_t k = mach_vm_allocate(mach_task_self(), &a, 300u << 20, VM_FLAGS_ANYWHERE); said += "; mach 300 " + std::to_string(k);
             size_t many = 0; while (many < 300 && mach_vm_allocate(mach_task_self(), &a, 1u << 20, VM_FLAGS_ANYWHERE) == 0) many++; said += "; mach by 1 MB " + std::to_string(many); out(said); }
         // the program taken over: it stops hearing SIGXCPU, and goes on
@@ -147,7 +148,7 @@ int main(int c, char **v)
         if (!why.empty()) out("FAILED " + why);
         attempt(w);
     }
-    const char *modes[] = { "none", "pure", "listed", "killed", "traps", "final" };
+    const char *modes[] = { "none", "pure", "final", "quiet" };
     int s = socket(AF_INET, SOCK_STREAM, 0); sockaddr_in a = {}; a.sin_family = AF_INET; a.sin_addr.s_addr = htonl(INADDR_LOOPBACK); socklen_t n = sizeof a;
     bind(s, (sockaddr *)&a, n); listen(s, 200); getsockname(s, (sockaddr *)&a, &n);
     std::string pt = std::to_string(ntohs(a.sin_port));
@@ -157,14 +158,21 @@ int main(int c, char **v)
     for (auto w : { "limit-cpu", "limit-cpu-ignored" }) for (auto m : modes) { double ms; auto r = child(v[0], {m, w}, &ms); printf("%s %s: %s, %.0f ms\n", w, m, r.c_str(), ms); }
     for (auto w : { "limit-as", "limit-data", "limit-rss" }) printf("%s: %s\n", w, child(v[0], {"none", w}).c_str());
     for (auto m : modes) printf("take-cpu %s: %s\n", m, child(v[0], {m, "take-cpu"}).c_str());
-    for (auto w : { "relative-as", "relative-data" }) for (auto m : { "none", "final" }) printf("%s %s: %s\n", w, m, child(v[0], {m, w}).c_str());
+    for (auto w : { "relative-as", "relative-data" }) for (auto m : { "none", "quiet" }) printf("%s %s: %s\n", w, m, child(v[0], {m, w}).c_str());
     for (auto m : modes) printf("inside a sandbox already, %s: %s\n", m, child(v[0], {m, "inside"}).c_str());
     for (auto m : modes) { double t = 0, x; for (int i = 0; i < 20; i++) { child(v[0], {m, "nothing"}, &x); t += x; } printf("start to end, %s: %.1f ms\n", m, t / 20); }
     // the parent watches the child's memory, and ends it over 128 MB
-    for (auto m : { "none", "pure", "final" }) {
+    for (auto m : { "none", "quiet" }) {
         pid_t pid = fork(); if (pid == 0) { int d = open("/dev/null", O_WRONLY); dup2(d, 1); execl(v[0], v[0], m, "grow", nullptr); _exit(9); }
         uint64_t top = 0; int st, looks = 0, bad = 0;
         while (waitpid(pid, &st, WNOHANG) == 0) { rusage_info_v2 u; if (proc_pid_rusage(pid, RUSAGE_INFO_V2, (rusage_info_t *)&u) == 0) { looks++; if (u.ri_phys_footprint > top) top = u.ri_phys_footprint; if (top > (128u << 20)) kill(pid, SIGKILL); } else bad++; usleep(5000); }
         printf("watched, %s: %s %d, seen %llu MB, %d looks, %d failed\n", m, WIFSIGNALED(st) ? "signal" : "exit", WIFSIGNALED(st) ? WTERMSIG(st) : WEXITSTATUS(st), top >> 20, looks, bad);
+    }
+    // the kernel's own limit of memory for a child (private: Apple's spawn_private.h; 0x04|0x08: fatal, active and inactive)
+    for (int limit : { 0, 128 }) {
+        if (posix_spawnattr_setjetsam_ext == nullptr) { puts("jetsam: no such function"); break; }
+        posix_spawnattr_t at; posix_spawnattr_init(&at); int e = limit ? posix_spawnattr_setjetsam_ext(&at, 0x0c, -1, limit, limit) : 0;
+        pid_t pid; int st = 0; char *av[] = { v[0], (char *)"quiet", (char *)"grow", nullptr }; int e2 = posix_spawn(&pid, v[0], nullptr, &at, av, environ);
+        if (e2 == 0) waitpid(pid, &st, 0); printf("\njetsam %d MB: set %d, spawn %d, %s %d\n", limit, e, e2, WIFSIGNALED(st) ? "signal" : "exit", WIFSIGNALED(st) ? WTERMSIG(st) : WEXITSTATUS(st)); fflush(stdout);
     }
 }

@@ -283,7 +283,7 @@ static bool confine()
     setrlimit(RLIMIT_NPROC, &none);
 #endif
 #if defined(__APPLE__)
-    if (strcmp(PAC_MODE, "final") == 0 && !(limitMemory(RLIMIT_AS, 128u << 20).empty() && limitMemory(RLIMIT_DATA, 128u << 20).empty()))
+    if (strcmp(PAC_MODE, "none") != 0 && !(limitMemory(RLIMIT_AS, 128u << 20).empty() && limitMemory(RLIMIT_DATA, 128u << 20).empty()))
     {
         return false;
     }
