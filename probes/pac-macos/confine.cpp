@@ -175,4 +175,11 @@ int main(int c, char **v)
         pid_t pid; int st = 0; char *av[] = { v[0], (char *)"quiet", (char *)"grow", nullptr }; int e2 = posix_spawn(&pid, v[0], nullptr, &at, av, environ);
         if (e2 == 0) waitpid(pid, &st, 0); printf("\njetsam %d MB: set %d, spawn %d, %s %d\n", limit, e, e2, WIFSIGNALED(st) ? "signal" : "exit", WIFSIGNALED(st) ? WTERMSIG(st) : WEXITSTATUS(st)); fflush(stdout);
     }
+    if (posix_spawnattr_setjetsam_ext) for (const char *w : { "malloc-20M", "malloc-touch-300M" }) {
+        int good = 0, killed = 0;
+        for (int i = 0; i < 100; i++) { posix_spawnattr_t at; posix_spawnattr_init(&at); posix_spawnattr_setjetsam_ext(&at, 0x0c, -1, 128, 128); pid_t pid; int st = 0;
+            posix_spawn_file_actions_t fa; posix_spawn_file_actions_init(&fa); posix_spawn_file_actions_addopen(&fa, 1, "/dev/null", O_WRONLY, 0);
+            char *av[] = { v[0], (char *)"quiet", (char *)w, nullptr }; if (posix_spawn(&pid, v[0], &fa, &at, av, environ)) continue; waitpid(pid, &st, 0);
+            if (WIFSIGNALED(st)) killed++; else if (WEXITSTATUS(st) == 0) good++; }
+        printf("jetsam 128 MB, %s, 100 times: %d ended by themselves, %d killed\n", w, good, killed); fflush(stdout); }
 }

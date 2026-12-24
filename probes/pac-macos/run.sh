@@ -18,8 +18,10 @@ echo "== the engine"
 ../../scripts/get-quickjs.sh
 q=../../quickjs
 for f in quickjs libregexp libunicode dtoa; do clang -std=c11 -O2 -w -D_GNU_SOURCE -I$q -c $q/$f.c -o "$t/$f.o" || exit 1; done
-for m in none quiet; do
-  mkdir -p "$t/$m"
-  clang++ -std=c++17 -O2 -DPAC_MODE="\"$m\"" -DOOSOCKETS_TEST_SWITCHES -I. -I$q ../../src/pac.cpp "$t"/*.o -o "$t/$m/pac" || exit 1
-  echo "-- $m"; python3 drive-pac.py "$t/$m/pac"; python3 pac-cpu.py "$t/$m/pac"
-done
+for m in none quiet; do for l in 0 1; do
+  clang++ -std=c++17 -O2 -DPAC_MODE="\"$m\"" -DPAC_LIMIT=$l -DOOSOCKETS_TEST_SWITCHES -Iprobes -I. -I$q ../../src/pac.cpp "$t"/*.o -o "$t/pac-$m-$l" || exit 1
+done; done
+for i in 1 2 3 4 5; do for m in none quiet; do for l in 0 1; do
+  echo "round $i, profile $m, setrlimit $l: $(python3 drive-pac.py "$t/pac-$m-$l" | grep '^bad\|^loop\|^memory\|^file' | tr '\n' ' ')"
+done; done; done
+python3 pac-cpu.py "$t/pac-quiet-0"
