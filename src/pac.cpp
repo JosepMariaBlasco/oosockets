@@ -105,6 +105,10 @@
   #include <priv.h>
 #endif
 
+#ifdef __APPLE__
+  #include "profiles.h"                          // the probe's: probes/pac-macos
+#endif
+
 static const size_t MAX_SCRIPT = 1u << 20;       // Chromium's
 static const size_t MAX_LINE = 8192;
 
@@ -278,7 +282,9 @@ static bool confine()
 #ifdef RLIMIT_NPROC
     setrlimit(RLIMIT_NPROC, &none);
 #endif
-#if defined(__OpenBSD__)
+#if defined(__APPLE__)
+    return confineBy(PAC_MODE).empty();
+#elif defined(__OpenBSD__)
     return pledge("stdio", nullptr) == 0;
 #elif defined(__FreeBSD__)
     return cap_enter() == 0;

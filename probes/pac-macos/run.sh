@@ -1,0 +1,19 @@
+#!/bin/sh
+# The table (confine.cpp), then the engine itself under each profile.
+cd "$(dirname "$0")" || exit 1
+sw_vers -productVersion; uname -m; clang++ --version | head -1
+t=$(mktemp -d)
+clang++ -std=c++17 -O2 -Wall -o "$t/confine" confine.cpp || exit 1
+"$t/confine"
+echo "== under sandbox-exec"; sandbox-exec -p '(version 1)(allow default)' "$t/confine" deny read-file 1; echo
+echo "== why, when a profile is refused"; for m in pure deny listed killed traps; do printf "$m: "; "$t/confine" $m nothing | head -c 600; echo; done
+echo "== the system's log"; log show --last 3m --style compact --predicate 'eventMessage CONTAINS "Sandbox: confine"' 2>/dev/null | sed 's/^.*Sandbox: //' | sed 's/confine([0-9]*)/confine/' | sort | uniq -c | sort -rn | head -40
+echo "== the engine"
+../../scripts/get-quickjs.sh
+q=../../quickjs
+for f in quickjs libregexp libunicode dtoa; do clang -std=c11 -O2 -w -D_GNU_SOURCE -I$q -c $q/$f.c -o "$t/$f.o" || exit 1; done
+for m in none pure deny listed killed traps; do
+  mkdir -p "$t/$m"
+  clang++ -std=c++17 -O2 -DPAC_MODE="\"$m\"" -DOOSOCKETS_TEST_SWITCHES -I. -I$q ../../src/pac.cpp "$t"/*.o -o "$t/$m/pac" || exit 1
+  echo "-- $m"; python3 drive-pac.py "$t/$m/pac"; python3 pac-cpu.py "$t/$m/pac"
+done

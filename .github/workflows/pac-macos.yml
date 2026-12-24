@@ -1,0 +1,21 @@
+name: Proxy scripts on macOS probe
+
+# How oosockets-pac could be confined there: probes/pac-macos.
+on:
+  push:
+    branches: [macos-pac-probe]
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix: { os: [macos-14, macos-15, macos-15-intel, macos-26] }
+    steps:
+      - uses: actions/checkout@v4
+      - run: probes/pac-macos/run.sh
