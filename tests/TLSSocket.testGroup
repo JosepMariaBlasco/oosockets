@@ -433,6 +433,39 @@ return testResult
     peer~close
   end
 
+-- An empty name, or one with a NUL first, turned the check of the
+-- certificate's name off: any trusted certificate was accepted.
+::method test_startTLS_refuses_an_empty_name
+  peer = .Peer~new
+  s = .nil
+  do
+    msg = peer~start("startTLSEcho")
+    s = oo:TCPSocket~new("localhost", peer~port)
+    self~assertSame("220 ready", s~lineIn)
+    s~lineOut("STARTTLS")
+    self~assertSame("220 go ahead", s~lineIn)
+    do name over "", "00"x, "00"x"localhost", "localhost" || "00"x
+      c = .nil
+      do
+        s~startTLS(name, trustCA())
+      catch c = syntax
+      end
+      if c == .nil then self~fail("startTLS should have refused the name '"name~c2x"'x")
+      if name == "" then self~assertSame(88.908, c~code)
+      else self~assertSame(88.917, c~code, name~c2x)
+      self~assertFalse(s~secure)
+    end
+    s~startTLS("localhost", trustCA())         -- the connection is as it was
+    self~assertTrue(s~secure)
+    s~lineOut("now encrypted")
+    self~assertSame("now encrypted", s~lineIn)
+    s~close
+    self~assertSame(0, msg~result)
+  finally
+    if s \== .nil then s~close
+    peer~close
+  end
+
 -- Bytes that arrived in clear before the handshake would be taken as if
 -- they had come over TLS: refused, and the socket closed.
 ::method test_startTLS_refuses_data_that_came_before
