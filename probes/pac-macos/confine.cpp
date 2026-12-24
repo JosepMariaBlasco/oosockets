@@ -141,6 +141,9 @@ int main(int c, char **v)
         // the program taken over: it stops hearing SIGXCPU, and goes on
         if (w == "take-cpu") { rlimit one = {1, 1}; setrlimit(RLIMIT_CPU, &one); auto why = confineBy(v[1]); if (!why.empty()) out("FAILED " + why); signal(SIGXCPU, SIG_IGN);
             auto t = std::chrono::steady_clock::now(); while (std::chrono::steady_clock::now() - t < std::chrono::seconds(4)) {} out("ran 4 s"); }
+        if (w == "peak") { std::string r; auto top = [&](const char *n) { rusage_info_v4 u; proc_pid_rusage(getpid(), RUSAGE_INFO_V4, (rusage_info_t *)&u); r += std::string(n) + " " + std::to_string(u.ri_phys_footprint >> 20) + "/" + std::to_string(u.ri_lifetime_max_phys_footprint >> 20) + " MB; "; };
+            top("start"); std::vector<char *> v; for (int i = 0; i < 20000; i++) { char *p = (char *)malloc(1000 + i % 100); memset(p, 1, 1000); v.push_back(p); } top("20 MB small");
+            for (char *p : v) free(p); top("freed"); char *b = (char *)malloc(20 << 20); memset(b, 1, 20 << 20); top("20 MB"); b = (char *)realloc(b, 40 << 20); top("realloc 40"); free(b); top("freed"); out(r); }
         if (w == "grow") { auto why = confineBy(v[1]); if (!why.empty()) out("FAILED " + why);
             for (int i = 0; i < 40; i++) { volatile char *b = (volatile char *)malloc(16 << 20); for (int j = 0; j < 16 << 20; j += 4096) b[j] = 1; auto t = std::chrono::steady_clock::now(); while (std::chrono::steady_clock::now() - t < std::chrono::milliseconds(20)) {} } out("640 MB"); }
         if (w == "inside") { auto a = confineBy("deny"); auto b = confineBy(v[1]); out("first: " + (a.empty() ? "ok" : a) + "; second: " + (b.empty() ? "ok" : b)); }
