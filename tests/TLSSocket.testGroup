@@ -466,6 +466,54 @@ return testResult
     peer~close
   end
 
+-- The same names in new and adopt: refused before anything is done.
+::method test_new_and_adopt_refuse_an_empty_name
+  srv = oo:TCPServerSocket~new(0, "127.0.0.1")
+  s = oo:TCPSocket~new("127.0.0.1", srv~localPort)
+  do
+    do name over "", "00"x, "00"x"localhost", "localhost" || "00"x
+      c = connectFails(name, srv~localPort, trustCA())
+      self~assertSame(expectedCode(name), c~code, "new" name~c2x)
+    end
+    do name over "", "00"x, "00"x"localhost", "localhost" || "00"x
+      c = .nil
+      do
+        x = oo:TLSSocket~adopt(s~handle, name, trustCA(), 10)
+      catch c = syntax
+      end
+      if c == .nil then self~fail("adopt should have refused the name '"name~c2x"'x")
+      self~assertSame(expectedCode(name), c~code, "adopt" name~c2x)
+    end
+  finally
+    s~close
+    srv~close
+  end
+
+-- A name that begins with a dot is no server's: OpenSSL would take it for
+-- every name that ends so (".example" for other.example).
+::method test_startTLS_a_name_that_begins_with_a_dot
+  do name over ".example", ".other.example", "."
+    peer = .Peer~new
+    s = .nil; c = .nil
+    do
+      msg = peer~start("tlsEcho", "wronghost.pem")
+      s = oo:TCPSocket~new("localhost", peer~port)
+      s~readTimeout = 10
+      do
+        s~startTLS(name, trustCA())
+      catch c = syntax
+      end
+      if c == .nil then self~fail("startTLS took a certificate for other.example as" name"'s")
+      self~assertSame(48.4, c~code)
+      self~assertTrue(c~additional[1]~startsWith("certificate does not match the host name"), c~additional[1])
+      self~assertFalse(s~secure)
+      msg~result                               -- the server's side ends too
+    finally
+      if s \== .nil then s~close
+      peer~close
+    end
+  end
+
 -- Bytes that arrived in clear before the handshake would be taken as if
 -- they had come over TLS: refused, and the socket closed.
 ::method test_startTLS_refuses_data_that_came_before
@@ -796,6 +844,12 @@ return testResult
   end
   s~close
   raise syntax 40.900 array("expected TLSSocket~new to fail; it connected to" host)
+
+-- What a client answers to a host that is empty, or has a NUL.
+::routine expectedCode
+  use arg name
+  if name == "" then return 88.908
+  return 88.917
 
 ::routine trustFails
   use arg file, password = ""

@@ -10126,7 +10126,10 @@ static void setPeerName(SSL *ssl, const std::string &h)
     {
         std::string n = sniName(h);
         SSL_set_tlsext_host_name(ssl, n.c_str());   // SNI
-        SSL_set1_host(ssl, n.c_str());
+        // For OpenSSL an empty name is no name to check, and ".example.org"
+        // any name that ends so: here neither is any server's name, and
+        // no certificate is for ".".
+        SSL_set1_host(ssl, n.empty() || n[0] == '.' ? "." : n.c_str());
     }
 }
 
