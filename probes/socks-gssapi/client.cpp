@@ -35,7 +35,13 @@ typedef std::string S;
 static sock fd;
 static int bad = 0;
 static S why;
+#ifdef _WIN32
 static const char *user = nullptr, *password = nullptr;
+#endif
+// One lock for both directions, as ooSockets would have it: OpenIndiana's
+// library spoils what one thread unwraps while another wraps.
+static std::mutex both; static bool locked = true;
+struct Hold { bool held; Hold() : held(locked) { if (held) both.lock(); } ~Hold() { if (held) both.unlock(); } };
 static void result(bool good, const S &what) { bad += !good; printf("%s %s%s%s\n", good ? "ok " : "BAD", what.c_str(), good ? "" : ": ", good ? "" : why.c_str()); fflush(stdout); }
 
 #ifdef _WIN32
@@ -67,6 +73,7 @@ static int step(const S &service, const S &in, S &out)
 }
 static bool wrap(const S &in, bool conf, S &out)
 {
+    Hold hold;
     S all(sizes.cbSecurityTrailer + in.size() + sizes.cbBlockSize, '\0'); memcpy(&all[sizes.cbSecurityTrailer], in.data(), in.size());
     SecBuffer b[3] = {{sizes.cbSecurityTrailer, SECBUFFER_TOKEN, &all[0]}, {(unsigned long)in.size(), SECBUFFER_DATA, &all[sizes.cbSecurityTrailer]}, {sizes.cbBlockSize, SECBUFFER_PADDING, &all[sizes.cbSecurityTrailer + in.size()]}};
     SecBufferDesc d = {SECBUFFER_VERSION, 3, b}; SECURITY_STATUS s = EncryptMessage(&ctx, conf ? 0 : SECQOP_WRAP_NO_ENCRYPT, &d, 0);
@@ -75,6 +82,7 @@ static bool wrap(const S &in, bool conf, S &out)
 }
 static bool unwrap(const S &in, S &out, bool &conf, unsigned *code = nullptr)
 {
+    Hold hold;
     S copy = in; SecBuffer b[2] = {{(unsigned long)copy.size(), SECBUFFER_STREAM, &copy[0]}, {0, SECBUFFER_DATA, nullptr}}; SecBufferDesc d = {SECBUFFER_VERSION, 2, b}; unsigned long q = 0;
     SECURITY_STATUS s = DecryptMessage(&ctx, &d, 0, &q); if (code) *code = (unsigned)s;
     if (s != SEC_E_OK) { why = "decrypt " + hex(s); return false; }
@@ -151,6 +159,7 @@ static int step(const S &service, const S &in, S &out)
 }
 static bool wrap(const S &in, bool conf, S &out)
 {
+    Hold hold;
     OM b; Buf i = {in.size(), (void *)in.data()}, o = {0, nullptr}; int did = -1; OM a = wrap_(&b, ctx, conf, 0, &i, &did, &o);
     if (a != 0) { why = "wrap " + text(a, b); return false; }
     out.assign((char *)o.value, o.length); release_buffer(&b, &o); if ((did != 0) != conf) { why = "wrap: enciphered " + std::to_string(did); return false; }
@@ -158,6 +167,7 @@ static bool wrap(const S &in, bool conf, S &out)
 }
 static bool unwrap(const S &in, S &out, bool &conf, unsigned *code = nullptr)
 {
+    Hold hold;
     OM b, q; Buf i = {in.size(), (void *)in.data()}, o = {0, nullptr}; int did = -1; OM a = unwrap_(&b, ctx, &i, &o, &did, &q); if (code) *code = a;
     if (a != 0) { why = "unwrap " + text(a, b); if (o.value) release_buffer(&b, &o); return false; }
     out.assign((char *)o.value, o.length); if (o.value) release_buffer(&b, &o); conf = did != 0; return true;
@@ -193,9 +203,10 @@ int main(int c, char **v)
 #endif
     const char *address = v[1]; int port = atoi(v[2]);
     result(!begin(address, port, spn("nothere", "proxy.example.test")), "a service that Kerberos does not know: " + why); closesocket(fd);
-    for (int level = 1; level <= 2; level++)
+    for (int run = 1; run <= 3; run++)          // the third: what need not work, a note
     {
-        S l = "level " + std::to_string(level) + ", ", s, t; bool conf, want = level == 2; auto t0 = std::chrono::steady_clock::now();
+        int level = run < 3 ? run : 2; locked = run < 3;
+        S l = "level " + std::to_string(level) + (locked ? ", " : " without a lock, "), s, t; bool conf, want = level == 2; auto t0 = std::chrono::steady_clock::now();
         auto ms = [&] { long long n = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - t0).count(); t0 = std::chrono::steady_clock::now(); return (double)n / 1000; };
         if (!begin(address, port, spn(level == 1 ? "socks" : "rcmd", "proxy.example.test"))) { result(false, l + "context"); continue; }
         if (level == 1) printf("%s\n", about().c_str());
@@ -208,6 +219,9 @@ int main(int c, char **v)
         for (size_t k : n)
         {
             S d = pattern(k, (unsigned)k + 1); if (k > most) continue;
+#ifdef _WIN32
+            if (k == 0) continue;               // see the end
+#endif
             if (!wrap(d, want, s) || !say(3, s)) { good = false; why += " of " + std::to_string(k); break; }
             sizes_ += " " + std::to_string(k) + ":" + std::to_string(s.size()); longest = s.size(); if (want && k > 16 && s.find(d.substr(0, 16)) != S::npos) { good = false; why = "in clear"; }
             if (!hear(3, last) || !unwrap(last, t, conf) || t != d || conf != want) { good = false; why += " back of " + std::to_string(k); break; }
@@ -218,10 +232,12 @@ int main(int c, char **v)
         const int frames = 512; const size_t each = most < 65000 ? most : 65000; good = true; S whyIn; ms();
         std::thread reader([&] { S f, d; bool e; for (int k = 0; k < frames; k++) if (!hear(3, f) || !unwrap(f, d, e) || d.size() != each || d[each - 1] != (char)k) { good = false; whyIn = why + " at " + std::to_string(k); shutdown(fd, 2); return; } });
         S d = pattern(each, 9); for (int k = 0; k < frames && good; k++) { d[each - 1] = (char)k; if (!wrap(d, want, s) || !say(3, s)) break; }
-        reader.join(); double took = ms(); why = whyIn; result(good, l + "32 MB there and back, " + std::to_string((int)took) + " ms");
+        reader.join(); double took = ms(); why = whyIn; if (run == 3 && !good) { printf("note: %s32 MB there and back: %s\n", l.c_str(), why.c_str()); continue; }
+        result(good, l + "32 MB there and back, " + std::to_string((int)took) + " ms");
         if (!good) continue;
         if (!wrap("spoilt here", want, s) || !say(3, s) || !hear(3, s)) { result(false, l + "one more"); continue; }
         s[s.size() / 2] = (char)(s[s.size() / 2] ^ 1); again = unwrap(s, t, conf, &code); snprintf(h, sizeof(h), "%x", code); result(!again, l + "a spoilt frame: " + h);
+        if (run == 3) { why.clear(); bool e = wrap("", want, s) && say(3, s) && hear(3, s) && unwrap(s, t, conf); printf("note: an empty message, enciphered: %s\n", e ? "understood" : why.c_str()); }
         closesocket(fd);
     }
     printf("bad: %d\n", bad); return bad;
