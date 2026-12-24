@@ -6,8 +6,8 @@
 set -e
 LC_ALL=C; export LC_ALL
 cd "$(dirname "$0")/.."
-version=0.18.0                                   # and the commit of its tag
-commit=d7215b0ad3fc2c562e8317fd9bca058fd4863804
+version=0.19.0                                   # and the commit of its tag
+commit=1be9d97be830a174ac53ff64fa3d819d264c62df
 t=$(mktemp -d "${TMPDIR:-/tmp}/quickjs.XXXXXX"); trap 'rm -rf "$t"' EXIT
 curl -fsSL --retry 3 "https://codeload.github.com/quickjs-ng/quickjs/tar.gz/$commit" -o "$t/q.tgz"
 # (Solaris' tar complains of the archive's own header, and ends with 1)
@@ -19,7 +19,7 @@ for f in LICENSE quickjs.c quickjs.h quickjs-atom.h quickjs-opcode.h quickjs-c-a
   cp "$t/quickjs-$commit/$f" quickjs/
 done
 sum=$(cat quickjs/*.c quickjs/*.h | cksum | cut -d' ' -f1,2)
-[ "$sum" = "535986370 2829087" ] || { echo "quickjs/ is not what it was: $sum" >&2; exit 1; }
+[ "$sum" = "2432793628 2886900" ] || { echo "quickjs/ is not what it was: $sum" >&2; exit 1; }
 cat > quickjs/VERSION.txt <<END
 QuickJS-ng $version (https://github.com/quickjs-ng/quickjs, commit $commit).
 

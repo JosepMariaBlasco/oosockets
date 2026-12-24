@@ -549,6 +549,14 @@ int main(int argc, char **argv)
 #endif
     time_t now = time(nullptr);          // the time zone's file is read now
     tzset();
+    // The engine starts with random numbers of the system's (since 0.19.0),
+    // which cannot be asked for later; it has seen nothing of the script yet.
+    JSRuntime *runtime = JS_NewRuntime();
+    JSContext *context = runtime != nullptr ? JS_NewContextRaw(runtime) : nullptr;
+    if (context == nullptr)
+    {
+        return 2;
+    }
     if (localtime(&now) == nullptr || !confine())
     {
         say('E', "the program could not be confined");
@@ -566,12 +574,6 @@ int main(int argc, char **argv)
     }
     std::string script = asUtf8(hear(scriptLength)), url = hear(urlLength), host = hear(hostLength);
 
-    JSRuntime *runtime = JS_NewRuntime();
-    JSContext *context = runtime != nullptr ? JS_NewContextRaw(runtime) : nullptr;
-    if (context == nullptr)
-    {
-        return 2;
-    }
     JS_SetMemoryLimit(runtime, 32u << 20);
     JS_SetMaxStackSize(runtime, 512 * 1024);
     // JavaScript itself, and no more: no modules, no files, no typed arrays
