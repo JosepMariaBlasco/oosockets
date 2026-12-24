@@ -489,10 +489,12 @@ return testResult
     srv~close
   end
 
--- A name that begins with a dot is no server's: OpenSSL would take it for
--- every name that ends so (".example" for other.example).
-::method test_startTLS_a_name_that_begins_with_a_dot
-  do name over ".example", ".other.example", "."
+-- Names that no certificate here is for. OpenSSL would take one that begins
+-- with a dot for every name that ends so (".example" for other.example);
+-- OpenSSL 4 refuses to look for some, one of a single character too, and
+-- then any trusted certificate was accepted.
+::method test_startTLS_names_that_openssl_reads_its_own_way
+  do name over ".example", ".other.example", ".", "s", "x-", "*.example", "a..b"
     peer = .Peer~new
     s = .nil; c = .nil
     do

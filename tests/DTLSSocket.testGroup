@@ -481,8 +481,8 @@ return testResult
     srv~close
   end
 
--- An empty name, or one that begins with a dot (for OpenSSL, every name
--- that ends so), is not a name to check: refused, as startTLS does.
+-- An empty name, or one with a NUL, is no name to check: refused, as
+-- startTLS does.
 ::method test_new_and_adopt_refuse_an_empty_name
   u = .UDPSocket~new(0, "127.0.0.1")
   do
@@ -504,8 +504,9 @@ return testResult
     u~close
   end
 
-::method test_a_name_that_begins_with_a_dot
-  do name over ".example", "."
+-- As TLSSocket.testGroup's test of the same name.
+::method test_names_that_openssl_reads_its_own_way
+  do name over ".example", ".", "s", "*.example"
     srv = .DTLSServerSocket~new(0, serverOptions("wronghost.pem"), "127.0.0.1")
     do
       .Waiter~new~start("acceptFor", srv, 15)
