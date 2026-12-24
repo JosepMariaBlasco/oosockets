@@ -22,6 +22,6 @@ cp /etc/hosts hosts.bak
 python3 "$here/services.py" & a=$!
 rexx "$here/partners.rex" > partners.out 2>&1 & b=$!
 trap 'kill -9 $a $b 2>/dev/null; cat "$work/hosts.bak" > /etc/hosts; rm -rf "$work"' EXIT
-echo "127.0.0.1 www.example.org www.example.com mail.example.org server.example.org server.example.com server smtp.example.com" >> /etc/hosts
+echo "127.0.0.1 www.example.org www.example.com mail.example.org server.example.org server.example.com server smtp.example.com proxy.example" >> /etc/hosts
 sleep 2
 python3 "$here/runall.py" "$@"

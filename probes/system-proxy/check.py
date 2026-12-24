@@ -10,6 +10,7 @@ PAC = b"""function FindProxyForURL(url, host) {
   if (host == "direct.example") return "DIRECT";
   if (host == "two.example") return "SOCKS b.example:2; PROXY a.example:1; DIRECT";
   if (host == "tls.example") return "HTTPS c.example:3; PROXY d.example:4";
+  if (host == "scheme.example") return "PROXY " + url.substring(0, url.indexOf(":")) + ".example:1";
   if (host == "url.example") return "PROXY n" + url.length + ".example:1";
   return "PROXY pac.example:3128";
 }"""
@@ -59,7 +60,7 @@ if WIN:
             except OSError: pass
             if n in new: winreg.SetValueEx(K, n, 0, kind, new[n])
     def script(url): settings(**({"AutoConfigURL": url} if url else {}))
-    def proxies(): settings(ProxyEnable=1, ProxyServer="http=a.example:1;https=b.example:2;socks=c.example:3", ProxyOverride="*.local;10.*;<local>")
+    def proxies(): settings(ProxyEnable=1, ProxyServer="http=a.example:1;https=b.example:2;ftp=f.example:4;socks=c.example:3", ProxyOverride="*.local;10.*;<local>")
     def socks(): settings(ProxyEnable=1, ProxyServer="socks=c.example:3")
     def clear(): settings()
 else:
@@ -86,6 +87,10 @@ try:
     check("proxies", "a.example", "http://b.example:2/", discovery="0")
     check("proxies", "http://a.example/x?y", "http://a.example:1/", discovery="0")
     check("proxies", "wss://a.example", "http://b.example:2/", discovery="0")
+    # macOS 15 tells programs of no FTP proxy, even if one is set (measured, v89b)
+    for u in "ftp", "ftps": check("the FTP proxy", u + "://a.example/x", "http://f.example:4/" if WIN else "http://b.example:2/", discovery="0")
+    check("the FTP proxy's exceptions", "ftp://x.local", "none", discovery="0")
+    check("proxies, FTP's too", "a.example", "http://b.example:2/", discovery="0")
     for h in "x.local", "10.1.2.3", "plain", "localhost": check("exceptions", h, "none", discovery="0")
     socks()
     # Windows' socks= is SOCKS4, macOS's own SOCKS proxy SOCKS5 (as Chromium)
@@ -97,10 +102,13 @@ try:
     # a script's SOCKS is SOCKS4, as the browsers take it
     check("a script", "two.example", "socks4://b.example:2", discovery="0")
     check("a script, all", "two.example", "socks4://b.example:2 http://a.example:1/ none", discovery="0", all=True)
-    check("a script, all", "tls.example", "http://d.example:4/", discovery="0", all=True)
-    check("a script", "tls.example", "http://d.example:4/", discovery="0")
+    # macOS's CFNetwork leaves a script's HTTPS proxies out (measured, v64)
+    tls = "https://c.example:3/ " if WIN else ""
+    check("a script, all", "tls.example", tls + "http://d.example:4/", discovery="0", all=True)
+    check("a script", "tls.example", "https://c.example:3/" if WIN else "http://d.example:4/", discovery="0")
     check("a script sees no path", "https://url.example/secret?x", "http://n20.example:1/", discovery="0")
     check("a script", "http://a.example:81", "http://pac.example:3128/", discovery="0")
+    for u in "http", "https", "ftp": check("the scheme a script sees", u + "://scheme.example", None, discovery="0")
     check("a script and this machine", "localhost", "none", discovery="0")
     for s in "bad.pac", "none.pac":
         script(P + s); check(s, "a.example", "none", discovery="0", within=15)

@@ -1,0 +1,15 @@
+[libdefaults]
+ default_realm = EXAMPLE.TEST
+ dns_lookup_kdc = false
+ dns_lookup_realm = false
+ dns_canonicalize_hostname = false
+ rdns = false
+ noaddresses = true
+ no_addresses = true
+[realms]
+ EXAMPLE.TEST = {
+  kdc = @KDC@:18888
+  kdc = tcp/@KDC@:18888
+ }
+[domain_realm]
+ .example.test = EXAMPLE.TEST

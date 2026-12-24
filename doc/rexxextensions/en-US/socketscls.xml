@@ -924,6 +924,9 @@ host and port, with brackets around an IPv6 address:
 <indexterm><primary>SOCKS5</primary></indexterm>
 <indexterm><primary>SOCKS4</primary></indexterm>
 <indexterm><primary>HTTP CONNECT</primary></indexterm>
+<indexterm><primary>Kerberos</primary></indexterm>
+<indexterm><primary>Negotiate authentication</primary></indexterm>
+<indexterm><primary>NTLM</primary></indexterm>
 <indexterm><primary>Digest authentication</primary></indexterm>
 
 <para>In many companies and universities a program cannot connect to a machine
@@ -957,6 +960,11 @@ asks for them:</para>
  <varlistentry><term><literal>http://proxy.example:3128</literal></term>
  <listitem><para>An HTTP proxy, asked with <literal>CONNECT</literal>.  The
  most common ones.</para></listitem></varlistentry>
+ <varlistentry><term><literal>https://proxy.example:3129</literal></term>
+ <listitem><para>The same, but the connection to the proxy is made over TLS, so
+ that nobody between this machine and the proxy sees the password or the
+ host&apos;s name.  The proxy&apos;s certificate is
+ checked.</para></listitem></varlistentry>
  <varlistentry><term><literal>socks5h://proxy.example:1080</literal></term>
  <listitem><para>A SOCKS5 proxy, which looks the name of the host
  up.</para></listitem></varlistentry>
@@ -973,25 +981,115 @@ asks for them:</para>
  not).</para></listitem></varlistentry>
 </variablelist>
 
-<para>An HTTP proxy is first asked without the password, and it says which
-ways of giving it it takes.  The password then goes as
-<literal>Digest</literal> (RFC 7616) if the proxy takes it, which never sends
-the password itself, or else as <literal>Basic</literal>, which sends it in
-clear, as SOCKS4 and SOCKS5 always do; if the proxy keeps the connection, on
-the same one.  A proxy that asks for none is never sent it.</para>
+<para>An HTTP proxy is first asked without a user, and it says which ways of
+giving one it takes.  The first of these that it takes and that can be used here
+is used, if the proxy keeps the connection, on the same one:</para>
+
+<variablelist>
+ <varlistentry><term><literal>Negotiate</literal> (RFC 4559)</term>
+ <listitem><para>Kerberos, which companies have (Windows domains, Active
+ Directory): the proxy gets a ticket that is good for it alone, and never the
+ password.</para></listitem></varlistentry>
+ <varlistentry><term><literal>Digest</literal> (RFC 7616)</term>
+ <listitem><para>A proof that the password is known, not the
+ password.</para></listitem></varlistentry>
+ <varlistentry><term><literal>NTLM</literal></term>
+ <listitem><para>The older one of Windows&apos;, which Microsoft calls deprecated, and
+ many companies still have: also a proof, but one against which passwords can be
+ tried by whoever receives it.  Only its version 2 is used.  A proxy may take it under the
+ name <literal>Negotiate</literal> too.</para></listitem></varlistentry>
+ <varlistentry><term><literal>Basic</literal> (RFC 7617)</term>
+ <listitem><para>The password, in clear (but to an <literal>https://</literal>
+ proxy, where TLS hides it), as SOCKS4 and SOCKS5 always send
+ it.</para></listitem></varlistentry>
+</variablelist>
+
+<para>Once the proxy, or Kerberos&apos; server, has refused the password, it is not
+tried in another way: an account may be locked after a few failures.  The same
+holds when Kerberos&apos; server says that the account is locked, disabled or
+expired, or that its password has expired; Windows does not tell an expired
+password from an unknown user, and there the next way is tried.  A proxy that
+asks for no user is never sent one.</para>
+
+<para>With Kerberos no password is needed: if the URL has no user, the one who is
+logged on is presented, on Windows the one of the domain, and elsewhere the one who
+has a ticket (from <command>kinit</command>, or from the system&apos;s logon).  If
+the URL has a user, that one is, never the one who is logged on.  A user of another
+domain is written <literal>DOMAIN%5Cana</literal> (<literal>%5C</literal> is
+<literal>\</literal>) or <literal>ana%40example.org</literal>:</para>
+
+<example id="exaSocketsProxyLogon"><title>A company&apos;s proxy, with the user who is logged on, and with another</title>
+<programlisting language="rexx">
+s = .TLSSocket~viaProxy("http://proxy.example:3128", "www.example.org", 443)
+s~close
+s = .TLSSocket~viaProxy("http://ana%40example.org:secret@proxy.example:3128", "www.example.org", 443)
+s~close
+
+::requires "oosockets.cls"
+</programlisting>
+</example>
+
+<para>The proxy has to be named as Kerberos knows it: by its name, not by its
+address.  Kerberos is Windows&apos; own there, and elsewhere the system&apos;s
+library (GSS-API: MIT&apos;s, Heimdal&apos;s or the system&apos;s own), which is
+loaded when a proxy asks for it; without one, or without a ticket, the next way
+is tried.  FreeBSD 14&apos;s library takes tickets only, no password.  Over
+<literal>https://</literal>, what is sent by Kerberos and NTLM is bound to the
+TLS connection with the proxy (RFC 5929), and is of no use on another.
+<link linkend="mthNetworkProxyLogon">Network~proxyLogon</link> says whether the
+user who is logged on may be presented.</para>
+
+<note><para>Kerberos and NTLM have been tested with squid, samba and MIT&apos;s and
+Heimdal&apos;s Kerberos servers, and on Windows with a user and a password.  The
+user who is logged on to a Windows domain has not been tested, for want of a
+domain.</para></note>
 
 <note><para>A proxy that is not the one it seems (on a network whose settings
 somebody else chose) may ask for <literal>Basic</literal>, and get the password:
 <link linkend="mthNetworkProxyBasic">Network~proxyBasic</link> set to
 <literal>.false</literal> refuses to send it so.  What travels over TLS after the proxy does not show: the handshake is with the
-host, whose certificate is checked as ever, and the proxy cannot read it.  A
-proxy that is itself reached over TLS (<literal>https://</literal>) is not
-supported.</para></note>
+host, whose certificate is checked as ever, and the proxy cannot read
+it.</para></note>
+
+<para>With an <literal>https://</literal> proxy and a
+<classname>TLSSocket</classname> there are two TLS connections, one inside the
+other: the outer one ends at the proxy, and the inner one at the host.  Each has
+options of its own: <emphasis role="italic">options</emphasis> is only for the
+host, and <emphasis role="italic">proxyOptions</emphasis>, the last argument,
+only for the proxy.  Without it, the proxy&apos;s certificate is checked as the
+system says, which is enough unless a company signs its proxy&apos;s itself:</para>
+
+<example id="exaSocketsProxyTLS"><title>A proxy reached over TLS, with a certificate of the company&apos;s</title>
+<programlisting language="rexx">
+company = .TLSOptions~new~~trust("company-ca.pem")
+s = .TLSSocket~viaProxy("https://proxy.example:3129", "www.example.org", 443, , , company)
+say s~peerCertificate     -- CN=www.example.org
+say s~proxyCertificate    -- CN=proxy.example
+s~close
+
+::requires "oosockets.cls"
+</programlisting>
+</example>
+
+<para>What a socket says of its TLS (<methodname>secure</methodname>,
+<methodname>protocol</methodname>, <methodname>peerCertificate</methodname>...)
+is of the connection with the host; only
+<link linkend="mthTCPSocketProxyCertificate">proxyCertificate</link> and
+<link linkend="mthTCPSocketProxyCertificates">proxyCertificates</link> are of the
+one with the proxy.  A <classname>TCPSocket</classname> through an
+<literal>https://</literal> proxy is not secure: the proxy sees what is sent, and
+so does whoever is between the proxy and the host.</para>
+
+<para>Many proxies end the whole connection when one end has said that it
+sends no more: squid and tinyproxy do.  After
+<link linkend="mthTCPSocketShutdownOutput">shutdownOutput</link>, what the host
+still sends may not arrive.</para>
 
 <para>The settings of a machine may give several proxies, to be tried in
 turn: <link linkend="mthNetworkProxiesFor">Network~proxiesFor</link> returns
 them all, and <methodname>viaProxy</methodname> takes that list too, and tries
-the next only when one cannot be reached, as the browsers do:</para>
+the next only when one cannot be reached, or the TLS connection to it fails, as
+the browsers do:</para>
 
 <example id="exaSocketsProxies"><title>Every proxy the machine has, in turn</title>
 <programlisting language="rexx">
@@ -2380,6 +2478,10 @@ new = .TCPSocket~new("localhost", 8888)    -- oosockets.cls's TCPSocket
 <indexterm><primary>TCPSocket class</primary>
 <secondary>protocol method</secondary></indexterm>
 <indexterm><primary>TCPSocket class</primary>
+<secondary>proxyCertificate method</secondary></indexterm>
+<indexterm><primary>TCPSocket class</primary>
+<secondary>proxyCertificates method</secondary></indexterm>
+<indexterm><primary>TCPSocket class</primary>
 <secondary>read method</secondary></indexterm>
 <indexterm><primary>TCPSocket class</primary>
 <secondary>readable method</secondary></indexterm>
@@ -2535,6 +2637,8 @@ methods it inherits read and write lines with
    <member><xref linkend="mthTCPSocketPeerCertificate" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPSocketPeerCertificates" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPSocketProtocol" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthTCPSocketProxyCertificate" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthTCPSocketProxyCertificates" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPSocketRead" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPSocketReadable" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPSocketReadTimeout" xrefstyle="select:title"/></member>
@@ -4205,6 +4309,50 @@ empty string returned.</para>
 </section>
 
 
+<!-- proxyCertificate method -->
+<section id="mthTCPSocketProxyCertificate"><title>&added53; proxyCertificate</title>
+<indexterm><primary>proxyCertificate method</primary>
+<secondary>of TCPSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/socket_proxyCertificate.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns the certificate that an <literal>https</literal> proxy presented
+when <link linkend="mthTCPSocketViaProxy">viaProxy</link> connected through it, as
+a <xref linkend="clsCertificate" xrefstyle="select:title"/> object;
+<literal>.nil</literal> if the connection goes through no proxy, or through one
+of another kind.  It has been verified, as
+<emphasis role="italic">proxyOptions</emphasis> says.  The host&apos;s is
+<link linkend="mthTCPSocketPeerCertificate">peerCertificate</link>.  It is still
+returned once the socket is closed.  <xref linkend="exaSocketsProxyTLS"
+xrefstyle="select:label"/> shows both.</para>
+</section>
+
+
+<!-- proxyCertificates method -->
+<section id="mthTCPSocketProxyCertificates"><title>&added53; proxyCertificates</title>
+<indexterm><primary>proxyCertificates method</primary>
+<secondary>of TCPSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/socket_proxyCertificates.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns an <classname>Array</classname> of the certificates that an
+<literal>https</literal> proxy presented, as
+<link linkend="mthTCPSocketPeerCertificates">peerCertificates</link> has the
+host&apos;s: the proxy&apos;s own first (what
+<methodname>proxyCertificate</methodname> returns), then those it sent to help
+verify it.  The array is empty if the connection goes through no such proxy; it
+is a new array at every call.</para>
+</section>
+
+
 <!-- read method -->
 <section id="mthTCPSocketRead"><title>&added53; read</title>
 <indexterm><primary>read method</primary>
@@ -4880,15 +5028,18 @@ setting it raises <literal>88.938</literal>.</para>
 <variablelist>
  <varlistentry><term><emphasis role="italic">proxy</emphasis></term>
  <listitem><para>The proxy&apos;s URL, a string or a <classname>URL</classname>
- object, with the scheme <literal>http</literal>, <literal>socks5</literal>,
+ object, with the scheme <literal>http</literal>, <literal>https</literal>,
+ <literal>socks5</literal>,
  <literal>socks5h</literal>, <literal>socks4</literal> or
  <literal>socks4a</literal>; or <literal>.nil</literal>, none.  Without a port,
- the scheme&apos;s: 80 for <literal>http</literal>, 1080 for the
- others.  Or an Array of them (<emphasis role="italic">proxies</emphasis>), as
+ the scheme&apos;s: 80 for <literal>http</literal>, 443 for
+ <literal>https</literal>, 1080 for the others.  Or an Array of them (<emphasis role="italic">proxies</emphasis>), as
  <link linkend="mthNetworkProxiesFor">Network~proxiesFor</link> returns it,
  <literal>.nil</literal> a direct connection: they are tried in turn, and the next
  only when one cannot be reached (nothing answers at the proxy&apos;s address, or
- at the host&apos;s when directly), not when a proxy refuses or a handshake fails.
+ at the host&apos;s when directly, or the TLS handshake with an
+ <literal>https</literal> proxy fails), not when a proxy refuses or the handshake
+ with the host fails.
  If none can be, the last one&apos;s error is raised.</para></listitem></varlistentry>
  <varlistentry><term><emphasis role="italic">host</emphasis></term>
  <listitem><para>A host name or an address, as in a
@@ -4902,6 +5053,15 @@ setting it raises <literal>88.938</literal>.</para>
  connection to the proxy, what is said with it, and the connection that it makes;
  with an Array, every proxy tried.  If omitted or <literal>.nil</literal>, no limit but the
  system&apos;s.</para></listitem></varlistentry>
+ <varlistentry><term><emphasis role="italic">proxyOptions</emphasis></term>
+ <listitem><para>A <xref linkend="clsTLSOptions" xrefstyle="select:title"/>
+ object, for the TLS connection to an <literal>https</literal> proxy: whose
+ certificates are trusted for it, a pin, the certificate of ours that it may ask
+ for.  Its <methodname>protocols</methodname> are not used: a proxy is always
+ spoken to in HTTP/1.1.  If omitted or <literal>.nil</literal>, the system says whom
+ to trust.  Any other proxy does not use it, so it can always be given together
+ with what <link linkend="mthNetworkProxyFor">Network~proxyFor</link>
+ returns.</para></listitem></varlistentry>
 </variablelist>
 
 <para><emphasis role="bold">Returns:</emphasis> a new, connected
@@ -4909,25 +5069,37 @@ setting it raises <literal>88.938</literal>.</para>
 <methodname>remoteAddress</methodname> and <methodname>remotePort</methodname>
 are the proxy&apos;s; its string is the host&apos;s and the port, and
 <link linkend="mthTCPSocketStartTLS">startTLS</link> checks the certificate of
-the host.</para>
+the host.  That of an <literal>https</literal> proxy is its
+<link linkend="mthTCPSocketProxyCertificate">proxyCertificate</link>.</para>
 
 <para>If it fails, a <literal>SYNTAX</literal> condition (<literal>48.3</literal>) says who
-failed.  Nothing listens at the proxy&apos;s address, the proxy asks for a
-password, it refuses, and it cannot reach the host:</para>
+failed.  Nothing listens at the proxy&apos;s address, the certificate of an
+<literal>https</literal> proxy is not good, the proxy asks for a password, it
+refuses, and it cannot reach the host:</para>
 
 <programlisting>
 Socket error: no connection to the proxy: connection refused (proxy, port 3128).
+Socket error: no TLS connection to the proxy: certificate is not trusted: self-signed certificate (proxy, port 3129).
 Socket error: the proxy asks for a user and a password: 407 Proxy Authentication Required (www.example.org, port 80, through proxy:3128).
 Socket error: the proxy refused the connection: 403 Forbidden (www.example.org, port 80, through proxy:3128).
 Socket error: the proxy could not connect: connection refused (www.example.org, port 80, through proxy:1080).
 </programlisting>
 
-<para>In the last three, the fifth item of the additional information is
-<literal>PROXY</literal>; the third is the proxy&apos;s number (HTTP&apos;s 407,
-SOCKS5&apos;s 5, SOCKS4&apos;s 91 to 93).  Of the ways of asking for a password
-that HTTP has, <literal>Digest</literal> (with MD5, SHA-256 or SHA-512/256) and
+<para>In all but the first, the fifth item of the additional information is
+<literal>PROXY</literal>; in the last three, the third is the proxy&apos;s number (HTTP&apos;s 407,
+SOCKS5&apos;s 5, SOCKS4&apos;s 91 to 93).  Of the ways of asking for a user
+that HTTP has, <literal>Negotiate</literal> (Kerberos), <literal>Digest</literal>
+(with MD5, SHA-256 or SHA-512/256), <literal>NTLM</literal> and
 <literal>Basic</literal> are known; the message names the others when a proxy
-takes only those.  No message shows the password.</para>
+takes only those, and says why one that is known could not be used:</para>
+
+<programlisting>
+Socket error: the proxy asks for a user and a password: 407 Proxy Authentication Required; Kerberos: No Kerberos credentials available (www.example.org, port 80, through proxy:3128).
+Socket error: Kerberos did not accept the user and the password: Preauthentication failed (www.example.org, port 80, through proxy:3128).
+</programlisting>
+
+<para>No message shows the password.  <emphasis role="italic">connectTimeout</emphasis>
+is for Kerberos&apos; server too, which is asked over the network.</para>
 
 <example id="exaTCPSocketViaProxy"><title>Asking a proxy for a connection</title>
 <programlisting language="rexx">
@@ -5750,6 +5922,11 @@ the bytes on.  What fails raises a <literal>SYNTAX</literal> condition with code
  <varlistentry><term><emphasis role="italic">connectTimeout</emphasis></term>
  <listitem><para>The seconds that all of it may take, the
  handshake too.  If omitted or <literal>.nil</literal>, no limit.</para></listitem></varlistentry>
+ <varlistentry><term><emphasis role="italic">proxyOptions</emphasis></term>
+ <listitem><para>As for
+ <link linkend="mthTCPSocketViaProxy">TCPSocket&apos;s viaProxy</link>: for the
+ proxy alone, as <emphasis role="italic">options</emphasis> is for the host
+ alone.</para></listitem></varlistentry>
 </variablelist>
 
 <para><emphasis role="bold">Returns:</emphasis> a new, connected
@@ -12856,6 +13033,8 @@ read-only attribute.</para>
 <indexterm><primary>Network class</primary>
 <secondary>proxyFor method</secondary></indexterm>
 <indexterm><primary>Network class</primary>
+<secondary>proxyLogon attribute</secondary></indexterm>
+<indexterm><primary>Network class</primary>
 <secondary>resolve method</secondary></indexterm>
 <indexterm><primary>Network class</primary>
 <secondary>select method</secondary></indexterm>
@@ -12901,6 +13080,7 @@ xrefstyle="select:title"/>).</para>
    <member><xref linkend="mthNetworkProxyBasic" xrefstyle="select:title"/></member>
    <member><xref linkend="mthNetworkProxyDiscovery" xrefstyle="select:title"/></member>
    <member><xref linkend="mthNetworkProxyFor" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthNetworkProxyLogon" xrefstyle="select:title"/></member>
    <member><xref linkend="mthNetworkResolve" xrefstyle="select:title"/></member>
    <member><xref linkend="mthNetworkSelect" xrefstyle="select:title"/></member>
    <member><xref linkend="mthNetworkToASCII" xrefstyle="select:title"/></member>
@@ -13540,9 +13720,10 @@ The arguments are <methodname>proxyFor</methodname>&apos;s.</para>
 <para>Only a script gives more than one: for
 <literal>PROXY a.example:3128; PROXY b.example:3128; DIRECT</literal>, two HTTP
 proxies and <literal>.nil</literal>.  Otherwise the Array has one item, the one
-that <methodname>proxyFor</methodname> returns.  A proxy that is reached over
-TLS (a script&apos;s <literal>HTTPS</literal>), not supported, is left out, unless
-there is no other.</para>
+that <methodname>proxyFor</methodname> returns.  A script&apos;s
+<literal>HTTPS c.example:443</literal> is a proxy that is reached over TLS,
+<literal>https://c.example/</literal>; macOS itself leaves it out, as if the script
+had not named it.</para>
 
 <example id="exaNetworkProxiesFor"><title>The proxies of a host</title>
 <programlisting language="rexx">
@@ -13573,8 +13754,9 @@ end
 linkend="mthTCPSocketViaProxy">TCPSocket</link> and <link
 linkend="mthTLSSocketViaProxy">TLSSocket</link>) may send an HTTP proxy the
 password as <literal>Basic</literal>, which is in clear, when the proxy asks for
-it and offers no <literal>Digest</literal> (see <xref linkend="socketsProxies"
-xrefstyle="select:title"/>).  <literal>.true</literal> is the default.  With
+it and nothing better can be used (see <xref linkend="socketsProxies"
+xrefstyle="select:title"/>).  An <literal>https://</literal> proxy may always get it
+so, since TLS hides it.  <literal>.true</literal> is the default.  With
 <literal>.false</literal>, the program fails instead, with a
 <literal>SYNTAX</literal> condition (<literal>48.3</literal>, or
 <literal>48.4</literal> for a <classname>TLSSocket</classname>):</para>
@@ -13654,8 +13836,12 @@ know, in lowercase or, if that is not set, in capitals:</para>
  <literal>ws</literal>.</para></listitem></varlistentry>
  <varlistentry><term><literal>https_proxy</literal></term>
  <listitem><para>For any other URL, and for a host.</para></listitem></varlistentry>
+ <varlistentry><term><literal>ftp_proxy</literal></term>
+ <listitem><para>For a URL with the scheme <literal>ftp</literal> or
+ <literal>ftps</literal>; if it is not set, <literal>https_proxy</literal>
+ is.</para></listitem></varlistentry>
  <varlistentry><term><literal>all_proxy</literal></term>
- <listitem><para>If the one above is not set.</para></listitem></varlistentry>
+ <listitem><para>If those above for the URL are not set.</para></listitem></varlistentry>
  <varlistentry><term><literal>no_proxy</literal></term>
  <listitem><para>The hosts to connect to directly, separated by commas or blanks.
  Programs differ in how they read it, and this method takes what any of them does:
@@ -13676,7 +13862,8 @@ browsers use:</para>
  <listitem><para>The user&apos;s settings, and if the user has none, as a service,
  those of the machine (<literal>netsh winhttp</literal>).</para></listitem></varlistentry>
  <varlistentry><term>macOS</term>
- <listitem><para>The settings of the network in use.</para></listitem></varlistentry>
+ <listitem><para>The settings of the network in use.  macOS 15 does not tell
+ programs of a proxy for FTP.</para></listitem></varlistentry>
  <varlistentry><term>The other systems</term>
  <listitem><para>The settings of the desktop that the environment variable
  <literal>XDG_CURRENT_DESKTOP</literal> names: GNOME&apos;s, which several others
@@ -13690,7 +13877,8 @@ browsers use:</para>
 
 <itemizedlist>
 <listitem><para>a proxy, for all or for each scheme, and the hosts that have
-none;</para></listitem>
+none; one for FTP is used for <literal>ftp</literal> and <literal>ftps</literal>
+URLs, which without it have that of HTTPS;</para></listitem>
 <listitem><para>the address of a <emphasis role="italic">script</emphasis> (a PAC
 file), which says the proxy of each host.  It is told the scheme, the host and
 the port, and nothing else of a URL;</para></listitem>
@@ -13770,6 +13958,46 @@ say .Network~proxyFor("10.1.2.3")           -- The NIL object
 ::requires "oosockets.cls"
 </programlisting>
 </example>
+</section>
+
+
+<!-- proxyLogon attribute -->
+<section id="mthNetworkProxyLogon"><title>&added53; proxyLogon (Class Attribute)</title>
+<indexterm><primary>proxyLogon attribute</primary>
+<secondary>of Network class</secondary></indexterm>
+<indexterm><primary>proxy</primary></indexterm>
+<indexterm><primary>Kerberos</primary></indexterm>
+<indexterm><primary>NTLM</primary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/socket_proxyLogon.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Whether <methodname>viaProxy</methodname> (of <link
+linkend="mthTCPSocketViaProxy">TCPSocket</link> and <link
+linkend="mthTLSSocketViaProxy">TLSSocket</link>) may present the user who is
+logged on to an HTTP proxy that asks for one, when the proxy&apos;s URL names none
+(see <xref linkend="socketsProxies" xrefstyle="select:title"/>):</para>
+
+<variablelist>
+ <varlistentry><term><literal>"KERBEROS"</literal></term>
+ <listitem><para>The default: only by Kerberos, whose ticket is good for that
+ proxy alone.</para></listitem></varlistentry>
+ <varlistentry><term><literal>"ALL"</literal></term>
+ <listitem><para>Also by NTLM, on Windows, as the browsers do.  Whoever receives
+ NTLM&apos;s answer can try passwords against it at leisure, or pass it on to
+ another server, and the proxy may be one that somebody announced on the
+ network: only for a network that is trusted.</para></listitem></varlistentry>
+ <varlistentry><term><literal>"NONE"</literal></term>
+ <listitem><para>Never.</para></listitem></varlistentry>
+</variablelist>
+
+<para>In any case; the value is returned in capitals.  Any other raises a
+<literal>SYNTAX</literal> condition (<literal>88.916</literal>).  A user and a
+password in the URL need no permission: they go by any of the ways that the proxy
+takes.</para>
 </section>
 
 

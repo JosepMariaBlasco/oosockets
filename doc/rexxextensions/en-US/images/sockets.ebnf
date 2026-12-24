@@ -93,6 +93,9 @@ socket_proxyDiscovery
 socket_proxyFor
          ::= 'proxyFor(' target ( ',' timeout )? ')'
 
+socket_proxyLogon
+         ::= 'proxyLogon' ( '=' ( '"KERBEROS"' | '"ALL"' | '"NONE"' ) )?
+
 socket_proxiesFor
          ::= 'proxiesFor(' target ( ',' timeout )? ')'
 
@@ -208,7 +211,7 @@ socket_urgentInline
          ::= 'urgentInline' ( '=' ( '.true' | '.false' ) )?
 
 socket_viaProxy
-         ::= 'viaProxy(' ( proxy | proxies | '.nil' ) ',' host ',' port ( ',' connectTimeout )? ')'
+         ::= 'viaProxy(' ( proxy | proxies | '.nil' ) ',' host ',' port ( ',' connectTimeout? ( ',' proxyOptions )? )? ')'
 
 socket_option
          ::= 'option(' name ( ',' value )? ')'
@@ -230,6 +233,12 @@ socket_stapledResponses
 
 socket_protocol
          ::= 'protocol'
+
+socket_proxyCertificate
+         ::= 'proxyCertificate'
+
+socket_proxyCertificates
+         ::= 'proxyCertificates'
 
 socket_read
          ::= 'read' ( '(' max ')' )?
@@ -336,7 +345,7 @@ tlsSocket_new
          ::= 'new(' host ',' port ( ',' options? ( ',' connectTimeout? ( ',' localAddress? ( ',' localPort )? )? )? )? ')'
 
 tlsSocket_viaProxy
-         ::= 'viaProxy(' ( proxy | proxies | '.nil' ) ',' host ',' port ( ',' options? ( ',' connectTimeout )? )? ')'
+         ::= 'viaProxy(' ( proxy | proxies | '.nil' ) ',' host ',' port ( ',' options? ( ',' connectTimeout? ( ',' proxyOptions )? )? )? ')'
 
 tlsSocket_adopt
          ::= 'adopt(' handle ( ',' host? ( ',' options? ( ',' connectTimeout )? )? )? ')'

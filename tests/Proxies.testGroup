@@ -24,17 +24,22 @@ return testResult
   end
   -- the machine's own settings are not looked at (a build with the tests' switches)
   self~set("OOSOCKETS_TEST_SYSTEM_PROXY", "NONE")
+  -- nor its Kerberos, where there is one: no realm and no ticket
+  self~set("KRB5_CONFIG", "/nonexistent/krb5.conf")
+  self~set("KRB5CCNAME", "FILE:/nonexistent/ticket")
 
 ::method tearDown
   expose saved
+  net = oo:Network; net~proxyLogon = "KERBEROS"
   -- backwards: on Windows http_proxy and HTTP_PROXY are one, saved the first time
   do i = saved~items to 1 by -1
     call value saved[i][1], saved[i][2], "ENVIRONMENT"
   end
 
-::constant variables (.array~of("http_proxy", "HTTP_PROXY", "https_proxy", "HTTPS_PROXY", "all_proxy", "ALL_PROXY", -
+::constant variables (.array~of("http_proxy", "HTTP_PROXY", "https_proxy", "HTTPS_PROXY", "ftp_proxy", "FTP_PROXY", "all_proxy", "ALL_PROXY", -
                                 "no_proxy", "NO_PROXY", "REQUEST_METHOD", "OOSOCKETS_TEST_SYSTEM_PROXY", -
-                                "XDG_CURRENT_DESKTOP", "XDG_CONFIG_HOME", "XDG_CONFIG_DIRS", "OOSOCKETS_A_PROXY", "OOSOCKETS_NO_PROXY"))
+                                "XDG_CURRENT_DESKTOP", "XDG_CONFIG_HOME", "XDG_CONFIG_DIRS", "OOSOCKETS_A_PROXY", "OOSOCKETS_NO_PROXY", -
+                                "KRB5_CONFIG", "KRB5CCNAME", "OOSOCKETS_TEST_LOGON_MS"))
 
 ::method set private
   use arg name, new
@@ -228,6 +233,14 @@ return testResult
   self~assertSame("cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0", d~hash("SHA-256", million))
   self~assertSame("9a59a052930187a97038cae692f30708aa6491923ef5194394dc68d56c74fb21", d~hash("SHA-512-256", million))
   self~assertSame(.nil, d~hash("SHA-1", "abc"))
+  -- MD4 (RFC 1320's own), which is NTLM's
+  cases = .array~of("", "31d6cfe0d16ae931b73c59d7e0c089c0", "a", "bde52cb31de33e46245e05fbdbd6fb24", "abc", "a448017aaf21d8525fc10ae87aa6729d", -
+    "message digest", "d9130a8164549fe818874806e1c7014b", "abcdefghijklmnopqrstuvwxyz", "d79e1c308aa5bbcdeea8ed63df412da9", -
+    xrange("A", "Z") || xrange("a", "z") || "0123456789", "043f8582f241db351ce627e153e7f0e4", -
+    "1234567890"~copies(8), "e33b4ddc9c38f2199c3e7b164fcc0536")
+  do i = 1 to cases~items by 2
+    self~assertSame(cases[i + 1], d~hash("MD4", cases[i]), cases[i])
+  end
 
 -- RFC 7616's own examples (3.9.1, 3.9.2): MD5, SHA-256, SHA-512-256 with
 -- userhash and a name that is not ASCII. The values, computed with Python's
@@ -256,6 +269,254 @@ return testResult
   p~remove("userhash")
   self~assertTrue(d~answer(route, p, "/doe.json")~startsWith("Digest username*=UTF-8''J%C3%A4s%C3%B8n%20Doe, "))
 
+/* ---- Negotiate and NTLM ------------------------------------------------------- */
+
+/* The proxy here plays NTLM's part with a second message of its own, and the
+   test checks the third as a server would (MS-NLMP), with hashes that are
+   checked above. Real ones, Kerberos' too: the repository's probes/negotiate. */
+
+::method test_ntlm
+  -- the user, the password (UTF-8), the domain and the user as they are hashed;
+  -- names of several lengths, for every padding of base64
+  cases = .array~of( -
+    "ana:secret",                "ana",  "secret", "",  "ANA", "PROXYBOX", -
+    "EXAMPLE%5Cana:p%40s%3As",   "ana",  "p@s:s",  "EXAMPLE", "ANA", "PROXYBOX1", -
+    "J%C3%B6rg:%C3%A9t%C3%A9",   "J" || "C3B6"x || "rg", "C3A9"x || "t" || "C3A9"x, "", "J" || "C396"x || "RG", "PROXYBOX12", -
+    "ana%40example.org:x",        "ana@example.org", "x", "", "ANA@EXAMPLE.ORG", "P")
+  do i = 1 to cases~items by 6
+    do scheme over .array~of("NTLM", "Negotiate")
+      do chunked over .array~of(.false, .true)
+        second = ntlmSecond(cases[i + 5], .true)
+        if chunked then more = "Transfer-Encoding: chunked" || crlf(2) || "3;x=y" || crlf() || "abc" || crlf() || -
+                               "0A" || crlf() || "0123456789" || crlf() || "0" || crlf() || "X: y" || crlf(2)
+        else more = "Content-Length: 3" || crlf(2) || "abc"
+        proxy = .ProxyPeer~new
+        do
+          asked = proxy~start("run", .array~of("HEAD", challenge(scheme) || more, "HEAD", -
+            challenge(scheme second~encodeBase64~changeStr("0D0A"x, "")) || more, "HEAD", ok() || "hi"))
+          s = oo:TCPSocket~viaProxy("http://"cases[i]"@127.0.0.1:"proxy~port, "h.example", 80, 20)
+          self~assertSame("hi", s~read)
+          s~close
+          r = asked~result
+        finally
+          proxy~close
+        end
+        self~assertSame(3, r~items)
+        self~assertSame(0, r[1]~pos("Proxy-Authorization"))
+        first = sentToken(r[2], scheme); third = sentToken(r[3], scheme)
+        self~assertSame("NTLMSSP" || "0001000000"x, first~left(12))
+        self~assertThird(first, second, third, cases[i + 1], cases[i + 2], cases[i + 3], cases[i + 4], "00"x~copies(16))
+      end
+    end
+  end
+
+-- The third message: its user and domain; NTLMv2's proof, recomputed; the
+-- channel and the proxy's name that it is bound to.
+::method assertThird private
+  use arg first, second, third, user, password, domain, capitals, channel
+  self~assertSame("NTLMSSP" || "0003000000"x, third~left(12))
+  self~assertSame(utf16(user), ntlmField(third, 36))
+  sent = ntlmField(third, 28)
+  if domain \== "" then self~assertSame(utf16(domain), sent)
+  nt = ntlmField(third, 20)
+  proof = nt~left(16); blob = nt~substr(17)
+  self~assertSame("0101000000000000"x, blob~left(8))     -- NTLMv2, nothing older
+  key = hmac(hashOf("MD4", utf16(password)), utf16(capitals) || sent)
+  self~assertSame(hmac(key, second~substr(25, 8) || blob)~c2x, proof~c2x)
+  pairs = avPairs(blob~substr(29))
+  self~assertSame(utf16("HTTP/127.0.0.1")~c2x, pairs[9]~c2x)
+  self~assertSame(channel~c2x, pairs[10]~c2x)
+  if pairs[7] == .nil then return
+  self~assertSame(second~pos(pairs[7]) > 0, .true)
+  -- the whole conversation, sealed (MIC), unless a key was exchanged
+  self~assertTrue(pairs[6]~left(1)~bitAnd("02"x) == "02"x)
+  if third~substr(64, 1)~bitAnd("40"x) == "40"x then return
+  zeros = third~overlay("00"x~copies(16), 73)
+  self~assertSame(hmac(hmac(key, proof), first || second || zeros)~c2x, third~substr(73, 16)~c2x)
+
+-- Without the server's time: no MIC, and an LMv2 beside NTLMv2.
+::method test_ntlm_without_a_time
+  second = ntlmSecond("PROXYBOX", .false)
+  r = self~ntlmWith(second, ok(), .false)
+  self~assertSame(3, r~items)
+  first = sentToken(r[2], "NTLM"); third = sentToken(r[3], "NTLM")
+  self~assertThird(first, second, third, "ana", "secret", "", "ANA", "00"x~copies(16))
+  if (.RexxInfo~platform~upper~left(7) == "WINDOWS") then return
+  lm = ntlmField(third, 12)
+  key = hmac(hashOf("MD4", utf16("secret")), utf16("ANA"))
+  self~assertSame(hmac(key, second~substr(25, 8) || lm~substr(17))~c2x, lm~left(16)~c2x)
+
+-- NTLM up to the third message, and the proxy's answer to it. Returns what the
+-- proxy read, or, failing, the condition.
+::method ntlmWith private
+  use arg second, last, failing, offer = "NTLM", user = "ana:secret@"
+  proxy = .ProxyPeer~new
+  do
+    none = "Content-Length: 0"
+    asked = proxy~start("run", .array~of("HEAD", challenge(offer, none), "HEAD", -
+      challenge("NTLM" second~encodeBase64~changeStr("0D0A"x, ""), none), "HEAD", last, "CLOSE"))
+    c = self~failure(oo:TCPSocket, "viaProxy", .array~of("http://"user"127.0.0.1:"proxy~port, "h", 80, 20))
+    if failing then return c
+    if c \== .nil then self~fail(c~message)
+    return asked~result
+  finally
+    proxy~close
+  end
+
+-- An answer refused is the end: no Basic after it, though it is offered.
+::method test_ntlm_refused
+  offer = 'NTLM, Basic realm="r"'
+  c = self~ntlmWith(ntlmSecond("PROXYBOX", .true), challenge(offer, "Content-Length: 0"), .true, offer)
+  self~assertFails(c, "48.3", "the proxy did not accept the user and the password: 407 Who (h, port 80, through", "EACCES", "PROXY", "PERMISSION")
+  -- another challenge of the proxy's: refused, not answered for ever
+  again = challenge("NTLM" ntlmSecond("PROXYBOX", .true)~encodeBase64~changeStr("0D0A"x, ""), "Content-Length: 0")
+  c = self~ntlmWith(ntlmSecond("PROXYBOX", .true), again, .true)
+  self~assertFails(c, "48.3", "the proxy did not accept the user and the password: 407 Who (", "EACCES", "PROXY", "PERMISSION")
+
+::method test_ntlm_a_message_that_is_none
+  do bad over .array~of("NTLMSSP" || "00"x, "x"~copies(60), ntlmSecond("PROXYBOX", .true)~left(70))
+    c = self~ntlmWith(bad, ok(), .true)
+    self~assertFails(c, "48.3", "the proxy's answer cannot be used (NTLM: ", "EPROTO", "PROXY", "OTHER")
+  end
+
+-- Both steps need the same connection.
+::method test_ntlm_closed_between_the_steps
+  second = "NTLM" ntlmSecond("PROXYBOX", .true)~encodeBase64~changeStr("0D0A"x, "")
+  do how over .array~of("Connection: close", "Content-Length: 0", "")
+    proxy = .ProxyPeer~new
+    do
+      if how == "" then steps = .array~of("HEAD", challenge("NTLM", "Content-Length: 0"), "HEAD", "", "CLOSE")
+      else steps = .array~of("HEAD", challenge("NTLM", "Content-Length: 0"), "HEAD", challenge(second, how), "CLOSE")
+      asked = proxy~start("run", steps)
+      c = self~failure(oo:TCPSocket, "viaProxy", .array~of("http://ana:secret@127.0.0.1:"proxy~port, "h", 80, 20))
+      if c == .nil then self~fail("no error:" how)
+      -- a proxy that closes later: seen when it is read or written
+      if how == "Content-Length: 0" then self~assertSame("PROXY", c~additional[5])
+      else self~assertFails(c, "48.3", "the proxy closed the connection between NTLM's two steps (h, port 80, through", "EOF", "PROXY", "CLOSED")
+      x = asked~result
+    finally
+      proxy~close
+    end
+  end
+
+-- A proxy that does not go on with NTLM's first message, in which there is
+-- nothing of the password: Basic, on another connection. It is offered as
+-- Negotiate, and there is no Kerberos here.
+::method test_ntlm_not_gone_on_with
+  proxy = .ProxyPeer~new
+  do
+    offer = challenge('Negotiate, Basic realm="r"', "Content-Length: 0")
+    asked = proxy~start("runTwice", .array~of("HEAD", offer, "HEAD", offer, "CLOSE"), .array~of("HEAD", ok()))
+    s = oo:TCPSocket~viaProxy("http://ana:secret@127.0.0.1:"proxy~port, "h", 80, 20)
+    s~close
+    r = asked~result
+    self~assertSame("NTLMSSP", sentToken(r[2], "Negotiate")~left(7))
+    self~assertTrue(r[3]~pos("Proxy-Authorization: Basic" "ana:secret"~encodeBase64) > 0, r[3])
+  finally
+    proxy~close
+  end
+
+-- The same, and Basic refused: the message also says why the first could not
+-- be used.
+::method test_why_an_earlier_way_was_not_used
+  proxy = .ProxyPeer~new
+  do
+    offer = challenge('Negotiate, Basic realm="r"', "Content-Length: 0")
+    asked = proxy~start("runTwice", .array~of("HEAD", offer, "HEAD", offer, "CLOSE"), .array~of("HEAD", offer, "CLOSE"))
+    c = self~failure(oo:TCPSocket, "viaProxy", .array~of("http://ana:secret@127.0.0.1:"proxy~port, "h", 80, 20))
+    self~assertFails(c, "48.3", "the proxy did not accept the user and the password: 407 Who; Kerberos: ", "EACCES", "PROXY", "PERMISSION")
+    self~assertTrue(c~message~pos("; NTLM: the proxy did not go on with it (h, port 80, through") > 0, c~message)
+    self~assertSame(0, c~message~pos("secret"))
+    x = asked~result
+  finally
+    proxy~close
+  end
+
+-- Digest goes before NTLM.
+::method test_digest_before_ntlm
+  proxy = .ProxyPeer~new
+  do
+    asked = proxy~start("run", .array~of("HEAD", challenge('NTLM, Basic realm="r", Digest realm="r", nonce="n"', "Content-Length: 0"), "HEAD", ok()))
+    s = oo:TCPSocket~viaProxy("http://ana:secret@127.0.0.1:"proxy~port, "h", 80, 20)
+    s~close
+    self~assertTrue(asked~result[2]~pos("Proxy-Authorization: Digest") > 0)
+  finally
+    proxy~close
+  end
+
+-- Over https://, NTLM's answer is bound to the proxy's certificate (RFC 5929).
+::method test_ntlm_bound_to_the_channel
+  if \tlsAvailable() then return
+  proxy = .ProxyPeer~new("selfsigned.pem")
+  do
+    none = "Content-Length: 0"
+    second = ntlmSecond("PROXYBOX", .true)
+    asked = proxy~start("run", .array~of("HEAD", challenge("NTLM", none), "HEAD", -
+      challenge("NTLM" second~encodeBase64~changeStr("0D0A"x, ""), none), "HEAD", ok()))
+    s = oo:TCPSocket~viaProxy("https://ana:secret@localhost:"proxy~port, "h", 80, 20, self~proxyOptions)
+    der = s~proxyCertificate~der
+    s~close
+    r = asked~result
+    data = "tls-server-end-point:" || hashOf("SHA-256", der)
+    pairs = avPairs(ntlmField(sentToken(r[3], "NTLM"), 20)~substr(45))
+    self~assertSame(hashOf("MD5", "00"x~copies(16) || data~length~d2c(4)~reverse || data)~c2x, pairs[10]~c2x)
+    self~assertSame(utf16("HTTP/localhost"), pairs[9])
+  finally
+    proxy~close
+  end
+
+::method test_proxy_logon
+  net = oo:Network
+  self~assertSame("KERBEROS", net~proxyLogon)
+  net~proxyLogon = "none"
+  self~assertSame("NONE", net~proxyLogon)
+  do bad over .array~of("x", "", "ALL NONE", .true)
+    self~assertSame("88.916", self~failure(net, "proxyLogon=", .array~of(bad))~code)
+  end
+  -- without a user in the URL: by NTLM only with "ALL", and only on Windows
+  do logon over .array~of("NONE", "KERBEROS", "ALL")
+    net~proxyLogon = logon
+    proxy = .ProxyPeer~new
+    do
+      asked = proxy~start("run", .array~of("HEAD", challenge("Negotiate, NTLM", "Content-Length: 0"), "HEAD", challenge("NTLM", "Content-Length: 0"), "CLOSE"))
+      c = self~failure(oo:TCPSocket, "viaProxy", .array~of("http://127.0.0.1:"proxy~port, "h", 80, 20))
+      self~assertFails(c, "48.3", "the proxy asks for a user and a password: 407 Who", "EACCES", "PROXY", "PERMISSION")
+      self~assertSame(logon == "NONE", c~message~pos("; Kerberos: ") == 0, c~message)
+      self~assertSame(logon == "ALL", c~message~pos("; NTLM: ") > 0, c~message)
+      r = asked~result
+      if logon == "ALL" & (.RexxInfo~platform~upper~left(7) == "WINDOWS") then self~assertSame("NTLMSSP", sentToken(r[2], "NTLM")~left(7))
+      else self~assertSame(1, r~items)
+    finally
+      proxy~close
+    end
+  end
+
+-- A Kerberos server that takes its time: connectTimeout, and HALT.
+::method test_a_logon_that_waits
+  if \testSwitches() then return
+  self~set("OOSOCKETS_TEST_LOGON_MS", "4000")
+  do halted over .array~of(.false, .true)
+    proxy = .ProxyPeer~new
+    do
+      asked = proxy~start("run", .array~of("HEAD", challenge("Negotiate", "Content-Length: 0")))
+      call time "R"
+      if halted then do
+        msg = .LogonWaiter~new~start("run", "http://ana:secret@127.0.0.1:"proxy~port)
+        call sysSleep 1
+        msg~halt
+        self~assertSame("halted", msg~result)
+      end
+      else do
+        c = self~failure(oo:TCPSocket, "viaProxy", .array~of("http://ana:secret@127.0.0.1:"proxy~port, "h", 80, 1))
+        self~assertFails(c, "48.3", "Kerberos did not answer in time (h, port 80, through", "ETIMEDOUT", "PROXY", "TIMEOUT")
+      end
+      self~assertTrue(time("E") < 3.5, time("E"))
+      x = asked~result
+    finally
+      proxy~close
+    end
+  end
+
 -- What the host sends first can come in the same packet as the answer.
 ::method test_what_comes_after_the_answer_is_kept
   proxy = .ProxyPeer~new
@@ -283,15 +544,15 @@ return testResult
     "401 No", "ana:secret@", "the proxy did not accept the user and the password: 401 No (", "EACCES", "PERMISSION", -
     "407 Who" || crlf() || "Proxy-Authenticate: Digest realm=x, nonce=y, algorithm=SHA3", "", -
       "the proxy asks for a kind of authentication that is not known here: Digest (", "EACCES", "PERMISSION", -
-    "407 Who" || crlf() || "Proxy-Authenticate: Negotiate" || crlf() || "proxy-authenticate: NTLM", "ana:secret@", -
-      "the proxy asks for a kind of authentication that is not known here: Negotiate,NTLM (", "EACCES", "PERMISSION", -
-    "407 Who" || crlf() || "Proxy-Authenticate: Negotiate" || crlf() || 'Proxy-Authenticate: Basic realm="x"', "", -
+    "407 Who" || crlf() || "Proxy-Authenticate: Bearer" || crlf() || "proxy-authenticate: Hawk", "ana:secret@", -
+      "the proxy asks for a kind of authentication that is not known here: Bearer,Hawk (", "EACCES", "PERMISSION", -
+    "407 Who" || crlf() || "Proxy-Authenticate: NTLM" || crlf() || 'Proxy-Authenticate: Basic realm="x"', "", -
       "the proxy asks for a user and a password: 407 Who (", "EACCES", "PERMISSION")
   do i = 1 to cases~items by 5
     proxy = .ProxyPeer~new
     do
       -- with a user, the proxy asks first
-      if cases[i + 1] \== "", cases[i]~pos("Negotiate") == 0 then
+      if cases[i + 1] \== "", cases[i]~pos("Bearer") == 0 then
         steps = .array~of("HEAD", challenge("Basic") || "Content-Length: 0" || crlf(2), "HEAD", "HTTP/1.1" cases[i] || crlf(2))
       else steps = .array~of("HEAD", "HTTP/1.1" cases[i] || crlf(2))
       asked = proxy~start("run", steps)
@@ -304,7 +565,8 @@ return testResult
       proxy~close
     end
   end
-  -- what is no answer of a proxy's
+  -- what is no answer of a proxy's (the long one is read byte by byte: slow
+  -- when the garbage collector is made to run very often, hence the 600)
   cases = .array~of("SSH-2.0-x" || crlf(), "the proxy did not answer as an HTTP proxy (", "EPROTO", "OTHER", -
                     many,                  "the proxy's answer is longer than 16384 bytes (", "EPROTO", "OTHER", -
                     "HTTP/1.1 200 OK" || crlf(), "the proxy closed the connection (", "EOF", "CLOSED")
@@ -312,7 +574,7 @@ return testResult
     proxy = .ProxyPeer~new
     do
       asked = proxy~start("run", .array~of("HEAD", cases[i], "CLOSE"))
-      c = self~failure(oo:TCPSocket, "viaProxy", .array~of("http://127.0.0.1:"proxy~port, "h.example", 80, 20))
+      c = self~failure(oo:TCPSocket, "viaProxy", .array~of("http://127.0.0.1:"proxy~port, "h.example", 80, 600))
       self~assertFails(c, "48.3", cases[i + 1], cases[i + 2], "PROXY", cases[i + 3])
       x = asked~result
     finally
@@ -560,6 +822,286 @@ return testResult
     proxy~close
   end
 
+/* ---- https:// proxies: TLS to the proxy ------------------------------------- */
+
+-- The proxy has a certificate of its own (selfsigned.pem), which the host's
+-- (server.pem, signed by ca.pem) does not trust, nor the other way round.
+::method proxyOptions private
+  return oo:TLSOptions~new~~trust(certFile("selfsigned.pem"))
+
+-- The proxy's certificate, selfsigned.pem, whatever peerCertificate says.
+::method assertProxys private
+  use arg s
+  all = s~proxyCertificates
+  self~assertSame(1, all~items)
+  self~assertTrue(self~proxyOptions~trusted~hasItem(all[1]~der))
+  self~assertSame(all[1], s~proxyCertificate)
+  all~empty                                  -- an array of the caller's own
+  self~assertSame(1, s~proxyCertificates~items)
+
+-- None through another proxy, nor without one.
+::method test_no_proxy_certificate
+  proxy = .ProxyPeer~new
+  do
+    asked = proxy~start("run", .array~of("HEAD", ok()))
+    s = oo:TCPSocket~viaProxy("http://127.0.0.1:"proxy~port, "h.example", 80, 20)
+    self~assertSame(.nil, s~proxyCertificate)
+    self~assertSame(0, s~proxyCertificates~items)
+    s~close
+    x = asked~result
+  finally
+    proxy~close
+  end
+  peer = .ProxyPeer~new
+  do
+    s = oo:TCPSocket~new("127.0.0.1", peer~port)
+    self~assertSame(.nil, s~proxyCertificate)
+    self~assertSame(0, s~proxyCertificates~items)
+    s~close
+  finally
+    peer~close
+  end
+
+-- A TCPSocket: in clear to the host, so nothing of TLS is said of it; the
+-- password goes as Basic even if proxyBasic is .false.
+::method test_https_proxy
+  if \tlsAvailable() then return
+  peer = .Peer~new
+  proxy = .ProxyPeer~new("selfsigned.pem")
+  net = oo:Network
+  do
+    net~proxyBasic = .false
+    msg = peer~start("echo")
+    asked = proxy~start("run", .array~of("HEAD", challenge('Basic realm="r"', "Content-Length: 5") || "abcde", "HEAD", ok()), peer~port)
+    s = oo:TCPSocket~viaProxy("https://ana:secret@localhost:"proxy~port, "h.example", 80, 20, self~proxyOptions)
+    self~assertSame("h.example:80", s~string)
+    self~assertSame(.false, s~secure)
+    self~assertSame("", s~protocol)
+    self~assertSame("", s~cipher)
+    self~assertSame("", s~applicationProtocol)
+    self~assertSame(.nil, s~peerCertificate)
+    self~assertProxys(s)
+    self~assertSame("READY:", s~description)
+    s~lineOut("Hello")
+    self~assertSame("Hello", s~lineIn)
+    s~lineOut("again")
+    self~assertSame(1, oo:Network~select(.array~of(s), 20, "L")~items)
+    self~assertSame("again", s~lineIn)
+    self~assertFails(self~failure(s, "sendUrgent", .array~of("x")), "48.4", "urgent data would go past TLS")
+    s~lineOut("bye")
+    s~close
+    r = asked~result
+    self~assertSame(0, r[1]~pos("Proxy-Authorization"))
+    self~assertTrue(r[2]~pos("Proxy-Authorization: Basic" "ana:secret"~encodeBase64) > 0)
+    x = msg~result
+  finally
+    net~proxyBasic = .true
+    proxy~close; peer~close
+  end
+
+-- What the host sends first can come in the same record as the answer.
+::method test_https_proxy_what_comes_after_the_answer
+  if \tlsAvailable() then return
+  proxy = .ProxyPeer~new("selfsigned.pem")
+  do
+    asked = proxy~start("run", .array~of("HEAD", ok() || "220 ready" || crlf() || "more"))
+    s = oo:TCPSocket~viaProxy("https://localhost:"proxy~port, "h", 25, 20, self~proxyOptions)
+    self~assertSame("220 ready", s~lineIn)
+    self~assertSame("more", s~read)
+    s~close
+    x = asked~result
+  finally
+    proxy~close
+  end
+
+-- TLS inside TLS: what the socket says is the host's; much data both ways.
+::method test_https_proxy_tls_inside
+  if \tlsAvailable() then return
+  peer = .Peer~new
+  proxy = .ProxyPeer~new("selfsigned.pem")
+  do
+    msg = peer~start("tlsEcho")
+    asked = proxy~start("run", .array~of("HEAD", ok()), peer~port)
+    s = oo:TLSSocket~viaProxy("https://localhost:"proxy~port, "localhost", 443, oo:TLSOptions~new~~trust(certFile("ca.pem")), 20, self~proxyOptions)
+    s~readTimeout = 30; s~writeTimeout = 30
+    self~assertSame(.true, s~secure)
+    self~assertSame("localhost", s~serverName)
+    self~assertSame("", s~applicationProtocol)
+    host = oo:TLSOptions~new~~trust(certFile("server.pem"))~trusted
+    self~assertTrue(host~hasItem(s~peerCertificate~der))
+    self~assertProxys(s)
+    s~lineOut("Hello over TLS")
+    self~assertSame("Hello over TLS", s~lineIn)
+    do n over .array~of(1, 16383, 16384, 16385, 300000)
+      line = "x"~copies(n)
+      s~lineOut(line)
+      self~assertTrue(s~lineIn == line, n)
+    end
+    s~lineOut("bye")
+    s~close
+    self~assertSame("bye", msg~result~lastItem)
+    x = asked~result
+  finally
+    proxy~close; peer~close
+  end
+
+-- The same with startTLS on the TCPSocket.
+::method test_https_proxy_starttls
+  if \tlsAvailable() then return
+  peer = .Peer~new
+  proxy = .ProxyPeer~new("selfsigned.pem")
+  do
+    msg = peer~start("tlsEcho")
+    asked = proxy~start("run", .array~of("HEAD", ok()), peer~port)
+    s = oo:TCPSocket~viaProxy("https://localhost:"proxy~port, "localhost", 443, 20, self~proxyOptions)
+    self~assertSame(.false, s~secure)
+    s~startTLS(, oo:TLSOptions~new~~trust(certFile("ca.pem")))
+    self~assertSame(.true, s~secure)
+    self~assertSame("CN=localhost", s~peerCertificate~subject)
+    s~lineOut("x")
+    self~assertSame("x", s~lineIn)
+    s~lineOut("bye")
+    s~close
+    self~assertProxys(s)                     -- first asked for once closed
+    x = msg~result; x = asked~result
+  finally
+    proxy~close; peer~close
+  end
+
+-- One activity writes much, while another reads it back.
+::method test_https_proxy_both_ways_at_once
+  if \tlsAvailable() then return
+  peer = .Peer~new
+  proxy = .ProxyPeer~new("selfsigned.pem")
+  do
+    msg = peer~start("tlsEcho")
+    asked = proxy~start("run", .array~of("HEAD", ok()), peer~port)
+    s = oo:TLSSocket~viaProxy("https://localhost:"proxy~port, "localhost", 443, oo:TLSOptions~new~~trust(certFile("ca.pem")), 20, self~proxyOptions)
+    s~readTimeout = 60; s~writeTimeout = 60
+    writing = .Writer~new~start("run", s, 300, 8000)
+    do i = 1 to 300
+      line = s~lineIn
+      self~assertTrue(line == i "y"~copies(8000), i)
+    end
+    x = writing~result
+    s~lineOut("bye")
+    s~close
+    x = msg~result; x = asked~result
+  finally
+    proxy~close; peer~close
+  end
+
+-- A line in two of the host's records, which come in one of the proxy's:
+-- select must see the second, which the system knows nothing of.
+::method test_https_proxy_select
+  if \tlsAvailable() then return
+  proxy = .ProxyPeer~new("selfsigned.pem")
+  host = .ProxyPeer~new
+  do
+    msg = host~start("twoRecords")
+    asked = proxy~start("run", .array~of("HEAD", ok()), host~port, 0.3)
+    s = oo:TLSSocket~viaProxy("https://localhost:"proxy~port, "localhost", 443, oo:TLSOptions~new~~trust(certFile("ca.pem")), 20, self~proxyOptions)
+    s~charOut("!")
+    call time "R"
+    self~assertSame(1, oo:Network~select(.array~of(s), 10, "L")~items)
+    self~assertTrue(time("E") < 8, time("E"))
+    self~assertSame("abc", s~lineIn)
+    s~close
+    x = msg~result; x = asked~result
+  finally
+    proxy~close; host~close
+  end
+
+-- What fails in the TLS with the proxy: each is said to be the proxy's.
+::method test_https_proxy_errors
+  if \tlsAvailable() then return
+  no = "error: no TLS connection to the proxy: "
+  hosts = oo:TLSOptions~new~~trust(certFile("ca.pem"))
+  pinned = self~proxyOptions~~pin("00"~copies(32))
+  cases = .array~of( -
+    "localhost", hosts,             "certificate is not trusted", -
+    "localhost", .nil,              "certificate is ", -   -- macOS: "... valid for longer than the system allows"
+    "127.0.0.2", self~proxyOptions, "certificate", -
+    "localhost", pinned,            "certificate is not one of those pinned (localhost, port")
+  parse source system .
+  do i = 1 to cases~items by 3
+    if cases[i] == "127.0.0.2" & system~left(3)~upper \== "LIN" then iterate   -- others have not that address
+    do class over .array~of(oo:TCPSocket, oo:TLSSocket)
+      proxy = .ProxyPeer~new("selfsigned.pem", "0.0.0.0")
+      do
+        asked = proxy~start("run", .array~of("HEAD", ok()))
+        args = .array~of("https://"cases[i]":"proxy~port, "h.example", 443, 20, cases[i + 1])
+        code = "48.3"
+        if class == oo:TLSSocket then do
+          args = .array~of(args[1], args[2], args[3], hosts, 20, cases[i + 1])
+          code = "48.4"
+        end
+        c = self~failure(class, "viaProxy", args)
+        self~assertFails(c, code, no || cases[i + 2])
+        self~assertTrue(c~message~pos("("cases[i]", port" proxy~port")") > 0, c~message)
+        self~assertSame("PROXY", c~additional[5], c~message)
+        self~assertSame("CERTIFICATE", c~additional[6], c~message)
+        x = asked~result
+      finally
+        proxy~close
+      end
+    end
+  end
+  -- a proxy that does not speak TLS, and one that says nothing
+  proxy = .ProxyPeer~new
+  do
+    asked = proxy~start("run", .array~of(5, "HTTP/1.1 400 Bad" || crlf(2)))
+    c = self~failure(oo:TCPSocket, "viaProxy", .array~of("https://127.0.0.1:"proxy~port, "h", 443, 20))
+    self~assertFails(c, "48.3", no"handshake failed: ")
+    self~assertTrue(c~message~pos("(127.0.0.1, port" proxy~port")") > 0, c~message)
+    x = asked~result
+  finally
+    proxy~close
+  end
+  srv = oo:TCPServerSocket~new(0, "127.0.0.1")
+  do
+    call time "R"
+    c = self~failure(oo:TCPSocket, "viaProxy", .array~of("https://127.0.0.1:"srv~localPort, "h", 443, 1))
+    self~assertFails(c, "48.3", no"timed out (127.0.0.1, port" srv~localPort")", "ETIMEDOUT", "PROXY", "TIMEOUT")
+    self~assertTrue(time("E") < 8, time("E"))
+  finally
+    srv~close
+  end
+
+-- An Array: the next when the TLS with one fails.
+::method test_https_proxy_in_an_array
+  if \tlsAvailable() then return
+  bad = .ProxyPeer~new("server.pem")
+  good = .ProxyPeer~new("selfsigned.pem")
+  peer = .Peer~new
+  do
+    msg = peer~start("echo")
+    first = bad~start("run", .array~of("HEAD", ok()))
+    asked = good~start("run", .array~of("HEAD", ok()), peer~port)
+    s = oo:TCPSocket~viaProxy(.array~of("https://localhost:"bad~port, "https://localhost:"good~port), "h.example", 80, 20, self~proxyOptions)
+    self~assertSame(good~port, s~remotePort)
+    s~lineOut("bye")
+    s~close
+    x = msg~result; x = asked~result; x = first~result
+  finally
+    bad~close; good~close; peer~close
+  end
+
+-- A new connection for the password: a new handshake too.
+::method test_https_proxy_connects_again
+  if \tlsAvailable() then return
+  proxy = .ProxyPeer~new("selfsigned.pem")
+  do
+    asked = proxy~start("runTwice", .array~of("HEAD", challenge('Basic realm="r"', "Connection: close"), "CLOSE"), .array~of("HEAD", ok() || "hi"))
+    s = oo:TCPSocket~viaProxy("https://ana:secret@localhost:"proxy~port, "h.example", 443, 20, self~proxyOptions)
+    self~assertSame("hi", s~read)
+    self~assertProxys(s)
+    s~close
+    self~assertTrue(asked~result[2]~pos("Proxy-Authorization: Basic") > 0)
+  finally
+    proxy~close
+  end
+
 /* ---- Without a proxy, and what cannot be ------------------------------------ */
 
 ::method test_nil_is_no_proxy
@@ -578,7 +1120,7 @@ return testResult
   long = "a"~copies(256)
   cases = .array~of( -
     "proxy:3128",             "h", 80, "88.917", 'Argument proxy must be .nil or a proxy''s URL: it has no "//" and host after its scheme; found proxy:3128.', -
-    "https://p",              "h", 80, "88.917", "Argument proxy must be the URL of an HTTP, SOCKS4, SOCKS4a, SOCKS5 or SOCKS5h proxy; found https://p.", -
+    "ftp://p",                "h", 80, "88.917", "Argument proxy must be the URL of an HTTP, HTTPS, SOCKS4, SOCKS4a, SOCKS5 or SOCKS5h proxy; found ftp://p.", -
     "socks4://ana:pw@p",      "h", 80, "88.917", "Argument proxy must have no password, since SOCKS4 has none; found socks4://ana:***@p.", -
     "socks4a://p",            "::1", 80, "88.917", "Argument host must be an IPv4 address or a name, since a SOCKS4 proxy knows no other; found ::1.", -
     "http://a%3Ab:secret@p",  "h", 80, "88.917", 'Argument proxy must have a user without ":"; found http://a%3Ab:***@p.', -
@@ -597,6 +1139,8 @@ return testResult
   self~assertSame("88.908", self~failure(oo:TCPSocket, "viaProxy", .array~of("http://p", "", 80))~code)
   self~assertSame("88.925", self~failure(oo:TCPSocket, "viaProxy", .array~of("http://p", "h", 80, -1))~code)
   self~assertSame("88.914", self~failure(oo:TLSSocket, "viaProxy", .array~of("http://p", "h", 80, "x"))~code)
+  self~assertSame("88.914", self~failure(oo:TCPSocket, "viaProxy", .array~of("http://p", "h", 80, 20, "x"))~code)
+  self~assertSame("88.914", self~failure(oo:TLSSocket, "viaProxy", .array~of(.nil, "h", 80, .nil, 20, "x"))~code)
   self~assertSame("88.938", self~failure(oo:UnixSocket, "viaProxy", .array~of("http://p", "h", 80))~code)
   self~assertSame("93.901", self~failure(oo:TCPSocket, "viaProxy", .array~of("http://p", "h"))~code)
 
@@ -622,6 +1166,27 @@ return testResult
   self~set("http_proxy", "plain:8080")                       -- without a scheme, as curl
   self~assertSame("http://plain:8080/", self~proxyFor("http://a.example"))
   self~assertSame("http://plain:8080/", self~proxyFor("ws://a.example"))
+
+-- ftp:// and ftps://: ftp_proxy; without it, what https:// has.
+::method test_the_variables_for_ftp
+  self~set("all_proxy", "http://all")
+  self~assertSame("http://all/", self~proxyFor("ftp://a.example"))
+  self~set("https_proxy", "http://secure"); self~set("http_proxy", "http://plain")
+  self~assertSame("http://secure/", self~proxyFor("ftp://a.example"))
+  self~set("FTP_PROXY", "files:2121")
+  self~assertSame("http://files:2121/", self~proxyFor("ftp://a.example"))
+  self~set("ftp_proxy", "http://ana:x@files")
+  self~assertSame("http://ana:x@files/", self~proxyFor("ftp://a.example/x"))
+  self~assertSame("http://ana:x@files/", self~proxyFor("FTPS://a.example"))
+  self~assertSame("http://secure/", self~proxyFor("sftp://a.example"))
+  self~assertSame("http://secure/", self~proxyFor("a.example"))
+  self~assertSame("http://plain/", self~proxyFor("http://a.example"))
+  self~set("no_proxy", "a.example:21")
+  self~assertSame("-", self~proxyFor("ftp://a.example"))
+  self~assertSame("http://ana:x@files/", self~proxyFor("ftps://a.example"))
+  self~set("no_proxy", ""); self~set("ftp_proxy", "http://p:x")
+  self~assertFails(self~failure(oo:Network, "proxyFor", .array~of("ftp://a.example")), "48.3", -
+    "Socket error: the environment variable ftp_proxy is not a proxy's URL: its port is not a whole number from 1 to 65535 (http://p:x).", "EINVAL", "PROXY", "OTHER")
 
 ::method test_the_variables_in_capitals
   self~set("HTTPS_PROXY", "http://capitals")
@@ -699,14 +1264,21 @@ return testResult
     "LIST|http p.example 3128|direct",             "a.example",         "http://p.example:3128/", -
     "LIST|socks p.example 1080|http q 1",          "a.example",         "socks5h://p.example", -
     "LIST|http 2001:db8::1 80",                    "a.example",         "http://[2001:db8::1]/", -
-    "LIST|https s.example 443|http p.example 80",  "a.example",         "http://p.example/", -
-    "LIST|https s.example 443|direct",             "a.example",         "-", -
+    "LIST|https s.example 443|http p.example 80",  "a.example",         "https://s.example/", -
+    "LIST|https s.example 443|direct",             "a.example",         "https://s.example/", -
     "LIST|https s.example 443",                    "a.example",         "https://s.example/", -
     "SETTINGS|p.example:3128|",                    "a.example",         "http://p.example:3128/", -
     "SETTINGS|p.example:3128|",                    "http://a.example",  "http://p.example:3128/", -
     "SETTINGS|http://u:p@p.example:3128|",         "a.example",         "http://u:p@p.example:3128/", -
     "SETTINGS|http=a:1;https=b:2;ftp=c:3;socks=d:4|", "a.example",      "http://b:2/", -
     "SETTINGS|http=a:1;https=b:2;ftp=c:3;socks=d:4|", "ws://a.example", "http://a:1/", -
+    "SETTINGS|http=a:1;https=b:2;ftp=c:3;socks=d:4|", "ftp://a.example",  "http://c:3/", -
+    "SETTINGS|http=a:1;https=b:2;ftp=c:3;socks=d:4|", "ftps://a.example", "http://c:3/", -
+    "SETTINGS|http=a:1;https=b:2;socks=d:4|",      "ftp://a.example",   "http://b:2/", -
+    "SETTINGS|ftp=c:3;socks=d:4|",                 "a.example",         "socks4://d:4", -
+    "SETTINGS|http=a:1;socks=d:4|",                "ftp://a.example",   "socks4://d:4", -
+    "SETTINGS|p:1|",                               "ftp://a.example",   "http://p:1/", -
+    "SETTINGS|ftp=c:3|*.local",                    "ftp://x.local",     "-", -
     "SETTINGS|http=a:1;socks=d:4|",                "a.example",         "socks4://d:4", -
     "SETTINGS|HTTP=a:1|",                          "a.example",         "-", -
     "SETTINGS|socks=socks://d:4|",                 "a.example",         "socks4://d:4", -
@@ -746,40 +1318,46 @@ return testResult
   if \testSwitches() then return
   ex = "*.local,10.0.0.0/8,.q.example,<local>,::1,http://u.example/"
   cases = .array~of( -
-    "DESKTOP|a 1|b 2|c 3||0",                      "a.example",         "http://b:2/", -
-    "DESKTOP|a 1|b 2|c 3||0",                      "http://a.example",  "http://a:1/", -
-    "DESKTOP|a 1|b 2|c 3||0",                      "ws://a.example",    "http://a:1/", -
-    "DESKTOP|a 1||c 3||0",                         "a.example",         "socks5h://c:3", -
-    "DESKTOP|a 1||||0",                            "a.example",         "-", -
-    "DESKTOP||||" || "|0",                         "a.example",         "-", -
-    "DESKTOP|||c||0",                              "a.example",         "socks5h://c", -
-    "DESKTOP|||socks://c 3||0",                    "a.example",         "socks5h://c:3", -
-    "DESKTOP|||socks4://c 3||0",                   "a.example",         "socks4://c:3", -
-    "DESKTOP|||socks5://c:3||0",                   "a.example",         "socks5://c:3", -
-    "DESKTOP||http://b 8080|||0",                  "a.example",         "http://b:8080/", -
-    "DESKTOP||http://b:8080/|||0",                 "a.example",         "http://b:8080/", -
-    "DESKTOP||https://b 8080|||0",                 "a.example",         "http://b:8080/", -
-    "DESKTOP||b 0|||0",                            "a.example",         "http://b/", -
-    "DESKTOP||http://u:p@b 8|||0",                 "a.example",         "http://u:p@b:8/", -
-    "DESKTOP||2001:db8::1 8|||0",                  "a.example",         "http://[2001:db8::1]:8/", -
-    "DESKTOP||[2001:db8::1]:8|||0",                "a.example",         "http://[2001:db8::1]:8/", -
-    "DESKTOP|a 1|b 2|||0|ana|x:y@z",               "http://a.example",  "http://ana:x:y%40z@a:1/", -
-    "DESKTOP|a 1|b 2|||0|ana|x:y@z",               "a.example",         "http://b:2/", -
-    "DESKTOP|a 1|b 2|||0||",                       "http://a.example",  "http://a:1/", -
-    "DESKTOP||b 2||"ex"|0",                        "x.local",           "-", -
-    "DESKTOP||b 2||"ex"|0",                        "10.1.2.3",          "-", -
-    "DESKTOP||b 2||"ex"|0",                        "w.q.example",       "-", -
-    "DESKTOP||b 2||"ex"|0",                        "plain",             "-", -
-    "DESKTOP||b 2||"ex"|0",                        "u.example",         "-", -
-    "DESKTOP||b 2||"ex"|0",                        "2001:db8::1",       "http://b:2/", -
-    "DESKTOP||b 2||"ex"|0",                        "notq.example",      "http://b:2/", -
-    "DESKTOP||b 2||"ex"|1",                        "x.local",           "http://b:2/", -
-    "DESKTOP||b 2||"ex"|1",                        "a.example",         "-")
+    "DESKTOP|a 1|b 2||c 3||0",                     "a.example",         "http://b:2/", -
+    "DESKTOP|a 1|b 2||c 3||0",                     "http://a.example",  "http://a:1/", -
+    "DESKTOP|a 1|b 2||c 3||0",                     "ws://a.example",    "http://a:1/", -
+    "DESKTOP|a 1|b 2|f 4|c 3||0",                  "ftp://a.example",   "http://f:4/", -
+    "DESKTOP|a 1|b 2|f 4|c 3||0",                  "ftps://a.example",  "http://f:4/", -
+    "DESKTOP|a 1|b 2|f 4|c 3||0",                  "a.example",         "http://b:2/", -
+    "DESKTOP|a 1|b 2||c 3||0",                     "ftp://a.example",   "http://b:2/", -
+    "DESKTOP|a 1|||c 3||0",                        "ftp://a.example",   "socks5h://c:3", -
+    "DESKTOP|a 1|b 2|f 4|||0|ana|x",               "ftp://a.example",   "http://f:4/", -
+    "DESKTOP|a 1|||c 3||0",                        "a.example",         "socks5h://c:3", -
+    "DESKTOP|a 1|||||0",                           "a.example",         "-", -
+    "DESKTOP|||||" || "|0",                        "a.example",         "-", -
+    "DESKTOP||||c||0",                             "a.example",         "socks5h://c", -
+    "DESKTOP||||socks://c 3||0",                   "a.example",         "socks5h://c:3", -
+    "DESKTOP||||socks4://c 3||0",                  "a.example",         "socks4://c:3", -
+    "DESKTOP||||socks5://c:3||0",                  "a.example",         "socks5://c:3", -
+    "DESKTOP||http://b 8080||||0",                 "a.example",         "http://b:8080/", -
+    "DESKTOP||http://b:8080/||||0",                "a.example",         "http://b:8080/", -
+    "DESKTOP||https://b 8080||||0",                "a.example",         "http://b:8080/", -
+    "DESKTOP||b 0||||0",                           "a.example",         "http://b/", -
+    "DESKTOP||http://u:p@b 8||||0",                "a.example",         "http://u:p@b:8/", -
+    "DESKTOP||2001:db8::1 8||||0",                 "a.example",         "http://[2001:db8::1]:8/", -
+    "DESKTOP||[2001:db8::1]:8||||0",               "a.example",         "http://[2001:db8::1]:8/", -
+    "DESKTOP|a 1|b 2||||0|ana|x:y@z",              "http://a.example",  "http://ana:x:y%40z@a:1/", -
+    "DESKTOP|a 1|b 2||||0|ana|x:y@z",              "a.example",         "http://b:2/", -
+    "DESKTOP|a 1|b 2||||0||",                      "http://a.example",  "http://a:1/", -
+    "DESKTOP||b 2|||"ex"|0",                       "x.local",           "-", -
+    "DESKTOP||b 2|||"ex"|0",                       "10.1.2.3",          "-", -
+    "DESKTOP||b 2|||"ex"|0",                       "w.q.example",       "-", -
+    "DESKTOP||b 2|||"ex"|0",                       "plain",             "-", -
+    "DESKTOP||b 2|||"ex"|0",                       "u.example",         "-", -
+    "DESKTOP||b 2|||"ex"|0",                       "2001:db8::1",       "http://b:2/", -
+    "DESKTOP||b 2|||"ex"|0",                       "notq.example",      "http://b:2/", -
+    "DESKTOP||b 2|||"ex"|1",                       "x.local",           "http://b:2/", -
+    "DESKTOP||b 2|||"ex"|1",                       "a.example",         "-")
   do i = 1 to cases~items by 3
     self~set("OOSOCKETS_TEST_SYSTEM_PROXY", cases[i])
     self~assertSame(cases[i + 2], self~proxyFor(cases[i + 1]), cases[i] "|" cases[i + 1])
   end
-  self~set("OOSOCKETS_TEST_SYSTEM_PROXY", "DESKTOP||b:x|||0")
+  self~set("OOSOCKETS_TEST_SYSTEM_PROXY", "DESKTOP||b:x||||0")
   self~assertFails(self~failure(oo:Network, "proxyFor", .array~of("a.example")), "48.3", -
     "the system's settings have a proxy that is not one: its port is not a whole number from 1 to 65535 (http://b:x)", "EINVAL", "PROXY", "OTHER")
 
@@ -795,9 +1373,10 @@ return testResult
   self~set("XDG_CURRENT_DESKTOP", "KDE")
   do
     self~kde(user, .array~of("# a comment", "[Other]", "ProxyType=0", "", "[Proxy Settings]", "ProxyType=1", -
-      "httpProxy=http://a.example 1", "httpsProxy[$e]=http://b.example:2", "NoProxyFor=.corp.example,10.0.0.0/8", "[Other]", "ProxyType=3"))
+      "httpProxy=http://a.example 1", "httpsProxy[$e]=http://b.example:2", "ftpProxy=http://f.example 4", "NoProxyFor=.corp.example,10.0.0.0/8", "[Other]", "ProxyType=3"))
     self~assertSame("http://b.example:2/", self~proxyFor("w.example"))
     self~assertSame("http://a.example:1/", self~proxyFor("http://w.example"))
+    self~assertSame("http://f.example:4/", self~proxyFor("ftp://w.example"))
     self~assertSame("-", self~proxyFor("w.corp.example"))
     self~assertSame("-", self~proxyFor("10.1.1.1"))
     self~set("https_proxy", "http://environment")          -- it comes first
@@ -843,7 +1422,7 @@ return testResult
   if \testSwitches() then return
   cases = .array~of( -
     "LIST|http a 1|socks4 b 2|direct",            "http://a:1/ socks4://b:2 -", -
-    "LIST|https s 443|http a 1|https t 443|direct", "http://a:1/ -", -
+    "LIST|https s 443|http a 1|https t 443|direct", "https://s/ http://a:1/ https://t/ -", -
     "LIST|https s 443",                           "https://s/", -
     "LIST|direct|http a 1",                       "- http://a:1/", -
     "LIST",                                       "-", -
@@ -915,7 +1494,7 @@ return testResult
   self~assertFails(c, "48.3", "no connection to the proxy: connection refused (127.0.0.1, port" dead")", "ECONNREFUSED", "SOCKET", "REFUSED")
   -- TLSSocket's too, and what is wrong in an item at once
   c = self~failure(oo:TLSSocket, "viaProxy", .array~of(.array~of("http://127.0.0.1:"dead, "ftp://p"), "h", 443, .nil, 20))
-  self~assertFails(c, "88.917", 'Argument proxy item 2 must be the URL of an HTTP, SOCKS4, SOCKS4a, SOCKS5 or SOCKS5h proxy; found ftp://p.')
+  self~assertFails(c, "88.917", 'Argument proxy item 2 must be the URL of an HTTP, HTTPS, SOCKS4, SOCKS4a, SOCKS5 or SOCKS5h proxy; found ftp://p.')
   self~assertSame("88.917", self~failure(oo:TCPSocket, "viaProxy", .array~of(.array~new, "h", 80))~code)
   -- which item is wrong, before any is connected to
   c = self~failure(oo:TCPSocket, "viaProxy", .array~of(.array~of("http://127.0.0.1:"dead, .nil, "no url"), "h", 80, 20))
@@ -968,6 +1547,80 @@ return testResult
   if more \== "" then text ||= more || crlf(2)
   return text
 
+-- NTLM's second message: the target's name; its time, if asked for.
+::routine ntlmSecond
+  use arg target, timed
+  name = utf16(target)
+  info = "0200"x || le2(name~length) || name || "0100"x || le2(name~length) || name
+  if timed then info ||= "07000800"x || "00C0A1B2C3D4DC01"x
+  info ||= "00000000"x
+  return "NTLMSSP" || "0002000000"x || le2(name~length)~copies(2) || "38000000"x || "05828AA2"x || "0123456789ABCDEF"x || -
+         "00"x~copies(8) || le2(info~length)~copies(2) || (56 + name~length)~d2c(4)~reverse || "0A0000000000000F"x || name || info
+
+::routine le2
+  use arg n
+  return n~d2c(2)~reverse
+
+-- The field of a third message whose length is at this offset.
+::routine ntlmField
+  use arg message, at
+  n = message~substr(at + 1, 2)~reverse~c2d; from = message~substr(at + 5, 4)~reverse~c2d
+  return message~substr(from + 1, n)
+
+-- The pairs of a target's information, by number.
+::routine avPairs
+  use arg info
+  out = .array~new; i = 1
+  loop
+    id = info~substr(i, 2)~reverse~c2d; n = info~substr(i + 2, 2)~reverse~c2d
+    if id == 0 then return out
+    out[id] = info~substr(i + 4, n)
+    i += 4 + n
+  end
+
+-- UTF-8 (of one or two bytes a character) as UTF-16LE.
+::routine utf16
+  use arg text
+  out = ""; i = 1
+  loop while i <= text~length
+    c = text~subchar(i)~c2d
+    if c >= 192 then do
+      i += 1
+      c = (c - 192) * 64 + text~subchar(i)~c2d - 128
+    end
+    out ||= le2(c); i += 1
+  end
+  return out
+
+::routine hashOf
+  use arg name, data
+  return .DigestProbe~new~hash(name, data)~x2c
+
+::routine hmac
+  use arg key, data
+  key = key~left(64, "00"x)
+  return hashOf("MD5", key~bitXor("5C"x~copies(64)) || hashOf("MD5", key~bitXor("36"x~copies(64)) || data))
+
+-- The token of a request's Proxy-Authorization, which must have this scheme.
+::routine sentToken
+  use arg request, scheme
+  parse var request "Proxy-Authorization: " with token (crlf())
+  if with \== scheme then return "?" with
+  return token~decodeBase64
+
+::class LogonWaiter
+::method run
+  use arg proxy
+  do
+    s = oo:TCPSocket~viaProxy(proxy, "h", 80)
+    s~close
+  catch halt
+    return "halted"
+  catch c = syntax
+    return c~message
+  end
+  return "connected"
+
 -- digestAnswer, for RFC 7616's examples: a cnonce of the test's, and GET.
 ::class DigestProbe subclass oo:TCPSocket
 ::attribute cnonce
@@ -981,10 +1634,21 @@ return testResult
   use arg name, data
   return self~nDigest(name, data)
 
+-- Writes numbered lines on a socket.
+::class Writer
+::method run
+  use strict arg s, count, size
+  do i = 1 to count
+    s~lineOut(i "y"~copies(size))
+  end
+  return 0
+
+-- certificate: a file in tests/certs, for a proxy reached over TLS.
 ::class ProxyPeer
 ::method init unguarded
-  expose srv
-  srv = oo:TCPServerSocket~new(0, "127.0.0.1")
+  expose srv certificate
+  use strict arg certificate = "", address = "127.0.0.1"
+  srv = oo:TCPServerSocket~new(0, address)
 ::method port unguarded
   expose srv
   return srv~localPort
@@ -997,13 +1661,18 @@ return testResult
 -- passes the bytes to and from 127.0.0.1's; without one, waits for the
 -- client to close. Returns what it read, an Array.
 ::method run unguarded
-  expose srv
-  use strict arg steps, port = .nil
+  expose srv certificate
+  use strict arg steps, port = .nil, delay = 0
   got = .array~new
   c = srv~accept
   other = .nil
   do
     c~readTimeout = 20
+    if certificate \== "" then do
+      c~startTLSServer(serverOptions(certificate, "test"))
+    catch syntax                               -- the client did not want it
+      return got
+    end
     do i = 1 to steps~items
       if i // 2 == 0 then do
         c~charOut(steps[i])
@@ -1022,7 +1691,7 @@ return testResult
     if port \== .nil then do
       other = oo:TCPSocket~new("127.0.0.1", port)
       other~readTimeout = 20
-      back = self~start("pump", other, c)
+      back = self~start("pump", other, c, delay)
       self~pump(c, other)
       x = back~result
     end
@@ -1034,14 +1703,31 @@ return testResult
   end
   return got
 
+-- A TLS host that, once it has read a byte, sends a line in two records.
+::method twoRecords unguarded
+  expose srv
+  c = srv~accept
+  do
+    c~readTimeout = 20
+    c~startTLSServer(serverOptions("server.pem", "test"))
+    x = c~charIn
+    c~charOut("ab"); c~charOut("c" || crlf())
+    c~read
+  catch notready
+  finally
+    c~close
+  end
+  return 0
+
 -- run twice, one client after the other: the second with port.
 ::method runTwice unguarded
   use strict arg first, second, port = .nil
   return self~run(first)~appendAll(self~run(second, port))
 
 ::method pump unguarded
-  use arg from, to
+  use arg from, to, delay = 0
   loop
+    if delay > 0 then call sysSleep delay    -- so that several records come together
     to~charOut(from~read)
   catch notready
     do

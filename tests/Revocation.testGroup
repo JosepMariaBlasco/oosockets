@@ -936,12 +936,15 @@ return testResult
     self~assertSame(text "(127.0.0.1, port 1)", c~additional[1])
   end
   c = .nil
-  s = .TCPSocket~new("127.0.0.1", .TCPServerSocket~new(0, "127.0.0.1")~localPort, 5)
+  srv = .TCPServerSocket~new(0, "127.0.0.1")   -- in a variable, or it may be collected, and closed
+  s = .nil
   do
+    s = .TCPSocket~new("127.0.0.1", srv~localPort, 5)
     s~startTLS("localhost", o)
   catch c = syntax
   finally
-    s~close
+    if s \== .nil then s~close
+    srv~close
   end
   if c == .nil then self~fail("startTLS: 48.4 expected")
   else self~assertTrue(c~additional[1]~startsWith(text), c~additional[1])

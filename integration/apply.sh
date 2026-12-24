@@ -3,8 +3,8 @@
 # to go into ooRexx (RFE #889; Rony G. Flatscher, the user, 1/12/2026):
 #   integration/apply.sh <working copy of main/trunk>
 # - src/ (oosockets.cls, oosockets.cpp, ossl.h, ossl_decl.h,
-#   idna.h, idna_data.h, capture.h, sysproxy.h, digest.h, pac.cpp,
-#   pac_solaris.h) -> extensions/sockets/; quickjs/, if it is here
+#   idna.h, idna_data.h, capture.h, sysproxy.h, digest.h, proxyauth.h,
+#   pac.cpp, pac_solaris.h) -> extensions/sockets/; quickjs/, if it is here
 #   (scripts/get-quickjs.sh) -> extensions/sockets/quickjs/
 # - integration/main-trunk.patch: the library in CMakeLists.txt, and the two
 #   files in the Windows installers' lists.
@@ -17,7 +17,7 @@ wc="$1"
 mkdir -p "$wc/extensions/sockets"
 cp "$here/../src/oosockets.cls" "$here/../src/oosockets.cpp" "$here/../src/ossl.h" "$here/../src/ossl_decl.h" \
    "$here/../src/idna.h" "$here/../src/idna_data.h" "$here/../src/capture.h" "$here/../src/sysproxy.h" "$here/../src/digest.h" \
-   "$here/../src/pac.cpp" "$here/../src/pac_solaris.h" \
+   "$here/../src/proxyauth.h" "$here/../src/pac.cpp" "$here/../src/pac_solaris.h" \
    "$wc/extensions/sockets/"
 # main/trunk r13722 to the renaming had the package as sockets.cls
 rm -f "$wc/extensions/sockets/sockets.cls"
