@@ -3,7 +3,7 @@ on: push
 jobs:
   p:
     runs-on: ubuntu-24.04
-    strategy: { fail-fast: false, matrix: { release: ["14.3", "15.0"], n: [1, 2] } }
+    strategy: { fail-fast: false, matrix: { release: ["14.3"], what: [halt, all1, all2, all3] } }
     steps:
       - uses: actions/checkout@v4
       - uses: vmactions/freebsd-vm@v1
@@ -16,4 +16,10 @@ jobs:
             bash -c '. scripts/oorexx-version.sh; export OOREXX_REV OOREXX_TEST_REV; OOSOCKETS_GROUPS=URL bash scripts/platform-test.sh freebsd14.amd64' | tail -15
             h=$(ls -d .oorexx/*/bin | head -1); h=$(cd $h/..; pwd)
             PATH=$h/bin:$PATH LD_LIBRARY_PATH=$PWD/build-platform:$h/lib REXX_PATH=$PWD/build-platform; export PATH LD_LIBRARY_PATH REXX_PATH
-            timeout 1200 rexx probes/freebsd-halt/flood.rex 300
+            PROBE_LOOK=$PWD/probes/freebsd-halt/look.sh; export PROBE_LOOK
+            i=0; end=$(( $(date +%s) + 1500 ))
+            while [ $(date +%s) -lt $end ]; do
+              i=$((i+1)); case ${{ matrix.what }} in halt) g=Halt;; *) g=;; esac
+              bash scripts/test.sh build-platform $g > out.txt 2>&1 < /dev/null; tail -1 out.txt
+              if grep -q 'STUCK' out.txt; then grep -A140 STUCK out.txt | head -170; break; fi
+            done; echo "rounds: $i"

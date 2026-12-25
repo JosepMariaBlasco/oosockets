@@ -33,6 +33,12 @@ return testResult
     call sysSleep 0.05
   end
   took = time("E") - started
+  if \msg~completed then do
+    say "*** STUCK" method; if method == "flood" then say "written" waiter~written
+    address system "sh" value("PROBE_LOOK", , "ENVIRONMENT") SysQueryProcess("PID")
+    if method == "flood" then say "written" waiter~written
+    msg~halt; call sysSleep 1; say "after a second HALT:" msg~completed
+  end
   self~assertTrue(msg~completed, "the HALT did not stop the wait")
   if \msg~completed then return .array~of("still waiting", took)
   self~assertTrue(took < 2, "the HALT took" took "s")
