@@ -9,6 +9,7 @@ on:
       - src/proxyauth.h
       - src/digest.h
       - probes/negotiate/**
+      - probes/socks-gssapi/**
       - .github/workflows/negotiate.yml
 
 permissions:
@@ -34,6 +35,26 @@ jobs:
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DOOREXX_HOME="$OOREXX_HOME"
           cmake --build build
           sudo -E env "PATH=$PATH" "LD_LIBRARY_PATH=${LD_LIBRARY_PATH:-}" probes/negotiate/run.sh build
+
+  dante:
+    name: viaProxy through Dante
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/oorexx
+        with:
+          build: ubuntu2404.x86_64
+      # Ubuntu's own dante-server is built without GSS-API
+      - run: |
+          sudo sed -i 's/^Types: deb$/Types: deb deb-src/' /etc/apt/sources.list.d/ubuntu.sources
+          sudo apt-get update -qq
+          sudo -E apt-get install -y -qq krb5-kdc krb5-admin-server krb5-user libkrb5-dev dpkg-dev > /dev/null
+          mkdir dante && (cd dante && apt-get source -qq --download-only dante && tar xf dante_*.orig.tar.*)
+          (cd dante/dante-*/ && ./configure --without-pam > configure.log 2>&1 && make -j2 > make.log 2>&1) || { tail -30 dante/dante-*/*.log; exit 1; }
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DOOREXX_HOME="$OOREXX_HOME"
+          cmake --build build
+          sudo -E env "PATH=$PATH" "LD_LIBRARY_PATH=${LD_LIBRARY_PATH:-}" probes/socks-gssapi/run.sh build "$(echo "$PWD"/dante/dante-*/sockd/sockd)"
 
   linux:
     name: ${{ matrix.where }}
