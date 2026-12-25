@@ -104,13 +104,14 @@ exit .bad
   call told rest == "" & s~state \== "READY", name": the end", c2x(rest) s~state
   s~close
 
+-- socks5: the name is looked up here; Dante would try localhost's ::1.
 ::routine tls
   use arg proxy, name
   srv = oo:TLSServerSocket~new(0, serverOptions("server.pem"), "127.0.0.1")
   m = .Writer~new~start("tls", srv)
   text = "OK"
   do
-    s = oo:TLSSocket~viaProxy("socks5h://proxy.example.test:"proxy, "localhost", srv~localPort, oo:TLSOptions~new~~trust(certFile("ca.pem")), 20)
+    s = oo:TLSSocket~viaProxy("socks5://proxy.example.test:"proxy, "localhost", srv~localPort, oo:TLSOptions~new~~trust(certFile("ca.pem")), 20)
     big = "0123456789"~copies(200000)
     m2 = .Writer~new~start("send", s, big, 1)
     got = s~charIn(, big~length)
