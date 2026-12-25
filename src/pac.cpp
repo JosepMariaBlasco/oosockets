@@ -261,22 +261,38 @@ static const char LIBRARY[] = R"JS(
 })(globalThis);
 )JS";
 
-// All that is not needed is given up here: "" if it could not be.
+#ifdef OOSOCKETS_TEST_SWITCHES
+static bool noProcessorLimit = false;        // for the tests: as if the system refused it
+#endif
+
+// All that is not needed is given up here: false if it could not be, and then
+// no script is run.
 static bool confine()
 {
     struct rlimit none = {0, 0}, cpu = {1, 1}, memory = {128u << 20, 128u << 20};
-    // the engine's own limit of memory holds only while the engine is sound
+#ifdef OOSOCKETS_TEST_SWITCHES
+    if (noProcessorLimit)
+    {
+        cpu.rlim_cur = 2;                    // more than the hard limit: EINVAL
+    }
+#endif
+    // The engine's own limit of memory holds only while the engine is sound.
+    // These two may fail: who started the program may have set less already.
     setrlimit(RLIMIT_DATA, &memory);
 #if defined(RLIMIT_AS) && !defined(__NetBSD__)   // there, too little to start with
     setrlimit(RLIMIT_AS, &memory);
 #endif
-    setrlimit(RLIMIT_CORE, &none);
-    setrlimit(RLIMIT_FSIZE, &none);
     // A second of the processor's, whatever the caller's timeout (Rony,
     // 23/12/2026); starting the engine takes a few ms of it, waiting none.
-    setrlimit(RLIMIT_CPU, &cpu);
+    if (setrlimit(RLIMIT_CPU, &cpu) != 0 || setrlimit(RLIMIT_CORE, &none) != 0 || setrlimit(RLIMIT_FSIZE, &none) != 0)
+    {
+        return false;
+    }
 #ifdef RLIMIT_NPROC
-    setrlimit(RLIMIT_NPROC, &none);
+    if (setrlimit(RLIMIT_NPROC, &none) != 0)
+    {
+        return false;
+    }
 #endif
 #if defined(__OpenBSD__)
     return pledge("stdio", nullptr) == 0;
@@ -546,6 +562,7 @@ int main(int argc, char **argv)
 #ifdef OOSOCKETS_TEST_SWITCHES
     const char *test = argc > 1 ? argv[1] : "";
     inherited(test);
+    noProcessorLimit = strcmp(test, "limit") == 0;
 #endif
     time_t now = time(nullptr);          // the time zone's file is read now
     tzset();

@@ -2,7 +2,7 @@
 /* Proxy scripts (PAC) on the Unix systems other than macOS: Network~proxyFor
    with a desktop's settings that name one (KDE's, a file of the test's). The
    program that runs them, oosockets-pac, is next to the library; without it
-   there is nothing to test, unless OOSOCKETS_PAC is 1.                      */
+   nothing is tested, and the group says so; with OOSOCKETS_PAC=1 it fails.   */
 
   parse source . . fileSpec
   group = .TestGroup~new(fileSpec)
@@ -48,6 +48,10 @@ return testResult
   if system~left(3)~upper == "WIN" | system~upper == "DARWIN" | system~upper~startsWith("MAC") then return .false
   if pacAvailable() then return .true
   if value("OOSOCKETS_PAC", , "ENVIRONMENT") == 1 then self~fail("oosockets-pac is not next to the library")
+  if .local["OOSOCKETS_NO_PAC_SAID"] == .nil then do     -- once
+    .local["OOSOCKETS_NO_PAC_SAID"] = .true
+    say "  (oosockets-pac is not next to the ooSockets library: ProxyScripts.testGroup tests no script)"
+  end
   return .false
 
 -- The settings name the script at address.
@@ -422,6 +426,10 @@ return testResult
   -- (a script of its own each time: one that was ended is not run again)
   self~returns("'PROXY nothing:2'")
   call value "OOSOCKETS_TEST_PAC", "asks", "ENVIRONMENT"
+  self~assertSame("-", self~proxies)
+  -- its second of the processor's cannot be set: not confined, no script run
+  self~returns("'PROXY nothing:5'")
+  call value "OOSOCKETS_TEST_PAC", "limit", "ENVIRONMENT"
   self~assertSame("-", self~proxies)
   -- a call of i386's from x86_64, whose numbers mean others (Rony, 22/12/2026)
   self~returns("'PROXY nothing:3'")
