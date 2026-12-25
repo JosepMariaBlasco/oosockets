@@ -3255,7 +3255,7 @@ halted:
   do e over identities
     e~staples = ownEntries(e~staples)
     do st over e~staples                       -- being fetched for the other: this one fetches it too
-      if st~hasIndex("BUSY") then st~busy = .false
+      if st~hasIndex("BUSY") then st~busy = 0
     end
   end
 
@@ -3351,7 +3351,7 @@ halted:
       end
       else if \one~isA(.OCSPResponse), one~string~lower == "fetch" then do
         st~file = .nil; st~response = .nil; st~fetch = .true
-        st~busy = .false; st~problem = ""
+        st~busy = 0; st~problem = ""
         r = self~fetchSetup(st, e)
         if r[1] == "NOSOURCE" then
           raise syntax 88.938 array('"fetch"', .Certificate~new(r[3])~subject", which" r[2]~substr(4), "a file or an OCSPResponse")
@@ -3505,7 +3505,10 @@ halted:
 halted:
   raise propagate
 
--- The responses to staple that are due, each marked as being fetched.
+-- The responses to staple that are due, each marked as being fetched. busy is
+-- until when the mark counts, later than its fetching can last: a HALT may end
+-- fetchStaples anywhere, and what it left marked is due again then (Rony,
+-- 25/12/2026).
 ::method staplesDue private
   expose identities
   numeric digits 20
@@ -3514,8 +3517,8 @@ halted:
   do e over identities
     do st over e~staples
       if \st~hasIndex("FETCH") then iterate
-      if st~busy | st~urls~items == 0 | st~due > now then iterate
-      st~busy = .true
+      if st~busy > now | st~urls~items == 0 | st~due > now then iterate
+      st~busy = now + (self~serverFetchLimit + 5) * 1000000
       jobs~append(st)
     end
   end
@@ -3544,7 +3547,7 @@ halted:
       if \st~hasIndex("FETCH") then iterate
       if st~urls~items == 0 then iterate
       due = st~due
-      if st~busy then due = now + 1000000     -- being fetched: look again in a second
+      if st~busy > now then due = now + 1000000     -- being fetched: look again in a second
       if next == .nil then next = due
       else next = min(next, due)
     end
@@ -3559,7 +3562,7 @@ halted:
   use arg st, data, url, why
   numeric digits 20
   now = .DateTime~new~toTimeZone(0)~fullDate
-  st~busy = .false
+  st~busy = 0
   if data \== .nil then do
     r = .nil
     do
@@ -6335,9 +6338,21 @@ halted:
   limit = -1
   if sendTimeout \== .nil then limit = sendTimeout
   r = self~nUnixSend(data, unixName(to), unixAbstract(to), limit)
-  loop while r[1] == "AGAIN"                 -- see "HALT" in oosockets.cpp
+  since = .nil
+  loop while r[1] == "AGAIN" | r[1] == "NOMEMORY"   -- see "HALT" in oosockets.cpp
+    -- Linux has no memory in one piece for it now: until sendTimeout, but never
+    -- for ever, since on some machines there is never so much (Rony, 25/12/2026)
+    if r[1] == "AGAIN" then since = .nil
+    else if since == .nil then since = .DateTime~new
+    else if limit < 0, (.DateTime~new - since)~totalSeconds >= 5 then do
+      r = .array~of("NOMEMORY", 0)
+      leave
+    end
+    if r[1] == "NOMEMORY", r[2] == 0 then leave
     r = self~nUnixSend(data, unixName(to), unixAbstract(to), r[2])
   end
+  if r[1] == "NOMEMORY" then
+    r = .array~of("ERROR", "the system has no memory now for a datagram of" data~length "bytes", "ENOBUFS", 0, "", "SOCKET")
   if r[1] == "OK" then return
   if r[1] == "TIMEOUT" then r[3] = data~length   -- for the text (raiseError)
   self~raiseError(r, to)

@@ -520,6 +520,48 @@ return testResult
     if a \== .nil then a~close
   end
 
+-- Linux has not always the memory for a large datagram (ENOBUFS): tried again
+-- until sendTimeout, and without one some 5 seconds; then an error that says
+-- so, not "message too long" (Rony, 25/12/2026).
+::method test_no_memory_for_a_datagram
+  parse source system .
+  if system~upper \== "LINUX" | \testSwitches() then return   -- OOSOCKETS_TEST_NO_MEMORY: test builds only
+  p = oo:UnixDatagramSocket~pair
+  do
+    call value "OOSOCKETS_TEST_NO_MEMORY", 30, "ENVIRONMENT"
+    started = time("E")
+    p[1]~send("some")                          -- the 31st try goes
+    self~assertTrue(time("E") - started >= 0.2, time("E") - started)
+    p[2]~receiveTimeout = 5
+    self~assertSame("some", p[2]~receive~data)
+    call value "OOSOCKETS_TEST_NO_MEMORY", "", "ENVIRONMENT"
+    p[1]~send("x")
+    do limit over .array~of(0.5, 0, .nil)
+      call value "OOSOCKETS_TEST_NO_MEMORY", 60000, "ENVIRONMENT"
+      p[1]~sendTimeout = limit
+      started = time("E")
+      c = .nil
+      do
+        p[1]~send("none of it")
+      catch c = syntax
+      end
+      took = time("E") - started
+      self~assertNotSame(.nil, c)
+      self~assertSame("48.3", c~code)
+      self~assertSame("ENOBUFS", c~additional[2])
+      self~assertTrue(c~message~pos("the system has no memory now for a datagram of 10 bytes") > 0, c~message)
+      if limit == .nil then self~assertTrue(took >= 4.5 & took < 10, took)
+      else self~assertTrue(took >= limit & took < limit + 2, took)
+      call value "OOSOCKETS_TEST_NO_MEMORY", "", "ENVIRONMENT"
+      p[1]~sendTimeout = 5
+      p[1]~send("y")
+    end
+  finally
+    call value "OOSOCKETS_TEST_NO_MEMORY", "", "ENVIRONMENT"
+    p[1]~close
+    p[2]~close
+  end
+
 -- P16's (e): a receiver whose buffer the program made small, on macOS and
 -- the BSDs: a datagram bigger than it waits until sendTimeout, and the text
 -- names both causes (they cannot be told apart there). Linux, Solaris and

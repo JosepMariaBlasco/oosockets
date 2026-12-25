@@ -662,6 +662,36 @@ return testResult
     call value "OOSOCKETS_TEST_STAPLE_REFRESH", was, "ENVIRONMENT"
   end
 
+-- A HALT may end a fetch anywhere, and leave the response marked as being
+-- fetched: it is fetched again all the same, once the mark is older than a
+-- fetch can be (here 1 + 5 seconds; Rony, 25/12/2026).
+::method test_fetched_again_after_a_HALT
+  expose http
+  if \quiet() then return
+  if \testSwitches() then return                -- OOSOCKETS_TEST_STAPLE_REFRESH: test builds only
+  was = value("OOSOCKETS_TEST_STAPLE_REFRESH", "1", "ENVIRONMENT")
+  do
+    o = .HaltedOptions~new~~certificate(online("ok.pem"), , , "fetch")
+    o~onlineRevocationTimeout = 1
+    srv = quietServer(o)
+    do
+      n = http~hits("/ocsp/ok")
+      call SysSleep 1.1                         -- due again
+      self~assertSame(1, o~marked, "nothing was marked")
+      srv~acceptTimeout = 1.5
+      self~assertSame(.nil, srv~accept)
+      self~assertSame(n, http~hits("/ocsp/ok"), "fetched, though it is marked")
+      srv~acceptTimeout = 8
+      self~assertSame(.nil, srv~accept)
+      call SysSleep 0.5
+      self~assertTrue(http~hits("/ocsp/ok") > n, "never fetched again")
+    finally
+      srv~close
+    end
+  finally
+    call value "OOSOCKETS_TEST_STAPLE_REFRESH", was, "ENVIRONMENT"
+  end
+
 -- A program that makes a server with "fetch" and ends without closing it
 -- ends (Rony's S2: an .Alarm kept its process for ever). A child process,
 -- here on Unix (sh, kill), with a fetch due every second; a shell waits for
@@ -1044,6 +1074,11 @@ return testResult
     srv~close
     call value "OOSOCKETS_TLS", was, "ENVIRONMENT"
   end
+
+-- Marks what is due as being fetched, and goes no further: as a HALT there.
+::class HaltedOptions subclass TLSOptions
+::method marked
+  return self~staplesDue~items
 
 -- A server that asks nothing itself. Windows' own TLS server asks its
 -- certificate's OCSP responders (to staple, which it then does not: see

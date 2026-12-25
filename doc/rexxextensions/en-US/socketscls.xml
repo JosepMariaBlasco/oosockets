@@ -6777,7 +6777,12 @@ work as there.  The differences:</para>
  <literal>net.local.dgram.maxdgram</literal>, which only the administrator
  can raise).  So every system takes 8,192 bytes.  Bigger than the system
  takes: <literal>Socket error: message too long</literal>
- (<literal>EMSGSIZE</literal>), at once.</para></listitem>
+ (<literal>EMSGSIZE</literal>), at once.  Linux needs almost all of a large
+ datagram as one piece of its memory, and may have none so large at the moment:
+ it is tried again until the <methodname>sendTimeout</methodname>, or for some
+ five seconds without one, and then <literal>Socket error: the system has no memory
+ now for a datagram of 4000000 bytes</literal>
+ (<literal>ENOBUFS</literal>).</para></listitem>
  <listitem><para>The path is a file, made by
  <methodname>new</methodname> and removed by <methodname>close</methodname>,
  as a <xref linkend="clsUnixServerSocket" xrefstyle="select:title"/>&apos;s;
