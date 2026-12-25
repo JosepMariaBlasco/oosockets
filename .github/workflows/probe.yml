@@ -1,0 +1,19 @@
+name: FreeBSD HALT probe
+on: push
+jobs:
+  p:
+    runs-on: ubuntu-24.04
+    strategy: { fail-fast: false, matrix: { release: ["14.3", "15.0"], n: [1, 2] } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: vmactions/freebsd-vm@v1
+        timeout-minutes: 45
+        with:
+          release: ${{ matrix.release }}
+          usesh: true
+          prepare: sh scripts/platform-tools.sh svn || pkg install -y cmake bash curl unzip subversion
+          run: |
+            bash -c '. scripts/oorexx-version.sh; export OOREXX_REV OOREXX_TEST_REV; OOSOCKETS_GROUPS=URL bash scripts/platform-test.sh freebsd14.amd64' | tail -15
+            h=$(ls -d .oorexx/*/bin | head -1); h=$(cd $h/..; pwd)
+            PATH=$h/bin:$PATH LD_LIBRARY_PATH=$PWD/build-platform:$h/lib REXX_PATH=$PWD/build-platform; export PATH LD_LIBRARY_PATH REXX_PATH
+            timeout 1200 rexx probes/freebsd-halt/flood.rex 300
