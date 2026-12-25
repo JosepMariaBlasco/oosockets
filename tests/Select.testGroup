@@ -766,9 +766,9 @@ return testResult
 -- A TCPSocket whose read gate the test holds, as a read under way would.
 ::class HeldSocket subclass oo:TCPSocket
 ::method hold
-  self~enterRead
+  self~enterRead(self)
 ::method release
-  self~leaveRead
+  self~leaveRead(self)
 
 ::class Other
 ::method closeLater
