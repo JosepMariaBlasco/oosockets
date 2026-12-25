@@ -3,7 +3,7 @@ on: push
 jobs:
   p:
     runs-on: ubuntu-24.04
-    strategy: { fail-fast: false, matrix: { release: ["14.3"], what: [halt, all1, all2, all3] } }
+    strategy: { fail-fast: false, matrix: { release: ["14.3"], what: [old1, old2, new1, new2, new3] } }
     steps:
       - uses: actions/checkout@v4
       - uses: vmactions/freebsd-vm@v1
@@ -13,13 +13,15 @@ jobs:
           usesh: true
           prepare: sh scripts/platform-tools.sh svn || pkg install -y cmake bash curl unzip subversion
           run: |
+            case ${{ matrix.what }} in new*) cp probes/freebsd-halt/new/* src/;; esac
             bash -c '. scripts/oorexx-version.sh; export OOREXX_REV OOREXX_TEST_REV; OOSOCKETS_GROUPS=URL bash scripts/platform-test.sh freebsd14.amd64' | tail -15
             h=$(ls -d .oorexx/*/bin | head -1); h=$(cd $h/..; pwd)
             PATH=$h/bin:$PATH LD_LIBRARY_PATH=$PWD/build-platform:$h/lib REXX_PATH=$PWD/build-platform; export PATH LD_LIBRARY_PATH REXX_PATH
             PROBE_LOOK=$PWD/probes/freebsd-halt/look.sh; export PROBE_LOOK
-            i=0; end=$(( $(date +%s) + 1500 ))
+            i=0; end=$(( $(date +%s) + 1700 ))
             while [ $(date +%s) -lt $end ]; do
-              i=$((i+1)); case ${{ matrix.what }} in halt) g=Halt;; *) g=;; esac
-              bash scripts/test.sh build-platform $g > out.txt 2>&1 < /dev/null; tail -1 out.txt
+              i=$((i+1)); case ${{ matrix.what }} in halt*) g=Halt;; *) g=;; esac
+              bash scripts/test.sh build-platform $g > out.txt 2>&1 < /dev/null || true; tail -1 out.txt
+              grep -E -A9 '^\[(failure|error)\]' out.txt || true
               if grep -q 'STUCK' out.txt; then grep -A140 STUCK out.txt | head -170; break; fi
             done; echo "rounds: $i"
