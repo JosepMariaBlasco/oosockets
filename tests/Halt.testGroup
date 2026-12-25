@@ -25,7 +25,7 @@ return testResult
   use arg waiter, method, arg1 = .nil, arg2 = .nil
   msg = waiter~start(method, arg1, arg2)
   call sysSleep 0.5                          -- it is waiting by now
-  if method == "flood" then self~assertTrue(self~standsStill(waiter), "the flood did not come to wait")
+  if wordPos(method, "flood numbered") > 0 then self~assertTrue(self~standsStill(waiter), "the flood did not come to wait")
   self~assertFalse(msg~completed, "the call did not wait")
   started = time("E")
   msg~halt
@@ -208,6 +208,64 @@ return testResult
     c~bufferOutput = .true
     r = self~halted(.Waiter~new, "flood", c)
     self~assertSame("HALT at" .Waiter~line("flood"), r[1])
+  finally
+    if peer \== .nil then peer~close
+    if c \== .nil then c~close
+    srv~close
+  end
+
+-- What a HALT left unsent stays kept, and goes later: every byte once.
+::method test_lineOut_buffered_after_the_HALT
+  srv = .TCPServerSocket~new(0, "127.0.0.1")
+  c = .nil; peer = .nil
+  do
+    c = oo:TCPSocket~new("127.0.0.1", srv~localPort)
+    peer = srv~accept
+    peer~readTimeout = 20
+    c~bufferOutput = 5000
+    w = .Waiter~new
+    r = self~halted(w, "numbered", c)
+    self~assertSame("HALT at" .Waiter~line("numbered"), r[1])
+    got = .Reader~new~start("all", peer, 0)
+    c~close                                    -- sends what is kept
+    got = got~result
+    self~assertTrue(got~length // 100 == 0, got~length)
+    lines = got~length % 100
+    self~assertTrue(lines == w~written | lines == w~written - 1, lines "of" w~written)
+    do i = 1 to lines
+      self~assertSame(i~right(98, 0), got~substr(100 * i - 99, 98))
+    end
+  finally
+    if peer \== .nil then peer~close
+    if c \== .nil then c~close
+    srv~close
+  end
+
+-- One write of much data to a peer that reads it slowly, but without a pause:
+-- the HALT is seen while it goes on, not when all has gone.
+::method test_charOut_to_a_peer_that_reads_slowly
+  self~slowly(.false)
+
+::method test_tls_charOut_to_a_peer_that_reads_slowly
+  if \tlsAvailable() then do; say "  (no TLS here: test_tls_charOut_to_a_peer_that_reads_slowly checked nothing)"; return; end
+  self~slowly(.true)
+
+::method slowly private
+  use arg tls
+  srv = .TCPServerSocket~new(0, "127.0.0.1")
+  c = .nil; peer = .nil
+  do
+    c = oo:TCPSocket~new("127.0.0.1", srv~localPort)
+    peer = srv~accept
+    c~sendBufferSize = 65536; peer~receiveBufferSize = 65536
+    if tls then do
+      done = .Reader~new~start("secure", peer)
+      c~startTLS("localhost", .TLSOptions~new~~trust(certFile("ca.pem")))
+      done~result
+    end
+    got = .Reader~new~start("all", peer, 0.004)
+    r = self~halted(.Waiter~new, "much", c)
+    self~assertSame("HALT at" .Waiter~line("much"), r[1])
   finally
     if peer \== .nil then peer~close
     if c \== .nil then c~close
@@ -424,6 +482,30 @@ return testResult
   end
   return "all written?!"
 
+::method numbered
+  expose written
+  use arg s
+  written = 0
+  loop 10000000
+    written += 1
+    -- waits:
+    s~charOut(written~right(98, 0) || "0D0A"x)
+  catch halt
+    return "HALT at" sigl
+  end
+  return "all written?!"
+
+::method much
+  use arg s
+  data = copies("x", 100000000)
+  do
+    -- waits:
+    s~charOut(data)
+  catch halt
+    return "HALT at" sigl
+  end
+  return "all written?!"
+
 ::method tls
   use arg host, port
   do
@@ -488,3 +570,22 @@ halt: return "HALT at" sigl
     c~close
   end
   return 0
+
+-- The peer's side of a write.
+::class Reader
+::method secure unguarded
+  use arg s
+  s~startTLSServer(serverOptions("server.p12"))
+  return "secure"
+
+::method all unguarded
+  use arg s, pause
+  got = .mutableBuffer~new
+  do forever
+    d = s~charIn(, 16384)
+    if d == "" then leave
+    if pause > 0 then call sysSleep pause
+    else got~append(d)
+  catch syntax                                 -- closed by the test
+  end
+  return got~string
