@@ -551,7 +551,7 @@ return testResult
       self~assertSame("ENOBUFS", c~additional[2])
       self~assertTrue(c~message~pos("the system has no memory now for a datagram of 10 bytes") > 0, c~message)
       if limit == .nil then self~assertTrue(took >= 4.5 & took < 10, took)
-      else self~assertTrue(took >= limit & took < limit + 2, took)
+      else self~assertTrue(took >= limit - 0.05 & took < limit + 2, took)   -- the clocks differ a little
       call value "OOSOCKETS_TEST_NO_MEMORY", "", "ENVIRONMENT"
       p[1]~sendTimeout = 5
       p[1]~send("y")
