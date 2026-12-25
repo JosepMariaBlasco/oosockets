@@ -610,14 +610,14 @@ return testResult
   proxy = .ProxyPeer~new
   do
     msg = peer~start("echo")
-    asked = proxy~start("run", .array~of(3, "0500"x, 5 + 14 + 2, "05000001 7F000001 1234"x), peer~port)
+    asked = proxy~start("run", .array~of(4, "0500"x, 5 + 14 + 2, "05000001 7F000001 1234"x), peer~port)
     s = oo:TCPSocket~viaProxy("socks5h://127.0.0.1:"proxy~port, "Server.Example", 258, 20)
     s~lineOut("Hello")
     self~assertSame("Hello", s~lineIn)
     s~lineOut("bye")
     s~close
     r = asked~result
-    self~assertSame("050100"x, r[1])
+    self~assertSame("05020100"x, r[1])
     self~assertSame("050100030E"x || "server.example" || "0102"x, r[2])
     x = msg~result
   finally
@@ -628,13 +628,13 @@ return testResult
   proxy = .ProxyPeer~new
   do
     -- a long name for the address it connected from, and what the host sends at once
-    asked = proxy~start("run", .array~of(4, "0502"x, 3 + 3 + 4, "0100"x, 4 + 16 + 2, -
+    asked = proxy~start("run", .array~of(5, "0502"x, 3 + 3 + 4, "0100"x, 4 + 16 + 2, -
                                          "0500000309"x || "localhost" || "0050"x || "220 ready" || crlf()))
     s = oo:TCPSocket~viaProxy("socks5://ana:p%40ss@127.0.0.1:"proxy~port, "2001:db8::1", 80, 20)
     self~assertSame("220 ready", s~lineIn)
     s~close
     r = asked~result
-    self~assertSame("05020002"x, r[1])
+    self~assertSame("0503010200"x, r[1])
     self~assertSame("0103"x || "ana" || "04"x || "p@ss", r[2])
     self~assertSame("05010004 20010DB8000000000000000000000001 0050"x, r[3])
   finally
@@ -645,7 +645,7 @@ return testResult
 ::method test_socks5_looks_the_name_up
   proxy = .ProxyPeer~new
   do
-    asked = proxy~start("run", .array~of(3, "0500"x, 10, "05000001 00000000 0000"x))
+    asked = proxy~start("run", .array~of(4, "0500"x, 10, "05000001 00000000 0000"x))
     s = oo:TCPSocket~viaProxy("socks5://127.0.0.1:"proxy~port, "localhost", 80, 20)
     s~close
     self~assertSame("05010001 7F000001 0050"x, asked~result[2])
@@ -662,17 +662,17 @@ return testResult
 ::method test_socks5_refusals
   -- the steps; with a user?; what is said, the error's name, number and kind
   cases = .array~of( -
-    .array~of(3, "0500"x, 10, "05010001 00000000 0000"x), "", "the proxy could not connect: it failed (", "SOCKS", 1, "OTHER", -
-    .array~of(3, "0500"x, 10, "05020001 00000000 0000"x), "", "the proxy could not connect: its rules do not allow it (", "EACCES", 2, "PERMISSION", -
-    .array~of(3, "0500"x, 10, "05030001 00000000 0000"x), "", "the proxy could not connect: the network cannot be reached (", "ENETUNREACH", 3, "UNREACHABLE", -
-    .array~of(3, "0500"x, 10, "05050001 00000000 0000"x), "", "the proxy could not connect: connection refused (192.0.2.1, port 80, through 127.0.0.1:", "ECONNREFUSED", 5, "REFUSED", -
-    .array~of(3, "0500"x, 10, "05630001 00000000 0000"x), "", "the proxy could not connect: error 99 (", "SOCKS", 99, "OTHER", -
-    .array~of(3, "05FF"x),                       "",            "the proxy asks for a user and a password (", "EACCES", 255, "PERMISSION", -
-    .array~of(4, "05FF"x),                       "ana:secret@", "the proxy asks for a kind of authentication that is not known here (", "EACCES", 255, "PERMISSION", -
-    .array~of(4, "0502"x, 12, "0101"x),          "ana:secret@", "the proxy did not accept the user and the password (", "EACCES", 1, "PERMISSION", -
-    .array~of(3, "0502"x),                       "",            "the proxy did not answer as a SOCKS5 proxy (", "EPROTO", 0, "OTHER", -
-    .array~of(3, "HTTP/1.1 400 Bad"),            "",            "the proxy did not answer as a SOCKS5 proxy (", "EPROTO", 0, "OTHER", -
-    .array~of(3, "05"x, "CLOSE"),                "",            "the proxy closed the connection (", "EOF", 0, "CLOSED")
+    .array~of(4, "0500"x, 10, "05010001 00000000 0000"x), "", "the proxy could not connect: it failed (", "SOCKS", 1, "OTHER", -
+    .array~of(4, "0500"x, 10, "05020001 00000000 0000"x), "", "the proxy could not connect: its rules do not allow it (", "EACCES", 2, "PERMISSION", -
+    .array~of(4, "0500"x, 10, "05030001 00000000 0000"x), "", "the proxy could not connect: the network cannot be reached (", "ENETUNREACH", 3, "UNREACHABLE", -
+    .array~of(4, "0500"x, 10, "05050001 00000000 0000"x), "", "the proxy could not connect: connection refused (192.0.2.1, port 80, through 127.0.0.1:", "ECONNREFUSED", 5, "REFUSED", -
+    .array~of(4, "0500"x, 10, "05630001 00000000 0000"x), "", "the proxy could not connect: error 99 (", "SOCKS", 99, "OTHER", -
+    .array~of(4, "05FF"x),                       "",            "the proxy asks for a user and a password (", "EACCES", 255, "PERMISSION", -
+    .array~of(5, "05FF"x),                       "ana:secret@", "the proxy asks for a kind of authentication that is not known here (", "EACCES", 255, "PERMISSION", -
+    .array~of(5, "0502"x, 12, "0101"x),          "ana:secret@", "the proxy did not accept the user and the password (", "EACCES", 1, "PERMISSION", -
+    .array~of(4, "0502"x),                       "",            "the proxy did not answer as a SOCKS5 proxy (", "EPROTO", 0, "OTHER", -
+    .array~of(4, "HTTP/1.1 400 Bad"),            "",            "the proxy did not answer as a SOCKS5 proxy (", "EPROTO", 0, "OTHER", -
+    .array~of(4, "05"x, "CLOSE"),                "",            "the proxy closed the connection (", "EOF", 0, "CLOSED")
   do i = 1 to cases~items by 6
     proxy = .ProxyPeer~new
     do
@@ -699,12 +699,12 @@ return testResult
       do scheme over .array~of("socks5", "socks5h")
         proxy = .ProxyPeer~new
         do
-          asked = proxy~start("run", .array~of(3, cases[i], 1))
+          asked = proxy~start("run", .array~of(4, cases[i], 1))
           c = self~failure(oo:TCPSocket, "viaProxy", .array~of(scheme"://ana:secret@127.0.0.1:"proxy~port, "192.0.2.1", 80, 20))
           self~assertFails(c, "48.3", "Socket error:" cases[i + 1], cases[i + 2], "PROXY", cases[i + 4])
           self~assertEquals(cases[i + 3], c~additional[3])
           r = asked~result
-          self~assertSame("050100"x, r[1])
+          self~assertSame("05020100"x, r[1])
           self~assertSame(1, r~items, "sent something more")
         finally
           proxy~close
@@ -714,15 +714,72 @@ return testResult
     -- one that asks for nothing is used
     proxy = .ProxyPeer~new
     do
-      asked = proxy~start("run", .array~of(3, "0500"x, 10, "05000001 00000000 0000"x))
+      asked = proxy~start("run", .array~of(4, "0500"x, 10, "05000001 00000000 0000"x))
       s = oo:TCPSocket~viaProxy("socks5://ana:secret@127.0.0.1:"proxy~port, "192.0.2.1", 80, 20)
       s~close
-      self~assertSame("050100"x, asked~result[1])
+      self~assertSame("05020100"x, asked~result[1])
     finally
       proxy~close
     end
   finally
     net~proxyBasic = .true
+  end
+
+-- Kerberos (RFC 1961), where it cannot begin: there is no ticket. The proxy is
+-- asked again, on a new connection, without it. (With a ticket: probes/socks-gssapi.)
+::method test_socks5_kerberos_without_a_ticket
+  proxy = .ProxyPeer~new
+  do
+    asked = proxy~start("runTwice", .array~of(4, "0501"x), .array~of(3, "0500"x, 10, "05000001 00000000 0000"x))
+    s = oo:TCPSocket~viaProxy("socks5h://127.0.0.1:"proxy~port, "192.0.2.1", 80, 60)
+    s~close
+    r = asked~result
+    self~assertSame("05020100"x, r[1])
+    self~assertSame("050100"x, r[2])
+    self~assertSame(3, r~items)
+  finally
+    proxy~close
+  end
+  proxy = .ProxyPeer~new
+  do
+    asked = proxy~start("runTwice", .array~of(4, "0501"x), .array~of(3, "05FF"x))
+    c = self~failure(oo:TCPSocket, "viaProxy", .array~of("socks5h://127.0.0.1:"proxy~port, "192.0.2.1", 80, 60))
+    self~assertFails(c, "48.3", "Socket error: the proxy asks for a user and a password; Kerberos: ", "EACCES", "PROXY", "PERMISSION")
+    x = asked~result
+  finally
+    proxy~close
+  end
+
+-- Network~proxyLogon "NONE": Kerberos is not offered for the user who is logged
+-- on; a proxy that chooses it all the same is not one.
+::method test_socks5_kerberos_not_offered
+  net = oo:Network; logon = net~proxyLogon
+  proxy = .ProxyPeer~new
+  do
+    net~proxyLogon = "NONE"
+    asked = proxy~start("run", .array~of(3, "0501"x, 1))
+    c = self~failure(oo:TCPSocket, "viaProxy", .array~of("socks5h://127.0.0.1:"proxy~port, "192.0.2.1", 80, 20))
+    self~assertFails(c, "48.3", "Socket error: the proxy did not answer as a SOCKS5 proxy (", "EPROTO", "PROXY", "OTHER")
+    r = asked~result
+    self~assertSame("050100"x, r[1])
+    self~assertSame(1, r~items)
+  finally
+    net~proxyLogon = logon
+    proxy~close
+  end
+
+::method test_proxyService
+  net = oo:Network
+  self~assertSame(.nil, net~proxyService)
+  do
+    net~proxyService = "socks"
+    self~assertSame("socks", net~proxyService)
+    do bad over .array~of("", "a b", "a/b", "a@b", "a"~copies(256))
+      self~assertSame("88.917", self~failure(net, "proxyService=", .array~of(bad))~code)
+    end
+    self~assertSame("socks", net~proxyService)
+  finally
+    net~proxyService = .nil
   end
 
 /* ---- SOCKS4 and SOCKS4a ------------------------------------------------------- */
@@ -795,7 +852,7 @@ return testResult
     peer = .Peer~new
     proxy = .ProxyPeer~new
     if scheme == "http" then steps = .array~of("HEAD", ok())
-    else steps = .array~of(3, "0500"x, 7 + 9, "05000001 00000000 0000"x)
+    else steps = .array~of(4, "0500"x, 7 + 9, "05000001 00000000 0000"x)
     do
       msg = peer~start("tlsEcho")
       asked = proxy~start("run", steps, peer~port)

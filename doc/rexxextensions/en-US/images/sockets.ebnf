@@ -96,6 +96,9 @@ socket_proxyFor
 socket_proxyLogon
          ::= 'proxyLogon' ( '=' ( '"KERBEROS"' | '"ALL"' | '"NONE"' ) )?
 
+socket_proxyService
+         ::= 'proxyService' ( '=' ( '.nil' | service ) )?
+
 socket_proxiesFor
          ::= 'proxiesFor(' target ( ',' timeout )? ')'
 
