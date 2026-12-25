@@ -476,8 +476,8 @@ return testResult
 -- OpenBSD the receiver's buffer is as large as the system takes, and the
 -- sender's never within 4,096 bytes of it: the largest datagram the sender
 -- takes goes at once, and one byte more is "message too long" at once,
--- never a wait. Linux: 4,000,000 bytes (it takes 4,263,616 on x86_64, more
--- on 64-bit ARM); 20,000,000, above any send buffer, "message too long" at
+-- never a wait. Linux: 300,000 bytes (see sendLimit; it takes 4,263,616 on
+-- x86_64, more on 64-bit ARM); 20,000,000, above any send buffer, "message too long" at
 -- once too.
 ::method test_the_largest_datagram_goes_at_once
   if \dgramHere("test_the_largest_datagram_goes_at_once") then return
@@ -689,20 +689,22 @@ return testResult
 
 -- Linux: the largest Unix datagram the test sends at once. The send buffer
 -- goes up to net.core.wmem_max, without root (212,992 on a stock system:
--- P.O.'s Jenkins, 13/12/2026; the kernel doubles what is set), and a
--- datagram never above what the system takes in one piece (4,263,616 on
--- x86_64): wmem_max less 4,096, at most 4,000,000. Without /proc, 4,000,000.
+-- P.O.'s Jenkins, 13/12/2026; the kernel doubles what is set), so
+-- wmem_max less 4,096. At most 300,000, which is above the buffer that a
+-- socket has at first (212,992): all but 69,632 bytes of a datagram need
+-- memory in one piece, and a busy machine may have no 4 MB so (the same
+-- Jenkins, 25/12/2026, where wmem_max is larger).
 -- DragonFly: the largest send buffer, eight tenths of kern.ipc.maxsockbuf
 -- (524,288 as it comes); the receiver's does not count.
 ::routine sendLimit
   parse source system .
   if system~upper == "DRAGONFLY" then return 419430
   f = "/proc/sys/net/core/wmem_max"
-  if stream(f, "c", "query exists") == "" then return 4000000
+  if stream(f, "c", "query exists") == "" then return 300000
   v = linein(f)~strip
   call stream f, "c", "close"
-  if \v~dataType("W") then return 4000000
-  return min(v - 4096, 4000000)
+  if \v~dataType("W") then return 300000
+  return min(v - 4096, 300000)
 
 -- macOS and the BSDs: ENOBUFS is a full queue, or a datagram bigger than
 -- the receiver's whole buffer (P16's (e)).

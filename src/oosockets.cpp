@@ -13270,6 +13270,36 @@ static RexxArrayObject recvOrPeek(RexxMethodContext *context, Sock *s, size_t ma
     return r;
 }
 
+// leaveWrite(who), of SocketOutput: its write gate is free again if it is
+// who's. leaveRead(who), of ReadGate: who's read is over, if it is counted.
+// Native so that each is one clause for a HALT: it comes before or after, and
+// who has left already can be told to leave again. Guarded, as the short
+// sections that enter; setting the variable wakes the GUARD ON WHEN that waits.
+RexxMethod1(RexxObjectPtr, gate_leave_write, RexxObjectPtr, who)
+{
+    if (context->GetObjectVariable("WRITING") == who)
+    {
+        context->SetObjectVariable("WRITING", context->False());
+    }
+    return NULLOBJECT;
+}
+
+RexxMethod1(RexxObjectPtr, gate_leave_read, RexxObjectPtr, who)
+{
+    if (context->GetObjectVariable("READER") == who)
+    {
+        context->SetObjectVariable("READER", context->False());
+        return NULLOBJECT;
+    }
+    RexxObjectPtr sharers = context->GetObjectVariable("SHARERS");
+    if (sharers != NULLOBJECT)
+    {
+        context->SendMessage1(sharers, "REMOVE", who);           // .nil if it is not there
+        context->SetObjectVariable("SHARING", context->SendMessage0(sharers, "ITEMS"));
+    }
+    return NULLOBJECT;
+}
+
 RexxMethod3(RexxArrayObject, socket_recv, CSELF, cself, size_t, max, double, timeout)
 {
     return recvOrPeek(context, (Sock *)cself, max, timeout, false);
@@ -26081,6 +26111,8 @@ static RexxMethodEntry oosockets_methods[] =
     REXX_METHOD(proxy_logon_wrap, proxy_logon_wrap),
     REXX_METHOD(proxy_logon_unwrap, proxy_logon_unwrap),
     REXX_METHOD(socket_through_messages, socket_through_messages),
+    REXX_METHOD(gate_leave_write, gate_leave_write),
+    REXX_METHOD(gate_leave_read, gate_leave_read),
     REXX_METHOD(proxy_random_hex, proxy_random_hex),
     REXX_METHOD(tls_short_lived, tls_short_lived),
     REXX_METHOD(tls_store_problem, tls_store_problem),
