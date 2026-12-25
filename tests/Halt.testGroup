@@ -244,6 +244,8 @@ return testResult
 -- One write of much data to a peer that reads it slowly, but without a pause:
 -- the HALT is seen while it goes on, not when all has gone.
 ::method test_charOut_to_a_peer_that_reads_slowly
+  parse source system .
+  if system~left(3)~upper == "WIN" then return  -- Windows takes a write of any size at once
   self~slowly(.false)
 
 ::method test_tls_charOut_to_a_peer_that_reads_slowly
