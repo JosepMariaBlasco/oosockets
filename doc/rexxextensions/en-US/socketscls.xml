@@ -1000,9 +1000,17 @@ is used, if the proxy keeps the connection, on the same one:</para>
  name <literal>Negotiate</literal> too.</para></listitem></varlistentry>
  <varlistentry><term><literal>Basic</literal> (RFC 7617)</term>
  <listitem><para>The password, in clear (but to an <literal>https://</literal>
- proxy, where TLS hides it), as SOCKS5 always sends
- it.</para></listitem></varlistentry>
+ proxy, where TLS hides it).</para></listitem></varlistentry>
 </variablelist>
+
+<para>A SOCKS5 proxy is told at once which ways can be used, and chooses one:
+Kerberos (RFC 1961), the user and the password in clear if the URL has them (RFC
+1929), or none.  If it chooses Kerberos and that cannot begin here, it is asked
+again, on a new connection, without it.  After Kerberos, all that goes between
+this machine and the proxy is enciphered, or, with a proxy that does not take
+that, signed, so that nobody on the way can change it.  From the proxy to the host
+it goes as it would without a proxy: only TLS with the host protects it all the
+way.</para>
 
 <para>Once the proxy, or Kerberos&apos; server, has refused the password, it is not
 tried in another way: an account may be locked after a few failures.  The same
@@ -1030,7 +1038,10 @@ s~close
 </example>
 
 <para>The proxy has to be named as Kerberos knows it: by its name, not by its
-address.  Kerberos is Windows&apos; own there, and elsewhere the system&apos;s
+address.  Its service is <literal>HTTP</literal>, or for a SOCKS5 proxy
+<literal>rcmd</literal> or else <literal>socks</literal>;
+<link linkend="mthNetworkProxyService">Network~proxyService</link> gives another.
+Kerberos is Windows&apos; own there, and elsewhere the system&apos;s
 library (GSS-API: MIT&apos;s, Heimdal&apos;s or the system&apos;s own), which is
 loaded when a proxy asks for it; without one, or without a ticket, the next way
 is tried.  FreeBSD 14&apos;s library takes tickets only, no password.  Over
@@ -1039,7 +1050,7 @@ TLS connection with the proxy (RFC 5929), and is of no use on another.
 <link linkend="mthNetworkProxyLogon">Network~proxyLogon</link> says whether the
 user who is logged on may be presented.</para>
 
-<note><para>Kerberos and NTLM have been tested with squid, samba and MIT&apos;s and
+<note><para>Kerberos and NTLM have been tested with squid, Dante, samba and MIT&apos;s and
 Heimdal&apos;s Kerberos servers, and on Windows with a user and a password.  The
 user who is logged on to a Windows domain has not been tested, for want of a
 domain.</para></note>
@@ -13040,6 +13051,8 @@ read-only attribute.</para>
 <indexterm><primary>Network class</primary>
 <secondary>proxyLogon attribute</secondary></indexterm>
 <indexterm><primary>Network class</primary>
+<secondary>proxyService attribute</secondary></indexterm>
+<indexterm><primary>Network class</primary>
 <secondary>resolve method</secondary></indexterm>
 <indexterm><primary>Network class</primary>
 <secondary>select method</secondary></indexterm>
@@ -13760,7 +13773,7 @@ linkend="mthTCPSocketViaProxy">TCPSocket</link> and <link
 linkend="mthTLSSocketViaProxy">TLSSocket</link>) may send a proxy the password
 in clear: to an HTTP proxy as <literal>Basic</literal>, when the proxy asks for
 it and nothing better can be used, and to a SOCKS5 proxy when it asks for the
-password, since SOCKS5 has no other way to send it (see <xref linkend="socketsProxies"
+password, which SOCKS5 has no other way to send (Kerberos sends none; see <xref linkend="socketsProxies"
 xrefstyle="select:title"/>).  An <literal>https://</literal> proxy may always get it
 so, since TLS hides it.  <literal>.true</literal> is the default.  With
 <literal>.false</literal>, the program fails instead, with a
@@ -13967,7 +13980,7 @@ say .Network~proxyFor("10.1.2.3")           -- The NIL object
 <para>Whether <methodname>viaProxy</methodname> (of <link
 linkend="mthTCPSocketViaProxy">TCPSocket</link> and <link
 linkend="mthTLSSocketViaProxy">TLSSocket</link>) may present the user who is
-logged on to an HTTP proxy that asks for one, when the proxy&apos;s URL names none
+logged on to an HTTP or a SOCKS5 proxy that asks for one, when the proxy&apos;s URL names none
 (see <xref linkend="socketsProxies" xrefstyle="select:title"/>):</para>
 
 <variablelist>
@@ -13975,7 +13988,7 @@ logged on to an HTTP proxy that asks for one, when the proxy&apos;s URL names no
  <listitem><para>The default: only by Kerberos, whose ticket is good for that
  proxy alone.</para></listitem></varlistentry>
  <varlistentry><term><literal>"ALL"</literal></term>
- <listitem><para>Also by NTLM, on Windows, as the browsers do.  Whoever receives
+ <listitem><para>Also by NTLM, on Windows, to an HTTP proxy, as the browsers do.  Whoever receives
  NTLM&apos;s answer can try passwords against it at leisure, or pass it on to
  another server, and the proxy may be one that somebody announced on the
  network: only for a network that is trusted.</para></listitem></varlistentry>
@@ -13987,6 +14000,35 @@ logged on to an HTTP proxy that asks for one, when the proxy&apos;s URL names no
 <literal>SYNTAX</literal> condition (<literal>88.916</literal>).  A user and a
 password in the URL need no permission: they go by any of the ways that the proxy
 takes.</para>
+</section>
+
+
+<!-- proxyService attribute -->
+<section id="mthNetworkProxyService"><title>&added53; proxyService (Class Attribute)</title>
+<indexterm><primary>proxyService attribute</primary>
+<secondary>of Network class</secondary></indexterm>
+<indexterm><primary>proxy</primary></indexterm>
+<indexterm><primary>Kerberos</primary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/socket_proxyService.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>The name of the proxies&apos; service for Kerberos: the first part of what
+Kerberos calls them, as <literal>HTTP</literal> in
+<literal>HTTP/proxy.example.com</literal> (see <xref linkend="socketsProxies"
+xrefstyle="select:title"/>).  <literal>.nil</literal>, the default:
+<literal>HTTP</literal> for an HTTP proxy, and for a SOCKS5 proxy
+<literal>rcmd</literal> (the one of Dante, unless it is told another) or, if
+Kerberos knows no such service there, <literal>socks</literal>.  A name is used
+for both kinds of proxy, and no other is tried.  Whoever runs the proxy knows
+it.</para>
+
+<para>Anything but <literal>.nil</literal> and a name of letters, digits,
+<literal>-</literal>, <literal>_</literal> and <literal>.</literal> raises a
+<literal>SYNTAX</literal> condition (<literal>88.917</literal>).</para>
 </section>
 
 
