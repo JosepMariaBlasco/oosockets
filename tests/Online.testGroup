@@ -692,6 +692,32 @@ return testResult
     call value "OOSOCKETS_TEST_STAPLE_REFRESH", was, "ENVIRONMENT"
   end
 
+-- A HALT while a server is made, its responder silent: it comes to the
+-- program's CATCH HALT, and counts as no failure: the response stays due
+-- (Rony, 25/12/2026: it was always Error 4, and nothing was stapled for five
+-- minutes).
+::method test_a_HALT_while_a_server_is_made
+  if \quiet() then return
+  was = value("OOSOCKETS_TLS", , "ENVIRONMENT")
+  if windows() then call value "OOSOCKETS_TLS", "openssl", "ENVIRONMENT"   -- see quietServer
+  do class over .array~of("TLS", "DTLS")
+    o = .HaltedOptions~new~~certificate(online("slow.pem"), , , "fetch")
+    o~onlineRevocationTimeout = 20
+    maker = .Maker~new
+    msg = maker~start("make", o, class)
+    call SysSleep 0.7                           -- it waits for the responder by now
+    self~assertFalse(msg~completed, class": it did not wait")
+    started = time("E")
+    msg~halt
+    result = msg~result
+    self~assertSame("HALT", result, class)
+    self~assertTrue(time("E") - started < 2, class": the HALT took too long")
+    self~assertSame(0, o~problems~items, class": a HALT counted as a failure")
+    self~assertSame(1, o~marked, class": the response is not due")
+  finally
+    call value "OOSOCKETS_TLS", was, "ENVIRONMENT"
+  end
+
 -- A program that makes a server with "fetch" and ends without closing it
 -- ends (Rony's S2: an .Alarm kept its process for ever). A child process,
 -- here on Unix (sh, kill), with a fetch due every second; a shell waits for
@@ -1079,6 +1105,21 @@ return testResult
 ::class HaltedOptions subclass TLSOptions
 ::method marked
   return self~staplesDue~items
+
+-- Makes a server, in an activity of its own: "HALT" if one came.
+::class Maker
+::method make
+  use arg o, class
+  do
+    if class == "DTLS" then srv = .DTLSServerSocket~new(0, o, "127.0.0.1")
+    else srv = .TLSServerSocket~new(0, o, "127.0.0.1")   -- not quietServer: a HALT ends there
+    srv~close
+  catch halt
+    return "HALT"
+  catch c = syntax
+    return c~code c~message
+  end
+  return "made"
 
 -- A server that asks nothing itself. Windows' own TLS server asks its
 -- certificate's OCSP responders (to staple, which it then does not: see
