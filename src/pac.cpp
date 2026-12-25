@@ -270,12 +270,6 @@ static bool noProcessorLimit = false;        // for the tests: as if the system 
 static bool confine()
 {
     struct rlimit none = {0, 0}, cpu = {1, 1}, memory = {128u << 20, 128u << 20};
-#ifdef OOSOCKETS_TEST_SWITCHES
-    if (noProcessorLimit)
-    {
-        cpu.rlim_cur = 2;                    // more than the hard limit: EINVAL
-    }
-#endif
     // The engine's own limit of memory holds only while the engine is sound.
     // These two may fail: who started the program may have set less already.
     setrlimit(RLIMIT_DATA, &memory);
@@ -284,7 +278,14 @@ static bool confine()
 #endif
     // A second of the processor's, whatever the caller's timeout (Rony,
     // 23/12/2026); starting the engine takes a few ms of it, waiting none.
-    if (setrlimit(RLIMIT_CPU, &cpu) != 0 || setrlimit(RLIMIT_CORE, &none) != 0 || setrlimit(RLIMIT_FSIZE, &none) != 0)
+    int which = RLIMIT_CPU;
+#ifdef OOSOCKETS_TEST_SWITCHES
+    if (noProcessorLimit)
+    {
+        which = 9999;                        // no such limit: EINVAL
+    }
+#endif
+    if (setrlimit(which, &cpu) != 0 || setrlimit(RLIMIT_CORE, &none) != 0 || setrlimit(RLIMIT_FSIZE, &none) != 0)
     {
         return false;
     }
