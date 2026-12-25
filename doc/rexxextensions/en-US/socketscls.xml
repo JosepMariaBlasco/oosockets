@@ -1000,7 +1000,7 @@ is used, if the proxy keeps the connection, on the same one:</para>
  name <literal>Negotiate</literal> too.</para></listitem></varlistentry>
  <varlistentry><term><literal>Basic</literal> (RFC 7617)</term>
  <listitem><para>The password, in clear (but to an <literal>https://</literal>
- proxy, where TLS hides it), as SOCKS4 and SOCKS5 always send
+ proxy, where TLS hides it), as SOCKS5 always sends
  it.</para></listitem></varlistentry>
 </variablelist>
 
@@ -1045,11 +1045,12 @@ user who is logged on to a Windows domain has not been tested, for want of a
 domain.</para></note>
 
 <note><para>A proxy that is not the one it seems (on a network whose settings
-somebody else chose) may ask for <literal>Basic</literal>, and get the password:
+somebody else chose) may ask for <literal>Basic</literal>, and get the password;
+so may a SOCKS5 proxy, or whoever is on the way to it.
 <link linkend="mthNetworkProxyBasic">Network~proxyBasic</link> set to
-<literal>.false</literal> refuses to send it so.  What travels over TLS after the proxy does not show: the handshake is with the
-host, whose certificate is checked as ever, and the proxy cannot read
-it.</para></note>
+<literal>.false</literal> refuses to send it so to either.  What travels over
+TLS after the proxy does not show: the handshake is with the host, whose
+certificate is checked as ever, and the proxy cannot read it.</para></note>
 
 <para>With an <literal>https://</literal> proxy and a
 <classname>TLSSocket</classname> there are two TLS connections, one inside the
@@ -13756,9 +13757,10 @@ end
 
 <para>Whether <methodname>viaProxy</methodname> (of <link
 linkend="mthTCPSocketViaProxy">TCPSocket</link> and <link
-linkend="mthTLSSocketViaProxy">TLSSocket</link>) may send an HTTP proxy the
-password as <literal>Basic</literal>, which is in clear, when the proxy asks for
-it and nothing better can be used (see <xref linkend="socketsProxies"
+linkend="mthTLSSocketViaProxy">TLSSocket</link>) may send a proxy the password
+in clear: to an HTTP proxy as <literal>Basic</literal>, when the proxy asks for
+it and nothing better can be used, and to a SOCKS5 proxy when it asks for the
+password, since SOCKS5 has no other way to send it (see <xref linkend="socketsProxies"
 xrefstyle="select:title"/>).  An <literal>https://</literal> proxy may always get it
 so, since TLS hides it.  <literal>.true</literal> is the default.  With
 <literal>.false</literal>, the program fails instead, with a
@@ -13767,7 +13769,12 @@ so, since TLS hides it.  <literal>.true</literal> is the default.  With
 
 <programlisting>
 Socket error: the proxy asks for the password as Basic, in clear, and Network~proxyBasic is .false: 407 Proxy Authentication Required (www.example.org, port 443, through proxy:3128).
+Socket error: the proxy asks for authentication, and SOCKS5 would send the password in clear, but Network~proxyBasic is .false (www.example.org, port 443, through proxy:1080).
 </programlisting>
+
+<para>A SOCKS5 proxy is not told then that there is a password, and one that asks
+for none is used as ever.  SOCKS4 has no password; its user is always
+sent.</para>
 
 <para>Anything but <literal>.true</literal> and <literal>.false</literal> raises a
 <literal>SYNTAX</literal> condition (<literal>88.927</literal>).</para>

@@ -687,6 +687,44 @@ return testResult
     end
   end
 
+-- Network~proxyBasic = .false: SOCKS5 would send the password in clear, so it
+-- is not offered, nor sent to a proxy that asks for it all the same.
+::method test_socks5_proxy_basic_refused
+  net = oo:Network
+  cases = .array~of("05FF"x, "the proxy asks for authentication, and SOCKS5 would send the password in clear, but Network~proxyBasic is .false (192.0.2.1, port 80, through", "EACCES", 255, "PERMISSION", -
+                    "0502"x, "the proxy did not answer as a SOCKS5 proxy (", "EPROTO", 0, "OTHER")
+  do
+    net~proxyBasic = .false
+    do i = 1 to cases~items by 5
+      do scheme over .array~of("socks5", "socks5h")
+        proxy = .ProxyPeer~new
+        do
+          asked = proxy~start("run", .array~of(3, cases[i], 1))
+          c = self~failure(oo:TCPSocket, "viaProxy", .array~of(scheme"://ana:secret@127.0.0.1:"proxy~port, "192.0.2.1", 80, 20))
+          self~assertFails(c, "48.3", "Socket error:" cases[i + 1], cases[i + 2], "PROXY", cases[i + 4])
+          self~assertEquals(cases[i + 3], c~additional[3])
+          r = asked~result
+          self~assertSame("050100"x, r[1])
+          self~assertSame(1, r~items, "sent something more")
+        finally
+          proxy~close
+        end
+      end
+    end
+    -- one that asks for nothing is used
+    proxy = .ProxyPeer~new
+    do
+      asked = proxy~start("run", .array~of(3, "0500"x, 10, "05000001 00000000 0000"x))
+      s = oo:TCPSocket~viaProxy("socks5://ana:secret@127.0.0.1:"proxy~port, "192.0.2.1", 80, 20)
+      s~close
+      self~assertSame("050100"x, asked~result[1])
+    finally
+      proxy~close
+    end
+  finally
+    net~proxyBasic = .true
+  end
+
 /* ---- SOCKS4 and SOCKS4a ------------------------------------------------------- */
 
 ::method test_socks4a
