@@ -407,6 +407,7 @@ struct Sock : PeerCheck
     int ioError = 0;             // the last socket error the BIO met
     std::atomic<bool> closing{false};  // close has started (UDP: a recv it
                                        // wakes must not read as a datagram)
+    bool through = false;        // TCPServerSocket behind a proxy: it has no socket of its own
     bool connected = false;      // UDP: connect was made
     // TCPServerSocket~receiveBufferSize and sendBufferSize, as set (0: not set):
     // for the sockets it accepts (macOS does not pass the listener's on).
@@ -10952,7 +10953,7 @@ RexxMethod2(RexxArrayObject, server_tls, CSELF, cself, RexxArrayObject, settings
 {
     TlsSettings t = tlsSettings(context, settings);
     Sock *s = (Sock *)cself;
-    if (s == nullptr || s->fd == BAD_SOCKET)
+    if (s == nullptr || (s->fd == BAD_SOCKET && !s->through))
     {
         return closedResult(context);
     }
@@ -15182,6 +15183,65 @@ RexxMethod4(RexxArrayObject, server_listen, CSTRING, port, CSTRING, address, int
     return listenOnEvery(context, found->found, atoi(port), backlog);
 }
 
+// A TLSServerSocket's s: the connection c gets its TLS, whose handshake happens
+// on the first read or write, in whatever activity serves this client. A
+// TCPServerSocket's: nothing.
+static void serveTls(Sock *s, Sock *c)
+{
+    SSL_CTX *ctx;
+#ifdef _WIN32
+    std::shared_ptr<SchCred> cred;
+#endif
+    {
+        std::lock_guard<std::mutex> guard(s->mu);
+        ctx = s->ctx;
+        if (ctx != nullptr)
+        {
+            SSL_CTX_up_ref(ctx);
+        }
+#ifdef _WIN32
+        cred = s->schCred;
+#endif
+    }
+#ifdef _WIN32
+    if (cred)
+    {
+        std::lock_guard<std::mutex> guard(c->mu);
+        c->sch = schServer(cred);
+        c->peerIsClient = true;
+    }
+#endif
+    if (ctx != nullptr && attachSsl(c, ctx, true))
+    {
+        SSL_set_accept_state(c->ssl);
+    }
+}
+
+// nThrough: the CSELF of a server socket behind a proxy, which has no socket of
+// its own (its connection to the proxy is a TCPSocket): for its TLS.
+RexxMethod0(RexxObjectPtr, server_through)
+{
+    Sock *s = new Sock(BAD_SOCKET);
+    s->through = true;
+    setCself(context, s);
+    return NULLOBJECT;
+}
+
+// nServeTLS(socket): the TLSSocket that is a proxy's connection, now with a
+// client, gets this server's TLS (serveTls).
+RexxMethod2(RexxArrayObject, server_serve_tls, CSELF, cself, RexxObjectPtr, socket)
+{
+    Sock *s = (Sock *)cself;
+    Sock *c = (Sock *)context->ObjectToCSelf(socket);
+    if (s == nullptr || c == nullptr || c->fd == BAD_SOCKET)
+    {
+        return closedResult(context);
+    }
+    setBlocking(c->fd, false);
+    serveTls(s, c);
+    return statusResult(context, "OK");
+}
+
 // nAccept(timeout): "OK" and a .Pointer for TCPSocket's nAdopt, or
 // "TIMEOUT", or "AGAIN" and the seconds left, or an error.
 RexxMethod2(RexxArrayObject, server_accept, CSELF, cself, double, timeout)
@@ -15247,33 +15307,7 @@ RexxMethod2(RexxArrayObject, server_accept, CSELF, cself, double, timeout)
             }
             Sock *c = new Sock(fd);
             rememberPeer(c);           // a UnixServerSocket's client (macOS)
-            SSL_CTX *ctx;
-            {
-                std::lock_guard<std::mutex> guard(s->mu);
-                ctx = s->ctx;
-                if (ctx != nullptr)
-                {
-                    SSL_CTX_up_ref(ctx);
-                }
-#ifdef _WIN32
-                if (s->schCred)
-                {
-                    // TLSServerSocket with Schannel: the handshake happens
-                    // on the first read or write, as below.
-                    c->sch = schServer(s->schCred);
-                    c->peerIsClient = true;
-                }
-#endif
-            }
-            if (ctx != nullptr)
-            {
-                // TLSServerSocket: the handshake happens on the first read
-                // or write, in whatever activity serves this client.
-                if (attachSsl(c, ctx, true))
-                {
-                    SSL_set_accept_state(c->ssl);
-                }
-            }
+            serveTls(s, c);
             return statusResult(context, "OK", context->NewPointer(c));
         }
         if (interrupted(e))
@@ -26130,6 +26164,8 @@ static RexxMethodEntry oosockets_methods[] =
     REXX_METHOD(sock_address,    sock_address),
     REXX_METHOD(server_listen,   server_listen),
     REXX_METHOD(server_accept,   server_accept),
+    REXX_METHOD(server_through,  server_through),
+    REXX_METHOD(server_serve_tls, server_serve_tls),
     REXX_METHOD(socket_starttls, socket_starttls),
     REXX_METHOD(socket_through_tls, socket_through_tls),
     REXX_METHOD(socket_held, socket_held),
