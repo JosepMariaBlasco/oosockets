@@ -72,6 +72,63 @@ return testResult
     srv~close
   end
 
+-- Without a name startTLS looks for the socket's path, which no certificate
+-- is for (OpenSSL 4 refuses to look for it: any trusted one was accepted).
+::method test_starttls_without_a_name
+  if \unixHere("test_starttls_without_a_name") then return
+  if \tlsAvailable() then do
+    say "  (no TLS here: test_starttls_without_a_name checked nothing)"
+    return
+  end
+  p = socketPath("tls2")
+  srv = oo:UnixServerSocket~new(p)
+  c = .nil; s = .nil; e = .nil
+  do
+    c = oo:UnixSocket~new(p, 5)
+    s = srv~accept
+    msg = .TLSServerSide~new~start("serve", s)
+    c~readTimeout = 10
+    do
+      c~startTLS(, .TLSOptions~new~~trust(certFile("ca.pem")))
+    catch e = syntax
+    end
+    if e == .nil then self~fail("startTLS took a certificate for localhost as the path's")
+    self~assertSame(48.4, e~code)
+    self~assertTrue(e~additional[1]~startsWith("certificate does not match the host name"), e~additional[1])
+  finally
+    if c \== .nil then c~close
+    if s \== .nil then s~close
+    srv~close
+  end
+
+-- A socket without a path has no name of its own to check the server's
+-- certificate for: startTLS without one accepted any trusted certificate.
+::method test_starttls_without_a_path_needs_a_name
+  if \unixHere("test_starttls_without_a_path_needs_a_name") then return
+  if \tlsAvailable() then do
+    say "  (no TLS here: test_starttls_without_a_path_needs_a_name checked nothing)"
+    return
+  end
+  pair = oo:UnixSocket~pair
+  do
+    msg = .TLSServerSide~new~start("serve", pair[2])
+    pair[1]~readTimeout = 10
+    c = .nil
+    do
+      pair[1]~startTLS(, .TLSOptions~new~~trust(certFile("ca.pem")))
+    catch c = syntax
+    end
+    if c == .nil then self~fail("startTLS should have asked for a name")
+    self~assertSame(88.908, c~code)
+    pair[1]~startTLS("localhost", .TLSOptions~new~~trust(certFile("ca.pem")))
+    pair[1]~lineOut("over TLS")
+    self~assertSame("got over TLS", pair[1]~lineIn)
+    self~assertSame("served", msg~result)
+  finally
+    pair[1]~close
+    pair[2]~close
+  end
+
 -- Known by the path: path, the addresses, the string; ports are 0.
 ::method test_the_path_names_both_ends
   if \unixHere("test_the_path_names_both_ends") then return
