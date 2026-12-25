@@ -24,6 +24,9 @@ return testResult
 ::method halted private
   use arg waiter, method, arg1 = .nil, arg2 = .nil
   msg = waiter~start(method, arg1, arg2)
+  if method == "much" then do 200 while arg2~count == 0
+    call sysSleep 0.05                       -- a slow machine: until some of it has come
+  end
   call sysSleep 0.5                          -- it is waiting by now
   if wordPos(method, "flood numbered") > 0 then self~assertTrue(self~standsStill(waiter), "the flood did not come to wait")
   self~assertFalse(msg~completed, "the call did not wait")
@@ -241,6 +244,42 @@ return testResult
     srv~close
   end
 
+-- A HALT at any moment of many short reads or writes, not while one waits: the
+-- caller's CATCH HALT sees it, and the socket can still be used, since its
+-- gate is not left taken (Error 4, and a socket blocked for ever, 25/12/2026).
+::method test_a_HALT_at_any_moment
+  kept = .array~new                            -- not collected here: ooRexx loses a HALT in an uninit
+  do what over .array~of("writing", "reading", "readingLines")
+    do i = 1 to 15
+      srv = .TCPServerSocket~new(0, "127.0.0.1")
+      c = oo:TCPSocket~new("127.0.0.1", srv~localPort)
+      peer = srv~accept
+      kept~appendAll(.array~of(srv, c, peer))
+      do
+        w = .Waiter~new
+        other = .Reader~new
+        if what == "writing" then other~start("all", peer, 0)
+        else other~start("feed", peer)
+        msg = w~start(what, c)
+        call sysSleep 0.02 + random(0, 30) / 1000
+        msg~halt
+        do 100 while \msg~completed; call sysSleep 0.05; end
+        if \msg~completed then do             -- lost by ooRexx, then: a second one
+          msg~halt
+          do 100 while \msg~completed; call sysSleep 0.05; end
+        end
+        self~assertTrue(msg~completed, what": the HALT did not stop it")
+        self~assertFalse(msg~hasError, what": the HALT did not reach CATCH HALT")
+        self~assertSame("HALT", msg~result, what)
+        again = w~start("once", c, what)
+        do 100 while \again~completed; call sysSleep 0.05; end
+        self~assertTrue(again~completed, what": the socket is blocked after the HALT")
+      finally
+        c~abort; peer~abort; srv~close
+      end
+    end
+  end
+
 -- One write of much data to a peer that reads it slowly, but without a pause:
 -- the HALT is seen while it goes on, not when all has gone.
 ::method test_charOut_to_a_peer_that_reads_slowly
@@ -265,8 +304,11 @@ return testResult
       c~startTLS("localhost", .TLSOptions~new~~trust(certFile("ca.pem")))
       done~result
     end
-    got = .Reader~new~start("all", peer, 0.004)
-    r = self~halted(.Waiter~new, "much", c)
+    reader = .Reader~new
+    got = reader~start("all", peer, 0.004)
+    w = .Waiter~new
+    w~data = copies("x", 40000000)             -- 10 s and more; made before it starts
+    r = self~halted(w, "much", c, reader)      -- and halted once the peer reads
     self~assertSame("HALT at" .Waiter~line("much"), r[1])
   finally
     if peer \== .nil then peer~close
@@ -377,6 +419,37 @@ return testResult
     else if inMethod, src[i]~strip == "-- waits:" then return i + 1
   end
   return -1
+
+::attribute data unguarded
+
+::method writing
+  use arg s
+  do
+    do forever; s~charOut("abc"); end
+  catch halt
+    return "HALT"
+  end
+
+::method reading
+  use arg s
+  do
+    do forever; x = s~charIn(, 1); end
+  catch halt
+    return "HALT"
+  end
+
+::method readingLines
+  use arg s
+  do
+    do forever; x = s~lineIn; end
+  catch halt
+    return "HALT"
+  end
+
+::method once unguarded
+  use arg s, what
+  if what == "writing" then return s~charOut("z")
+  return s~charIn(, 1)
 
 ::method receive
   use arg s
@@ -498,8 +571,8 @@ return testResult
   return "all written?!"
 
 ::method much
+  expose data
   use arg s
-  data = copies("x", 100000000)
   do
     -- waits:
     s~charOut(data)
@@ -580,11 +653,21 @@ halt: return "HALT at" sigl
   s~startTLSServer(serverOptions("server.p12"))
   return "secure"
 
+::method feed unguarded
+  use arg s
+  do 100
+    s~charOut(copies("abc" || "0d0a"x, 10000))
+  catch syntax                                 -- closed by the test
+  end
+::attribute count unguarded                    -- of the bytes that all has read
+::method init
+  self~count = 0
 ::method all unguarded
   use arg s, pause
   got = .mutableBuffer~new
   do forever
     d = s~charIn(, 16384)
+    self~count += d~length
     if d == "" then leave
     if pause > 0 then call sysSleep pause
     else got~append(d)
