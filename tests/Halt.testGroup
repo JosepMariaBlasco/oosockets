@@ -205,6 +205,8 @@ return testResult
 -- So does a HALT while close still sends what bufferOutput has kept (Rony,
 -- 26/12/2026): what had not gone out is lost, and nothing is sent later.
 ::method test_close_that_still_sends
+  parse source system .
+  if system~left(3)~upper == "WIN" then return  -- Windows takes a write of any size at once
   srv = .TCPServerSocket~new(0, "127.0.0.1")
   c = .nil; peer = .nil
   do
