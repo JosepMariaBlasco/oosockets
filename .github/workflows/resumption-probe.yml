@@ -1,0 +1,15 @@
+name: Resumption probe
+on: [push]
+jobs:
+  probe:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    steps:
+      - uses: actions/checkout@v4
+      - run: probes/resumption/run.sh
+        shell: bash
