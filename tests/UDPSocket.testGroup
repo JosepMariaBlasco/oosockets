@@ -714,6 +714,9 @@ return testResult
     end
     say "  ("what "on every address, clients elsewhere:" list~substr(3)")"
   end
+  do why over everyPairLeftOut()                      -- nothing left out unseen
+    say "  (left out:" why")"
+  end
   do
     srv~receiveTimeout = 5
     do p over pairs

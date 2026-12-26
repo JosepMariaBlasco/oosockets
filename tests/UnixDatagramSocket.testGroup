@@ -505,10 +505,11 @@ return testResult
     say "  (the largest datagram here:" size "bytes)"
     if receiverLimits() then tooMuch = size + 1
     else tooMuch = 20000000
+    data = copies("x", tooMuch)              -- not in the time (Jenkins, 26/12/2026: 2.4 s in all on a Raspberry Pi 2)
     c = .nil
     started = time("E")
     do
-      a~send(copies("x", tooMuch), pb)
+      a~send(data, pb)
     catch c = syntax
     end
     took = time("E") - started

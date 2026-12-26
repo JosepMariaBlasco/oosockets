@@ -327,13 +327,21 @@
 -- another (WSAENETUNREACH: measured, 15/12/2026; its strong host model), so
 -- there only the pairs where a datagram does arrive, from any of its
 -- addresses: none, unless its interfaces have weakhostsend and
--- weakhostreceive enabled (netsh; Rony, 16/12/2026: the CI does it). An
+-- weakhostreceive enabled (netsh; Rony, 16/12/2026: the CI does it).
+-- Elsewhere too a system may refuse to send from the loopback address to
+-- one of its own (Jenkins, 26/12/2026; measured with plain sockets,
+-- probes/client-elsewhere on branch client-elsewhere-probe): NetBSD, from
+-- ::1 to any global address, EHOSTUNREACH; macOS, to the address of a
+-- second interface on the same network, EADDRNOTAVAIL. The client is then
+-- on the first other address of the machine that can send there; where
+-- there is none, the pair is left out, with why (everyPairLeftOut). An
 -- Array of Arrays (to, from). Found once, then kept.
 ::routine everyAddressPairs public
   if .local~hasEntry("OOSOCKETS.TESTS.EVERYPAIR") then
     return .local["OOSOCKETS.TESTS.EVERYPAIR"]
   all = everyAddressHere()
   pairs = .array~new
+  out = .array~new
   parse source system .
   windows = system~upper~left(7) == "WINDOWS"
   do a over all
@@ -341,29 +349,57 @@
     if windows then do
       do b over all
         if b == a | (b~pos(":") > 0) \== (a~pos(":") > 0) then iterate
-        if reaches(a, b) then pairs~append(.array~of(a, b))
+        if whyNotReached(a, b) == "" then pairs~append(.array~of(a, b))
       end
     end
-    else if a~pos(":") > 0 then do
-      if all~hasItem("::1") then pairs~append(.array~of(a, "::1"))
+    else do
+      loopback = "127.0.0.1"
+      if a~pos(":") > 0 then loopback = "::1"
+      if \all~hasItem(loopback) then iterate
+      from = .array~of(loopback)
+      do b over all
+        if b \== a, b \== loopback, (b~pos(":") > 0) == (a~pos(":") > 0) then from~append(b)
+      end
+      first = ""
+      do b over from
+        why = whyNotReached(a, b)
+        if why == "" then do
+          pairs~append(.array~of(a, b))
+          leave
+        end
+        if first == "" then first = b "to" a":" why
+      end
+      if why \== "" then out~append(first)
     end
-    else pairs~append(.array~of(a, "127.0.0.1"))
   end
   .local["OOSOCKETS.TESTS.EVERYPAIR"] = pairs
+  .local["OOSOCKETS.TESTS.PAIRSLEFTOUT"] = out
   return pairs
 
--- Whether a datagram from a socket bound to from gets to one bound to to.
-::routine reaches
+-- The pairs everyAddressPairs left out, each with why ("from to to: why");
+-- none on Windows, where most are.
+::routine everyPairLeftOut public
+  call everyAddressPairs
+  return .local["OOSOCKETS.TESTS.PAIRSLEFTOUT"]~copy
+
+-- "" if a datagram from a socket bound to from gets to one bound to to,
+-- and its answer back, else why not. Neither is a socket on every address,
+-- which is what the tests test.
+::routine whyNotReached
   use strict arg to, from
   u = .nil; c = .nil
   do
     u = oo:UDPSocket~new(0, to)
     u~receiveTimeout = 0.5
     c = oo:UDPSocket~new(0, from)
+    c~receiveTimeout = 0.5
     c~send("here?", to, u~localPort)
-    return u~receive \== .nil
-  catch syntax
-    return .false
+    if u~receive == .nil then return "sent, but nothing came"
+    u~send("yes", from, c~localPort)
+    if c~receive == .nil then return "it came, but the answer did not come back"
+    return ""
+  catch c2 = syntax
+    return c2~message
   finally
     if u \== .nil then u~close
     if c \== .nil then c~close

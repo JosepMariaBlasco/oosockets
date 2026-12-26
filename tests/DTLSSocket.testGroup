@@ -1595,7 +1595,7 @@ return testResult
   end
 
 -- The same, a client elsewhere of each other address (everyAddressPairs:
--- on 127.0.0.1, or ::1), whose answers the system would send from
+-- on 127.0.0.1 or ::1, where it can be), whose answers the system would send from
 -- elsewhere (Rony's B, 15/12/2026): its socket is connected, so an answer
 -- from elsewhere never reaches it, and its handshake fails. The
 -- certificate is for 127.0.0.1 and ::1: the client is told the name of its
@@ -1606,6 +1606,9 @@ return testResult
   c = .nil
   pairs = everyAddressPairs()
   if pairs~items == 0 then say "  (no client elsewhere can be made here (see everyAddressPairs): this test checked nothing)"
+  do why over everyPairLeftOut()
+    say "  (left out:" why")"
+  end
   do
     srv~acceptTimeout = 15
     do p over pairs
