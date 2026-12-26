@@ -10319,7 +10319,8 @@ Socket error: the proxy has closed the connection, and its datagrams end with it
 <para>What the program does not see is dropped: datagrams that are not the
 proxy&apos;s, and SOCKS5&apos;s own fragments.  With Kerberos, each datagram is
 enciphered (or signed) between this machine and the proxy; with a password, or
-none, it goes in clear.  A <classname>MulticastSocket</classname>, a
+none, it goes in clear.  (On Windows, Kerberos needs an AES key for datagrams, which is
+what domains use; with an older kind it is not used for them.)  A <classname>MulticastSocket</classname>, a
 <classname>RawSocket</classname> and a <classname>UnixDatagramSocket</classname> have no
 proxy: <methodname>viaProxy</methodname> raises <literal>88.938</literal>.  <xref
 linkend="exaSocketsProxyUDP" xrefstyle="select:label"/> uses it.</para>
