@@ -1002,9 +1002,13 @@ halted:
    peer (peerCame). */
 ::method listensThere private
   expose boundAddress boundPort
+  signal on halt name halted
   use arg boundAddress, boundPort
   -- "every address" is the proxy's own, as this machine sees it
   if boundAddress == "0.0.0.0" | boundAddress == "::" then boundAddress = self~remoteAddress
+  return
+halted:
+  raise propagate
 
 ::attribute boundAddress package get unguarded
 ::attribute boundPort package get unguarded
@@ -1037,22 +1041,29 @@ halted:
 -- Whether the second answer is there, or never will be.
 ::method peerAnswered package unguarded
   expose answered closed
+  signal on halt name halted
   use arg version
   if closed then return .true
   if \var("answered") then return .false
   r = answeredSoFar(answered)
   if r[1] \== "OK" then return .true
   return socksReplyNeeds(r[2], version) == 0
+halted:
+  raise propagate
 
 -- Somebody has connected: known by the address that the proxy says.
 ::method peerCame package
   expose name peerHost peerPort readTimeout writeTimeout tls throughAddress throughPort
+  signal on halt name halted
   use arg address, port, secure
   throughAddress = address; throughPort = port
   peerHost = address; peerPort = port
   name = hostAndPort(address, port)
   readTimeout = .nil; writeTimeout = .nil
   tls = secure
+  return
+halted:
+  raise propagate
 
 -- Sends bytes to the proxy: .nil, or why not (see askHttpProxy).
 ::method tellProxy private
@@ -1474,30 +1485,39 @@ halted:
     select then says it is ready: Rony, 4/12/2026). */
 ::method chars unguarded
   expose buffer atEnd closed st inputShut
+  signal on halt name halted
   use strict arg
   if inputShut then return 0
   if closed, self~readBusy then return 0
   if buffer \== "" then return buffer~length
   if atEnd | closed | st == "ERROR" then return 0
   return self~look("C")
+halted:
+  raise propagate
 
 /** lines: 1 while the connection can still deliver a line, 0 at its end.
     Never waits, as chars. */
 ::method lines unguarded
   expose buffer atEnd closed st inputShut
+  signal on halt name halted
   use strict arg option = "N"
   if inputShut then return 0
   if closed, self~readBusy then return 0
   if buffer \== "" then return 1
   if atEnd | closed | st == "ERROR" then return 0
   return self~look("L")
+halted:
+  raise propagate
 
 /** available: the bytes read and charIn can return without waiting; 0 if
     none have arrived, and at the end. Never waits: while a read waits in
     another activity, 0 (what arrives is that read's). */
 ::method available unguarded
+  signal on halt name halted
   use strict arg
   return self~look("A")
+halted:
+  raise propagate
 
 -- chars, lines and available: what has arrived comes into the buffer,
 -- without waiting, and then the answer. While a read is under way in
@@ -1642,6 +1662,7 @@ halted:
     reading the end of the stream. "READY:". Harmless on a closed socket. */
 ::method abort unguarded
   expose closed st desc
+  signal on halt name halted
   use strict arg
   -- The state first: a read or a write waiting in another activity fails
   -- once the socket goes (nAbort), and says so (ERROR:); set after it, the
@@ -1651,6 +1672,11 @@ halted:
   self~nAbort
   self~dropKept                 -- a write under way drops it itself as it fails
   return "READY:"
+halted:                         -- dropped all the same (nAbort twice is harmless)
+  closed = .true
+  st = "UNKNOWN"; desc = "UNKNOWN:"
+  self~nAbort
+  raise propagate
 
 /** shutdownOutput: tells the peer nothing more is coming (it reads the
     end of the stream); this end can still read. */
@@ -1722,19 +1748,25 @@ halted:
     those of who connected, as the proxy says. */
 ::method remoteAddress unguarded
   expose throughAddress
+  signal on halt name halted
   use strict arg
   r = self~nAddress("R")
   if r[1] \== "OK" then return ""
   if var("throughAddress") then return throughAddress
   return r[2]
+halted:
+  raise propagate
 
 ::method remotePort unguarded
   expose throughPort
+  signal on halt name halted
   use strict arg
   r = self~nAddress("R")
   if r[1] \== "OK" then return 0
   if var("throughPort") then return throughPort
   return r[3]
+halted:
+  raise propagate
 
 ::method localAddress unguarded
   use strict arg
@@ -2446,6 +2478,7 @@ halted:
 -- returned first. Called by who holds the read gate.
 ::method arrivedSince private unguarded
   expose atEnd closed inputShut late
+  signal on halt name halted
   use arg max, looking
   if atEnd | closed | inputShut then return ""
   if var("late"), late \== .nil then return ""
@@ -2458,6 +2491,8 @@ halted:
     otherwise late = r
   end
   return ""
+halted:
+  raise propagate
 
 -- Is there an error that arrivedSince, or a poll, met? The system tells it
 -- once; the read that comes next says it, and the state is its. A poll
@@ -3475,6 +3510,7 @@ halted:
     certificate (clientCertificate), those theirs are checked with. */
 ::method trust
   expose trusts version
+  signal on halt name halted
   use strict arg file, password = ""
   file = file~string; password = password~string
   r = self~nLoad(file, password)
@@ -3485,6 +3521,9 @@ halted:
   call fileRead e
   trusts~append(e)
   version += 1
+  return
+halted:
+  raise propagate
 
 /** certificate(file [, password [, names [, response]]]): this end's
     certificate and its private key, in file: a PKCS#12 keystore with its
@@ -3535,6 +3574,7 @@ halted:
     needs OpenSSL". */
 ::method certificate
   expose identities version ocspMaxAge
+  signal on halt name halted
   use strict arg file, password = "", names = .nil, response = .nil
   file = file~string; password = password~string
   e = .directory~new
@@ -3582,10 +3622,14 @@ halted:
   end
   identities~append(e)
   version += 1
+  return
+halted:
+  raise propagate
 
 -- Reads a certificate's file into e (its bytes, the certificate, the names
 -- it is for): "" if it can be used, else why not (e unchanged).
 ::method identityRead private
+  signal on halt name halted
   use arg e
   bytes = fileBytes(e~file)
   if bytes[1] \== "OK" then return bytes[2]
@@ -3595,8 +3639,11 @@ halted:
   e~data = bytes[2]; e~der = r[2]
   call fileRead e
   return ""
+halted:
+  raise propagate
 
 ::method stapleFor private
+  signal on halt name halted
   use arg e, place
   r = self~nOcspFor(e~data, e~password, place, self~trusted)
   if r[1] == "ERROR" then do
@@ -3606,6 +3653,8 @@ halted:
   issuer = .nil
   if r[4] \== "" then issuer = .Certificate~new(r[4])
   return .array~of(.Certificate~new(r[3]), issuer)
+halted:
+  raise propagate
 
 ::method staples package
   expose identities
@@ -3665,9 +3714,12 @@ halted:
 -- else limits a server's, and a responder that never stops sending would
 -- hold it for ever (Rony's S3, 15/12/2026).
 ::method serverFetchLimit private
+  signal on halt name halted
   limit = self~onlineRevocationTimeout
   if limit == .nil then limit = 10
   return limit
+halted:
+  raise propagate
 
 /* fetchStaples: fetches the responses to staple that are due
    (certificate's "fetch"), each from its responders in turn (the
@@ -3705,19 +3757,23 @@ halted:
       self~stapleFetched(st, got, from, why)
       done = .true
     finally
-      if \done then self~stapleFetched(st, .nil, from, "halted")
+      if \done then st~busy = 0                -- a HALT is no failure: it stays due
     end
   end
   return
-halted:
+halted:                                      -- what is left is due as before
+  if var("jobs") then do st over jobs
+    st~busy = 0
+  end
   raise propagate
 
 -- The responses to staple that are due, each marked as being fetched. busy is
--- until when the mark counts, later than its fetching can last: a HALT may end
--- fetchStaples anywhere, and what it left marked is due again then (Rony,
--- 25/12/2026).
+-- until when the mark counts, later than its fetching can last: fetchStaples
+-- takes its marks away at a HALT, but one may end it anywhere, and what it
+-- left marked is due again then (Rony, 25/12/2026).
 ::method staplesDue private
   expose identities
+  signal on halt name halted
   numeric digits 20
   now = .DateTime~new~toTimeZone(0)~fullDate
   jobs = .array~new
@@ -3725,27 +3781,39 @@ halted:
     do st over e~staples
       if \st~hasIndex("FETCH") then iterate
       if st~busy > now | st~urls~items == 0 | st~due > now then iterate
-      st~busy = now + (self~serverFetchLimit + 5) * 1000000
       jobs~append(st)
+      st~busy = now + (self~serverFetchLimit + 5) * 1000000
     end
   end
   return jobs
+halted:
+  if var("jobs") then do st over jobs
+    st~busy = 0
+  end
+  raise propagate
 
 /* stapleTick: called by a server while it waits in accept, every slice:
    when a response to staple is due, fetches it in a short-lived activity,
    which ends when it is fetched (within serverFetchLimit); the server
    makes its context again at its next slice (renew). */
 ::method stapleTick package unguarded
+  signal on halt name halted
   wait = self~nextStapleDue
   if wait == .nil then return
   if wait > 0 then return
   reply                                      -- the rest in an activity of its own, which ends here
+  signal on halt name ended                  -- no one to pass it on to
   self~fetchStaples
+ended:
+  return
+halted:
+  raise propagate
 
 /* nextStapleDue: the seconds until a response to staple is next due
    (fetchStaples), 0 if one is now; .nil if none is to be fetched. */
 ::method nextStapleDue package
   expose identities
+  signal on halt name halted
   numeric digits 20
   now = .DateTime~new~toTimeZone(0)~fullDate
   next = .nil
@@ -3761,11 +3829,14 @@ halted:
   end
   if next == .nil then return .nil
   return max(0, (next - now) / 1000000)
+halted:
+  raise propagate
 
 -- What fetching st gave: data (the response's bytes; .nil if none came),
 -- from the responder at url; why, if none.
 ::method stapleFetched private
   expose version ocspMaxAge
+  signal on halt name halted
   use arg st, data, url, why
   numeric digits 20
   now = .DateTime~new~toTimeZone(0)~fullDate
@@ -3801,6 +3872,8 @@ halted:
       st~response = r
       st~fetchedAt = utcText(.DateTime~new~toTimeZone(0))
       st~problem = ""
+      version += 1
+      -- when it is due, last: a HALT before leaves it due (it is fetched again)
       -- half its validity (ocspMaxAge without nextUpdate), a minute at least
       this = d~thisUpdate~fullDate
       if d~nextUpdate \== .nil then till = d~nextUpdate~fullDate
@@ -3808,7 +3881,6 @@ halted:
       st~due = max(this + (till - this) % 2, now + 60000000)
       wait = stapleTestRefresh()
       if wait \== .nil then st~due = now + wait * 1000000
-      version += 1
       return
     end
   end
@@ -3827,6 +3899,9 @@ halted:
   wait = stapleTestRefresh()
   if wait == .nil then wait = 300
   st~due = now + wait * 1000000
+  return
+halted:
+  raise propagate
 
 /** revocationList(source): checks the peer's chain against the revocation
     lists in source, a file (DER, or PEM with any number of lists, "X509
@@ -3845,6 +3920,7 @@ halted:
     and does not verify its signature, is a SYNTAX condition, 48.4. */
 ::method revocationList
   expose lists version
+  signal on halt name halted
   use strict arg source
   e = .directory~new
   if source~isA(.RevocationList) then do
@@ -3863,11 +3939,15 @@ halted:
   end
   lists~append(e)
   version += 1
+  return
+halted:
+  raise propagate
 
 /** revocationLists: the RevocationList objects in use, an Array (for each
     file, those last read well). */
 ::method revocationLists
   expose lists
+  signal on halt name halted
   use strict arg
   self~refresh
   all = .array~new
@@ -3877,6 +3957,8 @@ halted:
     end
   end
   return all
+halted:
+  raise propagate
 
 /** problems: an Array of texts, one for each file this TLSOptions names
     that has changed and could not be used ("cannot use server.p12: the
@@ -3885,6 +3967,7 @@ halted:
     none. A file that later reads well takes its text off. */
 ::method problems
   expose trusts identities lists
+  signal on halt name halted
   use strict arg
   self~refresh
   texts = .array~new
@@ -3907,18 +3990,24 @@ halted:
     if text \== "" then texts~append(text)
   end
   return texts
+halted:
+  raise propagate
 
 -- How many times what it says has changed (its files read again): a
 -- server makes its context again when this changes.
 ::method version package
   expose version
+  signal on halt name halted
   self~refresh
   return version
+halted:
+  raise propagate
 
 -- Looks at its files, at most once a second: each one that has changed,
 -- and has been left alone for a second, is read again (see above).
 ::method refresh private
   expose trusts identities lists version lastLook
+  signal on halt name halted
   numeric digits 20                          -- microseconds since the year 1
   now = .DateTime~new~fullDate
   if now - lastLook < 1000000 then return
@@ -3969,6 +4058,9 @@ halted:
       else call fileRefused e, why
     end
   end
+  return
+halted:
+  raise propagate
 
 /** The first certificate's file and password, as an array, or .nil if
     none was given (for TLSServerSocket and startTLSServer). */
@@ -4011,6 +4103,7 @@ halted:
 /** The certificates trusted, as an array of DER strings (a copy). */
 ::method trusted
   expose trusts
+  signal on halt name halted
   use strict arg
   all = .array~new
   do e over trusts
@@ -4019,6 +4112,8 @@ halted:
     end
   end
   return all
+halted:
+  raise propagate
 
 /** clientCertificate: whether a server asks its clients for a certificate
     (mutual TLS): "none" (the default), it does not; "request", it asks,
@@ -4074,6 +4169,7 @@ halted:
 ::method settings package
   expose minVersion maxVersion identities clientCertificate protocols lists ocspStapling ocspMaxAge onlineRevocation -
          fetchIntermediates
+  signal on halt name halted
   self~refresh
   file = ""; password = ""
   if identities~items > 0 then do
@@ -4096,12 +4192,15 @@ halted:
   l = self~listSettings
   return .array~of(self~trusted, minVersion, file, password, clientCertificate, protocols~copy, ids, l[8], l[9], -
                    ocspStapling, ocspMaxAge, onlineRevocation, (fetchIntermediates == .true)~string, maxVersion)
+halted:
+  raise propagate
 
 -- settings' [1] (the trusted certificates), [8] (the revocation lists, each
 -- with its file's problem) and [9] (their files' certificates), the others
 -- .nil: what the native layer checks a certificate against (nStapleCheck).
 ::method listSettings private
   expose lists
+  signal on halt name halted
   listed = .array~new; certs = .array~new
   do e over lists
     problem = ""
@@ -4116,6 +4215,8 @@ halted:
   a = .array~new(9)
   a[1] = self~trusted; a[8] = listed; a[9] = certs
   return a
+halted:
+  raise propagate
 
 /** ocspStapling: whether a client asks the server to staple an OCSP
     response (RFC 6960, 6066), which says its certificate has not been
@@ -4334,6 +4435,7 @@ plain:
     condition, 88.917. */
 ::method init
   expose der subject issuer notBefore notAfter names serial fingerprint
+  signal on halt name halted
   use strict arg data
   der = data~string
   begin = "-----BEGIN CERTIFICATE-----"
@@ -4352,6 +4454,8 @@ plain:
   return
 notOne:
   raise syntax 88.917 array("data", "must be a certificate (DER or PEM)")
+halted:
+  raise propagate
 
 /** The subject, whom the certificate is for, as a distinguished name in
     RFC 4514's form: "CN=www.example.org,O=Example,C=AT". */
@@ -4412,6 +4516,7 @@ notOne:
 --     issuer, validity, subject, subjectPublicKeyInfo, ..., [3] extensions }
 ::method read private
   expose der subject issuer notBefore notAfter names serial
+  signal on halt name halted
   t = derItem(der, 1)
   if t == .nil then return .false
   if t~tag \== "30" | t~next \== der~length + 1 then return .false
@@ -4467,6 +4572,8 @@ notOne:
     end
   end
   return .true
+halted:
+  raise propagate
 
 
 /*============================================================================*/
@@ -4506,6 +4613,7 @@ notOne:
     PEM: "X509 CRL"). A file that cannot be read, or has no list, is a
     SYNTAX condition, 48.4. */
 ::method read class
+  signal on halt name halted
   use strict arg file
   e = .directory~new
   e~file = file~string
@@ -4514,12 +4622,15 @@ notOne:
   if why \== "" then
     raise syntax 48.4 additional (failureItems("cannot use" e~file":" why, "", 0, "", "TLS"))
   return e~lists[1]
+halted:
+  raise propagate
 
 /** new(data): the list in data, a string: its DER bytes, or PEM (the first
     list of it, "X509 CRL"). What is not a revocation list is a SYNTAX
     condition, 88.917. */
 ::method init
   expose der issuer thisUpdate nextUpdate number deltaOf scope
+  signal on halt name halted
   use strict arg data
   der = data~string
   if der~pos("-----BEGIN") > 0 then do
@@ -4542,6 +4653,8 @@ notOne:
   return
 notOne:
   raise syntax 88.917 array("data", "must be a revocation list (DER or PEM)")
+halted:
+  raise propagate
 
 ::method uninit
   self~nFree
@@ -4581,6 +4694,7 @@ notOne:
     invalidityDate (.nil if none) and issuer (the certificate's issuer;
     another one's in an indirect list); .nil if the list does not name it. */
 ::method entry
+  signal on halt name halted
   use strict arg serial
   s = serial~string~changeStr(":", "")~space(0)
   if s == "" | \s~dataType("X") then
@@ -4597,6 +4711,8 @@ notOne:
   if r[5] == "" then d~issuer = self~issuer
   else d~issuer = distinguishedName(r[5], derItem(r[5], 1))
   return d
+halted:
+  raise propagate
 
 /** isRevoked(serial): .true if the list names the certificate as revoked
     (a delta list's removeFromCRL does not: it takes one off hold). */
@@ -4636,6 +4752,7 @@ notOne:
 --     nextUpdate OPTIONAL, revokedCertificates OPTIONAL, [0] crlExtensions OPTIONAL }
 ::method readHeader private
   expose der issuer thisUpdate nextUpdate number deltaOf scope
+  signal on halt name halted
   t = derItem(der, 1)
   if t == .nil then return .false
   if t~tag \== "30" | t~next \== der~length + 1 then return .false
@@ -4678,6 +4795,8 @@ notOne:
     end
   end
   return .true
+halted:
+  raise propagate
 
 
 /*============================================================================*/
@@ -4707,6 +4826,7 @@ notOne:
     -respout" writes it). A file that cannot be read, or holds no response,
     is a SYNTAX condition, 48.4. */
 ::method read class
+  signal on halt name halted
   use strict arg file
   bytes = fileBytes(file~string)
   if bytes[1] \== "OK" then
@@ -4718,16 +4838,22 @@ notOne:
     raise syntax 48.4 additional (failureItems("cannot use" file": not an OCSP response", "", 0, "", "TLS"))
   end
   return r
+halted:
+  raise propagate
 
 /** new(data): the response in data, its DER bytes. What is not an OCSP
     response is a SYNTAX condition, 88.917. */
 ::method init
   expose der status responder producedAt certificates responses
+  signal on halt name halted
   use strict arg data
   der = data~string
   status = ""; responder = ""; producedAt = .nil; certificates = .array~new; responses = .array~new
   if \self~readAll then
     raise syntax 88.917 array("data", "must be an OCSP response (DER)")
+  return
+halted:
+  raise propagate
 
 /** Its status, the responder's answer as a whole: "successful", or
     "malformedRequest", "internalError", "tryLater", "sigRequired",
@@ -4782,6 +4908,7 @@ notOne:
     with. */
 ::method statusOf
   expose responses checkedFor checkedIssuer
+  signal on halt name halted
   use strict arg certificate, issuer = .nil
   if \certificate~isA(.Certificate) then
     raise syntax 88.914 array("certificate", "Certificate")
@@ -4810,12 +4937,15 @@ notOne:
     return d~copy
   end
   return .nil
+halted:
+  raise propagate
 
 -- Whether it has expired for a client that takes maxAge seconds for one
 -- without nextUpdate: every answer's nextUpdate has gone (or its
 -- thisUpdate is older than maxAge). One that is not successful has.
 ::method expired package
   expose status responses
+  signal on halt name halted
   use arg maxAge = 86400
   numeric digits 20                          -- microseconds since the year 1
   if status \== "successful" | responses~items == 0 then return .true
@@ -4827,6 +4957,8 @@ notOne:
     else if now - d~thisUpdate~fullDate <= maxAge * 1000000 then return .false
   end
   return .true
+halted:
+  raise propagate
 
 /** "OCSP response of" its responder. */
 ::method string
@@ -4844,6 +4976,7 @@ notOne:
 --     producedAt, responses SEQUENCE OF SingleResponse, [1] extensions OPTIONAL }
 ::method readAll private
   expose der status responder producedAt certificates responses
+  signal on halt name halted
   t = derItem(der, 1)
   if t == .nil then return .false
   if t~tag \== "30" | t~next \== der~length + 1 then return .false
@@ -4908,6 +5041,8 @@ notOne:
     responses~append(d)
   end
   return .true
+halted:
+  raise propagate
 
 -- One SingleResponse (RFC 6960, 4.2.1) as a Directory (see responses);
 -- .nil if it is not one.
@@ -4915,6 +5050,7 @@ notOne:
 --     nextUpdate [0] EXPLICIT OPTIONAL, [1] extensions OPTIONAL }
 --   CertID ::= SEQUENCE { hashAlgorithm, issuerNameHash, issuerKeyHash, serialNumber }
 ::routine singleResponse
+  signal on halt name halted
   use arg der, one
   if one~tag \== "30" then return .nil
   f = derItems(der, one~start, one~length)
@@ -4971,10 +5107,13 @@ notOne:
     if d~nextUpdate == .nil then return .nil
   end
   return d
+halted:
+  raise propagate
 
 -- An OID's bytes in numbers ("1.2.840.113549"), as attributeName writes
 -- one it does not know.
 ::routine oidText
+  signal on halt name halted
   use arg v
   numeric digits max(20, v~length * 3)       -- an arc may be a UUID, of 128 bits
   out = ""
@@ -4990,11 +5129,14 @@ notOne:
     end
   end
   return out
+halted:
+  raise propagate
 
 -- What a certificate's CertID hashes (RFC 6960, 4.1.1): its subject (the
 -- Name's DER) and its public key (the BIT STRING's bits), an Array; .nil
 -- if der is not a certificate.
 ::routine certIdParts
+  signal on halt name halted
   use arg der
   t = derItem(der, 1)
   if t == .nil then return .nil
@@ -5010,10 +5152,13 @@ notOne:
   if spki == .nil then return .nil
   if spki~items \== 2 | spki[2]~tag \== "03" | spki[2]~length < 1 then return .nil
   return .array~of(der~substr(subject~at, subject~next - subject~at), spki[2]~value(der)~substr(2))
+halted:
+  raise propagate
 
 -- The issuer field of the certificate der (its Name, as DER), as an OCSP
 -- CertID hashes it (RFC 6960 4.1.1); .nil if it cannot be read.
 ::routine certIssuerField
+  signal on halt name halted
   use arg der
   t = derItem(der, 1)
   if t == .nil then return .nil
@@ -5026,6 +5171,8 @@ notOne:
   if items~items < i + 3 then return .nil
   f = items[i + 2]
   return der~substr(f~at, f~next - f~at)
+halted:
+  raise propagate
 
 
 -- One item of DER (tag, length, value) in a string.
@@ -5045,6 +5192,7 @@ notOne:
 
 -- The item at p of d; .nil if there is none whole.
 ::routine derItem
+  signal on halt name halted
   use arg d, p
   if p + 1 > d~length then return .nil
   at = p
@@ -5060,10 +5208,13 @@ notOne:
   end
   if p + l - 1 > d~length then return .nil
   return .DerItem~new(at, tag, p, l, p + l)
+halted:
+  raise propagate
 
 -- The items that fill the length bytes of d from p, as an array; .nil if
 -- they do not fill them exactly.
 ::routine derItems
+  signal on halt name halted
   use arg d, p, length
   items = .array~new
   stop = p + length
@@ -5075,11 +5226,14 @@ notOne:
     p = t~next
   end
   return items
+halted:
+  raise propagate
 
 -- A Name (RFC 5280), a SEQUENCE of sets of attribute and value, as RFC
 -- 4514 writes it: the last first, "CN=localhost,O=Example"; .nil if it is
 -- not one.
 ::routine distinguishedName
+  signal on halt name halted
   use arg d, name
   if name~tag \== "30" then return .nil
   sets = derItems(d, name~start, name~length)
@@ -5110,10 +5264,13 @@ notOne:
     if i > 1 then text = text","
   end
   return text
+halted:
+  raise propagate
 
 -- An attribute's name: the short ones of RFC 4514 and, for the other types
 -- certificates use, OpenSSL's; else its object identifier in numbers.
 ::routine attributeName
+  signal on halt name halted
   use arg oid
   hex = oid~c2x
   select case hex
@@ -5142,12 +5299,15 @@ notOne:
     otherwise nop
   end
   return oidText(oid)
+halted:
+  raise propagate
 
 -- An attribute's value as RFC 4514 writes it: its text in UTF-8, the
 -- characters with a meaning there escaped, and the control characters
 -- (below 32, and 127) as "\" and two hexadecimal digits, so that a name is
 -- always one line; what is not a string, "#" and its bytes in hexadecimal.
 ::routine attributeValue
+  signal on halt name halted
   use arg d, item
   v = item~value(d)
   select case item~tag
@@ -5169,9 +5329,12 @@ notOne:
     end
   end
   return out
+halted:
+  raise propagate
 
 -- The characters of v, each of size bytes (big-endian), as UTF-8.
 ::routine utf8Of
+  signal on halt name halted
   use arg v, size
   out = ""
   do i = 1 to v~length - size + 1 by size
@@ -5186,10 +5349,13 @@ notOne:
     end
   end
   return out
+halted:
+  raise propagate
 
 -- UTCTime ("17", YYMMDDHHMMSSZ: 50 to 99 are 19xx) or GeneralizedTime
 -- ("18", YYYYMMDDHHMMSSZ) as a .DateTime in UTC; .nil if it is neither.
 ::routine derTime
+  signal on halt name halted
   use arg tag, v
   select
     when tag == "17", v~length == 13 then do
@@ -5207,6 +5373,8 @@ notOne:
   return .DateTime~new(year, month, day, hours, minutes, seconds, 0, 0)
 notOne:
   return .nil
+halted:
+  raise propagate
 
 -- An address of a certificate's alternative names, 4 or 16 bytes, as text
 -- ("127.0.0.1", "::1": RFC 5952); "" for any other length.
@@ -5419,8 +5587,11 @@ halted:
 
 -- The connection to the proxy that is to listen for this server.
 ::method connectionThrough private
+  signal on halt name halted
   use arg route
   return .TCPSocket~new(route)
+halted:
+  raise propagate
 
 -- What a server socket behind a proxy has: the ProxyRoute, or .nil.
 ::method isThrough private unguarded
@@ -5534,12 +5705,15 @@ halted:
     DragonFly, where no socket takes IPv6 and IPv4); empty once closed. */
 ::method handles unguarded
   expose through waiting
+  signal on halt name halted
   use strict arg
   if var("through") then do                  -- behind a proxy: the connection to it
     if waiting == .nil then return .array~new
     return waiting~handles
   end
   return self~nHandles
+halted:
+  raise propagate
 
 /** detach: the handle, which the server gives up without closing it (see
     TCPSocket~detach): the server is closed, the socket is not. Of a server
@@ -5614,11 +5788,17 @@ halted:
 
 ::method close unguarded
   expose closed through waiting
+  signal on halt name halted
   use strict arg
   if var("through"), waiting \== .nil then waiting~close
   self~nClose
   closed = .true
   return "READY:"
+halted:                         -- closed all the same (nClose twice is harmless)
+  if var("through"), waiting \== .nil then waiting~close
+  closed = .true
+  self~nClose
+  raise propagate
 
 -- The TCPSocket for an accepted connection.
 ::method accepted private
@@ -5637,6 +5817,7 @@ halted:
 
 ::method readyNow package unguarded
   expose closed through waiting
+  signal on halt name halted
   use arg mode
   if closed then return .true
   if \var("through") then return .false
@@ -5644,11 +5825,14 @@ halted:
   if self~readBusy then return .false
   if waiting == .nil then return .true
   return waiting~peerAnswered(socksVersion(through))
+halted:
+  raise propagate
 
 /** localAddress, localPort: where it listens; behind a proxy, where the proxy
     does. */
 ::method localAddress unguarded
   expose closed through waitsAt
+  signal on halt name halted
   use strict arg
   if var("through") then do
     if closed then return ""
@@ -5657,9 +5841,12 @@ halted:
   r = self~nAddress("L")
   if r[1] == "OK" then return r[2]
   return ""
+halted:
+  raise propagate
 
 ::method localPort unguarded
   expose closed through port
+  signal on halt name halted
   use strict arg
   if var("through") then do
     if closed then return 0
@@ -5668,11 +5855,14 @@ halted:
   r = self~nAddress("L")
   if r[1] == "OK" then return r[3]
   return 0
+halted:
+  raise propagate
 
 /** localAddresses (P15): an Array of the addresses the server listens on,
     localAddress's first: one, unless the server was made with a name that
     has several ("localhost": ::1 and 127.0.0.1). Empty once closed. */
 ::method localAddresses unguarded
+  signal on halt name halted
   use strict arg
   if self~isThrough then do
     if self~localAddress == "" then return .array~new
@@ -5681,6 +5871,8 @@ halted:
   r = self~nAddress("A")
   if r[1] == "OK" then return r[2]
   return .array~new
+halted:
+  raise propagate
 
 /** Seconds accept may wait; .nil, the default: as long as it takes. */
 ::attribute acceptTimeout get unguarded
@@ -5808,10 +6000,13 @@ halted:
 
 ::method init
   expose options version
+  signal on halt name halted
+  listening = .false
   if arg(1, "E"), arg(1)~isA(.Pointer) then do  -- adopt (P13)
     use strict arg pointer, options
     settings = serverSettings(options, "TLSServerSocket~adopt")
     self~init:super(pointer)
+    listening = .true
   end
   else if arg(1, "E"), arg(1)~isA(.ProxyRoute) then do   -- from viaProxy
     use strict arg route, options
@@ -5822,6 +6017,7 @@ halted:
     use strict arg port, options, address = "", backlog = 0
     settings = serverSettings(options, "TLSServerSocket~new")
     self~init:super(port, address, backlog)
+    listening = .true
   end
   version = options~version
   r = self~nTLS(settings)
@@ -5829,6 +6025,10 @@ halted:
     self~close
     raise syntax 48.4 additional (failureItems(r[2], r[3], r[4], r[5], r[6]))
   end
+  return
+halted:
+  if listening == .true then self~close             -- else its port would be taken until the object goes
+  raise propagate
 
 /** accept: as TCPServerSocket's, a TLSSocket. Before each, the files of the
     server's TLSOptions are looked at (see TLSOptions), and a client is
@@ -5836,60 +6036,83 @@ halted:
     staples (TLSOptions~certificate's "fetch") are fetched again when they
     are due, and used from then on. */
 ::method accept unguarded
+  signal on halt name halted
   use strict arg
   self~acceptWaiting
   forward class (super)
+halted:
+  raise propagate
 
 -- Each slice accept waits: a response to staple that is due fetched (in an
 -- activity that ends with it: TLSOptions~stapleTick), and the context made
 -- again once it has been (renew).
 ::method acceptWaiting package unguarded
   expose options
+  signal on halt name halted
   options~stapleTick
   self~renew
+  return
+halted:
+  raise propagate
 
 -- The server's context made again when its TLSOptions' files have changed,
 -- or a response to staple has been fetched.
 ::method renew private
   expose options version
+  signal on halt name halted
   v = options~version
   if v == version then return
   r = self~nTLS(options~settings)
   if r[1] == "OK" then version = v
+  return
+halted:
+  raise propagate
 
 ::method accepted private
   expose options
+  signal on halt name halted
   use arg pointer
   s = .TLSSocket~new(pointer)
   s~fetchLimit = options~onlineRevocationTimeout   -- see TCPSocket~fetchRound
   return s
+halted:
+  raise propagate
 
 ::method connectionThrough private
+  signal on halt name halted
   use arg route
   return .TLSSocket~new(route, .nil)
+halted:
+  raise propagate
 
 -- Behind a proxy: the handshake with who came is made on the first read or
 -- write, as accepted's.
 ::method serveThrough private unguarded
   expose options
+  signal on halt name halted
   use arg s
   r = self~nServeTLS(s)
   if r[1] \== "OK" then
     raise syntax 48.4 additional (failureItems(r[2], r[3], r[4], r[5], r[6]))
   s~fetchLimit = options~onlineRevocationTimeout   -- see TCPSocket~fetchRound
   return .true
+halted:
+  raise propagate
 
 /** adopt(handle, options) (class method): a TLSServerSocket of a TCP
     socket that listens, that the program got from elsewhere (see
     TCPServerSocket~adopt); options, a TLSOptions with the server's
     certificate, as for new. */
 ::method adopt class
+  signal on halt name halted
   use strict arg handle, options
   call serverSettings options, "TLSServerSocket~adopt"
   handle = checkHandle(handle)
   r = self~nAdoptHandle(handle, "TCPSERVER")
   call adoptFailed r, handle, "a TCP socket that listens"
   return self~new(r[2], options)
+halted:
+  raise propagate
 
 ::method string unguarded
   use strict arg
@@ -6413,10 +6636,15 @@ halted:
 
 ::method close unguarded
   expose closed
+  signal on halt name halted
   use strict arg
   closed = .true                -- first: a receive it wakes must see it
   self~nClose
   return "READY:"
+halted:                         -- closed all the same (nClose twice is harmless)
+  closed = .true
+  self~nClose
+  raise propagate
 
 /* ---- native handles (P13) ------------------------------------------------ */
 
@@ -6872,16 +7100,22 @@ halted:
 
 ::method close unguarded
   expose closed
+  signal on halt name halted
   use strict arg
   closed = .true
   forward class (super)
+halted:
+  raise propagate
 
 ::method detach unguarded
   expose closed
+  signal on halt name halted
   use strict arg
   h = self~detach:super
   closed = .true
   return h
+halted:
+  raise propagate
 
 -- Broadcast is an IP socket's: .nil, as in options; 88.938 to set it.
 ::attribute broadcast get unguarded
@@ -7145,16 +7379,22 @@ halted:
 
 ::method close unguarded
   expose closed
+  signal on halt name halted
   use strict arg
   closed = .true
   forward class (super)
+halted:
+  raise propagate
 
 ::method detach unguarded
   expose closed
+  signal on halt name halted
   use strict arg
   h = self~detach:super
   closed = .true
   return h
+halted:
+  raise propagate
 
 /** adopt(handle, protocol) (class method): a RawSocket of a raw socket that
     the program got from elsewhere (see UDPSocket~adopt), and its protocol,
@@ -7619,11 +7859,16 @@ halted:
 /** close: tells the peer (close_notify) and closes. */
 ::method close unguarded
   expose closed
+  signal on halt name halted
   use strict arg
   self~keepPeer                 -- peerCertificate still answers once closed
   closed = .true
   self~nClose
   return "READY:"
+halted:                         -- closed all the same (nClose twice is harmless)
+  closed = .true
+  self~nClose
+  raise propagate
 
 /** Seconds receive may wait; .nil, the default: as long as it takes. */
 ::attribute receiveTimeout get unguarded
@@ -8067,8 +8312,11 @@ halted:
     handle that is no socket is a SYNTAX condition, 48.4; a socket of
     another kind, 88.917. */
 ::method adopt class
+  signal on halt name halted
   use strict arg handle, options
   return self~new(.DTLSAdopted~new(checkHandle(handle)), options)
+halted:
+  raise propagate
 
 /** handle: the system's socket the server receives on, a whole number;
     .nil once closed. On a name with several addresses, or on every address
@@ -8133,19 +8381,28 @@ halted:
 -- clients from then on.
 ::method renew private
   expose options version closed
+  signal on halt name halted
   if closed then return
   v = options~version
   if v == version then return
   r = self~nRenew(options~settings)
   if r[1] == "OK" then version = v
+  return
+halted:
+  raise propagate
 
 /** close: stops the server; the connections it accepted end with it. */
 ::method close unguarded
   expose closed
+  signal on halt name halted
   use strict arg
   closed = .true
   self~nClose
   return "READY:"
+halted:                         -- closed all the same (nClose twice is harmless)
+  closed = .true
+  self~nClose
+  raise propagate
 
 /** readable([timeout]): .true when a client is waiting to be accepted,
     waiting for one up to timeout seconds (.nil, the default: as long as
@@ -8431,12 +8688,16 @@ halted:
     system's resolver. */
 ::attribute nameServers get class unguarded
   expose servers
+  signal on halt name halted
   use strict arg
   if servers \== .nil then return servers~copy
   return self~dnsSetup("the name servers")[1]
+halted:
+  raise propagate
 
 ::attribute nameServers set class unguarded
   expose servers
+  signal on halt name halted
   use strict arg value
   if value == .nil then do
     servers = .nil
@@ -8464,6 +8725,9 @@ halted:
     else list~append(address (port + 0))
   end
   servers = list
+  return
+halted:
+  raise propagate
 
 /** nameServerTimeout: the seconds lookup waits for a name server's answer,
     each time it asks one: those set here (a number above 0) or, when none
@@ -8473,14 +8737,21 @@ halted:
     nameServerAttempts); a lookup's timeout, or lookupTimeout, still limits
     the whole lookup. */
 ::attribute nameServerTimeout get class unguarded
+  signal on halt name halted
   use strict arg
   return self~dnsSetup("the name servers")[2]
+halted:
+  raise propagate
 
 ::attribute nameServerTimeout set class unguarded
   expose serverTimeout
+  signal on halt name halted
   use strict arg value
   if value \== .nil then value = checkTimeAbove0(value, "nameServerTimeout")
   serverTimeout = value
+  return
+halted:
+  raise propagate
 
 /** nameServerAttempts: the rounds lookup makes of its name servers, each
     asked once a round, before it gives up: those set here (a whole number,
@@ -8488,11 +8759,15 @@ halted:
     attempts option, 1 to 5; 2 without it). Set to .nil, the system's
     again. */
 ::attribute nameServerAttempts get class unguarded
+  signal on halt name halted
   use strict arg
   return self~dnsSetup("the name servers")[3]
+halted:
+  raise propagate
 
 ::attribute nameServerAttempts set class unguarded
   expose serverAttempts
+  signal on halt name halted
   use strict arg value
   if value \== .nil then do
     if \value~isA(.String) | \value~dataType("W") then
@@ -8502,6 +8777,9 @@ halted:
     value = value + 0
   end
   serverAttempts = value
+  return
+halted:
+  raise propagate
 
 -- Where lookup asks, and how: .array~of(servers, seconds for each try,
 -- rounds, the question's id). The servers: nameServers', if set; else
@@ -8509,6 +8787,7 @@ halted:
 -- tests set nameServers: no switch of the environment, Rony's F1.)
 ::method dnsSetup class private unguarded
   expose servers serverTimeout serverAttempts
+  signal on halt name halted
   use arg name
   r = self~nDnsSetup
   if r[1] \== "OK" then self~raiseLookup(r, name)
@@ -8524,6 +8803,8 @@ halted:
   if var("serverTimeout"), serverTimeout \== .nil then per = serverTimeout
   if var("serverAttempts"), serverAttempts \== .nil then rounds = serverAttempts
   return .array~of(found, per, rounds, id)
+halted:
+  raise propagate
 
 /** lookup(name, type [, timeout]) (P21): the DNS records of name of a type,
     "A", "AAAA", "CNAME", "MX", "NS", "PTR", "SRV" or "TXT", as an Array of
@@ -9263,6 +9544,7 @@ halted:
 -- proxy sees to it, and here only an address that was sent to it is compared.
 ::method mayConnect
   expose host address
+  signal on halt name halted
   use arg who
   if host == "" then return .true
   asked = ipv4Bytes(address)
@@ -9273,6 +9555,8 @@ halted:
   if came == .nil then return .true
   if came == "00000000"x | came == ("00"x)~copies(16) then return .true
   return came == asked | came == "00000000000000000000FFFF"x || asked
+halted:
+  raise propagate
 
 -- The seconds left; .nil, no limit.
 ::method timeLeft
@@ -9281,18 +9565,25 @@ halted:
   return timeout - (.DateTime~new - started)~totalSeconds
 
 ::routine socksVersion
+  signal on halt name halted
   use arg route
   if route~proxy~scheme~left(6) == "socks4" then return 4
   return 5
+halted:
+  raise propagate
 
 -- Whether it is the URL of an HTTP proxy, which cannot listen for others.
 ::routine isHttpProxy
+  signal on halt name halted
   use arg proxy
   if urlParts(proxy~string)[1] \== "OK" then return .false
   return wordPos(.URL~new(proxy~string)~scheme, "http https") > 0
+halted:
+  raise propagate
 
 -- viaProxy's peer (TCPServerSocket).
 ::routine checkBindPeer
+  signal on halt name halted
   use arg peer
   if peer~isA(.Collection) then
     raise syntax 88.938 array("A collection of addresses", "viaProxy's peer", "one host")
@@ -9300,15 +9591,22 @@ halted:
   r = urlHost(peer~string)
   if r[1] \== "OK" then
     raise syntax 88.917 array("peer", "must be a host name or an address: it" r[2]"; found" urlVisible(peer~string))
+  return
+halted:
+  raise propagate
 
 ::routine proxyWhere
+  signal on halt name halted
   use arg host, port
   if port == 0 then return host              -- BIND's
   return host || ", port" port
+halted:
+  raise propagate
 
 -- How many bytes more a SOCKS proxy's answer needs: 0, it is whole, or it is
 -- none of SOCKS (socksReply says so).
 ::routine socksReplyNeeds
+  signal on halt name halted
   use arg reply, version
   have = reply~length
   if version == 4 then return max(0, 8 - have)
@@ -9325,10 +9623,14 @@ halted:
     end
     otherwise return 0
   end
+  return
+halted:
+  raise propagate
 
 -- What a whole answer says: .nil, the address and the port; or why not, the
 -- error's name and the number. bind: it was BIND's.
 ::routine socksReply
+  signal on halt name halted
   use arg reply, version, bind
   if bind then could = "the proxy could not listen:"
   else could = "the proxy could not connect:"
@@ -9359,10 +9661,14 @@ halted:
     when "03"x then return .array~of(.nil, reply~substr(6, reply~subchar(5)~c2d), port)
     otherwise return other
   end
+  return
+halted:
+  raise propagate
 
 -- What nRecv has given (TCPSocket~peerStep): "OK" and the bytes, or the first
 -- answer that ends it ("EOF", "ERROR"...).
 ::routine answeredSoFar
+  signal on halt name halted
   use arg answered
   bytes = ""
   do r over answered
@@ -9373,6 +9679,8 @@ halted:
     end
   end
   return .array~of("OK", bytes)
+halted:
+  raise propagate
 
 -- viaProxy's proxyOptions: .nil or a TLSOptions that a client can use.
 ::routine checkProxyOptions
@@ -10914,6 +11222,7 @@ halted:
 -- without any name server, this machine (127.0.0.1 and ::1), as the C
 -- library does.
 ::routine resolvConf
+  signal on halt name halted
   servers = .array~new; per = 5; rounds = 2
   f = .stream~new("/etc/resolv.conf")
   if f~open("READ SHARED") == "READY:" then do
@@ -10935,6 +11244,8 @@ halted:
   end
   if servers~items == 0 then servers = .array~of("127.0.0.1", "::1")
   return .array~of(servers, per, rounds)
+halted:
+  raise propagate
 
 
 /*============================================================================*/
@@ -10996,6 +11307,7 @@ halted:
 -- A list's issuing distribution point (RFC 5280, 5.2.5), as
 -- RevocationList's scope.
 ::routine listScope
+  signal on halt name halted
   use arg der, v
   d = .directory~new
   d~names = .array~new
@@ -11024,11 +11336,14 @@ halted:
     end
   end
   return d
+halted:
+  raise propagate
 
 -- A GeneralName as text: a URI, DNS name or mail address as it is, a
 -- directory name as a distinguished name, an address as text; else "#" and
 -- its DER in hexadecimal.
 ::routine generalNameText
+  signal on halt name halted
   use arg der, n
   select case n~tag
     when "86", "82", "81" then return n~value(der)
@@ -11043,9 +11358,12 @@ halted:
     otherwise nop
   end
   return "#" || der~substr(n~at, n~next - n~at)~c2x
+halted:
+  raise propagate
 
 -- ReasonFlags (a BIT STRING's value) as an Array of the reasons' names.
 ::routine reasonNames
+  signal on halt name halted
   use arg v
   names = .array~of("unused", "keyCompromise", "cACompromise", "affiliationChanged", "superseded", -
                     "cessationOfOperation", "certificateHold", "privilegeWithdrawn", "aACompromise")
@@ -11055,15 +11373,21 @@ halted:
     if bits~subchar(i) == "1", i > 1 then out~append(names[i])
   end
   return out
+halted:
+  raise propagate
 
 -- A .DateTime in UTC as "2026-12-10 12:00:00 UTC".
 ::routine utcText
+  signal on halt name halted
   use arg d
   return d~toTimeZone(0)~isoDate~left(19)~changeStr("T", " ") "UTC"
+halted:
+  raise propagate
 
 -- The blocks of PEM in data, each an Array of its label ("CERTIFICATE",
 -- "X509 CRL") and its bytes; those that are not base64 are left out.
 ::routine pemBlocks
+  signal on halt name halted
   use arg data
   blocks = .array~new
   p = 1
@@ -11087,9 +11411,12 @@ halted:
     p = e + endMark~length
   end
   return blocks
+halted:
+  raise propagate
 
 -- A file's bytes: an Array of "OK" and them, or "ERROR" and why not.
 ::routine fileBytes
+  signal on halt name halted
   use arg name
   f = .File~new(name)
   if \f~exists then return .array~of("ERROR", "no such file or directory")
@@ -11099,6 +11426,8 @@ halted:
   data = s~charIn(1, f~length)
   s~close
   return .array~of("OK", data)
+halted:
+  raise propagate
 
 -- The revocation lists (and certificates) in e's file, into e: "" if it
 -- can be used, else why not (e unchanged). A list that has expired cannot
@@ -11106,6 +11435,7 @@ halted:
 -- strings) is given, one whose issuer's certificate is there, in trusted
 -- or in the file, and does not verify its signature (Rony, 13/12/2026).
 ::routine listsRead
+  signal on halt name halted
   use arg e, trusted = .nil
   bytes = fileBytes(e~file)
   if bytes[1] \== "OK" then return bytes[2]
@@ -11145,9 +11475,12 @@ halted:
   e~lists = found; e~certificates = certs
   call fileRead e
   return ""
+halted:
+  raise propagate
 
 -- A TLSOptions' file has been read well: its size and time, when (UTC).
 ::routine fileRead
+  signal on halt name halted
   use arg e
   f = .File~new(e~file)
   e~size = f~length
@@ -11157,11 +11490,15 @@ halted:
   e~readAt = utcText(.DateTime~new)
   e~problem = ""
   e~removed = .false
+  return
+halted:
+  raise propagate
 
 -- Whether a TLSOptions' file is to be read again: it has changed, and has
 -- been left alone for a second (now, a fullDate). A removed file is a
 -- problem (the last good one stays); one put back as it was is not.
 ::routine fileChanged
+  signal on halt name halted
   use arg e, now
   numeric digits 20                          -- microseconds since the year 1
   f = .File~new(e~file)
@@ -11184,10 +11521,13 @@ halted:
   end
   if now - m < 1000000 then return .false   -- perhaps still being written
   return .true
+halted:
+  raise propagate
 
 -- A TLSOptions' file changed and could not be used: the last good one
 -- stays; not read again until it changes again.
 ::routine fileRefused
+  signal on halt name halted
   use arg e, why
   f = .File~new(e~file)
   e~size = f~length
@@ -11195,11 +11535,15 @@ halted:
   if m \== .nil then e~modified = m~fullDate
   e~removed = .false
   e~problem = "cannot use" e~file":" why "(still using the one read" e~readAt")"
+  return
+halted:
+  raise propagate
 
 -- A response to staple, in st's file, read into st: "" if it can be used
 -- for its certificate (for: the certificate and its issuer, see
 -- stapleProblem), else why not (st unchanged).
 ::routine stapleRead
+  signal on halt name halted
   use arg st, for, maxAge
   bytes = fileBytes(st~file)
   if bytes[1] \== "OK" then return bytes[2]
@@ -11214,6 +11558,8 @@ halted:
   st~response = r
   call fileRead st
   return ""
+halted:
+  raise propagate
 
 -- Why the response r cannot be stapled for a certificate (for: it and its
 -- issuer, Certificates, either .nil where unknown); "" if it can:
@@ -11221,6 +11567,7 @@ halted:
 -- issuer's key hash too where the issuer is known: Rony's (d),
 -- 13/12/2026), not expired.
 ::routine stapleProblem
+  signal on halt name halted
   use arg r, for, maxAge
   if stapleTestUnchecked() then return ""      -- the tests' (test builds only)
   if r~status \== "successful" then return "its status is" r~status
@@ -11232,6 +11579,8 @@ halted:
   end
   if r~expired(maxAge) then return "it has expired"
   return ""
+halted:
+  raise propagate
 
 -- Why a server of ours cannot staple r for c, though r is for c: OpenSSL
 -- 3.6 and later (ossl_get_ocsp_response) staple only a response whose
@@ -11241,11 +11590,14 @@ halted:
 -- client, as another certificate's response (Rony, 15/12/2026). "" if it
 -- can be stapled.
 ::routine fieldHashProblem
+  signal on halt name halted
   use arg r, c
   if r~statusOf(c) \== .nil then return ""   -- hashed over the field
   if \opensslStaplesByField() then return ""
   return "OpenSSL 3.6 and later staple no response whose name hash is over the issuer's subject when the" -
          "certificate's issuer field is encoded otherwise; use one hashed over the field"
+halted:
+  raise propagate
 
 -- Whether ooSockets' OpenSSL is 3.6 or later (see fieldHashProblem).
 ::routine opensslStaplesByField
@@ -11282,10 +11634,13 @@ halted:
 
 -- A response to staple, as problems names it.
 ::routine stapleName
+  signal on halt name halted
   use arg st
   if st~hasIndex("FETCH") then return st~name
   if st~file \== .nil then return st~file
   return "the OCSP response given"
+halted:
+  raise propagate
 
 -- A result's items after the sixth (a revoked certificate's: subject,
 -- serial, reason, date, place in the chain), added to an additional array.
@@ -11429,6 +11784,7 @@ halted:
   return a
 
 ::routine serverSettings
+  signal on halt name halted
   use arg options, who
   if \options~isA(.TLSOptions) then
     raise syntax 88.914 array("options", "TLSOptions")
@@ -11443,6 +11799,8 @@ halted:
     raise syntax 88.938 array('TLSOptions~clientCertificate "'options~clientCertificate'"', "the system's trusted certificates", "TLSOptions~trust with the clients' certificates or their CA")
   options~fetchStaples                       -- certificate's "fetch": what is due, now
   return options~settings
+halted:
+  raise propagate
 
 ::routine clientStaples
   use arg options, where
@@ -11623,6 +11981,7 @@ halted:
 
 -- The URL that address is, from base (.nil: none); .nil if it is none.
 ::routine httpResolve
+  signal on halt name halted
   use arg base, address
   u = .nil
   do
@@ -11632,6 +11991,8 @@ halted:
     u = .nil
   end
   return u
+halted:
+  raise propagate
 
 -- Whether u has only what RFC 3986 allows in a URI (unreserved and reserved
 -- characters, '%'): no control characters, spaces, non-ASCII.
@@ -11641,6 +12002,7 @@ halted:
 
 -- u as error texts show it: what RFC 3986 does not allow, percent-encoded.
 ::routine uriShown
+  signal on halt name halted
   use arg u
   out = .mutableBuffer~new
   ok = uriAllowed()
@@ -11650,6 +12012,8 @@ halted:
     else out~append("%" || ch~c2x)
   end
   return out~string
+halted:
+  raise propagate
 
 ::routine uriAllowed
   return "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~:/?#[]@!$&'()*+,;=%"
@@ -11835,10 +12199,13 @@ halted:
 -- The seconds left of seconds counted from started (fullDate); .nil if
 -- there is no limit.
 ::routine timeLeft
+  signal on halt name halted
   use arg seconds, started
   if seconds == .nil then return .nil
   numeric digits 20
   return seconds - (.DateTime~new~fullDate - started) / 1000000
+halted:
+  raise propagate
 
 -- A port: a whole number 0..65535, or a service name ("domain").
 ::routine checkPort
