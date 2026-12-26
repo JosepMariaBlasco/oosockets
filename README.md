@@ -175,6 +175,12 @@ client~close; srv~close
   (PAC) and discovery (WPAD; `.Network~proxyDiscovery = .false` turns it off)
   too; or `.nil`. `probes/proxies/` tries real proxies,
   `probes/system-proxy/` real settings.
+  Behind a SOCKS proxy, `srv = .TCPServerSocket~viaProxy(proxy [, peer [,
+  connectTimeout]])` (`TLSServerSocket`'s with its options second) listens at
+  the proxy, for one connection (`BIND`); `.UDPSocket~viaProxy(proxy [,
+  connectTimeout])` and `.DTLSSocket~viaProxy(proxy, host, port [, options [,
+  connectTimeout]])` send and receive datagrams through a SOCKS5 one
+  (`UDP ASSOCIATE`).
 - The DNS's other records: `.Network~lookup(name, type [, timeout])`, for
   `A`, `AAAA`, `CNAME`, `MX`, `NS`, `PTR` (also of an address), `SRV` and
   `TXT`, returns `DNSRecord` objects (`r~preference r~host` for an MX
