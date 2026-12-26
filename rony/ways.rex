@@ -1,9 +1,11 @@
 /* ways.rex: UDP, DTLS and BIND through a proxy reached over IPv4 and over IPv6, to hosts of both kinds */
+signal on syntax name failed
 parse arg certs urls
 if urls == "" then urls = "socks5h://127.0.0.1:19101 socks5h://127.0.0.1:19201"
 echo4 = .UDPSocket~new(0, "127.0.0.1"); .E~new~start("echo", echo4); echo6 = .nil
 do; echo6 = .UDPSocket~new(0, "::1"); .E~new~start("echo", echo6); catch syntax; say "no IPv6 here"; end
 list = urls~makeArray(" ")
+o = .TLSOptions~new~~certificate(certs"/server.pem", "test"); d4 = .DTLSServerSocket~new(0, o, "127.0.0.1"); .E~new~start("dtls", d4)
 do url over list
   say url
   tos = .array~of(.array~of("127.0.0.1", echo4~localPort), .array~of("localhost", echo4~localPort))
@@ -16,6 +18,7 @@ do url over list
 end
 echo4~close; if echo6 \== .nil then echo6~close; d4~close
 exit 0
+failed: say "line" sigl":" condition("O")~message; address system "exit 1"; call SysSleep 0.1; exit 1
 udp: procedure
   use arg url, host, port
   signal on syntax

@@ -43,8 +43,8 @@ acc: procedure; use arg u; signal on syntax; return u~accept; syntax: return con
   do
     select
       when what~startsWith("receive") then do forever; d = u~receive; end
-      when what == "viaProxy" then do until stop; x = .UDPSocket~viaProxy(url, 5); x~close; end
-      when what == "viaProxy (BIND)" then do until stop; x = .TCPServerSocket~viaProxy(url, .nil, 5); x~close; end
+      when what == "viaProxy" then do until stop; x = .UDPSocket~viaProxy(url, 5); x~close; call SysSleep 0.004; end
+      when what == "viaProxy (BIND)" then do until stop; x = .TCPServerSocket~viaProxy(url, .nil, 5); x~close; call SysSleep 0.004; end
       otherwise x = u~accept
     end
   catch halt; return "HALT"
