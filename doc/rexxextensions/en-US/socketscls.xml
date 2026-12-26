@@ -1010,7 +1010,8 @@ again, on a new connection, without it.  After Kerberos, all that goes between
 this machine and the proxy is enciphered, or, with a proxy that does not take
 that, signed, so that nobody on the way can change it.  From the proxy to the host
 it goes as it would without a proxy: only TLS with the host protects it all the
-way.</para>
+way.  <link linkend="mthNetworkProxyProtection">Network~proxyProtection</link> refuses
+a proxy to which the way is not protected so.</para>
 
 <para>Once the proxy, or Kerberos&apos; server, has refused the password, it is not
 tried in another way: an account may be locked after a few failures.  The same
@@ -3130,7 +3131,8 @@ peer is told that the connection ends (TLS&apos;s
 <literal>close_notify</literal>).  If <methodname>linger</methodname> is
 set, <methodname>close</methodname> waits, at most that many seconds, until
 the peer has closed its end too, and raises <literal>NOTREADY</literal> if
-it has not.  To drop a connection instead, see
+it has not.  A <literal>HALT</literal> ends both waits: the socket is closed, and what
+had not been sent is lost.  To drop a connection instead, see
 <methodname>abort</methodname>.</para>
 
 <para><methodname>close</methodname> does not wait for a read or a write
@@ -13366,6 +13368,8 @@ read-only attribute.</para>
 <indexterm><primary>Network class</primary>
 <secondary>proxyLogon attribute</secondary></indexterm>
 <indexterm><primary>Network class</primary>
+<secondary>proxyProtection attribute</secondary></indexterm>
+<indexterm><primary>Network class</primary>
 <secondary>proxyService attribute</secondary></indexterm>
 <indexterm><primary>Network class</primary>
 <secondary>resolve method</secondary></indexterm>
@@ -14315,6 +14319,59 @@ logged on to an HTTP or a SOCKS5 proxy that asks for one, when the proxy&apos;s 
 <literal>SYNTAX</literal> condition (<literal>88.916</literal>).  A user and a
 password in the URL need no permission: they go by any of the ways that the proxy
 takes.</para>
+</section>
+
+
+<!-- proxyProtection attribute -->
+<section id="mthNetworkProxyProtection"><title>&added53; proxyProtection (Class Attribute)</title>
+<indexterm><primary>proxyProtection attribute</primary>
+<secondary>of Network class</secondary></indexterm>
+<indexterm><primary>proxy</primary></indexterm>
+<indexterm><primary>Kerberos</primary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/socket_proxyProtection.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>What <methodname>viaProxy</methodname>, of any class, asks of the way between
+this machine and the proxy (see <xref linkend="socketsProxies"
+xrefstyle="select:title"/>):</para>
+
+<variablelist>
+ <varlistentry><term><literal>"NONE"</literal></term>
+ <listitem><para>The default: nothing.  What the proxy gives is
+ used.</para></listitem></varlistentry>
+ <varlistentry><term><literal>"SIGNED"</literal></term>
+ <listitem><para>That nobody on the way can change what goes: a SOCKS5 proxy with
+ Kerberos, or an <literal>https://</literal> proxy.</para></listitem></varlistentry>
+ <varlistentry><term><literal>"ENCIPHERED"</literal></term>
+ <listitem><para>That nobody on the way can read it either: a SOCKS5 proxy with
+ Kerberos that enciphers, or an <literal>https://</literal>
+ proxy.</para></listitem></varlistentry>
+</variablelist>
+
+<para>A proxy that gives less is not used, and nothing of the program&apos;s is sent
+to it.  An <literal>http://</literal> or a SOCKS4 one is not even connected to, and a
+SOCKS5 one is offered Kerberos only, never the password or no protection.  The
+program gets a <literal>SYNTAX</literal> condition (<literal>48.3</literal>, or
+<literal>48.4</literal> for a TLS or a DTLS class):</para>
+
+<programlisting>
+Socket error: the way to the proxy is not protected as asked (Network~proxyProtection ENCIPHERED): http:// has none (proxy:3128).
+Socket error: the way to the proxy is not protected as asked (Network~proxyProtection ENCIPHERED): the proxy does not encipher (www.example.org, port 443, through proxy:1080).
+</programlisting>
+
+<para>In an Array of proxies, such a one is passed over.  Without a proxy
+(<literal>.nil</literal>, also in an Array, and also when <link
+linkend="mthNetworkProxyFor">proxyFor</link> finds none) there is no way to a proxy to
+protect, and the connection is made: it is protected as the program does
+it, with a <classname>TLSSocket</classname>, say.  The same holds for the way from the
+proxy to the host.</para>
+
+<para>In any case; the value is returned in capitals.  Any other raises a
+<literal>SYNTAX</literal> condition (<literal>88.916</literal>).</para>
 </section>
 
 

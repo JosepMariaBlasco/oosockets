@@ -202,6 +202,35 @@ return testResult
     srv~close
   end
 
+-- So does a HALT while close still sends what bufferOutput has kept (Rony,
+-- 26/12/2026): what had not gone out is lost, and nothing is sent later.
+::method test_close_that_still_sends
+  srv = .TCPServerSocket~new(0, "127.0.0.1")
+  c = .nil; peer = .nil
+  do
+    c = oo:TCPSocket~new("127.0.0.1", srv~localPort)
+    peer = srv~accept                          -- does not read
+    c~bufferOutput = 60000000
+    c~charOut(copies("x", 50000000))
+    r = self~halted(.Waiter~new, "close", c)
+    self~assertSame("HALT at" .Waiter~line("close"), r[1])
+    self~assertSame("UNKNOWN", c~state)
+    self~assertSame(.nil, c~handle)
+    self~assertSame("READY:", c~close)
+    peer~readTimeout = 20
+    n = 0
+    do forever
+      x = peer~charIn(, 1000000)
+      n += x~length
+    catch notready
+    end
+    self~assertTrue(n < 50000000, n)
+  finally
+    if peer \== .nil then peer~close
+    if c \== .nil then c~close
+    srv~close
+  end
+
 ::method test_lineOut_buffered_to_a_peer_that_does_not_read
   srv = .TCPServerSocket~new(0, "127.0.0.1")
   c = .nil; peer = .nil

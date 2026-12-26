@@ -782,6 +782,151 @@ return testResult
     net~proxyService = .nil
   end
 
+-- Network~proxyProtection (Rony, 26/12/2026). With Kerberos: probes/socks-gssapi.
+::method test_proxyProtection
+  net = oo:Network
+  self~assertSame("NONE", net~proxyProtection)
+  do
+    do v over .array~of("signed", "ENCIPHERED", "None")
+      net~proxyProtection = v
+      self~assertSame(v~upper, net~proxyProtection)
+    end
+    do bad over .array~of("", "SIGNED NONE", "TLS", .nil, 1)
+      self~assertSame("88.916", self~failure(net, "proxyProtection=", .array~of(bad))~code)
+    end
+    self~assertSame("NONE", net~proxyProtection)
+  finally
+    net~proxyProtection = "NONE"
+  end
+
+-- What cannot give it is not even connected to: nobody listens there, and the
+-- error would say so. The program's mistakes come first.
+::method test_proxyProtection_not_connected_to
+  net = oo:Network; logon = net~proxyLogon
+  gone = oo:TCPServerSocket~new(0, "127.0.0.1"); at = "127.0.0.1:"gone~localPort; gone~close
+  not = "error: the way to the proxy is not protected as asked (Network~proxyProtection"
+  do
+    do level over .array~of("SIGNED", "ENCIPHERED")
+      net~proxyProtection = level
+      do scheme over .array~of("http", "socks4", "socks4a")
+        want = not level"):" scheme":// has none (127.0.0.1:"
+        c = self~failure(oo:TCPSocket, "viaProxy", .array~of(scheme"://"at, "no-such-host.invalid", 80, 20))
+        self~assertFails(c, "48.3", "Socket" want, "EACCES", "PROXY", "PERMISSION")
+        c = self~failure(oo:TLSSocket, "viaProxy", .array~of(scheme"://"at, "h", 80, .nil, 20))
+        self~assertFails(c, "48.4", "TLS" want, "EACCES", "PROXY", "PERMISSION")
+      end
+      c = self~failure(oo:TCPServerSocket, "viaProxy", .array~of("socks4://"at))
+      self~assertFails(c, "48.3", "socks4:// has none", "EACCES", "PROXY", "PERMISSION")
+      c = self~failure(oo:TCPSocket, "viaProxy", .array~of("http://"at, "a b", 80, 20))
+      self~assertFails(c, "88.917", "Argument host must be")
+      -- https:// protects by itself, and SOCKS5 may: they are connected to
+      do scheme over .array~of("https", "socks5", "socks5h")
+        c = self~failure(oo:TCPSocket, "viaProxy", .array~of(scheme"://"at, "127.0.0.1", 80, 20))
+        self~assertFails(c, "48.3", "no connection to the proxy: connection refused", "ECONNREFUSED", "SOCKET", "REFUSED")
+      end
+      -- nobody to present: SOCKS5 cannot
+      net~proxyLogon = "NONE"
+      do who over .array~of(oo:UDPSocket, oo:TCPServerSocket)
+        c = self~failure(who, "viaProxy", .array~of("socks5://"at))
+        self~assertFails(c, "48.3", 'and with Network~proxyLogon "NONE", SOCKS5 has none (', "EACCES", "PROXY", "PERMISSION")
+      end
+      net~proxyLogon = logon
+    end
+  finally
+    net~proxyProtection = "NONE"; net~proxyLogon = logon
+  end
+
+-- SOCKS5: only Kerberos is offered, never the password or nothing; and there is
+-- no second try without it.
+::method test_proxyProtection_socks5
+  net = oo:Network
+  not = "Socket error: the way to the proxy is not protected as asked (Network~proxyProtection SIGNED): "
+  cases = .array~new
+  cases~append(.array~of("05FF"x, not"the proxy does not take Kerberos, which is SOCKS5's only protection (", "EACCES"))
+  cases~append(.array~of("0500"x, "Socket error: the proxy did not answer as a SOCKS5 proxy (", "EPROTO"))
+  cases~append(.array~of("0502"x, "Socket error: the proxy did not answer as a SOCKS5 proxy (", "EPROTO"))
+  do
+    net~proxyProtection = "SIGNED"
+    do user over .array~of("", "ana:secret@")
+      do case over cases
+        proxy = .ProxyPeer~new
+        do
+          asked = proxy~start("run", .array~of(3, case[1], 1))
+          c = self~failure(oo:TCPSocket, "viaProxy", .array~of("socks5h://"user"127.0.0.1:"proxy~port, "192.0.2.1", 80, 20))
+          self~assertFails(c, "48.3", case[2])
+          self~assertSame(case[3], c~additional[2])
+          r = asked~result
+          self~assertSame("050101"x, r[1])
+          self~assertSame(1, r~items, "sent something more")
+        finally
+          proxy~close
+        end
+      end
+    end
+    -- without a ticket: no second connection
+    proxy = .ProxyPeer~new
+    do
+      asked = proxy~start("run", .array~of(3, "0501"x, 1))
+      c = self~failure(oo:TCPSocket, "viaProxy", .array~of("socks5h://127.0.0.1:"proxy~port, "192.0.2.1", 80, 60))
+      self~assertFails(c, "48.3", not"Kerberos cannot be used here: ", "EACCES", "PROXY", "PERMISSION")
+      self~assertSame(1, asked~result~items)
+    finally
+      proxy~close
+    end
+  finally
+    net~proxyProtection = "NONE"
+  end
+
+-- In an Array, what cannot give it is passed over; a direct connection has no
+-- way to a proxy to protect.
+::method test_proxyProtection_in_an_array
+  net = oo:Network
+  open = .ProxyPeer~new; peer = .Peer~new
+  do
+    net~proxyProtection = "ENCIPHERED"
+    asked = open~start("run", .array~of(3, "05FF"x, 1))
+    msg = peer~start("echo")
+    s = oo:TCPSocket~viaProxy(.array~of("http://127.0.0.1:1", "socks4a://127.0.0.1:1", "socks5h://127.0.0.1:"open~port, .nil), "127.0.0.1", peer~port, 20)
+    self~assertSame(peer~port, s~remotePort)
+    s~lineOut("bye"); s~close
+    x = msg~result
+    self~assertSame("050101"x, asked~result[1])
+    -- none is left
+    two = .array~of("http://127.0.0.1:1", "socks4a://127.0.0.1:1")
+    self~assertFails(self~failure(oo:TCPSocket, "viaProxy", .array~of(two, "h", 80)), "48.3", "socks4a:// has none", "EACCES", "PROXY", "PERMISSION")
+    self~assertFails(self~failure(oo:TLSSocket, "viaProxy", .array~of(two, "h", 80)), "48.4", "socks4a:// has none", "EACCES", "PROXY", "PERMISSION")
+    self~assertFails(self~failure(oo:TCPServerSocket, "viaProxy", .array~of(two)), "48.3", "socks4a:// has none", "EACCES", "PROXY", "PERMISSION")
+    -- BIND and UDP
+    do who over .array~of(oo:TCPServerSocket, oo:UDPSocket)
+      s = who~viaProxy(.array~of("socks4://127.0.0.1:1", .nil))
+      self~assertTrue(s~localPort > 0)
+      s~close
+    end
+    s = oo:TCPSocket~viaProxy(.nil, "127.0.0.1", gonePort(), 20)
+  catch c = syntax
+    self~assertFails(c, "48.3", "connection refused", "ECONNREFUSED", "SOCKET", "REFUSED")
+  finally
+    net~proxyProtection = "NONE"
+    open~close; peer~close
+  end
+
+-- An https:// proxy gives both.
+::method test_proxyProtection_https
+  if \tlsAvailable() then return
+  net = oo:Network
+  proxy = .ProxyPeer~new("selfsigned.pem")
+  do
+    net~proxyProtection = "ENCIPHERED"
+    asked = proxy~start("run", .array~of("HEAD", ok() || "hi"))
+    s = oo:TCPSocket~viaProxy("https://localhost:"proxy~port, "h.example", 443, 20, self~proxyOptions)
+    self~assertSame("hi", s~read)
+    s~close
+    x = asked~result
+  finally
+    net~proxyProtection = "NONE"
+    proxy~close
+  end
+
 /* ---- SOCKS4 and SOCKS4a ------------------------------------------------------- */
 
 ::method test_socks4a
@@ -2748,3 +2893,8 @@ halt:
   end
 halt:
   return "HALT"
+
+-- A port of 127.0.0.1 where nobody listens.
+::routine gonePort
+  srv = oo:TCPServerSocket~new(0, "127.0.0.1"); port = srv~localPort; srv~close
+  return port

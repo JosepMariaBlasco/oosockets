@@ -99,6 +99,9 @@ socket_proxyLogon
 socket_proxyService
          ::= 'proxyService' ( '=' ( '.nil' | service ) )?
 
+socket_proxyProtection
+         ::= 'proxyProtection' ( '=' ( '"NONE"' | '"SIGNED"' | '"ENCIPHERED"' ) )?
+
 socket_proxiesFor
          ::= 'proxiesFor(' target ( ',' timeout )? ')'
 

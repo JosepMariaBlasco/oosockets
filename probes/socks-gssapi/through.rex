@@ -14,6 +14,10 @@ if what == "none" then do
   call one "a user it does not know",        "socks5h://nobody:other@proxy.example.test:19001", port, "the proxy asks for a kind of authentication that cannot be used here; Kerberos:"
   call one "no user and no ticket",          "socks5h://proxy.example.test:19001", port, "the proxy asks for a user and a password; Kerberos:"
   call one "the same, a proxy that takes none", "socks5h://proxy.example.test:19006", port, "OK"
+  net~proxyProtection = "SIGNED"
+  call one "SIGNED, no user and no ticket",  "socks5h://proxy.example.test:19006", port, "(Network~proxyProtection SIGNED): Kerberos cannot be used here:"
+  call one "SIGNED, a user and a password",  "socks5h://"u"proxy.example.test:19001", port, "OK"
+  net~proxyProtection = "NONE"
   call one "a proxy Kerberos does not know", "socks5h://"u"other.example.test:19001", port, "no connection"
 end
 else do
@@ -29,6 +33,18 @@ else do
   net~proxyLogon = "NONE"
   call one "proxyLogon NONE",                "socks5h://proxy.example.test:19001", port, "the proxy asks for a user and a password ("
   net~proxyLogon = "KERBEROS"
+  -- Network~proxyProtection (Rony, 26/12/2026)
+  not = "the way to the proxy is not protected as asked (Network~proxyProtection ENCIPHERED): the proxy "
+  net~proxyProtection = "SIGNED"
+  call one "SIGNED, a proxy that enciphers", "socks5h://proxy.example.test:19001", port, "OK"
+  call one "SIGNED, one that signs",         "socks5h://proxy.example.test:19003", port, "OK"
+  call one "SIGNED, one that asks for nothing", "socks5h://proxy.example.test:19006", port, "OK"
+  net~proxyProtection = "ENCIPHERED"
+  call one "ENCIPHERED, a proxy that enciphers", "socks5h://proxy.example.test:19001", port, "OK"
+  call one "ENCIPHERED, one that signs",     "socks5h://proxy.example.test:19003", port, not
+  call one "ENCIPHERED, an Array of both",   .array~of("http://127.0.0.1:1", "socks5h://proxy.example.test:19003", "socks5h://proxy.example.test:19001"), port, "OK"
+  call udp 19001, "ENCIPHERED"
+  net~proxyProtection = "NONE"
   call one "a port where nothing is",        "socks5h://proxy.example.test:19001", 1, "the proxy could not connect: connection refused"
   call much 19001, "enciphered"
   call much 19003, "signed"
