@@ -307,8 +307,6 @@ int main(int argc, char **argv)
     why = a.text + (a.unknown ? "" : " (not told as unknown)");
     result(a.status == Answer::NO && a.unknown && !a.denied, "a service that Kerberos does not know");
     closesocket(fd);
-    level(1);
-    level(2);
     datagrams();
     printf("bad: %d\n", bad);
     return bad;

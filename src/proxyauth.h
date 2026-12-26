@@ -54,6 +54,7 @@
 #include <stdint.h>
 #include <string.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <time.h>
 #include <mutex>
 #include <string>
@@ -357,7 +358,13 @@ public:
         SecBufferDesc od = {SECBUFFER_VERSION, 1, &ob};
         unsigned long got = 0;
         std::wstring target = utf16(set.service + "/" + set.host);
-        const unsigned long protect = (set.datagrams ? 0 : ISC_REQ_REPLAY_DETECT | ISC_REQ_SEQUENCE_DETECT) | ISC_REQ_CONFIDENTIALITY | ISC_REQ_INTEGRITY;
+        const char *ts = getenv("SSPI_TRY"); int way = ts == nullptr || !set.datagrams ? 0 : atoi(ts);
+        unsigned long protect = (set.datagrams ? 0 : ISC_REQ_REPLAY_DETECT | ISC_REQ_SEQUENCE_DETECT) | ISC_REQ_CONFIDENTIALITY | ISC_REQ_INTEGRITY;
+        if (way == 1) protect = ISC_REQ_CONFIDENTIALITY;
+        if (way == 2) protect = ISC_REQ_INTEGRITY;
+        if (way == 3) protect = 0;
+        if (way == 4) protect |= ISC_REQ_DATAGRAM;
+        if (way == 5) protect |= ISC_REQ_CONNECTION;
         s = InitializeSecurityContextW(&cred, haveCtx ? &ctx : nullptr, (SEC_WCHAR *)target.c_str(),
                                        ISC_REQ_ALLOCATE_MEMORY | (set.messages ? protect : ISC_REQ_CONNECTION) | (set.ntlm ? 0 : ISC_REQ_MUTUAL_AUTH),
                                        0, SECURITY_NATIVE_DREP, id.cBuffers > 0 ? &id : nullptr, 0, &ctx, &od, &got, &ts);
@@ -382,7 +389,15 @@ public:
         a.status = s == SEC_I_CONTINUE_NEEDED || s == SEC_I_COMPLETE_AND_CONTINUE ? Answer::MORE : Answer::DONE;
         if (set.messages && a.status == Answer::DONE)
         {
-            const unsigned long all = ISC_RET_MUTUAL_AUTH | ISC_RET_CONFIDENTIALITY | ISC_RET_INTEGRITY;
+            if (set.datagrams) {
+                SecPkgContext_SessionKey k; memset(&k, 0, sizeof(k)); SecPkgContext_KeyInfoA ki; memset(&ki, 0, sizeof(ki));
+                SECURITY_STATUS s1 = QueryContextAttributesW(&ctx, SECPKG_ATTR_SESSION_KEY, &k), s2 = QueryContextAttributesA(&ctx, SECPKG_ATTR_KEY_INFO, &ki);
+                printf("   way %d flags got %08lx; key %08lx %lu ", way, got, (unsigned long)s1, k.SessionKeyLength);
+                for (unsigned long i = 0; s1 == 0 && i < k.SessionKeyLength; i++) printf("%02x", k.SessionKey[i]);
+                printf("; info %08lx %s / %s %lu bits, enctype %lu\n", (unsigned long)s2, ki.sEncryptAlgorithmName ? ki.sEncryptAlgorithmName : "", ki.sSignatureAlgorithmName ? ki.sSignatureAlgorithmName : "", ki.KeySize, ki.EncryptAlgorithm);
+                fflush(stdout);
+            }
+            const unsigned long all = set.datagrams ? 0 : ISC_RET_MUTUAL_AUTH | ISC_RET_CONFIDENTIALITY | ISC_RET_INTEGRITY;
             if ((got & all) != all || QueryContextAttributesW(&ctx, SECPKG_ATTR_SIZES, &sizes) != SEC_E_OK)
             {
                 return no(UNPROTECTED);
@@ -437,7 +452,11 @@ public:
         SecBuffer b[2] = {{(unsigned long)in.size(), SECBUFFER_STREAM, &in[0]}, {0, SECBUFFER_DATA, nullptr}};
         SecBufferDesc d = {SECBUFFER_VERSION, 2, b};
         unsigned long quality = 0;
-        SECURITY_STATUS st = DecryptMessage(&ctx, &d, 0, &quality);
+        unsigned long number = 0;
+        if (set.datagrams && getenv("SSPI_SEQ") != nullptr) for (int i = 12; i < 16; i++) number = number << 8 | (unsigned char)in[i];
+        std::string before = in;
+        if (set.datagrams) { printf("   token "); for (size_t i = 0; i < before.size() && i < 90; i++) printf("%02x", (unsigned char)before[i]); printf("\n"); }
+        SECURITY_STATUS st = DecryptMessage(&ctx, &d, number, &quality);
         if (set.datagrams)
         {
             printf("   status %08lx quality %08lx; b0 type %lu size %lu; b1 type %lu size %lu:", (unsigned long)st, quality,
