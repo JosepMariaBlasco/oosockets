@@ -31,9 +31,3 @@ jobs:
           lim() { perl -e 'my $p = fork; if (!$p) { exec @ARGV } $SIG{ALRM} = sub { print "(ended after 240 s)\n"; kill 9, $p; exit 1 }; alarm 240; waitpid $p, 0' "$@"; }
           cd rony; lim rexx ports.rex > ../ports.txt 2>&1 || true; cd ..; cat ports.txt
           printf '::notice title=%s ports::%s\n' "${{ matrix.os }}" "$(tr -d '\r' < ports.txt | sed -e 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
-      - name: Ctrl-C
-        if: always()
-        timeout-minutes: 8
-        run: |
-          cd rony; bash -x halt52.sh 3 2>&1 | tail -40; bash halt52.sh 20 > ../out.txt 2>&1 || true; cd ..; cat out.txt
-          printf '::notice title=%s halt::%s\n' "${{ matrix.os }}" "$(tr -d '\r' < out.txt | sed -e 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
