@@ -77,6 +77,14 @@ static void client(CredHandle *h, const wchar_t *target, int port, int refuse, c
         ib[1].cbBuffer = 0; ib[1].BufferType = SECBUFFER_EMPTY; ib[1].pvBuffer = NULL;
         st = InitializeSecurityContextW(h, first ? NULL : &c, (SEC_WCHAR *)target, CF, 0, 0, first ? NULL : &id, 0, first ? &c : NULL, &od, &at, &e);
         if (st == SEC_E_INCOMPLETE_MESSAGE) { if (more(s) <= 0) break; continue; }
+        if (!first)
+        {
+            PCCERT_CONTEXT leaf = NULL; DWORD n = 0;
+            SECURITY_STATUS q = QueryContextAttributesW(&c, SECPKG_ATTR_REMOTE_CERT_CONTEXT, &leaf);
+            if (q == SEC_E_OK && leaf) { if (!CertGetCertificateContextProperty(leaf, CERT_OCSP_RESPONSE_PROP_ID, NULL, &n)) n = 0; }
+            printf("   step: ISC %lx, flights sent %d, certificate %s, stapled %lu bytes, a flight made of %lu\n", (unsigned long)st, flights, leaf ? "there" : "no", (unsigned long)n, (unsigned long)o.cbBuffer);
+            if (leaf) CertFreeCertificateContext(leaf);
+        }
         if (!first && refuse)
         {
             PCCERT_CONTEXT leaf = NULL;
