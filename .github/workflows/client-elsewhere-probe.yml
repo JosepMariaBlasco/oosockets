@@ -1,0 +1,56 @@
+name: Client elsewhere probe
+
+# probes/client-elsewhere/probe.c, with a second address on the network, on
+# another interface (macOS), and global IPv6 addresses (NetBSD).
+on:
+  push:
+    paths:
+      - probes/client-elsewhere/**
+      - .github/workflows/client-elsewhere-probe.yml
+
+jobs:
+  macos:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel, macos-26]
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          cc -Wall -o probe probes/client-elsewhere/probe.c
+          echo "== as it comes"; ./probe
+          me=$(ipconfig getifaddr en0); net=${me%.*}
+          sudo ifconfig feth0 create; sudo ifconfig feth1 create
+          sudo ifconfig feth0 peer feth1; sudo ifconfig feth1 up
+          sudo ifconfig feth0 inet $net.214 netmask 255.255.255.0 up
+          sudo ifconfig feth0 inet6 2001:db8:7::5 prefixlen 64
+          sleep 4
+          echo "== a second interface on $net.0/24"; ./probe
+          netstat -rn; route -n get $me; route -n get $net.214
+          echo "== another network"
+          sudo ifconfig feth0 inet 198.51.100.7 netmask 255.255.255.0
+          sleep 1; ./probe; route -n get 198.51.100.7
+
+  netbsd:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: vmactions/netbsd-vm@v1
+        timeout-minutes: 20
+        with:
+          usesh: true
+          run: |
+            uname -a
+            cc -Wall -o probe probes/client-elsewhere/probe.c
+            ifconfig -a
+            echo "== as it comes"; ./probe
+            i=$(route -n get default | awk '/interface/ {print $2}')
+            ifconfig $i inet6 2001:db8:7::5 prefixlen 64 alias
+            sleep 4
+            echo "== a global IPv6 address on $i"; ./probe
+            netstat -rn; route -n get -inet6 2001:db8:7::5
+            route delete -inet6 2001:db8:7::5 || true
+            echo "== without its host route"; ./probe
