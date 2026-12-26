@@ -1,5 +1,5 @@
-# Rony's check (26/12/2026): a HALT that comes while an UNINIT method runs is
-# lost in ooRexx (no ooSockets involved). On the newest trunk, on each system.
+# Rony's check (26/12/2026): a HALT that comes while ooRexx runs an UNINIT
+# method is lost. With ooRexx's newest trunk and the ooSockets in it, on each system.
 # The output goes into an annotation too, to be read without the log.
 name: Rony HALT and UNINIT
 on:
@@ -44,5 +44,5 @@ jobs:
         with:
           build: ${{ matrix.build }}
       - run: |
-          rexx rony-uninit.rex 50 > out.txt 2> err.txt || true; echo "trunk r$OOREXX_REV" >> out.txt; cat out.txt
+          rexx rony-lost.rex 150 "close connect none" > out.txt 2> err.txt || true; tail -5 err.txt; echo "trunk r$OOREXX_REV" >> out.txt; cat out.txt
           printf '::notice title=%s::%s\n' "${{ matrix.os }}" "$(tr -d '\r' < out.txt | sed -e 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
