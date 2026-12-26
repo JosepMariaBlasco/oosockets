@@ -1269,6 +1269,12 @@ return testResult
     self~assertSame("again", u~receive~data)
     u~send("more")                             -- to who answered, whatever the name has now
     self~assertSame("000000 01 C0000208 0035"x || "more", proxy~hear)
+    -- a proxy that says the name, not the address (Xray)
+    u~connect("host.example", 53)
+    u~send("ask"); x = proxy~hear
+    proxy~say("03 0C"x || "Host.Example" || "0035"x || "by name")
+    self~assertSame("by name", u~receive~data)
+    self~assertSame("", u~remoteAddress)
     -- disconnect: everybody's
     u~disconnect
     self~assertFalse(u~connected)
@@ -1449,7 +1455,7 @@ return testResult
   options = oo:TLSOptions~new~~trust(certFile("ca.pem"))
   -- "localhost": looked up here, or by the proxy; there somebody else, on the
   -- same port, answers first, and does not take the server's place
-  do case over .array~of("socks5 0", "socks5h 0", "socks5h 1")
+  do case over .array~of("socks5 0", "socks5h 0", "socks5h 1", "socks5h 2")
     parse var case scheme liar
     srv = oo:DTLSServerSocket~new(0, serverOptions("server.pem", "test"), "127.0.0.1")
     proxy = .RelayProxy~new; s = .nil
@@ -1459,14 +1465,17 @@ return testResult
       m = proxy~start("pass", srv~localPort, liar)
       s = oo:DTLSSocket~viaProxy(scheme"://127.0.0.1:"proxy~port, "localhost", srv~localPort, options, 20)
       self~assertSame(oo:DTLSSocket, s~class)
-      self~assertSame("127.0.0.1", s~remoteAddress, case)
+      address = "127.0.0.1"                    -- 2: a proxy that only says the name (Xray)
+      if liar == 2 then self~assertSame("", s~remoteAddress)
+      else self~assertSame(address, s~remoteAddress, case)
+      if liar == 2 then address = "localhost"
       self~assertSame(srv~localPort, s~remotePort)
       self~assertSame("localhost:"srv~localPort, s~string)
       s~receiveTimeout = 20
       s~send("Hello")
       d = s~receive
       self~assertSame("HELLO", d~data)
-      self~assertSame("127.0.0.1", d~address)
+      self~assertSame(address, d~address)
       self~assertSame(srv~localPort, d~port)
       s~send("ready"); self~assertTrue(s~readable(20)); self~assertSame("READY", s~receive~data)
       -- the proxy ends it
@@ -1491,7 +1500,7 @@ return testResult
   do
     served = .RelayServer~new~start("run", srv)
     asked = proxy~start("associate")
-    m = proxy~start("pass", srv~localPort, .false)
+    m = proxy~start("pass", srv~localPort, 0)
     c = self~failure(oo:DTLSSocket, "viaProxy", .array~of("socks5h://127.0.0.1:"proxy~port, "other.example", srv~localPort, options, 20))
     self~assertFails(c, "48.4", "(other.example, port" srv~localPort", through 127.0.0.1:")
     self~assertSame("CERTIFICATE", c~additional[6], c~message)
@@ -2679,12 +2688,12 @@ halt:
       n = 10
       if d~subchar(4) == "03"x then n = 7 + d~subchar(5)~c2d
       if back == .nil then do
-        if liar then do
+        if liar == 1 then do
           self~say("01 C0000209"x || port~d2c(2) || "rubbish")
           self~say("01 C0000209"x || port~d2c(2) || "17FEFD 0001 000000000000 0004"x || "what")
         end
         out~send(d~substr(n + 1), "127.0.0.1", port)
-        back = self~start("passBack", port)
+        back = self~start("passBack", port, liar == 2)
       end
       else out~send(d~substr(n + 1), "127.0.0.1", port)
     end
@@ -2694,12 +2703,14 @@ halt:
   end
 ::method passBack unguarded
   expose out
-  use strict arg port
+  use strict arg port, byName
+  from = "01 7F000001"x
+  if byName then from = "03 09"x || "localhost"
   out~receiveTimeout = 20
   do forever
     d = out~receive
     if d == .nil then leave
-    self~say("01 7F000001"x || port~d2c(2) || d~data)
+    self~say(from || port~d2c(2) || d~data)
   catch syntax                                  -- closed by pass
   end
 ::method endAfterOne unguarded

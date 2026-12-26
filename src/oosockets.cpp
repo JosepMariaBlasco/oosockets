@@ -16863,11 +16863,12 @@ static RexxArrayObject relayMessage(RexxMethodContext *context, Sock *s, const c
 
 // nAddress("R"): the peer, as far as it is known: a name's address, once an
 // answer has brought it ("" until then).
-static void relayPeerText(UdpRelay *r, std::string &host, int &port)
+// named: its name, then (a Datagram has what the proxy says).
+static void relayPeerText(UdpRelay *r, std::string &host, int &port, bool named = false)
 {
     std::lock_guard<std::mutex> guard(r->mu);
     relayText(r->peer, host, port);
-    if (r->peer.empty() || r->peer[0] == 3)
+    if (r->peer.empty() || (r->peer[0] == 3 && !named))
     {
         host.clear();
     }
@@ -23427,7 +23428,7 @@ static RexxArrayObject dtlsReceive(RexxMethodContext *context, void *cself, doub
         int port = 0;
         if (ep->relay != nullptr)
         {
-            relayPeerText(ep->relay, host, port);
+            relayPeerText(ep->relay, host, port, true);
         }
         else
         {

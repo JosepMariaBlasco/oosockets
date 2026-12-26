@@ -10308,7 +10308,8 @@ Socket error: the proxy has closed the connection, and its datagrams end with it
  <literal>socks5h</literal>, the peer&apos;s address is not known until an answer brings
  it: the first datagram that comes from the peer&apos;s port, once something has been
  sent, settles it.  Until then <methodname>remoteAddress</methodname> is an empty
- string.  Whoever knows that port may be the first: use an address, or
+ string; and always with a proxy that only says the name, as Xray, whose
+ <classname>Datagram</classname>s have the name for address too.  Whoever knows that port may be the first: use an address, or
  <classname>DTLSSocket</classname>, where that matters.</para></listitem>
  <listitem><para><methodname>localAddress</methodname>, <methodname>localPort</methodname>,
  the options and the buffers are of the socket here, which talks to the proxy.
@@ -11985,7 +11986,8 @@ proxy only passes the datagrams on, and cannot read them.</para>
 <methodname>remotePort</methodname> are the host&apos;s.  With <literal>socks5h</literal>
 the address is that of who has made the handshake, with a certificate that is good for
 <emphasis role="italic">host</emphasis>: somebody else who answers first does not take the
-host&apos;s place, but can make the handshake fail.  What <link
+host&apos;s place, but can make the handshake fail.  With a proxy that only says the
+name (Xray), <methodname>remoteAddress</methodname> is an empty string.  What <link
 linkend="mthUDPSocketViaProxy">UDPSocket&apos;s viaProxy</link> says of the proxy&apos;s end
 and of lost datagrams holds here too, and its errors are
 <literal>48.4</literal>.</para>
