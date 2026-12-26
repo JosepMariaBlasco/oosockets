@@ -1,4 +1,4 @@
-# OCSP over HTTP on 8099, DNS on 127.0.0.1:5353 (UDP), an https:// proxy on 3129, an http:// one on 3128
+# OCSP over HTTP on 8099, DNS on 127.0.0.1:5353 (UDP), an https:// proxy on 3129, an http:// one on 3128, a SOCKS5 one (BIND, UDP ASSOCIATE; no authentication) on 1080
 import http.server,socket,ssl,struct,threading
 R=open('server.ocsp','rb').read()
 class H(http.server.BaseHTTPRequestHandler):
@@ -30,6 +30,44 @@ def proxy(port,tls):
     while True: threading.Thread(target=through,args=(s.accept()[0],tls),daemon=True).start()
 X=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); X.load_cert_chain('proxy.pem')
 for a in (3129,True),(3128,False): threading.Thread(target=proxy,args=a,daemon=True).start()
+def exact(c,n):
+    q=b''
+    while len(q)<n:
+        d=c.recv(n-len(q))
+        if not d: raise OSError
+        q+=d
+    return q
+def addr(b): return b'\5\0\0\1'+socket.inet_aton(b[0])+struct.pack('>H',b[1])
+def pipe(a,b):
+    import select
+    while True:
+        for x,y in((a,b),(b,a)):
+            if x in select.select([a,b],[],[])[0]:
+                d=x.recv(65536)
+                if not d: return
+                y.sendall(d)
+def socks(c):
+    import select
+    try:
+        exact(c,exact(c,2)[1]); c.sendall(b'\5\0'); h=exact(c,4)
+        exact(c,exact(c,1)[0] if h[3]==3 else 4 if h[3]==1 else 16); exact(c,2)
+        if h[1]==2:
+            l=socket.create_server(('127.0.0.1',11080)); c.sendall(addr(l.getsockname())); o,b=l.accept(); l.close(); c.sendall(addr(b)); pipe(c,o); o.close(); return
+        u=socket.socket(socket.AF_INET,socket.SOCK_DGRAM); u.bind(('127.0.0.1',0)); o=socket.socket(socket.AF_INET,socket.SOCK_DGRAM); o.bind(('127.0.0.1',0)); c.sendall(addr(u.getsockname())); me=None
+        while True:
+            r=select.select([c,u,o],[],[])[0]
+            if c in r and not c.recv(99): return
+            if u in r:
+                q,me=u.recvfrom(65535); n=q[4]+1 if q[3]==3 else 4; w=q[5:4+n].decode() if q[3]==3 else socket.inet_ntoa(q[4:8])
+                o.sendto(q[6+n:],(w,struct.unpack('>H',q[4+n:6+n])[0]))
+            if o in r:
+                q,b=o.recvfrom(65535); u.sendto(b'\0\0\0'+addr(b)[3:]+q,me)
+    except OSError: pass
+    finally: c.close()
+def socksproxy():
+    s=socket.create_server(('127.0.0.1',1080))
+    while True: threading.Thread(target=socks,args=(s.accept()[0],),daemon=True).start()
+threading.Thread(target=socksproxy,daemon=True).start()
 def nm(x): return b''.join(bytes([len(p)])+p.encode() for p in x.split('.'))+b'\0'
 def txt(t): return bytes([len(t)])+t.encode()
 A={1:[socket.inet_aton('192.0.2.80')],15:[struct.pack('>H',20)+nm('mail2.example.com'),struct.pack('>H',10)+nm('mail.example.com')],16:[txt('v=spf1 -all')],12:[nm('host.example.com')],6:[nm('ns.example.com')+nm('admin.example.com')+struct.pack('>5I',1,2,3,4,5)],257:[b'\0\5issueletsencrypt.org']}

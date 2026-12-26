@@ -2,7 +2,7 @@
 # Runs every Rexx example of the chapter against servers on this machine:
 #   probes/doc-examples/run.sh <build directory> [example...]
 # (rexx on PATH and its lib on LD_LIBRARY_PATH; examples without "exa").
-# As root, on Linux: it uses ports 80, 443 and 587, and adds names to
+# As root, on Linux: it uses ports 7, 80, 443, 587 and 1080, and adds names to
 # /etc/hosts while it runs (put back at the end).
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"; build="$(cd "$1" && pwd)"; shift
@@ -22,6 +22,6 @@ cp /etc/hosts hosts.bak
 python3 "$here/services.py" & a=$!
 rexx "$here/partners.rex" > partners.out 2>&1 & b=$!
 trap 'kill -9 $a $b 2>/dev/null; cat "$work/hosts.bak" > /etc/hosts; rm -rf "$work"' EXIT
-echo "127.0.0.1 www.example.org www.example.com mail.example.org server.example.org server.example.com server smtp.example.com proxy.example" >> /etc/hosts
+echo "127.0.0.1 www.example.org www.example.com mail.example.org server.example.org server.example.com server smtp.example.com proxy.example echo.example.org" >> /etc/hosts
 sleep 2
 python3 "$here/runall.py" "$@"

@@ -1,0 +1,92 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="519" height="253">
+         <defs>
+            <style type="text/css">
+               @namespace "http://www.w3.org/2000/svg";
+               .line                 {fill: none; stroke: #1F1F1F;}
+               .bold-line            {stroke: #0A0A0A; shape-rendering: crispEdges; stroke-width:
+               2; }
+               .thin-line            {stroke: #0F0F0F; shape-rendering: crispEdges}
+               .filled               {fill: #1F1F1F; stroke: none;}
+               text.terminal         {font-family: Verdana, Sans-serif;
+               font-size: 12px;
+               fill: #0A0A0A;
+               font-weight: bold;
+               }
+               text.nonterminal      {font-family: Verdana, Sans-serif; font-style: italic;
+               font-size: 12px;
+               fill: #0D0D0D;
+               }
+               text.regexp           {font-family: Verdana, Sans-serif;
+               font-size: 12px;
+               fill: #0F0F0F;
+               }
+               rect, circle, polygon {fill: #1F1F1F; stroke: #1F1F1F;}
+               rect.terminal         {fill: #CCCCCC; stroke: #1F1F1F;}
+               rect.nonterminal      {fill: #E3E3E3; stroke: #1F1F1F;}
+               rect.text             {fill: none; stroke: none;}
+               polygon.regexp        {fill: #EFEFEF; stroke: #1F1F1F;}
+
+            </style>
+         </defs>
+         <polygon points="9 17 1 13 1 21"/>
+         <polygon points="17 17 9 13 9 21"/>
+         <rect x="31" y="3" width="86" height="32" rx="10"/>
+         <rect x="29" y="1" width="86" height="32" class="terminal" rx="10"/>
+         <text class="terminal" x="39" y="21">viaProxy(</text>
+         <a xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#proxy" xlink:title="proxy">
+            <rect x="157" y="3" width="54" height="32"/>
+            <rect x="155" y="1" width="54" height="32" class="nonterminal"/>
+            <text class="nonterminal" x="165" y="21">proxy</text></a>
+         <a xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#proxies" xlink:title="proxies">
+            <rect x="157" y="47" width="66" height="32"/>
+            <rect x="155" y="45" width="66" height="32" class="nonterminal"/>
+            <text class="nonterminal" x="165" y="65">proxies</text></a>
+         <rect x="157" y="91" width="40" height="32" rx="10"/>
+         <rect x="155" y="89" width="40" height="32" class="terminal" rx="10"/>
+         <text class="terminal" x="165" y="109">.nil</text>
+         <rect x="263" y="3" width="24" height="32" rx="10"/>
+         <rect x="261" y="1" width="24" height="32" class="terminal" rx="10"/>
+         <text class="terminal" x="271" y="21">,</text>
+         <a xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#host" xlink:title="host">
+            <rect x="307" y="3" width="48" height="32"/>
+            <rect x="305" y="1" width="48" height="32" class="nonterminal"/>
+            <text class="nonterminal" x="315" y="21">host</text></a>
+         <rect x="375" y="3" width="24" height="32" rx="10"/>
+         <rect x="373" y="1" width="24" height="32" class="terminal" rx="10"/>
+         <text class="terminal" x="383" y="21">,</text>
+         <a xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#port" xlink:title="port">
+            <rect x="419" y="3" width="46" height="32"/>
+            <rect x="417" y="1" width="46" height="32" class="nonterminal"/>
+            <text class="nonterminal" x="427" y="21">port</text></a>
+         <rect x="51" y="187" width="24" height="32" rx="10"/>
+         <rect x="49" y="185" width="24" height="32" class="terminal" rx="10"/>
+         <text class="terminal" x="59" y="205">,</text>
+         <a xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#options" xlink:title="options">
+            <rect x="115" y="219" width="66" height="32"/>
+            <rect x="113" y="217" width="66" height="32" class="nonterminal"/>
+            <text class="nonterminal" x="123" y="237">options</text></a>
+         <rect x="241" y="219" width="24" height="32" rx="10"/>
+         <rect x="239" y="217" width="24" height="32" class="terminal" rx="10"/>
+         <text class="terminal" x="249" y="237">,</text>
+         <a xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#connectTimeout" xlink:title="connectTimeout">
+            <rect x="285" y="219" width="120" height="32"/>
+            <rect x="283" y="217" width="120" height="32" class="nonterminal"/>
+            <text class="nonterminal" x="293" y="237">connectTimeout</text></a>
+         <rect x="465" y="155" width="26" height="32" rx="10"/>
+         <rect x="463" y="153" width="26" height="32" class="terminal" rx="10"/>
+         <text class="terminal" x="473" y="173">)</text>
+         <polygon points="509 169 517 165 517 173"/>
+         <polygon points="509 169 501 165 501 173"/>
+         <path class="line" d="M17 17 h2 M19 17 h10 M115 17 h10 M125 17 h20 M145 17 h10 M209 17 h10
+            M219 17 h32 M125 17 q10 0 10 10 v24 q0 10 10 10 M145 61 h10 M221 61 h10
+            M231 61 q10 0 10 -10 v-24 q0 -10 10 -10 M125 17 q10 0 10 10 v68 q0 10 10 10 M145 105 h10
+            M195 105 h10 M205 105 h26 M231 105 q10 0 10 -10 v-68 q0 -10 10 -10 M251 17 h10
+            M285 17 h10 M295 17 h10 M353 17 h10 M363 17 h10 M397 17 h10 M407 17 h10 M463 17 h10
+            M473 17 h2 m2 0 h2 m2 0 h2 M7 169 h2 m2 0 h2 m2 0 h2 m2 0 h2 M19 169 h20 M39 169 h414
+            M19 169 q10 0 10 10 v12 q0 10 10 10 M39 201 h10 M73 201 h10 M83 201 h20 M103 201 h106
+            M83 201 q10 0 10 10 v12 q0 10 10 10 M103 233 h10 M179 233 h10
+            M189 233 q10 0 10 -10 v-12 q0 -10 10 -10 M209 201 h20 M229 201 h204
+            M209 201 q10 0 10 10 v12 q0 10 10 10 M229 233 h10 M263 233 h10 M273 233 h10 M403 233 h10
+            M413 233 q10 0 10 -10 v-12 q0 -10 10 -10 M433 201 q10 0 10 -10 v-12 q0 -10 10 -10
+            M453 169 h10 M489 169 h10 M499 169 h3"/>
+</svg>

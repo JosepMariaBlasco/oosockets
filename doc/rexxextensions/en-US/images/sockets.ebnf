@@ -340,6 +340,9 @@ serverSocket_sendBufferSize
 serverSocket_string
          ::= 'string'
 
+serverSocket_viaProxy
+         ::= 'viaProxy(' ( proxy | proxies | '.nil' ) ( ',' peer? ( ',' connectTimeout )? )? ')'
+
 /* ======================================================================== */
 /* TLSSocket and TLSServerSocket classes                                    */
 /* ======================================================================== */
@@ -358,6 +361,9 @@ tlsServerSocket_new
 
 tlsServerSocket_adopt
          ::= 'adopt(' handle ',' options ')'
+
+tlsServerSocket_viaProxy
+         ::= 'viaProxy(' ( proxy | proxies | '.nil' ) ',' options ( ',' peer? ( ',' connectTimeout )? )? ')'
 
 tlsServerSocket_string
          ::= 'string'
@@ -718,6 +724,9 @@ udpSocket_sendTimeout
 udpSocket_string
          ::= 'string'
 
+udpSocket_viaProxy
+         ::= 'viaProxy(' ( proxy | proxies | '.nil' ) ( ',' connectTimeout )? ')'
+
 /* ======================================================================== */
 /* MulticastSocket class                                                    */
 /* ======================================================================== */
@@ -830,6 +839,9 @@ dtlsSocket_serverName
 
 dtlsSocket_string
          ::= 'string'
+
+dtlsSocket_viaProxy
+         ::= 'viaProxy(' ( proxy | proxies | '.nil' ) ',' host ',' port ( ',' options? ( ',' connectTimeout )? )? ')'
 
 /* ======================================================================== */
 /* DTLSServerSocket class                                                   */

@@ -30,6 +30,8 @@ X={ # name: pre, post, client program, substitutions
 'SocketsTLSClient':dict(first='SocketsTLSServer',sub=[('9999','19999')]),
 'SocketsDTLSServer':dict(peerof='SocketsDTLSClient',sub=[('server.pem','selfsigned.pem')]),'SocketsDTLSClient':dict(first='SocketsDTLSServer'),
 'SocketsNetwork':dict(pre=DNS),
+'SocketsProxyBind':dict(oneshot=1,peer=tc(11080,'say "PEER:" c~lineIn; c~close')),
+'SocketsProxyUDP':dict(pre='r = .UDPSocket~new(7, "127.0.0.1")\n.Back~new~start("run", r)\n',post='r~close\nexit\n::class Back\n::method run\n  use arg r\n  d = r~receive\n  r~send(d~data~upper, d~address, d~port)\n'),
 'SocketsCatchNotready':dict(pre=CL+'s~lineOut("one line")\n'),
 'SocketsTrust':dict(sub=[('9999','19996')],first='TLSServerSocket',post='s~lineOut("hello"); say s~lineIn\n'),
 'TLSServerSocket':dict(sub=[('9999','19996')],session=1,peerof='SocketsTrust'),
@@ -61,7 +63,7 @@ X={ # name: pre, post, client program, substitutions
 'OCSPResponse':dict(sub=[('server.pem','www.pem')]),
 'UDPSocketDisconnect':dict(pre='r = .UDPSocket~new(5000)\n',post='say r~receive; say r~receive\n',sub=[('192.0.2.10','127.0.0.1'),('192.0.2.11','127.0.0.1')]),
 'MulticastSocketReceive':dict(peerof='MulticastSocketSend'),
-'DTLSServerSocket':dict(peerof='DTLSSocket',sub=[('server.pem','selfsigned.pem')]),'DTLSSocket':dict(first='DTLSServerSocket'),
+'DTLSServerSocket':dict(peerof='DTLSSocket',sub=[('server.pem','selfsigned.pem')]),'DTLSSocket':dict(first='DTLSServerSocket'),'DTLSSocketViaProxy':dict(first='DTLSServerSocket'),
 'DatagramLocalAddress':dict(oneshot=1,peer='''call SysSleep .7
 u = .UDPSocket~new; u~receiveTimeout = 3
 u~send("a","127.0.0.1",5000); call SysSleep .3; u~send("b","127.0.0.2",5001); say "PEER:" u~receive

@@ -1114,6 +1114,56 @@ s~close
 </programlisting>
 </example>
 
+<para>A SOCKS proxy can also listen for a program that nobody outside can reach:
+its <literal>BIND</literal>.  <link
+linkend="mthTCPServerSocketViaProxy">TCPServerSocket~viaProxy</link> (and
+<link linkend="mthTLSServerSocketViaProxy">TLSServerSocket&apos;s</link>) returns a server
+socket that listens at the proxy: its <methodname>localAddress</methodname> and
+<methodname>localPort</methodname> are the proxy&apos;s, and are what the other side
+is to be told.  The proxy gives <emphasis role="italic">one</emphasis> connection
+for each request, so <methodname>accept</methodname> works once:</para>
+
+<example id="exaSocketsProxyBind"><title>Waiting for a connection behind a proxy</title>
+<programlisting language="rexx">
+srv = .TCPServerSocket~viaProxy("socks5h://proxy.example:1080")
+say "connect to" srv~localAddress", port" srv~localPort
+s = srv~accept
+srv~close
+say s~remoteAddress       -- who has connected
+s~lineOut("hello")
+s~close
+
+::requires "oosockets.cls"
+</programlisting>
+</example>
+
+<para>And a SOCKS5 proxy can pass datagrams on (its <literal>UDP
+ASSOCIATE</literal>), for <link
+linkend="mthUDPSocketViaProxy">UDPSocket~viaProxy</link> and <link
+linkend="mthDTLSSocketViaProxy">DTLSSocket~viaProxy</link>.  The socket is used as
+any other, and a <classname>Datagram</classname> has the address of who sent it, not the
+proxy&apos;s:</para>
+
+<example id="exaSocketsProxyUDP"><title>Datagrams through a proxy</title>
+<programlisting language="rexx">
+u = .UDPSocket~viaProxy("socks5h://proxy.example:1080")
+u~receiveTimeout = 5
+u~send("hello", "echo.example.org", 7)
+d = u~receive             -- .nil if no answer has come
+if d \== .nil then say d~address d~data
+u~close
+
+::requires "oosockets.cls"
+</programlisting>
+</example>
+
+<para>Not every SOCKS proxy has these two.  Of those tested, Dante and 3proxy have both;
+gost, Xray and shadowsocks pass datagrams on, and gost listens too, but for anybody
+only; Tor, microsocks and <literal>ssh -D</literal> have neither.  HTTP proxies have
+neither.  <emphasis role="italic">Keep the datagrams small</emphasis>, 1200 bytes at
+most: Dante passes any size on, but the other four cut or lose the long ones (above
+16326, 8182, 4086 and 1462 bytes), and say nothing.</para>
+
 <para>The connections that ooSockets makes by itself to check a certificate
 (see <xref linkend="socketsOnline" xrefstyle="select:title"/>) are not made
 through a proxy.</para>
@@ -5200,6 +5250,8 @@ its data may have been sent.</para>
 <secondary>sendBufferSize attribute</secondary></indexterm>
 <indexterm><primary>TCPServerSocket class</primary>
 <secondary>string method</secondary></indexterm>
+<indexterm><primary>TCPServerSocket class</primary>
+<secondary>viaProxy method</secondary></indexterm>
 
 <para>A TCP socket that listens on a port and accepts the connections of
 clients.</para>
@@ -5234,6 +5286,7 @@ clients.</para>
    <member><xref linkend="mthTCPServerSocketReceiveBufferSize" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPServerSocketSendBufferSize" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPServerSocketString" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthTCPServerSocketViaProxy" xrefstyle="select:title"/></member>
   </simplelist>
  </entry></row>
 </tbody>
@@ -5754,6 +5807,78 @@ server~receiveBufferSize = 1048576     -- for every client from now on
 8888</literal>.</para>
 </section>
 
+
+<!-- viaProxy method -->
+<section id="mthTCPServerSocketViaProxy"><title>&added53; viaProxy (Class Method)</title>
+<indexterm><primary>viaProxy method</primary>
+<secondary>of TCPServerSocket class</secondary></indexterm>
+<indexterm><primary>proxy</primary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/serverSocket_viaProxy.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Asks a SOCKS proxy to listen for this program (its <literal>BIND</literal>),
+so that somebody outside can connect to it (see <xref linkend="socketsProxies" xrefstyle="select:title"/>).  With
+<emphasis role="italic">proxy</emphasis> <literal>.nil</literal>, the server socket is
+this machine&apos;s, on every address and a free port.</para>
+
+<para><emphasis role="bold">Arguments:</emphasis></para>
+<variablelist>
+ <varlistentry><term><emphasis role="italic">proxy</emphasis></term>
+ <listitem><para>The proxy&apos;s URL, as for <link
+ linkend="mthTCPSocketViaProxy">TCPSocket&apos;s viaProxy</link>, with the scheme
+ <literal>socks5</literal>, <literal>socks5h</literal>, <literal>socks4</literal> or
+ <literal>socks4a</literal>; any other raises <literal>88.917</literal>, since HTTP
+ proxies cannot listen for others.  Or <literal>.nil</literal>.  Or an Array of them
+ (<emphasis role="italic">proxies</emphasis>), as
+ <link linkend="mthNetworkProxiesFor">Network~proxiesFor</link> returns it: the HTTP
+ proxies in it are passed over (<literal>88.917</literal> if nothing else is there),
+ and the next one is tried when one cannot be reached, or answers that it has no such
+ command.</para></listitem></varlistentry>
+ <varlistentry><term><emphasis role="italic">peer</emphasis></term>
+ <listitem><para>A host, a name or an address: the only one that may connect.  The
+ proxy sees to it.  Some, as Dante, spend the request on a stranger:
+ <methodname>accept</methodname> then fails.  If omitted or <literal>.nil</literal>, anybody
+ may.</para></listitem></varlistentry>
+ <varlistentry><term><emphasis role="italic">connectTimeout</emphasis></term>
+ <listitem><para>The seconds that all of it may take until the proxy listens (the wait
+ for somebody to connect is <methodname>accept</methodname>&apos;s, with
+ <link linkend="mthTCPServerSocketAcceptTimeout">acceptTimeout</link>).  If omitted or
+ <literal>.nil</literal>, no limit but the system&apos;s.</para></listitem></varlistentry>
+</variablelist>
+
+<para><emphasis role="bold">Returns:</emphasis> a new
+<classname>TCPServerSocket</classname>.  Its <methodname>localAddress</methodname> and
+<methodname>localPort</methodname> are where the proxy listens, as the proxy says: some say
+an address of their inner side, which is of no use outside.
+<methodname>accept</methodname>, <methodname>acceptTimeout</methodname>,
+<methodname>readable</methodname>, <literal>select</literal> and
+<methodname>close</methodname> are as ever.  The <classname>TCPSocket</classname> that
+<methodname>accept</methodname> returns has the address and the port of who has
+connected, as the proxy says, in <methodname>remoteAddress</methodname> and
+<methodname>remotePort</methodname>.</para>
+
+<para>The proxy gives one connection for each request, and stops listening.  A second
+<methodname>accept</methodname> raises a <literal>SYNTAX</literal> condition
+(<literal>48.3</literal>); to wait for another, call <methodname>viaProxy</methodname>
+again, which gets another port:</para>
+
+<programlisting>
+Socket error: the proxy gives a server socket one connection, and this one has had its own (accepting on 203.0.113.5, port 40012, through proxy:1080).
+Socket error: the proxy could not listen: it does not listen for others (listening through proxy:1080).
+</programlisting>
+
+<para>The socket is the proxy&apos;s, not this machine&apos;s: the options and the
+buffers&apos; sizes raise <literal>88.938</literal>, and <methodname>detach</methodname>
+<literal>48.3</literal>.  With <emphasis role="italic">proxy</emphasis>
+<literal>.nil</literal> none of this applies: it takes as many connections as come, those of
+<emphasis role="italic">peer</emphasis> alone if it is given.  <xref
+linkend="exaSocketsProxyBind" xrefstyle="select:label"/> uses it.</para>
+</section>
+
 </section>
 <!-- End of TCPServerSocket class -->
 
@@ -5965,6 +6090,8 @@ xrefstyle="select:label"/> makes one.</para>
 <secondary>new method</secondary></indexterm>
 <indexterm><primary>TLSServerSocket class</primary>
 <secondary>string method</secondary></indexterm>
+<indexterm><primary>TLSServerSocket class</primary>
+<secondary>viaProxy method</secondary></indexterm>
 
 <para>A <classname>TCPServerSocket</classname> whose connections are TLS.  Its
 <methodname>accept</methodname> method returns a
@@ -6021,6 +6148,7 @@ Such options must trust the clients&apos; certificates or their authority
    <member><xref linkend="mthTLSServerSocketAdopt" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTLSServerSocketNew" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTLSServerSocketString" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthTLSServerSocketViaProxy" xrefstyle="select:title"/></member>
   </simplelist>
  </entry></row>
 </tbody>
@@ -6104,6 +6232,40 @@ prepares TLS with the server&apos;s certificate.</para>
 
 <para>Returns a description of the socket, <literal>a TLSServerSocket on
 port 9999</literal>.</para>
+</section>
+
+
+<!-- viaProxy method -->
+<section id="mthTLSServerSocketViaProxy"><title>&added53; viaProxy (Class Method)</title>
+<indexterm><primary>viaProxy method</primary>
+<secondary>of TLSServerSocket class</secondary></indexterm>
+<indexterm><primary>proxy</primary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/tlsServerSocket_viaProxy.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>As <link linkend="mthTCPServerSocketViaProxy">TCPServerSocket&apos;s
+viaProxy</link>, but <methodname>accept</methodname> returns a
+<classname>TLSSocket</classname>.  The TLS is with who has connected: the proxy only
+passes the bytes on, and cannot read them.</para>
+
+<para><emphasis role="bold">Arguments:</emphasis></para>
+<variablelist>
+ <varlistentry><term><emphasis role="italic">proxy</emphasis>, <emphasis role="italic">peer</emphasis>, <emphasis role="italic">connectTimeout</emphasis></term>
+ <listitem><para>As for <link linkend="mthTCPServerSocketViaProxy">TCPServerSocket&apos;s
+ viaProxy</link>.</para></listitem></varlistentry>
+ <varlistentry><term><emphasis role="italic">options</emphasis></term>
+ <listitem><para>A <xref linkend="clsTLSOptions" xrefstyle="select:title"/>
+ object with the server&apos;s certificate, as for
+ <link linkend="mthTLSServerSocketNew">new</link>.</para></listitem></varlistentry>
+</variablelist>
+
+<para><emphasis role="bold">Returns:</emphasis> a new
+<classname>TLSServerSocket</classname>.  What fails raises
+<literal>48.4</literal>.</para>
 </section>
 
 </section>
@@ -9199,6 +9361,8 @@ its status.</para>
 <secondary>sendTimeout attribute</secondary></indexterm>
 <indexterm><primary>UDPSocket class</primary>
 <secondary>string method</secondary></indexterm>
+<indexterm><primary>UDPSocket class</primary>
+<secondary>viaProxy method</secondary></indexterm>
 
 <para>A UDP socket.  It is not a stream: each
 <methodname>send</methodname> sends one datagram, which arrives whole or
@@ -9251,6 +9415,7 @@ sent.</para>
    <member><xref linkend="mthUDPSocketSendBufferSize" xrefstyle="select:title"/></member>
    <member><xref linkend="mthUDPSocketSendTimeout" xrefstyle="select:title"/></member>
    <member><xref linkend="mthUDPSocketString" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthUDPSocketViaProxy" xrefstyle="select:title"/></member>
   </simplelist>
  </entry></row>
 </tbody>
@@ -10079,6 +10244,86 @@ out</literal>), and the datagram is not sent.</para>
 5000</literal>.</para>
 </section>
 
+
+<!-- viaProxy method -->
+<section id="mthUDPSocketViaProxy"><title>&added53; viaProxy (Class Method)</title>
+<indexterm><primary>viaProxy method</primary>
+<secondary>of UDPSocket class</secondary></indexterm>
+<indexterm><primary>proxy</primary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/udpSocket_viaProxy.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Makes a UDP socket whose datagrams go through a SOCKS5 proxy, and come back
+through it (its <literal>UDP ASSOCIATE</literal>; see <xref linkend="socketsProxies" xrefstyle="select:title"/>).  With
+<emphasis role="italic">proxy</emphasis> <literal>.nil</literal>, it is
+<methodname>new</methodname>.</para>
+
+<para><emphasis role="bold">Arguments:</emphasis></para>
+<variablelist>
+ <varlistentry><term><emphasis role="italic">proxy</emphasis></term>
+ <listitem><para>The proxy&apos;s URL, as for <link
+ linkend="mthTCPSocketViaProxy">TCPSocket&apos;s viaProxy</link>, with the scheme
+ <literal>socks5h</literal> (the proxy looks the names up that are given to
+ <methodname>send</methodname> and <methodname>connect</methodname>) or
+ <literal>socks5</literal> (they are looked up here); any other raises
+ <literal>88.917</literal>.  Or <literal>.nil</literal>.  Or an Array of them
+ (<emphasis role="italic">proxies</emphasis>), as
+ <link linkend="mthNetworkProxiesFor">Network~proxiesFor</link> returns it: those that
+ are no SOCKS5 proxies are passed over (<literal>88.917</literal> if nothing else is
+ there), and the next one is tried when one cannot be reached, or answers that it has
+ no such command.</para></listitem></varlistentry>
+ <varlistentry><term><emphasis role="italic">connectTimeout</emphasis></term>
+ <listitem><para>The seconds that the connection to the proxy, and what is asked of it,
+ may take.  If omitted or <literal>.nil</literal>, no limit but the
+ system&apos;s.</para></listitem></varlistentry>
+</variablelist>
+
+<para><emphasis role="bold">Returns:</emphasis> a new <classname>UDPSocket</classname>.
+Its methods are as ever, and one socket can talk to several hosts.  What
+differs:</para>
+
+<itemizedlist>
+ <listitem><para>It lasts as long as its connection to the proxy, which it keeps.  Once the
+ proxy ends it, <methodname>send</methodname> and <methodname>receive</methodname> raise a
+ <literal>SYNTAX</literal> condition, <literal>48.3</literal>, after what had arrived
+ before:</para></listitem>
+</itemizedlist>
+
+<programlisting>
+Socket error: the proxy has closed the connection, and its datagrams end with it (port 40312).
+</programlisting>
+
+<itemizedlist>
+ <listitem><para>A datagram that the proxy cannot deliver is lost, and nothing is said:
+ there is no <literal>connection refused</literal>, nor an error for a name that the
+ proxy does not find (some proxies then end it all).</para></listitem>
+ <listitem><para>A datagram can hold less, for the proxy&apos;s header: 65,497 bytes to
+ an IPv4 address.  Many proxies pass on much less, and cut the rest: 1200 bytes is a
+ good limit.</para></listitem>
+ <listitem><para>After <link linkend="mthUDPSocketConnect">connect</link> to a name with
+ <literal>socks5h</literal>, the peer&apos;s address is not known until an answer brings
+ it: the first datagram that comes from the peer&apos;s port, once something has been
+ sent, settles it.  Until then <methodname>remoteAddress</methodname> is an empty
+ string.  Whoever knows that port may be the first: use an address, or
+ <classname>DTLSSocket</classname>, where that matters.</para></listitem>
+ <listitem><para><methodname>localAddress</methodname>, <methodname>localPort</methodname>,
+ the options and the buffers are of the socket here, which talks to the proxy.
+ <methodname>detach</methodname> raises <literal>48.3</literal>.</para></listitem>
+</itemizedlist>
+
+<para>What the program does not see is dropped: datagrams that are not the
+proxy&apos;s, and SOCKS5&apos;s own fragments.  With Kerberos, each datagram is
+enciphered (or signed) between this machine and the proxy; with a password, or
+none, it goes in clear.  A <classname>MulticastSocket</classname>, a
+<classname>RawSocket</classname> and a <classname>UnixDatagramSocket</classname> have no
+proxy: <methodname>viaProxy</methodname> raises <literal>88.938</literal>.  <xref
+linkend="exaSocketsProxyUDP" xrefstyle="select:label"/> uses it.</para>
+</section>
+
 </section>
 <!-- End of UDPSocket class -->
 
@@ -10843,6 +11088,8 @@ socket</literal>.</para>
 <secondary>serverName method</secondary></indexterm>
 <indexterm><primary>DTLSSocket class</primary>
 <secondary>string method</secondary></indexterm>
+<indexterm><primary>DTLSSocket class</primary>
+<secondary>viaProxy method</secondary></indexterm>
 
 <para>Datagrams over DTLS, the version of TLS for UDP: they are encrypted,
 and sent between two ends that have made a handshake in which the
@@ -10919,6 +11166,7 @@ s~close
    <member><xref linkend="mthDTLSSocketStapledResponse" xrefstyle="select:title"/></member>
    <member><xref linkend="mthDTLSSocketStapledResponses" xrefstyle="select:title"/></member>
    <member><xref linkend="mthDTLSSocketString" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthDTLSSocketViaProxy" xrefstyle="select:title"/></member>
   </simplelist>
  </entry></row>
 </tbody>
@@ -11698,6 +11946,61 @@ stapledResponses</link>.</para>
 <para>Returns the host and the port of the peer, as given to
 <methodname>new</methodname> or, for an accepted socket, its address:
 <literal>localhost:4433</literal>, <literal>[::1]:4433</literal>.</para>
+</section>
+
+
+<!-- viaProxy method -->
+<section id="mthDTLSSocketViaProxy"><title>&added53; viaProxy (Class Method)</title>
+<indexterm><primary>viaProxy method</primary>
+<secondary>of DTLSSocket class</secondary></indexterm>
+<indexterm><primary>proxy</primary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/dtlsSocket_viaProxy.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Makes a DTLS connection to <emphasis role="italic">host</emphasis> and
+<emphasis role="italic">port</emphasis> through a SOCKS5 proxy (see <xref linkend="socketsProxies" xrefstyle="select:title"/>), or
+directly if <emphasis role="italic">proxy</emphasis> is <literal>.nil</literal>.  The
+handshake is made at once, with the host, whose name the certificate must have; the
+proxy only passes the datagrams on, and cannot read them.</para>
+
+<para><emphasis role="bold">Arguments:</emphasis></para>
+<variablelist>
+ <varlistentry><term><emphasis role="italic">proxy</emphasis></term>
+ <listitem><para>As for <link linkend="mthUDPSocketViaProxy">UDPSocket&apos;s
+ viaProxy</link>.</para></listitem></varlistentry>
+ <varlistentry><term><emphasis role="italic">host</emphasis>, <emphasis role="italic">port</emphasis>, <emphasis role="italic">options</emphasis></term>
+ <listitem><para>As for <link
+ linkend="mthDTLSSocketNew">new</link>.</para></listitem></varlistentry>
+ <varlistentry><term><emphasis role="italic">connectTimeout</emphasis></term>
+ <listitem><para>The seconds that all of it may take, the handshake too.  If omitted or
+ <literal>.nil</literal>, no limit.</para></listitem></varlistentry>
+</variablelist>
+
+<para><emphasis role="bold">Returns:</emphasis> a new, connected
+<classname>DTLSSocket</classname>.  Its <methodname>remoteAddress</methodname> and
+<methodname>remotePort</methodname> are the host&apos;s.  With <literal>socks5h</literal>
+the address is that of who has made the handshake, with a certificate that is good for
+<emphasis role="italic">host</emphasis>: somebody else who answers first does not take the
+host&apos;s place, but can make the handshake fail.  What <link
+linkend="mthUDPSocketViaProxy">UDPSocket&apos;s viaProxy</link> says of the proxy&apos;s end
+and of lost datagrams holds here too, and its errors are
+<literal>48.4</literal>.</para>
+
+<example id="exaDTLSSocketViaProxy"><title>DTLS through a proxy</title>
+<programlisting language="rexx">
+opts = .TLSOptions~new~~trust("server-cert.pem")
+s = .DTLSSocket~viaProxy("socks5h://localhost:1080", "localhost", 4433, opts, 10)
+s~send("hello")
+say s~receive                         -- HELLO
+s~close
+
+::requires "oosockets.cls"
+</programlisting>
+</example>
 </section>
 
 </section>
