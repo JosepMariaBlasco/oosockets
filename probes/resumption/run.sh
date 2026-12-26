@@ -4,9 +4,9 @@
 cd "$(dirname "$0")"; C=../../tests/certs; openssl version
 gcc -o schannel.exe schannel.c -lws2_32 -lsecur32 -lcrypt32 || exit 1
 for v in 1.2 1.3; do
-  echo; echo "===== Schannel's client, TLS $v"; f=-tls${v/./_}
-  openssl s_server -www -accept 127.0.0.1:39901 -cert server.pem -key server.pem -cert_chain server.pem -status_file $C/online/ok.ocsp $f > s.log 2>&1 < /dev/null &
-  P=$!; sleep 3; ./schannel.exe client 39901 $v; (sleep 1 | openssl s_client -connect 127.0.0.1:39901 -status $f 2>&1 | grep -a -m2 "OCSP resp"); kill $P
+  echo; echo "===== Schannel's client, TLS $v"; f=-tls${v/./_}; port=399${v/./}
+  openssl s_server -www -accept 127.0.0.1:$port -cert server.pem -key server.pem -cert_chain chain.pem -status_file $C/online/ok.ocsp $f > s.log 2>&1 < /dev/null &
+  P=$!; sleep 3; ./schannel.exe client $port $v; (sleep 1 | openssl s_client -connect 127.0.0.1:$port -status $f 2>&1 | grep -a -m2 "OCSP resp"); kill $P; cat s.log | head -20
 done
 exit 0
 for v in 1.2 1.3; do for r in 0 1; do for m in 0 1; do
