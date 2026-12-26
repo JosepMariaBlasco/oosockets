@@ -5613,7 +5613,7 @@ halted:
 
 -- accept, behind a proxy: the second answer of BIND. The read gate is held.
 ::method acceptThrough private unguarded
-  expose through waiting where
+  expose through waiting where closed
   signal on halt name halted
   use arg timeout
   if waiting == .nil then
@@ -5625,6 +5625,8 @@ halted:
     self~acceptWaiting
     r = s~peerStep(version, r[2])
   end
+  if closed then                             -- by another activity: the systems say it each in its way
+    raise syntax (errorCode(self)) additional (failureItems("the server socket is closed (" || where || ")", "EBADF", 0, "", "SOCKET"))
   if r[1] == "TIMEOUT" then return .nil
   if r[1] == "OK" then do
     r = socksReply(r[2], version, "BIND")
@@ -5775,13 +5777,13 @@ halted:
   expose closed through waiting
   signal on halt name halted
   use strict arg
+  closed = .true                -- first: an accept it wakes must see it
   if var("through"), waiting \== .nil then waiting~close
   self~nClose
-  closed = .true
   return "READY:"
 halted:                         -- closed all the same (nClose twice is harmless)
-  if var("through"), waiting \== .nil then waiting~close
   closed = .true
+  if var("through"), waiting \== .nil then waiting~close
   self~nClose
   raise propagate
 
