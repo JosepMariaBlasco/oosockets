@@ -1,0 +1,32 @@
+# Rony's check (26/12/2026): a Ctrl-C while a program uses ooRexx's own classes, with 5.2.0 and with trunk; and the ports of a Mac.
+name: Rony own classes and HALT
+on:
+  push:
+    branches: [rony/own-classes-halt]
+permissions:
+  contents: read
+jobs:
+  own:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, build: ubuntu2404.x86_64, version: trunk }
+          - { os: ubuntu-24.04, build: ubuntu2404.x86_64, version: 5.2.0 }
+          - { os: macos-15-intel, build: macos.arm64.x86_64, version: trunk }
+          - { os: macos-15, build: macos.arm64.x86_64, version: trunk }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install ooRexx
+        uses: ./.github/actions/oorexx
+        with:
+          version: ${{ matrix.version }}
+          build: ${{ matrix.build }}
+      - run: |
+          cd rony; { rexx -v | head -1; bash halt52.sh 60; if [ "$RUNNER_OS" = macOS ]; then rexx ports.rex; fi; } > ../out.txt 2>&1 || true; cd ..; cat out.txt
+          printf '::notice title=%s %s::%s\n' "${{ matrix.os }}" "${{ matrix.version }}" "$(tr -d '\r' < out.txt | sed -e 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
