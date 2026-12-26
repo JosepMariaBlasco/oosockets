@@ -119,10 +119,11 @@ static bool unwrap(const std::string &d, std::string &out, bool &enciphered)
 }
 
 // The logon: what the last step said.
-static Answer begin(const std::string &service)
+static Answer begin(const std::string &service, bool datagrams = false)
 {
     Settings s;
     s.messages = true;
+    s.datagrams = datagrams;
     s.service = service;
     s.host = "proxy.example.test";
     s.loggedOn = user == nullptr;
@@ -245,6 +246,35 @@ static void level(int n)
     closesocket(fd);
 }
 
+// As datagrams (UDP ASSOCIATE), which get lost and overtake each other: taken all
+// the same, but each only once.
+static void datagrams()
+{
+    std::string s, t, f[5];
+    bool e = false;
+    Answer a = begin("rcmd", true);
+    why = a.text;
+    result(a.status == Answer::DONE, "datagrams, the logon");
+    bool good = a.status == Answer::DONE && wrap(std::string(1, '\2'), false, s) && say(2, s) && hear(2, s) && unwrap(s, t, e)
+        && wrap(std::string("\5\1\0\1\1\2\3\4\0\120", 10), true, s) && say(3, s) && hear(3, s) && unwrap(s, t, e);
+    for (int k = 0; k < 5; k++)
+    {
+        good = good && wrap(std::string(3, (char)('a' + k)), true, s) && say(3, s) && hear(3, f[k]);
+    }
+    result(good, "datagrams, five");
+    if (good)
+    {
+        result(unwrap(f[1], t, e) && t == "bbb" && e, "datagrams, after one that is missing");
+        result(unwrap(f[0], t, e) && t == "aaa" && e, "datagrams, one that comes late");
+        result(!unwrap(f[1], t, e) && !unwrap(f[0], t, e), "datagrams, two that come twice");
+        s = f[3];
+        s[s.size() / 2] = (char)(s[s.size() / 2] ^ 1);
+        result(!unwrap(s, t, e), "datagrams, one that was changed");
+        result(unwrap(f[4], t, e) && t == "eee" && unwrap(f[3], t, e) && t == "ddd", "datagrams, and those after it");
+    }
+    closesocket(fd);
+}
+
 int main(int argc, char **argv)
 {
     address = argv[1];
@@ -272,6 +302,7 @@ int main(int argc, char **argv)
     closesocket(fd);
     level(1);
     level(2);
+    datagrams();
     printf("bad: %d\n", bad);
     return bad;
 }

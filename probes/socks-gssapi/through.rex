@@ -35,6 +35,8 @@ else do
   call tls 19001, "TLS inside, enciphered"
   call tls 19003, "TLS inside, signed"
   call others
+  call udp 19001, "enciphered"
+  call udp 19003, "signed"
   call between "",       "OK"
   call between "FLIP",   "ERROR"
   call between "TWICE",  "ERROR"
@@ -122,6 +124,47 @@ exit .bad
   end
   call told text == "OK", name, text
   srv~close
+
+-- Datagrams, and DTLS in them (UDP ASSOCIATE): each a message of Kerberos'.
+::routine udp
+  use arg proxy, name
+  srv = oo:UDPSocket~new(0, "127.0.0.1"); ds = .nil
+  m = .Writer~new~start("udp", srv)
+  text = "OK"
+  do
+    u = oo:UDPSocket~viaProxy("socks5h://proxy.example.test:"proxy, 20)
+    u~receiveTimeout = 10
+    u~connect("127.0.0.1", srv~localPort)
+    do n over .array~of(0, 1, 1200, 16000, 65000)
+      data = "x"~copies(n)
+      u~send(data)
+      d = u~peek
+      if d == .nil then text = "nothing of" n
+      else if d~data \== data | u~receive~data \== data then text = "not what was sent:" n
+    end
+    u~send("a"); u~send("b"); u~send("c")
+    if u~receive~data || u~receive~data || u~receive~data \== "abc" then text = "not the three"
+    u~close
+  catch c = syntax
+    text = c~message
+  end
+  call told text == "OK", name": datagrams", text
+  srv~close
+  text = "OK"
+  do
+    ds = oo:DTLSServerSocket~new(0, serverOptions("server.pem"), "127.0.0.1")
+    m = .Writer~new~start("dtls", ds)
+    s = oo:DTLSSocket~viaProxy("socks5h://proxy.example.test:"proxy, "localhost", ds~localPort, oo:TLSOptions~new~~trust(certFile("ca.pem")), 20)
+    s~receiveTimeout = 10
+    s~send("Hello"); d = s~receive
+    if d == .nil then text = "nothing"
+    else if d~data \== "Hello" then text = d~data
+    s~close
+  catch c = syntax
+    text = c~message
+  end
+  call told text == "OK", name": DTLS", text
+  if ds \== .nil then ds~close
 
 -- HALT while it reads, a read with a time limit, urgent data, abort.
 ::routine others
@@ -261,6 +304,21 @@ halt:
     s~charOut(x || s~charIn(, 1999))
   end
   s~close
+
+::method udp
+  use arg srv
+  do forever
+    d = srv~receive
+    srv~send(d~data, d~address, d~port)
+  catch syntax
+  end
+::method dtls
+  use arg srv
+  c = srv~accept
+  do forever
+    c~send(c~receive~data)
+  catch syntax
+  end
 
 -- Sends back whatever comes, as many connections as there are.
 ::class Echo
