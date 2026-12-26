@@ -1,0 +1,68 @@
+name: Jenkins tests probe
+on: push
+env:
+  OOREXX_REV: "14391"
+  OOREXX_TEST_REV: "14388"
+jobs:
+  macos:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/oorexx
+        with:
+          build: macos.arm64.x86_64
+      - run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DOOREXX_HOME="$OOREXX_HOME"
+          cmake --build build
+          scripts/get-oorexxunit.sh
+      - run: |
+          cc -o probe probes/client-elsewhere/probe.c
+          sudo ifconfig lo0 alias 127.0.0.2
+          # two interfaces on one network, joined by a bridge
+          for i in 0 1 2 3; do sudo ifconfig feth$i create; done
+          sudo ifconfig feth0 peer feth1; sudo ifconfig feth2 peer feth3
+          sudo ifconfig bridge7 create
+          sudo ifconfig bridge7 addm feth1 addm feth3 up
+          sudo ifconfig feth1 up; sudo ifconfig feth3 up
+          sudo ifconfig feth0 inet 198.51.100.7 netmask 255.255.255.0 up
+          sleep 1
+          sudo ifconfig feth2 inet 198.51.100.8 netmask 255.255.255.0 up
+          sleep 5
+          ./probe; route -n get 198.51.100.8
+          export PATH="$OOREXX_HOME/bin:$PATH" DYLD_LIBRARY_PATH="$OOREXX_HOME/lib"
+          bash probes/jenkins-tests/both.sh build
+  netbsd:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: vmactions/netbsd-vm@v1
+        timeout-minutes: 60
+        with:
+          usesh: true
+          envs: 'OOREXX_REV OOREXX_TEST_REV'
+          prepare: |
+            others=$(sed -n 's/^PKG_PATH=//p' /etc/pkg_install.conf | tr ';' '\n' | grep -v '//cdn\.NetBSD\.org' | paste -s -d ';' -)
+            if [ -n "$others" ]; then echo "PKG_PATH=$others" > /etc/pkg_install.conf; fi
+            /usr/sbin/pkg_add cmake bash curl unzip subversion-base mozilla-rootcerts-openssl ncurses
+          run: |
+            PATH="/usr/pkg/bin:$PATH"; export PATH
+            OOREXX_CMAKE_FLAGS="-DCURSES_INCLUDE_PATH=/usr/pkg/include/ncurses -DCURSES_LIBRARY=/usr/pkg/lib/libncurses.so -DCMAKE_CXX_FLAGS=-I/usr/pkg/include"
+            export OOREXX_CMAKE_FLAGS
+            OOSOCKETS_GROUPS=URL bash scripts/platform-test.sh netbsd11.x86_64 2>&1 | tail -5
+            home=$(ls -d $PWD/.oorexx/oorexx*svn); PATH="$home/bin:$PATH"; LD_LIBRARY_PATH="$home/lib"; export LD_LIBRARY_PATH
+            cc -o probe probes/client-elsewhere/probe.c
+            ifconfig wm0 inet6 2001:db8:7::5 prefixlen 64 alias; sleep 4
+            echo "== one global address"; ./probe | grep 2001
+            bash probes/jenkins-tests/both.sh $PWD/build-platform
+            ifconfig wm0 inet6 fda5:7::5 prefixlen 64 alias; sleep 4
+            echo "== two, as Jenkins"; ./probe | grep -E "2001|fda5"
+            rm -rf /tmp/tests.new
+            bash probes/jenkins-tests/both.sh $PWD/build-platform
