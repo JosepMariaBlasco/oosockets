@@ -1286,6 +1286,39 @@ return testResult
   end
   self~assertSame("", wrong~makeString("L", "; "))
 
+-- As Certificates' test_a_server_gives_no_session: a ticket asked for in DTLS
+-- 1.2, whose ServerHello comes in clear.
+::method test_a_server_gives_no_session
+  opts = serverOptions("server.pem")~~trust(certFile("clientca.pem"))
+  opts~clientCertificate = "require"
+  srv = .DTLSServerSocket~new(0, opts, "127.0.0.1")
+  u = .nil
+  do
+    srv~acceptTimeout = 3
+    msg = .Server~new~start("acceptOrNot", srv)
+    u = .UDPSocket~new(0, "127.0.0.1")
+    u~connect("127.0.0.1", srv~localPort)
+    u~receiveTimeout = 10
+    u~send(ticketHello(.true))
+    d = u~receive
+    self~assertFalse(d == .nil, "no answer to the first ClientHello")
+    d = d~data
+    self~assertSame("03"x, d~subChar(14), "a HelloVerifyRequest")
+    u~send(ticketHello(.true, d~substr(29, d~subChar(28)~c2d), 1))
+    d = u~receive
+    self~assertFalse(d == .nil, "no answer to the second ClientHello")
+    d = d~data
+    self~assertSame("02"x, d~subChar(14), "a ServerHello")
+    session = sessionOf(d~substr(26, d~substr(15, 3)~c2d))
+    self~assertFalse(session[2], "it will give a ticket")
+    self~assertSame("", session[1]~c2x)
+  finally
+    if u \== .nil then u~close
+    c = msg~result
+    if c \== .nil then c~close
+    srv~close
+  end
+
 -- A server that asks says whose certificates it takes (as TLSServerSocket).
 ::method test_a_server_that_asks_must_trust
   do mode over .array~of("request", "require")

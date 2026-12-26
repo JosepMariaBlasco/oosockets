@@ -873,6 +873,36 @@ return testResult
     peer~close
   end
 
+-- A server gives no session to come back with, though its client asks for a
+-- ticket: a resumed session's client certificate is not verified again, and
+-- in TLS 1.2 the ticket went before the checks that are made after the
+-- handshake (a client refused by those was taken when it came back,
+-- 26/12/2026). TLS 1.2's ServerHello comes in clear. Windows' own server
+-- may name a session, which it does not keep.
+::method test_a_server_gives_no_session
+  do opts over .array~of(askingOptions("require"), serverOptions("server.pem"))
+    srv = .TLSServerSocket~new(0, opts, "127.0.0.1")
+    c = .nil
+    do
+      msg = .Starter~new~start("readOne", srv)
+      c = .TCPSocket~new("127.0.0.1", srv~localPort)
+      c~readTimeout = 10
+      c~charOut(ticketHello())
+      record = c~charIn(, 5)
+      self~assertSame("16"x, record~left(1), record~c2x)
+      hello = c~charIn(, record~right(2)~c2d)
+      self~assertSame("02"x, hello~left(1), "a ServerHello")
+      self~assertSame("0303"x, hello~substr(5, 2), "TLS 1.2")
+      session = sessionOf(hello~substr(5, hello~substr(2, 3)~c2d))
+      self~assertFalse(session[2], "it will give a ticket")
+      if \schannelTLS() then self~assertSame("", session[1]~c2x)
+    finally
+      if c \== .nil then c~close
+      if var("MSG") then msg~result
+      srv~close
+    end
+  end
+
 ::method test_clientCertificate
   opts = .TLSOptions~new
   self~assertSame("none", opts~clientCertificate)
@@ -1103,6 +1133,17 @@ return testResult
 
 -- A server that starts TLS itself (STARTTLS's side of a server).
 ::class Starter
+-- Takes a client that does not end its handshake.
+::method readOne
+  use arg srv
+  srv~acceptTimeout = 10
+  c = srv~accept
+  if c == .nil then return ""
+  c~readTimeout = 10
+  c~lineIn
+  c~close
+  return ""
+
 ::method serve
   use arg srv, options
   c = srv~accept

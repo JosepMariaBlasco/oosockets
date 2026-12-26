@@ -515,3 +515,42 @@
 ::routine certFile public
   use strict arg name
   return filespec("location", .context~package~name) || "certs" || .file~separator || name
+
+-- A TLS 1.2 (or DTLS 1.2) client's first message as its bytes, one record,
+-- which asks for a session ticket: for what a server answers in clear. dtls:
+-- a datagram's, with the server's cookie ("" in the first one, whose number
+-- is 0; the second's is 1).
+::routine ticketHello public
+  use strict arg dtls = .false, cookie = "", number = 0
+  version = "0303"x
+  if dtls then version = "FEFD"x
+  ciphers = "C02FC030C02BC02CCCA8CCA9009C009D00FF"x
+  extensions = "000A00080006001D00170018"x ||,      -- groups: X25519, P-256, P-384
+               "000B00020100"x ||,                  -- uncompressed points
+               "000D0012001004030503060308040805080604010501"x ||,   -- signatures
+               "00170000"x ||,                      -- extended master secret
+               "00230000"x                          -- a session ticket, please
+  body = version || copies("5A"x, 32) || "00"x
+  if dtls then body ||= cookie~length~d2c(1) || cookie
+  body ||= ciphers~length~d2c(2) || ciphers || "0100"x || extensions~length~d2c(2) || extensions
+  size = body~length~d2c(3)
+  if \dtls then return "160301"x || (body~length + 4)~d2c(2) || "01"x || size || body
+  return "16FEFD"x || number~d2c(8) || (body~length + 12)~d2c(2) || "01"x || size || number~d2c(2) || "000000"x || size || body
+
+-- What a ServerHello says of sessions (its body, without the message's
+-- header): an Array, its session's id and whether it will give a ticket.
+::routine sessionOf public
+  use strict arg body
+  size = body~subChar(35)~c2d
+  id = body~substr(36, size)
+  at = 36 + size + 3                              -- after the cipher and the compression
+  ticket = .false
+  if at < body~length then do
+    last = at + 1 + body~substr(at, 2)~c2d
+    at += 2
+    do while at + 3 <= last
+      if body~substr(at, 2) == "0023"x then ticket = .true
+      at += 4 + body~substr(at + 2, 2)~c2d
+    end
+  end
+  return .array~of(id, ticket)

@@ -10432,11 +10432,18 @@ static SSL_CTX *serverContextFor(RexxMethodContext *context, const TlsSettings &
     SSL_CTX_set_options(ctx, SSL_OP_IGNORE_UNEXPECTED_EOF);
 #endif
     SSL_CTX_set_mode(ctx, SSL_MODE_ENABLE_PARTIAL_WRITE | SSL_MODE_ACCEPT_MOVING_WRITE_BUFFER);
-    // No session resumption here, so no TLS 1.3 tickets: a client that
-    // never reads them would close with a reset.
+    // No session resumption here. TLS 1.3: no tickets (a client that never
+    // reads them would close with a reset). TLS 1.2 and DTLS 1.2: neither
+    // tickets nor sessions kept, which OpenSSL has on by default: a resumed
+    // session does not verify the client's certificate again (peerVerify is
+    // not called), and OpenSSL gives the ticket before the checks after the
+    // handshake, so that a client refused by those would be taken when it
+    // came back with it.
     SSL_CTX_set_num_tickets(ctx, 0);
+    SSL_CTX_set_options(ctx, SSL_OP_NO_TICKET);
+    SSL_CTX_set_session_cache_mode(ctx, SSL_SESS_CACHE_OFF);
     // (OpenSSL wants one of a server that checks its clients' certificates,
-    // for a client that offers a TLS 1.2 session again.)
+    // for a client that offers a TLS 1.2 session all the same.)
     SSL_CTX_set_session_id_context(ctx, (const unsigned char *)"oosockets", 9);
     if (!useIdentity(ctx, id, why))
     {

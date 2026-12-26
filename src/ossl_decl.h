@@ -307,6 +307,7 @@ void OCSP_RESPONSE_free(struct ocsp_response_st *a);
 #define DTLS_CTRL_HANDLE_TIMEOUT                     74
 #define SSL_CTRL_CHAIN_CERT                          89
 #define SSL_CTRL_MODE                                33
+#define SSL_CTRL_SET_SESS_CACHE_MODE                 44
 #define SSL_CTRL_SET_TLSEXT_SERVERNAME_CB            53
 #define SSL_CTRL_SET_TLSEXT_SERVERNAME_ARG           54
 #define SSL_CTRL_SET_TLSEXT_HOSTNAME                 55
@@ -320,7 +321,9 @@ void OCSP_RESPONSE_free(struct ocsp_response_st *a);
 // The options are 64 bits wide (SSL_CTX_set_options).
 #define SSL_OP_IGNORE_UNEXPECTED_EOF                 ((uint64_t)1 << 7)
 #define SSL_OP_COOKIE_EXCHANGE                       ((uint64_t)1 << 13)
+#define SSL_OP_NO_TICKET                             ((uint64_t)1 << 14)
 #define SSL_OP_NO_RENEGOTIATION                      ((uint64_t)1 << 30)
+#define SSL_SESS_CACHE_OFF                           0x0000
 
 #define X509_V_OK                                    0
 #define X509_V_ERR_UNABLE_TO_GET_ISSUER_CERT         2
@@ -369,6 +372,8 @@ void OCSP_RESPONSE_free(struct ocsp_response_st *a);
 #define BIO_clear_retry_flags(b)   BIO_clear_flags((b), BIO_FLAGS_RWS | BIO_FLAGS_SHOULD_RETRY)
 #define BIO_set_retry_read(b)      BIO_set_flags((b), BIO_FLAGS_READ | BIO_FLAGS_SHOULD_RETRY)
 #define BIO_set_retry_write(b)     BIO_set_flags((b), BIO_FLAGS_WRITE | BIO_FLAGS_SHOULD_RETRY)
+#define SSL_CTX_set_session_cache_mode(ctx, m) \
+    SSL_CTX_ctrl((ctx), SSL_CTRL_SET_SESS_CACHE_MODE, (m), NULL)
 #define SSL_CTX_set_mode(ctx, op)  SSL_CTX_ctrl((ctx), SSL_CTRL_MODE, (op), NULL)
 #define SSL_CTX_set_min_proto_version(ctx, version) \
     SSL_CTX_ctrl((ctx), SSL_CTRL_SET_MIN_PROTO_VERSION, (version), NULL)
