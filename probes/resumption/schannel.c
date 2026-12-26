@@ -17,6 +17,8 @@
 #include <string.h>
 #define CF (ISC_REQ_SEQUENCE_DETECT|ISC_REQ_REPLAY_DETECT|ISC_REQ_CONFIDENTIALITY|ISC_REQ_EXTENDED_ERROR|ISC_REQ_ALLOCATE_MEMORY|ISC_REQ_STREAM|ISC_REQ_USE_SUPPLIED_CREDS|ISC_REQ_MANUAL_CRED_VALIDATION)
 #define SF (ASC_REQ_SEQUENCE_DETECT|ASC_REQ_REPLAY_DETECT|ASC_REQ_CONFIDENTIALITY|ASC_REQ_EXTENDED_ERROR|ASC_REQ_ALLOCATE_MEMORY|ASC_REQ_STREAM)
+#define GET "GET / HTTP/1.0\r\n\r\n"
+static char page[70000]; static int paged;
 static unsigned char in[70000]; static int have;
 static SECURITY_STATUS creds(int server, DWORD flags, DWORD enabled, PCCERT_CONTEXT cert, CredHandle *h)
 {
@@ -91,14 +93,15 @@ static void client(CredHandle *h, const wchar_t *target, int port, int refuse, c
     {   /* a line, then what comes (TLS 1.3's tickets) */
         SecPkgContext_StreamSizes z; unsigned char b[2000]; SecBuffer m[4]; SecBufferDesc md = { SECBUFFER_VERSION, 4, m };
         QueryContextAttributesW(&c, SECPKG_ATTR_STREAM_SIZES, &z);
-        memcpy(b + z.cbHeader, "hello\n", 6);
+        memcpy(b + z.cbHeader, GET, sizeof GET - 1);
         m[0].BufferType = SECBUFFER_STREAM_HEADER; m[0].pvBuffer = b; m[0].cbBuffer = z.cbHeader;
-        m[1].BufferType = SECBUFFER_DATA; m[1].pvBuffer = b + z.cbHeader; m[1].cbBuffer = 6;
-        m[2].BufferType = SECBUFFER_STREAM_TRAILER; m[2].pvBuffer = b + z.cbHeader + 6; m[2].cbBuffer = z.cbTrailer;
+        m[1].BufferType = SECBUFFER_DATA; m[1].pvBuffer = b + z.cbHeader; m[1].cbBuffer = sizeof GET - 1;
+        m[2].BufferType = SECBUFFER_STREAM_TRAILER; m[2].pvBuffer = b + z.cbHeader + sizeof GET - 1; m[2].cbBuffer = z.cbTrailer;
         m[3].BufferType = SECBUFFER_EMPTY; m[3].pvBuffer = NULL; m[3].cbBuffer = 0;
         EncryptMessage(&c, 0, &md, 0); send(s, (char *)b, m[0].cbBuffer + m[1].cbBuffer + m[2].cbBuffer, 0);
         ms = 700; setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, (char *)&ms, sizeof ms);
-        for (i = 0; i < 20; i++)
+        paged = 0;
+        for (i = 0; i < 60; i++)
         {
             SecBuffer r[4]; SecBufferDesc rd = { SECBUFFER_VERSION, 4, r }; int k, x = -1;
             if (have == 0 && more(s) <= 0) break;
@@ -118,10 +121,13 @@ static void client(CredHandle *h, const wchar_t *target, int port, int refuse, c
                 printf("   (a message after the handshake: ISC %lx)\n", (unsigned long)st);
                 keep(&ib[1]); out(s, &o); continue;
             }
+            for (k = 0; k < 4; k++) if (st == SEC_E_OK && r[k].BufferType == SECBUFFER_DATA && paged + r[k].cbBuffer < sizeof page) { memcpy(page + paged, r[k].pvBuffer, r[k].cbBuffer); paged += r[k].cbBuffer; }
             if (x >= 0) { memmove(in, r[x].pvBuffer, r[x].cbBuffer); have = r[x].cbBuffer; } else have = 0;
             if (st != SEC_E_OK) break;
         }
     }
+    page[paged] = 0; printf("   openssl says: %s\n", strstr(page, "Reused, TLS") ? "REUSED" : strstr(page, "New, TLS") ? "new" : "(nothing)");
+    show(&c, "   after it");
     bye(s, h, &c, 0); shutdown(s, SD_SEND); while (recv(s, (char *)in, sizeof in, 0) > 0) { }
 end:
     if (!first) DeleteSecurityContext(&c);

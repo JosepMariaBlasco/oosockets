@@ -5,9 +5,10 @@ cd "$(dirname "$0")"; C=../../tests/certs; openssl version
 gcc -o schannel.exe schannel.c -lws2_32 -lsecur32 -lcrypt32 || exit 1
 for v in 1.2 1.3; do
   echo; echo "===== Schannel's client, TLS $v"; f=-tls${v/./_}
-  (sleep 60) | openssl s_server -accept 127.0.0.1:39901 -cert server.pem -key server.pem -cert_chain server.pem -status_file $C/online/ok.ocsp $f > s.log 2>&1 &
-  sleep 3; ./schannel.exe client 39901 $v; sleep 1; echo "openssl's view, connection by connection:"; grep -aE '^(Reused|SSL handshake|---$|CIPHER|ERROR|hello)|Reused' s.log | tr '\n' ' '; echo; echo "reused: $(grep -ac 'Reused session' s.log)"; wait
+  openssl s_server -www -accept 127.0.0.1:39901 -cert server.pem -key server.pem -cert_chain server.pem -status_file $C/online/ok.ocsp $f > s.log 2>&1 < /dev/null &
+  P=$!; sleep 3; ./schannel.exe client 39901 $v; kill $P; tail -3 s.log
 done
+exit 0
 for v in 1.2 1.3; do for r in 0 1; do for m in 0 1; do
   echo; echo "===== Schannel's server, TLS $v, reconnects allowed: $r, asks for a certificate: $m"; f=-tls${v/./_}
   ./schannel.exe server 39902 $v $C/server.p12 $r $m 3 & sleep 2; rm -f sess
