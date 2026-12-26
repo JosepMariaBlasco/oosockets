@@ -53,6 +53,7 @@
 
 #include <stdint.h>
 #include <string.h>
+#include <stdio.h>
 #include <time.h>
 #include <mutex>
 #include <string>
@@ -436,7 +437,18 @@ public:
         SecBuffer b[2] = {{(unsigned long)in.size(), SECBUFFER_STREAM, &in[0]}, {0, SECBUFFER_DATA, nullptr}};
         SecBufferDesc d = {SECBUFFER_VERSION, 2, b};
         unsigned long quality = 0;
-        if (DecryptMessage(&ctx, &d, 0, &quality) != SEC_E_OK)
+        SECURITY_STATUS st = DecryptMessage(&ctx, &d, 0, &quality);
+        if (set.datagrams)
+        {
+            printf("   status %08lx quality %08lx; b0 type %lu size %lu; b1 type %lu size %lu:", (unsigned long)st, quality,
+                   b[0].BufferType, b[0].cbBuffer, b[1].BufferType, b[1].cbBuffer);
+            for (unsigned long i = 0; b[1].pvBuffer != nullptr && i < b[1].cbBuffer && i < 12; i++) printf(" %02x", ((unsigned char *)b[1].pvBuffer)[i]);
+            printf("; whole:");
+            for (size_t i = 0; i < in.size() && i < 80; i++) printf("%02x", (unsigned char)in[i]);
+            printf("\n");
+            fflush(stdout);
+        }
+        if (st != SEC_E_OK)
         {
             return false;
         }

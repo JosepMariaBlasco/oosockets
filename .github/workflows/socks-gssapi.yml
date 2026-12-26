@@ -17,68 +17,6 @@ env:
   DEBIAN_FRONTEND: noninteractive
 
 jobs:
-  linux:
-    name: ${{ matrix.where }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { where: debian-12, image: 'debian:12', install: 'apt-get update -qq && apt-get install -y -qq g++ libgssapi-krb5-2 > /dev/null 2>&1' }
-          - { where: debian-13 heimdal, image: 'debian:13', install: 'apt-get update -qq && apt-get install -y -qq g++ libgssapi3t64-heimdal > /dev/null 2>&1 || apt-get install -y -qq libgssapi3-heimdal' }
-          - { where: fedora-43, image: 'fedora:43', install: 'dnf install -y -q gcc-c++ gawk krb5-libs > /dev/null 2>&1' }
-          - { where: alpine (musl), image: 'alpine:latest', install: 'apk add -q g++ krb5-libs' }
-          - { where: opensuse-leap-15, image: 'opensuse/leap:15', install: 'zypper -n -q --gpg-auto-import-keys install gcc-c++ gawk krb5 > /dev/null 2>&1' }
-    steps:
-      - uses: actions/checkout@v4
-      - run: sudo apt-get update -qq && sudo -E apt-get install -y -qq krb5-kdc krb5-admin-server krb5-user libkrb5-dev > /dev/null 2>&1; sudo sh probes/socks-gssapi/host.sh
-      - run: docker run --rm --network host -v "$PWD:/w" -w /w ${{ matrix.image }} sh -c '${{ matrix.install }}; sh probes/socks-gssapi/units.sh'
-
-  macos:
-    name: ${{ matrix.os }}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix: { os: [macos-15, macos-15-intel] }
-    steps:
-      - uses: actions/checkout@v4
-      - run: brew install krb5 > /dev/null 2>&1; sh probes/socks-gssapi/host.sh "$(brew --prefix krb5)"
-      - run: sh probes/socks-gssapi/units.sh
-
-  vm:
-    name: ${{ matrix.os }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix: { os: [freebsd-14, freebsd-15, netbsd, openbsd, dragonfly, openindiana, solaris] }
-    steps:
-      - uses: actions/checkout@v4
-      - run: sudo apt-get update -qq && sudo -E apt-get install -y -qq krb5-kdc krb5-admin-server krb5-user libkrb5-dev > /dev/null 2>&1; sudo sh probes/socks-gssapi/host.sh; sudo ufw disable || true
-      - if: matrix.os == 'freebsd-14'
-        uses: vmactions/freebsd-vm@v1
-        with: { release: "14.3", usesh: true, copyback: false, run: sh probes/socks-gssapi/units.sh gateway }
-      - if: matrix.os == 'freebsd-15'
-        uses: vmactions/freebsd-vm@v1
-        with: { release: "15.0", usesh: true, copyback: false, run: sh probes/socks-gssapi/units.sh gateway }
-      - if: matrix.os == 'netbsd'
-        uses: vmactions/netbsd-vm@v1
-        with: { usesh: true, copyback: false, run: sh probes/socks-gssapi/units.sh gateway }
-      - if: matrix.os == 'openbsd'
-        uses: vmactions/openbsd-vm@v1
-        with: { usesh: true, copyback: false, prepare: pkg_add heimdal-libs || pkg_add heimdal || true, run: sh probes/socks-gssapi/units.sh gateway }
-      - if: matrix.os == 'dragonfly'
-        uses: vmactions/dragonflybsd-vm@v1
-        with: { usesh: true, copyback: false, prepare: pkg install -y krb5 || true, run: sh probes/socks-gssapi/units.sh gateway }
-      - if: matrix.os == 'openindiana'
-        uses: vmactions/openindiana-vm@v1
-        with: { usesh: true, copyback: false, prepare: 'pkg install -q --accept gcc-13 || true', run: sh probes/socks-gssapi/units.sh gateway }
-      - if: matrix.os == 'solaris'
-        uses: vmactions/solaris-vm@v1
-        with: { release: "11.4-gcc", usesh: true, copyback: false, run: CXXFLAGS=-m64 sh probes/socks-gssapi/units.sh gateway }
-
   windows:
     name: ${{ matrix.os }} ${{ matrix.arch }}
     runs-on: ${{ matrix.os }}

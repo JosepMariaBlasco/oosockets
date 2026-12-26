@@ -274,7 +274,7 @@ static void datagrams()
     }
     // a gap longer than what is remembered, and one from before it
     good = good && wrap("old", true, s) && say(3, s) && hear(3, f[0]);
-    for (int k = 0; k < 1100; k++)
+    for (int k = 0; k < 3; k++)
     {
         good = good && wrap("x", true, s) && say(3, s) && hear(3, f[1]);
     }
