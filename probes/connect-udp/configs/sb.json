@@ -1,0 +1,5 @@
+{"log":{"level":"info"},"inbounds":[
+{"type":"http","tag":"a","listen":"127.0.0.1","listen_port":18031},
+{"type":"http","tag":"b","listen":"127.0.0.1","listen_port":18032,"tls":{"enabled":true,"certificate_path":"c.pem","key_path":"k.pem","alpn":["h2","http/1.1"]}},
+{"type":"mixed","tag":"c","listen":"127.0.0.1","listen_port":18033}],
+"outbounds":[{"type":"direct"}]}
