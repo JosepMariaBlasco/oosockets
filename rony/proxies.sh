@@ -22,7 +22,8 @@ if [ -n "$d" ]; then
   urls="$urls socks5h://127.0.0.1:19101 socks5h://[::1]:19106"
 fi
 if [ "$RUNNER_OS" = Windows ]; then
-  (cd "$W" && gh release view -R 3proxy/3proxy --json tagName,assets -q '.tagName, (.assets[].name)'; mkdir -p 3 && cd 3 && gh release download -R 3proxy/3proxy -p '*x64*.zip' && for f in *.zip; do 7z x -y "$f" > /dev/null; done); x="$(find "$W/3" -iname 3proxy.exe | head -1)"; echo "3proxy: $x"
+  ls "/c/Program Files/Git/mingw64/bin/"lib{ssl,crypto}-3-x64.dll >&2; export OOSOCKETS_OPENSSL="C:\\Program Files\\Git\\mingw64\\bin"
+  (cd "$W" && gh release view -R 3proxy/3proxy --json tagName -q '"3proxy " + .tagName'; mkdir -p 3 && cd 3 && gh release download -R 3proxy/3proxy -p '*x64*.zip' && for f in *.zip; do 7z x -y "$f" > /dev/null; done); x="$(find "$W/3" -iname 3proxy.exe | head -1)"; echo "3proxy: $x"
   if [ -n "$x" ]; then
     printf 'auth none\nallow *\nsocks -i127.0.0.1 -e127.0.0.1 -p19201\nsocks -64 -i::1 -e::1 -p19206\n' > "$W/3.cfg"; "$x" "$(cygpath -w "$W/3.cfg")" > "$W/3.out" 2>&1 &
     urls="$urls socks5h://127.0.0.1:19201 socks5h://[::1]:19206"
