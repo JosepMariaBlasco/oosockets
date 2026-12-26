@@ -11,6 +11,10 @@
   #define NOMINMAX
   #include <windows.h>
   #include <security.h>
+  #include <bcrypt.h>
+  #ifdef _MSC_VER
+    #pragma comment(lib, "bcrypt.lib")
+  #endif
 #endif
 #include "../../src/digest.h"
 #include "../../src/proxyauth.h"
