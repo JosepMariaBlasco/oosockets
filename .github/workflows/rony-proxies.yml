@@ -42,6 +42,17 @@ jobs:
         uses: ./.github/actions/oorexx
         with:
           build: ${{ matrix.build }}
+      - name: vcpkg cache (as in ci.yml)
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/vcpkg-cache
+          key: vcpkg-openssl-x64-windows-v1
+      - name: OpenSSL
+        run: |
+          mkdir -p "$RUNNER_TEMP/vcpkg-cache"
+          export VCPKG_BINARY_SOURCES="clear;files,$(cygpath -w "$RUNNER_TEMP/vcpkg-cache"),readwrite"
+          "$VCPKG_INSTALLATION_ROOT/vcpkg" install "openssl:x64-windows" > vcpkg.log 2>&1 || { tail -40 vcpkg.log; exit 1; }
+          echo "OOSOCKETS_OPENSSL=$(cygpath -w "$VCPKG_INSTALLATION_ROOT/installed/x64-windows/bin")" >> "$GITHUB_ENV"
       - name: Proxies of others
         timeout-minutes: 10
         run: |
