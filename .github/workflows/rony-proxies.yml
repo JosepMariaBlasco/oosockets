@@ -30,6 +30,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - { os: ubuntu-24.04, build: ubuntu2404.x86_64 }
+          - { os: macos-15-intel, build: macos.arm64.x86_64 }
           - { os: windows-2022, build: windows.x86_64 }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
@@ -43,11 +45,13 @@ jobs:
         with:
           build: ${{ matrix.build }}
       - name: vcpkg cache (as in ci.yml)
+        if: runner.os == 'Windows'
         uses: actions/cache/restore@v4
         with:
           path: ${{ runner.temp }}/vcpkg-cache
           key: vcpkg-openssl-x64-windows-v1
       - name: OpenSSL
+        if: runner.os == 'Windows'
         run: |
           mkdir -p "$RUNNER_TEMP/vcpkg-cache"
           export VCPKG_BINARY_SOURCES="clear;files,$(cygpath -w "$RUNNER_TEMP/vcpkg-cache"),readwrite"

@@ -21,10 +21,10 @@ exit 0
 failed: say "line" sigl":" condition("O")~message; address system "exit 1"; call SysSleep 0.1; exit 1
 udp: procedure
   use arg url, host, port
-  signal on syntax
+  signal on syntax; text = ""
   u = .UDPSocket~viaProxy(url, 5); u~receiveTimeout = 2
   text = ""
-  do n over .array~of(0, 1, 1200, 9000, 65000)
+  do n over .array~of(1, 1200, 9000, 65000, 0)
     data = copies("abcdefgh", n % 8 + 1)~left(n)
     u~send(data, host, port); r = u~receive
     if r == .nil then text ||= n": nothing "; else if r~data == data~upper then text ||= n": ok "; else text ||= n": WRONG ("r~data~length") "
@@ -32,7 +32,7 @@ udp: procedure
   end
   if r \== .nil then text ||= "from" r~address
   u~close; return text
-syntax: return condition("O")~message
+syntax: return text n":" condition("O")~message
 dtls: procedure
   use arg url, host, port, certs
   signal on syntax
@@ -48,7 +48,7 @@ bind: procedure
   s = srv~accept; s~lineOut("hi"); x = c~lineIn; c~lineOut("yo"); y = s~lineIn
   t = x y "listened at" srv~localAddress", came from" s~remoteAddress":"s~remotePort "really" c~localAddress":"c~localPort
   c~close; s~close; srv~close; return t
-syntax: return condition("O")~message
+syntax: t = condition("O")~message; if var("srv") then t = "listens at" srv~localAddress":" t; return t
 ::requires "oosockets.cls"
 ::class E
 ::method echo unguarded
