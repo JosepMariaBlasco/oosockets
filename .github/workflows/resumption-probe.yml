@@ -1,4 +1,5 @@
-name: Resumption probe
+# Rony's check (26/12/2026): what Schannel's server has of a client's chain on a resumed session
+name: Rony resumption
 on: [push]
 jobs:
   probe:
@@ -11,5 +12,7 @@ jobs:
         os: [windows-2022, windows-2025]
     steps:
       - uses: actions/checkout@v4
-      - run: probes/resumption/run.sh
+      - run: |
+          probes/resumption/run.sh > out.txt 2>&1 || true; cat out.txt
+          printf '::notice title=%s::%s\n' "${{ matrix.os }}" "$(tr -d '\r' < out.txt | sed -e 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
         shell: bash
