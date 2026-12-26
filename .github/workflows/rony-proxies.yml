@@ -32,7 +32,6 @@ jobs:
         include:
           - { os: ubuntu-24.04, build: ubuntu2404.x86_64 }
           - { os: macos-15-intel, build: macos.arm64.x86_64 }
-          - { os: macos-15, build: macos.arm64.x86_64 }
           - { os: windows-2022, build: windows.x86_64 }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
@@ -50,15 +49,4 @@ jobs:
         run: |
           rony/proxies.sh > ways.txt; echo "trunk r$OOREXX_REV" >> ways.txt; cat ways.txt
           printf '::notice title=%s ways::%s\n' "${{ matrix.os }}" "$(tr -d '\r' < ways.txt | sed -e 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
-      - name: A proxy that misbehaves
-        if: always()
-        timeout-minutes: 6
-        run: |
-          cd rony; rexx hostile-udp.rex > ../hostile.txt || true; cd ..; cat hostile.txt
-          printf '::notice title=%s hostile::%s\n' "${{ matrix.os }}" "$(tr -d '\r' < hostile.txt | sed -e 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
-      - name: HALTs
-        if: always()
-        timeout-minutes: 12
-        run: |
-          cd rony; rexx halts-udp.rex 100 > ../halts.txt || true; cd ..; cat halts.txt
-          printf '::notice title=%s halts::%s\n' "${{ matrix.os }}" "$(tr -d '\r' < halts.txt | sed -e 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
+          cat plain.txt; printf '::notice title=%s plain::%s\n' "${{ matrix.os }}" "$(tr -d '\r' < plain.txt | sed -e 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"

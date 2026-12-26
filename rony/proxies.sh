@@ -26,4 +26,9 @@ if [ "$RUNNER_OS" = Windows ]; then
     urls="$urls socks5h://127.0.0.1:19201 socks5h://[::1]:19206"
   fi
 fi
-sleep 4; echo "urls: $urls" >&2; rexx ways.rex . $urls; for f in "$W"/*.out "$W"/gost.log; do [ -s "$f" ] && { echo "--- ${f##*/}"; tail -4 "$f" | cut -c1-300; } done >&2; exit 0
+sleep 4; echo "urls: $urls" >&2; a=""; for u in $urls; do v="${u#socks5h://}"; h="${v%:*}"; h="${h#[}"; h="${h%]}"; a="$a $h ${v##*:}"; done
+py=python3; command -v python3 > /dev/null || py=python; $py plain.py $a > "$W/plain.txt" 2>&1 || true
+echo "=== ooSockets as in trunk"; rexx ways.rex . $urls; six=""; for u in $urls; do case "$u" in *"["*) six="$six $u";; esac; done
+echo "=== with ::, where the proxy is reached over IPv6"; (cd six; rexx ways.rex .. $six)
+echo "=== a port where nobody listens"; for u in $urls; do case "$u" in *127*) echo "$u"; rexx dead.rex $u;; esac; done
+cp "$W/plain.txt" ../plain.txt; for f in "$W"/*.out "$W"/gost.log "$W"/19101.log "$W"/19106.log; do [ -s "$f" ] && { echo "--- ${f##*/}"; tail -12 "$f" | cut -c1-300; } done >&2; exit 0
