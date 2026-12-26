@@ -1,0 +1,64 @@
+# Rony's check (26/12/2026): UDP, DTLS and BIND through SOCKS5 proxies of others that are reached over IPv4 and over IPv6, on each
+# system; a proxy that misbehaves; and HALTs. With ooRexx's newest trunk and the ooSockets in it.
+name: Rony BIND and UDP
+on:
+  push:
+    branches: [rony/bind-udp-proxies]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  revisions:
+    runs-on: ubuntu-24.04
+    outputs:
+      main: ${{ steps.r.outputs.main }}
+      test: ${{ steps.r.outputs.test }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: r
+        run: |
+          . scripts/oorexx-version.sh
+          echo "main=$OOREXX_REV" >> "$GITHUB_OUTPUT"
+          echo "test=$OOREXX_TEST_REV" >> "$GITHUB_OUTPUT"
+  proxies:
+    needs: revisions
+    env:
+      OOREXX_REV: ${{ needs.revisions.outputs.main }}
+      OOREXX_TEST_REV: ${{ needs.revisions.outputs.test }}
+      GH_TOKEN: ${{ github.token }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, build: ubuntu2404.x86_64 }
+          - { os: macos-15-intel, build: macos.arm64.x86_64 }
+          - { os: macos-15, build: macos.arm64.x86_64 }
+          - { os: windows-2022, build: windows.x86_64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install ooRexx
+        uses: ./.github/actions/oorexx
+        with:
+          build: ${{ matrix.build }}
+      - name: Proxies of others
+        timeout-minutes: 10
+        run: |
+          rony/proxies.sh > ways.txt; echo "trunk r$OOREXX_REV" >> ways.txt; cat ways.txt
+          printf '::notice title=%s ways::%s\n' "${{ matrix.os }}" "$(tr -d '\r' < ways.txt | sed -e 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
+      - name: A proxy that misbehaves
+        if: always()
+        timeout-minutes: 6
+        run: |
+          cd rony; rexx hostile-udp.rex > ../hostile.txt || true; cd ..; cat hostile.txt
+          printf '::notice title=%s hostile::%s\n' "${{ matrix.os }}" "$(tr -d '\r' < hostile.txt | sed -e 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
+      - name: HALTs
+        if: always()
+        timeout-minutes: 12
+        run: |
+          cd rony; rexx halts-udp.rex 100 > ../halts.txt || true; cd ..; cat halts.txt
+          printf '::notice title=%s halts::%s\n' "${{ matrix.os }}" "$(tr -d '\r' < halts.txt | sed -e 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"

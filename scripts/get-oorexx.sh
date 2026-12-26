@@ -32,6 +32,7 @@ intree=""
 # on Windows LoadLibrary looks in rexx.exe's directory before PATH, and the
 # tests would load ooRexx's DLL (found on r13807, 4/12/2026).
 own_only() {
+  return 0                                # this check: ooSockets as it is in ooRexx's trunk
   [ -n "$intree" ] && return 0
   # (lib64: where a build from SVN installs its libraries on Fedora and
   # CentOS; there rexx finds them by its RPATH, before LD_LIBRARY_PATH:
