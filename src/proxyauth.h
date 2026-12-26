@@ -70,6 +70,7 @@ struct Settings
     bool loggedOn = false;             // the user who is logged on: no user and password
     std::string service = "HTTP";      // the proxy's, as Kerberos knows it: "HTTP", "rcmd"...
     bool messages = false;             // SOCKS5: Kerberos' own token, without SPNEGO, and wrap and unwrap after it
+    bool datagrams = false;            // ... and the messages may be datagrams, which get lost and overtake each other
     std::string host;                  // the proxy's name, in ASCII
     std::string user, domain, password;   // UTF-8; domain may be empty
     std::string binding;               // RFC 5929's application data, or empty
@@ -306,7 +307,7 @@ public:
         SecBufferDesc od = {SECBUFFER_VERSION, 1, &ob};
         unsigned long got = 0;
         std::wstring target = utf16(set.service + "/" + set.host);
-        const unsigned long protect = ISC_REQ_REPLAY_DETECT | ISC_REQ_SEQUENCE_DETECT | ISC_REQ_CONFIDENTIALITY | ISC_REQ_INTEGRITY;
+        const unsigned long protect = ISC_REQ_REPLAY_DETECT | (set.datagrams ? 0 : ISC_REQ_SEQUENCE_DETECT) | ISC_REQ_CONFIDENTIALITY | ISC_REQ_INTEGRITY;
         s = InitializeSecurityContextW(&cred, haveCtx ? &ctx : nullptr, (SEC_WCHAR *)target.c_str(),
                                        ISC_REQ_ALLOCATE_MEMORY | (set.messages ? protect : ISC_REQ_CONNECTION) | (set.ntlm ? 0 : ISC_REQ_MUTUAL_AUTH),
                                        0, SECURITY_NATIVE_DREP, id.cBuffers > 0 ? &id : nullptr, 0, &ctx, &od, &got, &ts);
@@ -1112,8 +1113,8 @@ private:
 #ifdef __APPLE__
             ticket.use(true);
 #endif
-            // mutual; and for messages: replay, sequence, enciphered, signed
-            major = gss->init_sec_context(&minor, cred, &ctx, name, krb5Mechanism(), set.messages ? 2 | 4 | 8 | 16 | 32 : 2, 0,
+            // mutual; and for messages: replay, sequence (not for datagrams), enciphered, signed
+            major = gss->init_sec_context(&minor, cred, &ctx, name, krb5Mechanism(), set.messages ? 2 | 4 | (set.datagrams ? 0 : 8) | 16 | 32 : 2, 0,
                                           set.binding.empty() ? nullptr : &b, begun ? &input : nullptr, nullptr, &output, &got, nullptr);
 #ifdef __APPLE__
             ticket.use(false);

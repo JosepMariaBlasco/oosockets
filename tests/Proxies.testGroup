@@ -1128,6 +1128,404 @@ return testResult
     proxy~close
   end
 
+/* ---- datagrams through the proxy (UDP ASSOCIATE) --------------------------- */
+
+-- Each test is the proxy's relay itself: what it receives, and what it answers.
+::method test_udp
+  do scheme over .array~of("socks5", "socks5h")
+    proxy = .RelayProxy~new; u = .nil
+    do
+      asked = proxy~start("associate")
+      u = oo:UDPSocket~viaProxy(scheme"://127.0.0.1:"proxy~port, 20)
+      self~assertSame(oo:UDPSocket, u~class)
+      self~assertSame("a UDPSocket on port" u~localPort, u~string)
+      self~assertSame("127.0.0.1", u~localAddress)
+      self~assertSame(1, u~handles~items)
+      self~assertFalse(u~connected)
+      self~assertSame("", u~remoteAddress)
+      u~receiveTimeout = 0.2
+      self~assertSame(.nil, u~receive)
+      u~receiveTimeout = 20
+      -- several hosts, by address
+      do host over .array~of("192.0.2.7 01C0000207", "2001:db8::7 0420010DB8000000000000000000000007", "::ffff:192.0.2.7 01C0000207")
+        u~send("ask", host~word(1), 4660)
+        self~assertSame("000000"x || host~word(2)~x2c || "1234"x || "ask", proxy~hear)
+      end
+      u~send("", "192.0.2.7", 1)
+      self~assertSame("000000 01 C0000207 0001"x, proxy~hear)
+      -- and what comes: from an address, IPv4 written as IPv6, and a name
+      do from over .array~of("01C0000207 192.0.2.7", "0420010DB8000000000000000000000007 2001:db8::7", "0400000000000000000000FFFFC0000207 192.0.2.7", "03036E6574 net")
+        proxy~say(from~word(1)~x2c || "1234"x || "answer")
+        d = u~peek
+        self~assertSame("answer", d~data)
+        self~assertSame(6, u~available)
+        d = u~receive
+        self~assertSame("answer", d~data)
+        self~assertSame(from~word(2), d~address)
+        self~assertSame(4660, d~port)
+      end
+      proxy~say("01 C0000207 1234"x)
+      self~assertSame("", u~receive~data)
+      u~close
+      self~assertSame("05030001000000000000"x, asked~result)   -- the connection ends with it
+    finally
+      if u \== .nil then u~close
+      proxy~close
+    end
+  end
+
+-- The names: looked up here, or not.
+::method test_udp_names
+  proxy = .RelayProxy~new; u = .nil
+  do
+    asked = proxy~start("associate")
+    u = oo:UDPSocket~viaProxy("socks5h://127.0.0.1:"proxy~port, 20)
+    u~send("ask", "Host.Example", 53)
+    self~assertSame("000000 03 0C"x || "host.example" || "0035"x || "ask", proxy~hear)
+    self~assertFails(self~failure(u, "send", .array~of("x", "a b", 53)), "88.917", "must be a host name or an address")
+    self~assertFails(self~failure(u, "send", .array~of("x", "a."~copies(150) || "a", 53)), "88.917", "longer than 255")
+    self~assertFails(self~failure(u, "connect", .array~of("fe80::1%1", 53)), "88.917", "zone")
+  finally
+    if u \== .nil then u~close
+    proxy~close
+  end
+  proxy = .RelayProxy~new; u = .nil
+  do
+    asked = proxy~start("associate")
+    u = oo:UDPSocket~viaProxy("socks5://127.0.0.1:"proxy~port, 20)
+    u~send("ask", "localhost", 53)
+    self~assertSame("000000 01 7F000001 0035"x || "ask", proxy~hear)
+    c = self~failure(u, "send", .array~of("x", "nothere.invalid", 53))
+    self~assertSame("48.3", c~code)
+    self~assertSame("NAME", c~additional[6])
+  finally
+    if u \== .nil then u~close
+    proxy~close
+  end
+
+-- What is none of the proxy's datagrams, and SOCKS5's fragments, are dropped.
+::method test_udp_dropped
+  proxy = .RelayProxy~new; u = .nil
+  do
+    asked = proxy~start("associate")
+    u = oo:UDPSocket~viaProxy("socks5h://127.0.0.1:"proxy~port, 20)
+    u~receiveTimeout = 20
+    u~send("x", "192.0.2.7", 1); x = proxy~hear
+    bad = .array~of("", "00"x, "000000"x, "00000001"x, "00000001 C00002"x, "00000005 C0000207 0001"x || "kind", "00000003 00 0001"x || "no name", "00000003 FF 4142"x, -
+      "00000101 C0000207 0001"x || "fragment")
+    do b over bad
+      proxy~sayRaw(b)
+    end
+    self~assertFalse(u~readable(0.3))
+    self~assertSame(0, u~available)
+    u~receiveTimeout = 0.1
+    self~assertSame(.nil, u~receive)
+    u~receiveTimeout = 20
+    do b over bad
+      proxy~sayRaw(b)
+    end
+    proxy~say("01 C0000207 0001"x || "good")
+    self~assertTrue(u~readable(20))
+    self~assertSame("good", u~receive~data)
+  finally
+    if u \== .nil then u~close
+    proxy~close
+  end
+
+::method test_udp_connect
+  proxy = .RelayProxy~new; u = .nil
+  do
+    asked = proxy~start("associate")
+    u = oo:UDPSocket~viaProxy("socks5h://127.0.0.1:"proxy~port, 20)
+    u~receiveTimeout = 20
+    -- to an address: only that one's
+    u~connect("192.0.2.7", 53)
+    self~assertTrue(u~connected)
+    self~assertSame("192.0.2.7", u~remoteAddress)
+    self~assertSame(53, u~remotePort)
+    u~send("ask")
+    self~assertSame("000000 01 C0000207 0035"x || "ask", proxy~hear)
+    proxy~say("01 C0000208 0035"x || "another")
+    proxy~say("01 C0000207 0036"x || "another port")
+    proxy~say("03 01 41 0035"x || "a name")
+    proxy~say("01 C0000207 0035"x || "right")
+    self~assertSame("right", u~receive~data)
+    -- to a name: nothing is taken before something has been sent; then the first
+    -- answer from the port says the address
+    u~connect("host.example", 53)
+    self~assertSame("", u~remoteAddress)
+    self~assertSame(53, u~remotePort)
+    proxy~say("01 C0000209 0035"x || "too early")
+    self~assertFalse(u~readable(0.3))
+    u~send("ask")
+    self~assertSame("000000 03 0C"x || "host.example" || "0035"x || "ask", proxy~hear)
+    proxy~say("01 C0000208 0036"x || "another port")
+    proxy~say("01 C0000208 0035"x || "right")
+    d = u~receive
+    self~assertSame("right", d~data)
+    self~assertSame("192.0.2.8", u~remoteAddress)
+    proxy~say("01 C0000209 0035"x || "another")
+    proxy~say("01 C0000208 0035"x || "again")
+    self~assertSame("again", u~receive~data)
+    u~send("more")                             -- to who answered, whatever the name has now
+    self~assertSame("000000 01 C0000208 0035"x || "more", proxy~hear)
+    -- disconnect: everybody's
+    u~disconnect
+    self~assertFalse(u~connected)
+    self~assertSame("", u~remoteAddress)
+    proxy~say("01 C0000209 0001"x || "anybody")
+    self~assertSame("anybody", u~receive~data)
+    u~send("x", "192.0.2.7", 1)
+    self~assertSame("000000 01 C0000207 0001"x || "x", proxy~hear)
+  finally
+    if u \== .nil then u~close
+    proxy~close
+  end
+
+-- The proxy ends it: what came before is given, and then it is an error.
+::method test_udp_the_proxy_ends_it
+  ended = "the proxy has closed the connection, and its datagrams end with it"
+  proxy = .RelayProxy~new; u = .nil
+  do
+    asked = proxy~start("associate")
+    u = oo:UDPSocket~viaProxy("socks5h://127.0.0.1:"proxy~port, 20)
+    u~send("ask", "192.0.2.7", 1); x = proxy~hear
+    waiter = .RelayWaiter~new(u)~start("run")
+    call SysSleep 0.3
+    proxy~end; x = asked~result                -- a receive that waits
+    self~assertSame("EOF", waiter~result)
+    self~assertFails(self~failure(u, "receive", .array~new), "48.3", ended, "EOF", "PROXY", "CLOSED")
+    self~assertFails(self~failure(u, "peek", .array~new), "48.3", ended, "EOF", "PROXY", "CLOSED")
+    self~assertFails(self~failure(u, "send", .array~of("x", "192.0.2.7", 1)), "48.3", ended, "EOF", "PROXY", "CLOSED")
+    self~assertTrue(u~readable(20))
+  finally
+    if u \== .nil then u~close
+    proxy~close
+  end
+  proxy = .RelayProxy~new; u = .nil
+  do
+    asked = proxy~start("associate")
+    u = oo:UDPSocket~viaProxy("socks5h://127.0.0.1:"proxy~port, 20)
+    u~receiveTimeout = 20
+    u~send("ask", "192.0.2.7", 1); x = proxy~hear
+    proxy~say("01 C0000207 0001"x || "the last")
+    proxy~end; x = asked~result
+    self~assertSame("the last", u~receive~data)
+    self~assertFails(self~failure(u, "receive", .array~new), "48.3", ended, "EOF", "PROXY", "CLOSED")
+  finally
+    if u \== .nil then u~close
+    proxy~close
+  end
+
+::method test_udp_halt_and_close
+  proxy = .RelayProxy~new; u = .nil
+  do
+    asked = proxy~start("associate")
+    u = oo:UDPSocket~viaProxy("socks5h://127.0.0.1:"proxy~port, 20)
+    u~receiveTimeout = 20
+    m = .RelayWaiter~new(u)~start("run")
+    call SysSleep 0.3
+    m~halt
+    self~assertSame("HALT", m~result)
+    u~send("ask", "192.0.2.7", 1); x = proxy~hear
+    proxy~say("01 C0000207 0001"x || "after it")
+    self~assertSame("after it", u~receive~data)
+    m = .RelayWaiter~new(u)~start("run")
+    call SysSleep 0.3
+    u~close; u~close
+    self~assertSame("EBADF", m~result)
+    self~assertFails(self~failure(u, "send", .array~of("x", "192.0.2.7", 1)), "48.3", "the UDP socket is closed")
+  finally
+    if u \== .nil then u~close
+    proxy~close
+  end
+
+-- What a datagram holds, with the header: no more than 65,507 bytes.
+::method test_udp_the_longest
+  proxy = .RelayProxy~new; u = .nil
+  do
+    asked = proxy~start("associate")
+    u = oo:UDPSocket~viaProxy("socks5h://127.0.0.1:"proxy~port, 20)
+    u~receiveTimeout = 20
+    u~send(copies("x", 8000), "192.0.2.7", 1)
+    self~assertSame(8010, proxy~hear~length)
+    proxy~say("01 C0000207 0001"x || copies("y", 8000))
+    self~assertSame(8000, u~receive~data~length)
+    c = self~failure(u, "send", .array~of(copies("x", 65498), "192.0.2.7", 1))
+    self~assertFails(c, "48.3", "message too long", "EMSGSIZE", "SOCKET", "OTHER")
+  finally
+    if u \== .nil then u~close
+    proxy~close
+  end
+
+::method test_udp_select
+  one = .RelayProxy~new; two = .RelayProxy~new; u = .nil; v = .nil
+  do
+    x = one~start("associate"); y = two~start("associate")
+    u = oo:UDPSocket~viaProxy("socks5h://127.0.0.1:"one~port, 20)
+    v = oo:UDPSocket~viaProxy("socks5h://127.0.0.1:"two~port, 20)
+    u~connect("192.0.2.7", 1); u~send("x"); z = one~hear
+    v~send("x", "192.0.2.7", 1); z = two~hear
+    self~assertSame(0, oo:Network~select(.array~of(u, v), 0)~items)
+    self~assertSame(2, oo:Network~select(.array~of(u, v), 0, "W")~items)
+    one~say("01 C0000208 0001"x || "not from the peer")
+    two~say("01 C0000208 0001"x || "right")
+    ready = oo:Network~select(.array~of(u, v), 20)
+    self~assertSame(1, ready~items)
+    self~assertSame(v, ready[1])
+    self~assertSame("right", v~receive~data)
+  finally
+    if u \== .nil then u~close
+    if v \== .nil then v~close
+    one~close; two~close
+  end
+
+::method test_udp_refusals
+  cases = .array~of( -
+    "05070001 00000000 0000"x, "the proxy could not pass datagrams on: it has no such command (datagrams through 127.0.0.1:", "EOPNOTSUPP", "OTHER", -
+    "05020001 00000000 0000"x, "the proxy could not pass datagrams on: its rules do not allow it (", "EACCES", "PERMISSION", -
+    "05",                      "the proxy did not answer as a SOCKS5 proxy (", "EPROTO", "OTHER")
+  do i = 1 to cases~items by 4
+    proxy = .ProxyPeer~new
+    do
+      asked = proxy~start("run", .array~of(4, "0500"x, 10, cases[i]~left(10, "0")))
+      c = self~failure(oo:UDPSocket, "viaProxy", .array~of("socks5://127.0.0.1:"proxy~port, 20))
+      self~assertFails(c, "48.3", cases[i + 1], cases[i + 2], "PROXY", cases[i + 3])
+    finally
+      proxy~close
+    end
+  end
+
+::method test_udp_an_array
+  no = .ProxyPeer~new; proxy = .RelayProxy~new; u = .nil
+  do
+    x = no~start("run", .array~of(4, "0500"x, 10, "05070001 00000000 0000"x))
+    asked = proxy~start("associate")
+    u = oo:UDPSocket~viaProxy(.array~of("http://127.0.0.1:1", "socks4://127.0.0.1:1", "socks5://127.0.0.1:"no~port, "socks5://127.0.0.1:"proxy~port), 20)
+    u~send("ask", "192.0.2.7", 1)
+    self~assertSame("000000 01 C0000207 0001"x || "ask", proxy~hear)
+  finally
+    if u \== .nil then u~close
+    no~close; proxy~close
+  end
+  -- without a proxy
+  do p over .array~of(.nil, .array~of("http://127.0.0.1:1", .nil))
+    u = oo:UDPSocket~viaProxy(p)
+    v = oo:UDPSocket~new(0, "127.0.0.1")
+    v~receiveTimeout = 20
+    u~send("direct", "127.0.0.1", v~localPort)
+    self~assertSame("direct", v~receive~data)
+    u~close; v~close
+  end
+
+::method test_udp_mistakes
+  who = oo:UDPSocket
+  only = "must be the URL of a SOCKS5 proxy, since no other passes datagrams on"
+  self~assertFails(self~failure(who, "viaProxy", .array~of("http://127.0.0.1:1")), "88.917", only)
+  self~assertFails(self~failure(who, "viaProxy", .array~of("socks4://127.0.0.1:1")), "88.917", only)
+  self~assertFails(self~failure(who, "viaProxy", .array~of(.array~of("http://127.0.0.1:1"))), "88.917", "must have a SOCKS5 proxy, since no other passes datagrams on")
+  self~assertFails(self~failure(who, "viaProxy", .array~of(.array~new)), "88.917", "empty Array")
+  self~assertFails(self~failure(who, "viaProxy", .array~of("nothing")), "88.917", "proxy")
+  self~assertFails(self~failure(oo:MulticastSocket, "viaProxy", .array~of("socks5://127.0.0.1:1")), "88.938", "a MulticastSocket")
+  self~assertFails(self~failure(oo:RawSocket, "viaProxy", .array~of("socks5://127.0.0.1:1")), "88.938", "a RawSocket")
+  self~assertFails(self~failure(oo:UnixDatagramSocket, "viaProxy", .array~of("socks5://127.0.0.1:1")), "88.938", "a UnixDatagramSocket")
+  who = oo:DTLSSocket
+  self~assertFails(self~failure(who, "viaProxy", .array~of("http://127.0.0.1:1", "a", 1)), "88.917", only)
+  self~assertFails(self~failure(who, "viaProxy", .array~of("socks5://127.0.0.1:1", "", 1)), "88.908", "host")
+  self~assertFails(self~failure(who, "viaProxy", .array~of("socks5://127.0.0.1:1", "a b", 1)), "88.917", "host")
+  self~assertFails(self~failure(who, "viaProxy", .array~of("socks5://127.0.0.1:1", "a", 1, "x")), "88.914", "TLSOptions")
+  proxy = .RelayProxy~new; u = .nil
+  do
+    asked = proxy~start("associate")
+    u = oo:UDPSocket~viaProxy("socks5h://127.0.0.1:"proxy~port, 20)
+    self~assertFails(self~failure(u, "detach", .array~new), "48.3", "cannot detach", "EINVAL", "PROXY", "OTHER")
+  finally
+    if u \== .nil then u~close
+    proxy~close
+  end
+
+::method test_dtls
+  if \dtlsAvailable() then return
+  options = oo:TLSOptions~new~~trust(certFile("ca.pem"))
+  -- "localhost": looked up here, or by the proxy; there somebody else, on the
+  -- same port, answers first, and does not take the server's place
+  do case over .array~of("socks5 0", "socks5h 0", "socks5h 1")
+    parse var case scheme liar
+    srv = oo:DTLSServerSocket~new(0, serverOptions("server.pem", "test"), "127.0.0.1")
+    proxy = .RelayProxy~new; s = .nil
+    do
+      served = .RelayServer~new~start("run", srv)
+      asked = proxy~start("associate")
+      m = proxy~start("pass", srv~localPort, liar)
+      s = oo:DTLSSocket~viaProxy(scheme"://127.0.0.1:"proxy~port, "localhost", srv~localPort, options, 20)
+      self~assertSame(oo:DTLSSocket, s~class)
+      self~assertSame("127.0.0.1", s~remoteAddress, case)
+      self~assertSame(srv~localPort, s~remotePort)
+      self~assertSame("localhost:"srv~localPort, s~string)
+      s~receiveTimeout = 20
+      s~send("Hello")
+      d = s~receive
+      self~assertSame("HELLO", d~data)
+      self~assertSame("127.0.0.1", d~address)
+      self~assertSame(srv~localPort, d~port)
+      s~send("ready"); self~assertTrue(s~readable(20)); self~assertSame("READY", s~receive~data)
+      -- the proxy ends it
+      proxy~end
+      self~assertTrue(s~readable(20))
+      c = self~failure(s, "receive", .array~new)
+      self~assertFails(c, "48.4", "the proxy has closed the connection, and its datagrams end with it (localhost, port", "EOF", "PROXY", "CLOSED")
+      c = self~failure(s, "send", .array~of("x"))
+      self~assertFails(c, "48.4", "the proxy has closed the connection", "EOF", "PROXY", "CLOSED")
+    finally
+      if s \== .nil then s~close
+      proxy~close; srv~close
+    end
+  end
+
+::method test_dtls_errors
+  if \dtlsAvailable() then return
+  options = oo:TLSOptions~new~~trust(certFile("ca.pem"))
+  -- the certificate is another host's
+  srv = oo:DTLSServerSocket~new(0, serverOptions("server.pem", "test"), "127.0.0.1")
+  proxy = .RelayProxy~new
+  do
+    served = .RelayServer~new~start("run", srv)
+    asked = proxy~start("associate")
+    m = proxy~start("pass", srv~localPort, .false)
+    c = self~failure(oo:DTLSSocket, "viaProxy", .array~of("socks5h://127.0.0.1:"proxy~port, "other.example", srv~localPort, options, 20))
+    self~assertFails(c, "48.4", "(other.example, port" srv~localPort", through 127.0.0.1:")
+    self~assertSame("CERTIFICATE", c~additional[6], c~message)
+  finally
+    proxy~close; srv~close
+  end
+  -- nobody answers
+  proxy = .RelayProxy~new
+  do
+    asked = proxy~start("associate")
+    c = self~failure(oo:DTLSSocket, "viaProxy", .array~of("socks5h://127.0.0.1:"proxy~port, "host.example", 1, options, 0.5))
+    self~assertFails(c, "48.4", "timed out (host.example, port 1, through", "ETIMEDOUT", "TLS", "TIMEOUT")
+  finally
+    proxy~close
+  end
+  -- the proxy refuses, or ends it in the handshake
+  proxy = .ProxyPeer~new
+  do
+    asked = proxy~start("run", .array~of(4, "0500"x, 10, "05020001 00000000 0000"x))
+    c = self~failure(oo:DTLSSocket, "viaProxy", .array~of("socks5h://127.0.0.1:"proxy~port, "host.example", 1, options, 20))
+    self~assertFails(c, "48.4", "its rules do not allow it (host.example, port 1, through", "EACCES", "PROXY", "PERMISSION")
+  finally
+    proxy~close
+  end
+  proxy = .RelayProxy~new
+  do
+    asked = proxy~start("associate")
+    m = proxy~start("endAfterOne")
+    c = self~failure(oo:DTLSSocket, "viaProxy", .array~of("socks5h://127.0.0.1:"proxy~port, "host.example", 1, options, 20))
+    self~assertFails(c, "48.4", "the proxy has closed the connection, and its datagrams end with it (host.example, port 1", "EOF", "PROXY", "CLOSED")
+  finally
+    proxy~close
+  end
+
 ::method test_tls
   if \tlsAvailable() then return
   options = oo:TLSOptions~new~~trust(certFile("ca.pem"))
@@ -2214,6 +2612,126 @@ return testResult
   do
     srv~accept
     return "accepted"
+  catch c = syntax
+    return c~additional[2]
+  end
+halt:
+  return "HALT"
+
+-- A SOCKS5 proxy that passes datagrams on. associate: gives its relay, and holds
+-- the connection until the client, or end, closes it; returns the request. hear:
+-- the next datagram from the client, as it came; say: one to it, after 00 00 00;
+-- sayRaw, as it is. pass: to and from 127.0.0.1's port, as a proxy does.
+::class RelayProxy subclass ProxyPeer
+::method init unguarded
+  expose relay
+  use strict arg
+  self~init:super
+  relay = oo:UDPSocket~new(0, "127.0.0.1")
+  relay~receiveTimeout = 20
+::method close unguarded
+  expose relay
+  self~end
+  relay~close
+  self~close:super
+::method associate unguarded
+  expose relay control
+  use strict arg
+  control = self~client; asked = ""
+  do
+    control~readTimeout = 60
+    n = control~charIn(, 2)~right(1)~c2d
+    control~charIn(, n)
+    control~charOut("0500"x)
+    asked = control~charIn(, 10)
+    control~charOut("05000001 00000000"x || relay~localPort~d2c(2))   -- "every address": the proxy's
+    control~read
+  catch notready
+  catch syntax                                  -- closed by the test
+  finally
+    control~close
+  end
+  return asked
+::method "end" unguarded
+  expose control
+  if var("control") then control~close
+::method hear unguarded
+  expose relay who
+  who = relay~receive
+  if who == .nil then return "nothing"
+  return who~data
+::method say unguarded
+  use strict arg data
+  self~sayRaw("000000"x || data)
+::method sayRaw unguarded
+  expose relay who
+  use strict arg data
+  relay~send(data, who~address, who~port)
+::method pass unguarded
+  expose relay who out
+  use strict arg port, liar
+  out = oo:UDPSocket~new(0, "127.0.0.1")
+  back = .nil
+  do
+    do forever
+      d = self~hear
+      if d == "nothing" then leave
+      n = 10
+      if d~subchar(4) == "03"x then n = 7 + d~subchar(5)~c2d
+      if back == .nil then do
+        if liar then do
+          self~say("01 C0000209"x || port~d2c(2) || "rubbish")
+          self~say("01 C0000209"x || port~d2c(2) || "17FEFD 0001 000000000000 0004"x || "what")
+        end
+        out~send(d~substr(n + 1), "127.0.0.1", port)
+        back = self~start("passBack", port)
+      end
+      else out~send(d~substr(n + 1), "127.0.0.1", port)
+    end
+  catch syntax                                  -- closed by the test
+  finally
+    out~close
+  end
+::method passBack unguarded
+  expose out
+  use strict arg port
+  out~receiveTimeout = 20
+  do forever
+    d = out~receive
+    if d == .nil then leave
+    self~say("01 7F000001"x || port~d2c(2) || d~data)
+  catch syntax                                  -- closed by pass
+  end
+::method endAfterOne unguarded
+  x = self~hear
+  self~end
+
+::class RelayServer
+::method run
+  use strict arg srv
+  srv~acceptTimeout = 20
+  do
+    c = srv~accept
+    if c == .nil then return
+    c~receiveTimeout = 20
+    do forever
+      d = c~receive
+      if d == .nil then leave
+      c~send(d~data~upper)
+    end
+  catch syntax                                  -- the client, or the test, has ended
+  end
+
+::class RelayWaiter
+::method init
+  expose u
+  use strict arg u
+::method run unguarded
+  expose u
+  signal on halt
+  do
+    x = u~receive
+    return "received"
   catch c = syntax
     return c~additional[2]
   end
