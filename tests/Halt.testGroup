@@ -311,6 +311,32 @@ return testResult
     end
   end
 
+-- The same while the program asks or sets what a socket has: Error 4 before
+-- (26/12/2026, from Rony's HALTs in viaProxy).
+::method test_a_HALT_while_a_socket_is_asked
+  srv = .TCPServerSocket~new(0, "127.0.0.1")
+  c = oo:TCPSocket~new("127.0.0.1", srv~localPort)
+  peer = srv~accept
+  u = oo:UDPSocket~new(0, "127.0.0.1")
+  do
+    do s over .array~of(c, u)
+      do 20
+        msg = .Waiter~new~start("asking", s)
+        call sysSleep 0.01 + random(0, 20) / 1000
+        msg~halt
+        do 100 while \msg~completed; call sysSleep 0.05; end
+        if \msg~completed then do               -- lost by ooRexx, then: a second one
+          msg~halt
+          do 100 while \msg~completed; call sysSleep 0.05; end
+        end
+        self~assertTrue(msg~completed, s~class~id": the HALT did not stop it")
+        self~assertSame("HALT", msg~result, s~class~id)
+      end
+    end
+  finally
+    u~close; c~abort; peer~abort; srv~close
+  end
+
 -- One write of much data to a peer that reads it slowly, but without a pause:
 -- the HALT is seen while it goes on, not when all has gone.
 ::method test_charOut_to_a_peer_that_reads_slowly
@@ -643,6 +669,21 @@ return testResult
     return c~message
   end
   return "connected?!"
+
+::method asking
+  use arg s
+  do forever
+    x = s~localPort; x = s~localAddress; x = s~handle; x = s~options
+    x = s~receiveBufferSize
+    if s~isA(oo:TCPSocket) then do
+      s~noDelay = .true; s~keepAlive = .true; x = s~keepAlive
+    end
+    else s~broadcast = .true
+  catch halt
+    return "HALT"
+  catch c = syntax
+    return c~code c~message
+  end
 
 -- As receive, with the trap that programs written before CATCH use.
 ::method receiveSignalOn
