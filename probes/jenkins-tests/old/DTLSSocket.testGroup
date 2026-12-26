@@ -1,0 +1,2107 @@
+#!/usr/bin/env rexx
+/* DTLSSocket and DTLSServerSocket: TLS over UDP. The clients run in
+   another activity (the Client class below), trusting the test CA in
+   tests/certs/. One server socket serves every client.                  */
+
+  parse source . . fileSpec
+  group = .TestGroup~new(fileSpec)
+  if dtlsAvailable() then group~add(.DTLSSocket.testGroup)     -- needs OpenSSL 3 or later (peer.cls)
+  if group~isAutomatedTest then return group
+  testResult = group~suite~execute~~print
+return testResult
+
+::requires 'ooTest.frm'
+::requires 'oosockets.cls' namespace oo
+::requires 'peer.cls'
+
+::class "DTLSSocket.testGroup" subclass ooTestCase public
+
+/* ---- serving ------------------------------------------------------------ */
+
+::method test_echo
+  srv = newServer()
+  c = .nil
+  do
+    self~assertSame("a DTLSServerSocket on port" srv~localPort, srv~string)
+    msg = .Client~new~start("echoOnce", srv~localPort, "Hello, DTLS")
+    c = srv~accept
+    self~assertTrue(c~isA(.DTLSSocket))
+    self~assertTrue(c~secure)
+    self~assertSame("127.0.0.1", c~remoteAddress)
+    c~receiveTimeout = 10
+    d = c~receive                              -- the handshake ends here
+    self~assertSame(dtlsVersion(), c~protocol)
+    self~assertTrue(c~cipher \== "")
+    self~assertTrue(d~isA(.Datagram))
+    self~assertSame("Hello, DTLS", d~data)
+    self~assertSame(c~remotePort, d~port)
+    c~send(d~data~upper)
+    self~assertSame("HELLO, DTLS" dtlsVersion(), msg~result)
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
+
+::method test_the_client_side
+  srv = newServer()
+  s = .nil
+  do
+    msg = .Server~new~start("echoAll", srv)
+    s = .DTLSSocket~new("localhost", srv~localPort, trustCA(), 10)
+    self~assertSame("localhost:"srv~localPort, s~string)
+    self~assertSame("127.0.0.1", s~remoteAddress)
+    self~assertSame(srv~localPort, s~remotePort)
+    self~assertTrue(s~localPort > 0)
+    s~receiveTimeout = 10
+    do i = 1 to 20
+      s~send("datagram" i)
+      self~assertSame("DATAGRAM" i, s~receive~data)
+    end
+    s~send("bye")
+    self~assertSame("BYE", s~receive~data)
+    s~close
+    self~assertSame(21, msg~result)
+  finally
+    if s \== .nil then s~close
+    srv~close
+  end
+
+-- new's localAddress and localPort, as TCPSocket~new's (Rony's R2,
+-- 18/12/2026).
+::method test_the_client_from_a_local_address_and_port
+  srv = newServer()
+  s = .nil; taken = .nil
+  do
+    free = .UDPSocket~new(0, "127.0.0.1")
+    port = free~localPort
+    free~close
+    msg = .Server~new~start("echoAll", srv)
+    s = .DTLSSocket~new("localhost", srv~localPort, trustCA(), 10, "127.0.0.1", port)
+    self~assertSame("127.0.0.1" port, s~localAddress s~localPort)
+    s~receiveTimeout = 10
+    s~send("bye")
+    d = s~receive
+    self~assertSame("BYE", d~data)
+    msg~result
+    -- a port that is taken; an address that is not this machine's; another
+    -- family; no such name; not a port
+    taken = .UDPSocket~new(0, "127.0.0.1")
+    do t over .array~of(.array~of("127.0.0.1", taken~localPort, 48.4, "EADDRINUSE"), .array~of("192.0.2.9", 0, 48.4, "EADDRNOTAVAIL"), -
+                        .array~of("no-such-host.invalid", 0, 48.4, ""), .array~of("", 70000, 88.907, ""), .array~of("", "x", 88.903, ""))
+      c = .nil
+      do
+        x = .DTLSSocket~new("127.0.0.1", srv~localPort, trustCA(), 5, t[1], t[2])
+        x~close
+      catch c = syntax
+      end
+      self~assertNotSame(.nil, c, t[1] t[2])
+      self~assertSame(t[3], c~code, t[1] t[2])
+      if t[4] \== "" then self~assertSame(t[4], c~additional[2], c~additional[1])
+      if t[1]~startsWith("no-") then self~assertTrue(c~additional[1]~startsWith("local address no-such-host.invalid: "), c~additional[1])
+    end
+  finally
+    if s \== .nil then s~close
+    if taken \== .nil then taken~close
+    srv~close
+  end
+
+-- sendTimeout (Rony's R2): the system's buffer full, as
+-- OOSOCKETS_TEST_SEND_FULL makes it, is waited for that long.
+::method test_send_timeout
+  srv = newServer()
+  s = .nil
+  do
+    msg = .Server~new~start("echoAll", srv)
+    s = .DTLSSocket~new("localhost", srv~localPort, trustCA(), 10)
+    s~receiveTimeout = 10
+    self~assertSame(.nil, s~sendTimeout)
+    s~sendTimeout = 0.4
+    self~assertSame(400, s~option("SO_SNDTIMEO"))
+    if testSwitches() then do
+      call value "OOSOCKETS_TEST_SEND_FULL", 1, "ENVIRONMENT"
+      c = .nil
+      call time "R"
+      do
+        s~send("full")
+      catch c = syntax
+      end
+      took = time("E")
+      call value "OOSOCKETS_TEST_SEND_FULL", "", "ENVIRONMENT"
+      self~assertNotSame(.nil, c)
+      self~assertSame(48.4, c~code)
+      self~assertSame("timed out (localhost, port" srv~localPort")", c~additional[1])
+      self~assertSame("ETIMEDOUT TIMEOUT", c~additional[2] c~additional[6])
+      self~assertTrue(took >= 0.35 & took < 3, "the send took" took "s")
+    end
+    s~send("bye")                            -- the connection goes on
+    self~assertSame("BYE", s~receive~data)
+    msg~result
+  finally
+    call value "OOSOCKETS_TEST_SEND_FULL", "", "ENVIRONMENT"
+    if s \== .nil then s~close
+    srv~close
+  end
+
+::method test_two_clients_on_one_port
+  srv = newServer()
+  a = .nil; b = .nil
+  do
+    m1 = .Client~new~start("echoOnce", srv~localPort, "one")
+    m2 = .Client~new~start("echoOnce", srv~localPort, "two")
+    a = srv~accept; b = srv~accept
+    self~assertTrue(a~remotePort \= b~remotePort)
+    a~receiveTimeout = 10; b~receiveTimeout = 10
+    -- each answers its own client: b first
+    db = b~receive; b~send(db~data~upper)
+    da = a~receive; a~send(da~data~upper)
+    self~assertSame("ONE" dtlsVersion(), m1~result)
+    self~assertSame("TWO" dtlsVersion(), m2~result)
+  finally
+    if a \== .nil then a~close
+    if b \== .nil then b~close
+    srv~close
+  end
+
+-- (DTLS 1.3's is 16,383 bytes: OpenSSL 4.1.1 refuses a full record.)
+::method test_the_largest_datagram
+  self~theLargestDatagram(dtlsVersion(), "1.3")
+  if dtlsVersion() == "DTLSv1.3" then self~theLargestDatagram("DTLSv1.2", "1.2")
+::method theLargestDatagram
+  use arg version, newest
+  largest = 16384
+  if version == "DTLSv1.3" then largest = 16383
+  opts = trustCA()
+  opts~maxVersion = newest
+  srv = newServer()
+  c = .nil
+  do
+    msg = .Client~new~start("echoOnce", srv~localPort, "x"~copies(largest), opts)
+    c = srv~accept
+    c~receiveTimeout = 10
+    d = c~receive
+    self~assertSame(largest, d~data~length)
+    c~send("y"~copies(largest))
+    self~assertSame("y"~copies(largest) version, msg~result)
+    co = .nil
+    do
+      c~send("x"~copies(largest + 1))
+    catch co = syntax
+    end
+    if co == .nil then self~fail("expected" largest + 1 "bytes to be too many")
+    self~assertSame(48.4, co~code)
+    self~assertSame("message too long (127.0.0.1, port" c~remotePort")", co~additional[1])
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
+
+::method test_a_keytool_keystore_on_both_ends
+  srv = .DTLSServerSocket~new(0, .TLSOptions~new~~certificate(certFile("keytool.p12"), "123456"), "127.0.0.1")
+  c = .nil
+  do
+    opts = .TLSOptions~new~~trust(certFile("keytool.p12"), "123456")
+    msg = .Client~new~start("echoOnce", srv~localPort, "keytool", opts)
+    c = srv~accept
+    c~receiveTimeout = 10
+    c~send(c~receive~data)
+    self~assertSame("keytool" dtlsVersion(), msg~result)
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
+
+-- accept returns a client once it has sent the cookie back; its handshake
+-- ends on its first receive or send, and a failure is a SYNTAX condition
+-- there (Rony, 29/10/2026: as TLSServerSocket). The server goes on.
+::method test_a_failing_client_is_told_on_first_use
+  srv = newServer()
+  c = .nil
+  do
+    port = srv~localPort
+    bad = .Client~new~start("connectOnly", port, .nil)  -- the system's trust: not the test CA
+    good = .Client~new~start("echoOnce", port, "good", trustCA(), 3)  -- starts later
+    c = srv~accept                             -- the bad one, its handshake not over
+    c~receiveTimeout = 10
+    co = .nil
+    do
+      c~receive
+    catch co = syntax
+    end
+    if co == .nil then self~fail("the bad client's receive should have failed")
+    self~assertSame(48.4, co~code)
+    self~assertTrue(co~additional[1]~startsWith("handshake failed: "), co~additional[1])
+    self~assertSame("CERTIFICATE", co~additional[6], co~additional[2])
+    -- "certificate is not trusted"; macOS may first say "is valid for
+    -- longer than the system allows" (the test CA's hundred years)
+    r = bad~result
+    self~assertTrue(r~startsWith("48.4 certificate "), r)
+    self~assertTrue(r~endsWith("(localhost, port" port")"), r)
+    c~close
+    c = srv~accept                             -- the next one is served
+    c~receiveTimeout = 10
+    c~send(c~receive~data)
+    self~assertSame("good" dtlsVersion(), good~result)
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
+
+-- A client accepted whose handshake has not ended: send waits for it too.
+::method test_send_waits_for_the_handshake
+  srv = newServer()
+  c = .nil
+  do
+    msg = .Client~new~start("receiveOnce", srv~localPort)
+    c = srv~accept
+    c~receiveTimeout = 10
+    c~send("first")                            -- the handshake ends here
+    self~assertSame(dtlsVersion(), c~protocol)
+    self~assertSame("first" dtlsVersion(), msg~result)
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
+
+::method test_accept_timeout
+  srv = newServer()
+  do
+    self~assertSame(.nil, srv~acceptTimeout)
+    srv~acceptTimeout = 0.3
+    self~assertSame(.nil, srv~accept)
+  finally
+    srv~close
+  end
+
+::method test_close_ends_an_accept_waiting
+  srv = newServer()
+  do
+    port = srv~localPort
+    msg = .Waiter~new~start("accept", srv)
+    call sysSleep 0.3
+    srv~close
+    do 50 while \msg~completed
+      call sysSleep 0.1
+    end
+    self~assertTrue(msg~completed)
+    self~assertSame("48.4 TLS error: the DTLS server socket is closed (port" port").", msg~result)
+  finally
+    srv~close
+  end
+
+-- A client that answers the cookie and then says nothing more: accept
+-- returns it, and its handshake does not end.
+::method test_a_handshake_that_never_ends_is_a_tls_error
+  srv = newServer()
+  relay = .Relay~new(srv~localPort, 1)       -- the server's HelloVerifyRequest, no more
+  c = .nil
+  do
+    forwarding = relay~start("run")
+    client = .Client~new~start("connectOnly", relay~port, trustCA(), 4)
+    c = srv~accept
+    c~receiveTimeout = 0.5
+    co = .nil
+    do
+      c~send("too early")
+    catch co = syntax
+    end
+    if co == .nil then self~fail("expected send to fail: the handshake cannot end")
+    self~assertSame(48.4, co~code)
+    self~assertTrue(co~additional[1]~startsWith("handshake failed: timed out ("), co~additional[1])
+    self~assertSame("ETIMEDOUT", co~additional[2])
+    self~assertSame(6, co~additional~items)
+    self~assertSame("TIMEOUT", co~additional[6])
+    self~assertSame("TLS", co~additional[5])
+    relay~close
+    forwarding~result
+    self~assertTrue(client~result~startsWith("48.4 "), client~result)
+  finally
+    if c \== .nil then c~close
+    relay~close
+    srv~close
+  end
+
+/* ---- the peer goes away ------------------------------------------------- */
+
+::method test_the_server_closes
+  srv = newServer()
+  s = .nil
+  do
+    msg = .Server~new~start("acceptAndClose", srv)
+    s = .DTLSSocket~new("localhost", srv~localPort, trustCA(), 10)
+    s~receiveTimeout = 10
+    self~assertSame("closed", msg~result)
+    self~expectSyntax(.array~of(48.4, "the peer closed the connection (localhost, port" srv~localPort")"))
+    s~receive
+  finally
+    if s \== .nil then s~close
+    srv~close
+  end
+
+::method test_close_returns_ready
+  srv = newServer()
+  s = .nil
+  do
+    msg = .Server~new~start("acceptAndClose", srv)
+    s = .DTLSSocket~new("localhost", srv~localPort, trustCA(), 10)
+    self~assertSame("closed", msg~result)
+    self~assertSame("READY:", s~close)
+    self~assertSame("READY:", s~close)        -- closing twice is harmless
+    self~assertSame("READY:", srv~close)
+  finally
+    if s \== .nil then s~close
+    srv~close
+  end
+
+::method test_the_client_closes
+  srv = newServer()
+  c = .nil
+  do
+    msg = .Client~new~start("connectOnly", srv~localPort)
+    c = srv~accept
+    c~receiveTimeout = 10
+    if schannel() then do
+      -- Schannel's DTLS client cannot send close_notify (measured, 29/10/2026):
+      -- the server is not told; its receive waits.
+      c~receiveTimeout = 3
+      self~assertSame(.nil, c~receive)
+      self~assertSame("connected", msg~result)
+      return
+    end
+    co = .nil
+    do
+      c~receive                                -- the handshake, then the client's close
+    catch co = syntax
+    end
+    if co == .nil then self~fail("receive should have failed")
+    self~assertSame(48.4, co~code)
+    self~assertSame("the peer closed the connection (127.0.0.1, port" c~remotePort")", co~additional[1])
+    self~assertSame("connected", msg~result)
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
+
+::method test_receive_timeout
+  srv = newServer()
+  s = .nil
+  do
+    msg = .Server~new~start("acceptAndWait", srv)
+    s = .DTLSSocket~new("localhost", srv~localPort, trustCA(), 10)
+    self~assertSame(.nil, s~receiveTimeout)
+    s~receiveTimeout = 0.3
+    self~assertSame(.nil, s~receive)
+    s~send("done")
+    self~assertSame("done", msg~result)
+  finally
+    if s \== .nil then s~close
+    srv~close
+  end
+
+/* ---- with OpenSSL's own programs (Linux, where they are at hand) -------- */
+
+::method test_openssl_s_client
+  if \opensslHere() then return
+  srv = newServer()
+  do
+    msg = .Server~new~start("echoOnceAndClose", srv)
+    cmd = "timeout 20 openssl s_client -dtls1_2 -connect 127.0.0.1:"srv~localPort,
+          "-CAfile" certFile("ca.pem") "-verify_return_error -quiet"
+    input = .array~of("hello from s_client")
+    out = .array~new; err = .array~new
+    address system cmd with input using (input) output using (out) error using (err)
+    self~assertSame("hello from s_client", msg~result~strip("T", "0a"x))
+    self~assertTrue(out~makeString("L", " ")~pos("HELLO FROM S_CLIENT") > 0, out~makeString("L", " ") "|" err~makeString("L", " "))
+  finally
+    srv~close
+  end
+
+::method test_openssl_s_server
+  if \opensslHere() then return
+  u = .UDPSocket~new(0, "127.0.0.1"); port = u~localPort; u~close
+  -- s_server sends what it reads on its input once a client is there (a
+  -- line, two seconds later: the client is there by then), and prints what
+  -- it receives; -naccept 1: one client, then it ends
+  cmd = "(sleep 2; echo reply from s_server; sleep 3) | timeout 20 openssl s_server -dtls1_2",
+        "-accept 127.0.0.1:"port "-cert" certFile("server.pem") "-key" certFile("server.pem") "-naccept 1 -quiet"
+  srv = .Shell~new~start("run", cmd)
+  s = .nil
+  do 5 while s == .nil                       -- until it listens
+    call sysSleep 0.5
+    s = tryConnect(port)
+  end
+  if s == .nil then do
+    self~fail("s_server did not answer:" srv~result)
+    return
+  end
+  do
+    s~receiveTimeout = 10
+    s~send("hello s_server" || "0a"x)
+    d = s~receive
+    self~assertTrue(d~data~pos("reply from s_server") > 0, d~data)
+  finally
+    s~close
+  end
+  r = srv~result
+  self~assertTrue(r~pos("hello s_server") > 0, r)  -- what s_server printed
+
+/* ---- connecting fails ----------------------------------------------------- */
+
+::method test_nobody_answers
+  u = .UDPSocket~new(0, "127.0.0.1")         -- reads, never answers
+  do
+    started = .DateTime~new
+    c = connectFails("127.0.0.1", u~localPort, trustCA(), 1)
+    self~assertSame(48.4, c~code)
+    self~assertSame("timed out (127.0.0.1, port" u~localPort")", c~additional[1])
+    self~assertTrue((.DateTime~new - started)~totalSeconds < 5)
+  finally
+    u~close
+  end
+
+::method test_connection_refused
+  u = .UDPSocket~new(0, "127.0.0.1")
+  do
+    port = u~localPort
+    u~close                                    -- nobody there now
+    c = connectFails("127.0.0.1", port, trustCA(), 5)
+    self~assertSame("connection refused (127.0.0.1, port" port")", c~additional[1])
+    self~assertSame("SOCKET", c~additional[5])
+  finally
+    u~close
+  end
+
+::method test_the_wrong_host
+  srv = .DTLSServerSocket~new(0, serverOptions("wronghost.pem"), "127.0.0.1")
+  do
+    port = srv~localPort
+    .Waiter~new~start("acceptFor", srv, 15)    -- the server, answering
+    c = connectFails("localhost", port, trustCA(), 10)
+    self~assertTrustError(c, "certificate does not match the host name", "(localhost, port" port")")
+  finally
+    srv~close
+  end
+
+-- An empty name, or one with a NUL, is no name to check: refused, as
+-- startTLS does.
+::method test_new_and_adopt_refuse_an_empty_name
+  u = .UDPSocket~new(0, "127.0.0.1")
+  do
+    u~connect("127.0.0.1", 4433)
+    do name over "", "00"x, "00"x"localhost", "localhost" || "00"x
+      expected = 88.917
+      if name == "" then expected = 88.908
+      c = connectFails(name, 4433, trustCA())
+      self~assertSame(expected, c~code, "new" name~c2x)
+      c = .nil
+      do
+        .DTLSSocket~adopt(u~handle, name, trustCA(), 10)
+      catch c = syntax
+      end
+      if c == .nil then self~fail("adopt should have refused the name '"name~c2x"'x")
+      self~assertSame(expected, c~code, "adopt" name~c2x)
+    end
+  finally
+    u~close
+  end
+
+-- As TLSSocket.testGroup's test of the same name.
+::method test_names_that_openssl_reads_its_own_way
+  do name over ".example", ".", "s", "*.example"
+    srv = .DTLSServerSocket~new(0, serverOptions("wronghost.pem"), "127.0.0.1")
+    do
+      .Waiter~new~start("acceptFor", srv, 15)
+      u = .UDPSocket~new(0, "127.0.0.1")
+      u~connect("127.0.0.1", srv~localPort)
+      c = .nil
+      do
+        s = .DTLSSocket~adopt(u~detach, name, trustCA(), 10)
+        s~close
+      catch c = syntax
+      end
+      if c == .nil then self~fail("adopt took a certificate for other.example as" name"'s")
+      self~assertSame(48.4, c~code, name":" c~message)
+      self~assertTrue(c~additional[1]~startsWith("certificate does not match the host name"), c~additional[1])
+    finally
+      srv~close
+    end
+  end
+
+::method test_an_expired_certificate
+  srv = .DTLSServerSocket~new(0, serverOptions("expired.pem"), "127.0.0.1")
+  do
+    port = srv~localPort
+    .Waiter~new~start("acceptFor", srv, 15)
+    c = connectFails("localhost", port, trustCA(), 10)
+    self~assertTrustError(c, "certificate has expired", "(localhost, port" port")")
+  finally
+    srv~close
+  end
+
+-- connectTimeout covers the lookup (P21), and a resolver may take more than
+-- five seconds to say that a name does not exist (NetBSD's VM, 7/12/2026):
+-- time enough for it.
+::method test_unknown_host
+  c = connectFails("no-such-host.invalid", 4433, trustCA(), 60)
+  self~assertSame("unknown host (no-such-host.invalid, port 4433)", c~additional[1])
+  self~assertSame("SOCKET", c~additional[5])
+
+-- DTLS 1.3 where the OpenSSL taken has it (4.1 on), decided at run time;
+-- else 48.4, naming the OpenSSL (Rony, 6/12/2026). With it, the client tries
+-- to connect: to a port where nobody answers, it fails otherwise.
+::method test_dtls_1_3
+  opts = trustCA()
+  opts~minVersion = "1.3"
+  c = connectFails("127.0.0.1", 9, opts, 1)
+  self~assertSame(48.4, c~code)
+  text = c~additional[1]
+  if schannel() then do
+    self~assertSame("DTLS 1.3 is not supported (Schannel) (127.0.0.1, port 9)", text)
+    return
+  end
+  parse value .TLSOptions~openSSLVersion with name version .
+  if text~startsWith("DTLS 1.3 is not supported") then
+    self~assertSame("DTLS 1.3 is not supported (" || name version") (127.0.0.1, port 9)", text)
+  else
+    self~assertTrue(version~left(1) >= 4, "OpenSSL" version "has DTLS 1.3?" text)
+
+/* ---- a DTLS 1.3 server (P24) -------------------------------------------- */
+
+-- Where the OpenSSL taken has DTLS 1.3 (4.1 on), a server speaks it, and
+-- DTLS 1.2 with who has no other; minVersion "1.3" is for DTLS 1.3 alone,
+-- and 48.4 where there is none.
+::method test_a_dtls_1_3_server
+  opts = serverOptions("server.pem")
+  opts~minVersion = "1.3"
+  parse value .TLSOptions~openSSLVersion with name version .
+  if serverVersion() == "DTLSv1.2" then
+    self~expectSyntax(.array~of(48.4, "DTLS 1.3 is not supported (" || name version") (127.0.0.1, port 0)"))
+  srv = .DTLSServerSocket~new(0, opts, "127.0.0.1")
+  c = .nil
+  do
+    only12 = trustCA()
+    only12~maxVersion = "1.2"
+    -- a client of DTLS 1.2 alone is refused before its address is known to
+    -- be its own: accept does not return it, but the next one
+    srv~acceptTimeout = 10
+    accepted = .Server~new~start("acceptOrNot", srv)
+    refused = .Client~new~start("connectOnly", srv~localPort, only12, 5)~result
+    self~assertTrue(refused~startsWith("48.4 handshake failed: "), refused)
+    self~assertEquals(0, refused~pos("timed out"), refused)    -- it was told
+    if schannel() then return
+    msg = .Client~new~start("echoOnce", srv~localPort, "hello")
+    c = accepted~result
+    self~assertFalse(c == .nil, "the client of DTLS 1.3 was not accepted")
+    c~receiveTimeout = 10
+    c~send(c~receive~data~upper)
+    self~assertSame("DTLSv1.3", c~protocol)
+    self~assertSame("HELLO DTLSv1.3", msg~result)
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
+
+-- One server, clients of DTLS 1.2 alone and of either; and a server whose
+-- maxVersion is "1.2".
+::method test_dtls_1_2_and_1_3_on_one_server
+  do last over .array~of("1.3", "1.2")
+    opts = serverOptions("server.pem")
+    opts~maxVersion = last
+    srv = .DTLSServerSocket~new(0, opts, "127.0.0.1")
+    do
+      do newest over .array~of("1.2", "1.3", "1.2", "1.3")
+        c = .nil
+        co = trustCA()
+        co~maxVersion = newest
+        do
+          msg = .Client~new~start("echoOnce", srv~localPort, "hello", co)
+          c = srv~accept
+          c~receiveTimeout = 10
+          c~send(c~receive~data~upper)
+          expected = "DTLSv1.2"
+          if last == "1.3", newest == "1.3" then expected = dtlsVersion()
+          self~assertSame("HELLO" expected, msg~result)
+        finally
+          if c \== .nil then c~close
+        end
+      end
+    finally
+      srv~close
+    end
+  end
+
+-- Forged addresses: many ClientHellos whose cookie never comes back. Each
+-- gets one answer, smaller than what it sent; accept returns none of them,
+-- and a true client still gets in. The sockets stay open until the server has
+-- answered them: the system could give a later one the port of one closed
+-- before its answer came, and then it would get that answer too (seen on
+-- CentOS, 17/12/2026).
+::method test_clients_that_never_send_the_cookie
+  hello = firstFlight()
+  bytes = 0
+  do d over hello
+    bytes += d~length
+  end
+  srv = newServer()
+  c = .nil
+  open = .array~new
+  do
+    srv~acceptTimeout = 20
+    accepted = .Server~new~start("acceptOrNot", srv)
+    answers = 0
+    do i = 1 to 300
+      u = .UDPSocket~new(0, "127.0.0.1")
+      open~append(u)
+      do d over hello
+        u~send(d, "127.0.0.1", srv~localPort)
+      end
+      if i // 50 \== 0 then iterate
+      u~receiveTimeout = 2                   -- now and then, what comes back
+      sent = 1
+      a = u~receive
+      do 4 while a == .nil                   -- lost: the server's buffer was full
+        do d over hello
+          u~send(d, "127.0.0.1", srv~localPort)
+        end
+        sent += 1
+        a = u~receive
+      end
+      self~assertFalse(a == .nil, "no answer to ClientHello" i)
+      self~assertTrue(a~data~length < bytes, a~data~length "bytes for" bytes)
+      u~receiveTimeout = 0.1
+      do sent - 1 while u~receive \== .nil   -- late, not lost: one for each sent
+      end
+      self~assertSame(.nil, u~receive)
+      answers += 1
+      do u over open                         -- it answers in order: all are answered
+        u~close
+      end
+      open~empty
+    end
+    self~assertSame(6, answers)
+    msg = .Client~new~start("echoOnce", srv~localPort, "true")
+    c = accepted~result
+    self~assertFalse(c == .nil, "the true client was not accepted")
+    c~receiveTimeout = 10
+    c~send(c~receive~data~upper)
+    self~assertSame("TRUE" dtlsVersion(), msg~result)
+  finally
+    do u over open
+      u~close
+    end
+    if c \== .nil then c~close
+    srv~close
+  end
+
+-- The server's first answer is lost, and the client sends its ClientHello
+-- again: it is answered again, however soon it does.
+::method test_a_client_hello_sent_again_is_answered_again
+  hello = firstFlight()
+  srv = newServer()
+  u = .UDPSocket~new(0, "127.0.0.1")
+  do
+    srv~acceptTimeout = 10
+    accepted = .Server~new~start("acceptOrNot", srv)
+    u~receiveTimeout = 0.7                   -- less than DTLS's first timer
+    do 3
+      do d over hello
+        u~send(d, "127.0.0.1", srv~localPort)
+      end
+      self~assertFalse(u~receive == .nil, "no answer")
+    end
+    u~receiveTimeout = 0.2
+    self~assertSame(.nil, u~receive)         -- one for each
+  finally
+    u~close
+    srv~close
+  end
+  self~assertSame(.nil, accepted~result)
+
+-- The network delivers a client's datagrams again, its ClientHellos
+-- included, once the connection is made: it goes on.
+::method test_the_handshake_again_does_not_end_the_connection
+  do newest over .array~of("1.3", "1.2")
+    opts = trustCA()
+    opts~maxVersion = newest
+    srv = newServer()
+    c = .nil; s = .nil
+    relay = .Relay~new(srv~localPort, 1000)
+    do
+      relay~start("run")
+      msg = .Client~new~start("connect", relay~port, opts)
+      c = srv~accept
+      c~receiveTimeout = 10
+      c~protocol                               -- the handshake
+      s = msg~result
+      s~receiveTimeout = 10
+      s~send("one")
+      self~assertSame("one", c~receive~data)
+      relay~again
+      c~receiveTimeout = 0.5
+      self~assertSame(.nil, c~receive)         -- "one" again is not data
+      c~receiveTimeout = 10
+      s~send("two")
+      self~assertSame("two", c~receive~data)
+      c~send("three")
+      self~assertSame("three", s~receive~data)
+    finally
+      if s \== .nil then s~close
+      if c \== .nil then c~close
+      relay~close
+      srv~close
+    end
+  end
+
+-- A flood of ClientHellos of which only the first datagram comes does not
+-- keep a client out, whose two datagrams come together.
+::method test_halves_of_client_hellos
+  hello = firstFlight()
+  if hello~items == 1 then return            -- a ClientHello of one datagram
+  srv = newServer()
+  c = .nil
+  do
+    srv~acceptTimeout = 20
+    accepted = .Server~new~start("acceptOrNot", srv)
+    do 1500                                  -- more than the server keeps (1024)
+      u = .UDPSocket~new(0, "127.0.0.1")
+      u~send(hello[1], "127.0.0.1", srv~localPort)
+      u~close
+    end
+    msg = .Client~new~start("echoOnce", srv~localPort, "whole")
+    c = accepted~result
+    self~assertFalse(c == .nil, "the client was not accepted")
+    c~receiveTimeout = 10
+    c~send(c~receive~data~upper)
+    self~assertSame("WHOLE" dtlsVersion(), msg~result)
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
+
+-- A client that began and went away, and another (or the same, restarted) on
+-- its port: the second one's handshake is not mixed with the first's.
+::method test_another_client_on_the_port_of_one_that_never_sent_the_cookie
+  hello = firstFlight()
+  srv = newServer()
+  c = .nil
+  do
+    srv~acceptTimeout = 10
+    accepted = .Server~new~start("acceptOrNot", srv)
+    u = .UDPSocket~new(0, "127.0.0.1")
+    u~connect("127.0.0.1", srv~localPort)
+    do d over hello
+      u~send(d)
+    end
+    u~receiveTimeout = 5
+    self~assertFalse(u~receive == .nil, "no answer to the first ClientHello")
+    u~receiveTimeout = .nil
+    msg = .Client~new~start("echoOn", u, "second")
+    c = accepted~result
+    self~assertFalse(c == .nil, "the second client was not accepted")
+    c~receiveTimeout = 10
+    c~send(c~receive~data~upper)
+    self~assertSame(dtlsVersion(), c~protocol)
+    self~assertSame("SECOND", msg~result)
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
+
+/* ---- peek (P6, Rony's 4.3 of 6/12/2026) --------------------------------- */
+
+-- peek returns the next datagram and leaves it: a second peek and the
+-- receive after it return the same one; readable sees it waiting.
+::method test_peek
+  srv = newServer()
+  s = .nil
+  do
+    msg = .Server~new~start("echoAll", srv)
+    s = .DTLSSocket~new("localhost", srv~localPort, trustCA(), 10)
+    s~receiveTimeout = 10
+    s~send("one")
+    d1 = s~peek
+    self~assertTrue(d1~isA(.Datagram))
+    self~assertSame("ONE", d1~data)
+    self~assertTrue(s~readable(0))
+    d2 = s~peek
+    self~assertSame("ONE", d2~data)
+    d3 = s~receive
+    self~assertSame("ONE", d3~data)
+    self~assertSame(d1~address, d3~address)
+    self~assertSame(d1~port, d3~port)
+    self~assertSame(srv~localPort, d3~port)
+    self~assertFalse(s~readable(0))
+    s~send("bye")
+    self~assertSame("BYE", s~receive~data)
+    self~assertSame(2, msg~result)
+  finally
+    if s \== .nil then s~close
+    srv~close
+  end
+
+::method test_peek_timeout
+  srv = newServer()
+  s = .nil
+  do
+    msg = .Server~new~start("acceptAndWait", srv)
+    s = .DTLSSocket~new("localhost", srv~localPort, trustCA(), 10)
+    s~receiveTimeout = 0.3
+    self~assertSame(.nil, s~peek)
+    s~send("done")
+    self~assertSame("done", msg~result)
+  finally
+    if s \== .nil then s~close
+    srv~close
+  end
+
+-- On a client a DTLSServerSocket accepted, the first peek makes the
+-- handshake, as the first receive does.
+::method test_peek_makes_the_handshake
+  srv = newServer()
+  c = .nil
+  do
+    msg = .Client~new~start("echoOnce", srv~localPort, "Hello")
+    c = srv~accept
+    c~receiveTimeout = 10
+    d = c~peek                                 -- the handshake ends here
+    self~assertSame(dtlsVersion(), c~protocol)
+    self~assertSame("Hello", d~data)
+    d = c~receive
+    self~assertSame("Hello", d~data)
+    c~send(d~data~upper)
+    self~assertSame("HELLO" dtlsVersion(), msg~result)
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
+
+-- ... and a handshake that fails is 48.4 there.
+::method test_peek_and_a_failing_handshake
+  srv = newServer()
+  c = .nil
+  do
+    bad = .Client~new~start("connectOnly", srv~localPort, .nil)  -- the system's trust: not the test CA
+    c = srv~accept
+    c~receiveTimeout = 10
+    co = .nil
+    do
+      c~peek
+    catch co = syntax
+    end
+    if co == .nil then self~fail("peek should have failed")
+    self~assertSame(48.4, co~code)
+    self~assertTrue(co~additional[1]~startsWith("handshake failed: "), co~additional[1])
+    self~assertTrue(bad~result~startsWith("48.4 certificate "), bad~result)
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
+
+-- Once the peer has closed, peek raises what receive raises, and the next
+-- receive raises it too.
+::method test_peek_after_the_peer_closed
+  srv = newServer()
+  s = .nil
+  do
+    msg = .Server~new~start("acceptAndClose", srv)
+    s = .DTLSSocket~new("localhost", srv~localPort, trustCA(), 10)
+    s~receiveTimeout = 10
+    self~assertSame("closed", msg~result)
+    expected = "the peer closed the connection (localhost, port" srv~localPort")"
+    do what over "peek", "peek", "receive"
+      co = .nil
+      do
+        s~sendWith(what, .array~new)          -- not send: a DTLSSocket has its own
+      catch co = syntax
+      end
+      if co == .nil then self~fail(what "should have failed")
+      self~assertSame(48.4, co~code)
+      self~assertSame(expected, co~additional[1])
+    end
+  finally
+    if s \== .nil then s~close
+    srv~close
+  end
+
+/* ---- options (Rony's R10) ------------------------------------------------- */
+
+-- A DTLSSocket made with new owns its socket: option and the buffer sizes
+-- work as on a UDPSocket; its errors say "TLS error:".
+::method test_options_of_a_client
+  srv = newServer()
+  s = .nil
+  do
+    msg = .Server~new~start("echoAll", srv)
+    s = .DTLSSocket~new("localhost", srv~localPort, trustCA(), 10)
+    self~assertSame("DGRAM", s~option("SO_TYPE"))
+    self~assertSame(0, s~option("SO_RCVTIMEO"))
+    s~receiveTimeout = 10
+    self~assertSame(10000, s~option("SO_RCVTIMEO"))
+    self~assertSame(0, s~option("SO_REUSEADDR"))
+    self~assertSame("0 0", s~option("SO_LINGER"))
+    got = s~option("SO_RCVBUF", 100000)
+    self~assertTrue(got >= 100000 & got <= 200000, "SO_RCVBUF:" got)
+    self~assertSame(got, s~receiveBufferSize)
+    s~sendBufferSize = 60000
+    self~assertTrue(s~sendBufferSize >= 60000, "SO_SNDBUF:" s~sendBufferSize)
+    self~assertSame(s~sendBufferSize, s~option("SO_SNDBUF"))
+    all = s~options
+    names = oo:UDPSocket~options~allIndexes~sortWith(.CaselessComparator~new)
+    self~assertFalse(all~hasIndex("TCP_NODELAY"))
+    self~assertSame(names~makeString("L", " "), all~allIndexes~sortWith(.CaselessComparator~new)~makeString("L", " "))
+    self~assertSame("DGRAM", all["SO_TYPE"])
+    self~assertSame(s~receiveBufferSize, all["SO_RCVBUF"])
+    self~assertSame(10000, all["SO_RCVTIMEO"])
+    c = .nil
+    do
+      s~option("SO_LINGER", "1 5")
+    catch c = syntax
+    end
+    if c == .nil then self~fail("SO_LINGER was set on a DTLSSocket")
+    self~assertSame(88.938, c~code)
+    self~assertSame("SO_LINGER cannot be used with a DTLSSocket; use a TCPSocket.", c~message)
+    c = .nil
+    do
+      s~option("SO_DEBUG", 1)
+    catch c = syntax
+    end
+    if c \== .nil then do                   -- Linux: only root may
+      self~assertSame(48.4, c~code)
+      self~assertTrue(c~additional[1]~startsWith("SO_DEBUG:"), c~additional[1])
+      self~assertTrue(c~additional[1]~endsWith("(localhost, port" srv~localPort")"), c~additional[1])
+    end
+    s~send("still there")                    -- the options changed nothing else
+    self~assertSame("STILL THERE", s~receive~data)
+    s~send("bye")
+    self~assertSame("BYE", s~receive~data)
+    self~assertSame(2, msg~result)
+  finally
+    if s \== .nil then s~close
+    srv~close
+  end
+
+-- A DTLSServerSocket's settings are those of its one socket, which serves
+-- every client.
+::method test_options_of_a_server
+  srv = newServer()
+  do
+    self~assertSame("DGRAM", srv~option("SO_TYPE"))
+    self~assertSame(0, srv~option("SO_RCVTIMEO"))
+    srv~acceptTimeout = 2.5
+    self~assertSame(2500, srv~option("SO_RCVTIMEO"))
+    self~assertSame(0, srv~option("SO_REUSEADDR"))
+    self~assertSame(0, srv~option("SO_REUSEPORT"))
+    srv~receiveBufferSize = 150000               -- NetBSD refuses 262144 (ENOBUFS)
+    self~assertTrue(srv~receiveBufferSize >= 150000, "SO_RCVBUF:" srv~receiveBufferSize)
+    self~assertSame(srv~receiveBufferSize, srv~option("SO_RCVBUF"))
+    got = srv~option("SO_SNDBUF", 70000)
+    self~assertSame(got, srv~sendBufferSize)
+    self~assertSame(srv~receiveBufferSize, srv~options["SO_RCVBUF"])
+    do bad over .array~of(0, -1, "big", 2147483648)
+      c = .nil
+      do
+        srv~receiveBufferSize = bad
+      catch c = syntax
+      end
+      if c == .nil then self~fail("receiveBufferSize =" bad "raised nothing")
+      self~assertSame(88.905, c~code, bad)
+      self~assertSame("receiveBufferSize", c~additional[1])
+    end
+    c = .nil
+    do
+      srv~option("SO_RCVTIMEO", 100)
+    catch c = syntax
+    end
+    if c == .nil then self~fail("SO_RCVTIMEO was set on a DTLSServerSocket")
+    self~assertSame(88.937, c~code)
+    self~assertSame("SO_RCVTIMEO cannot be set; use the acceptTimeout attribute.", c~message)
+    -- and it still serves
+    msg = .Client~new~start("echoOnce", srv~localPort, "after the options")
+    srv~acceptTimeout = 10
+    cl = srv~accept
+    do
+      cl~receiveTimeout = 10
+      d = cl~receive
+      cl~send(d~data~upper)
+      self~assertSame("AFTER THE OPTIONS" dtlsVersion(), msg~result)
+    finally
+      cl~close
+    end
+  finally
+    srv~close
+  end
+
+-- An accepted DTLSSocket shares its server's socket: 88.938, pointing there.
+::method test_an_accepted_socket_has_no_options
+  srv = newServer()
+  cl = .nil
+  do
+    msg = .Client~new~start("echoOnce", srv~localPort, "hello")
+    srv~acceptTimeout = 10
+    cl = srv~accept
+    tries = .array~of(.array~of("option", .array~of("SO_TYPE")),           -
+                      .array~of("option", .array~of("SO_RCVBUF", 100000)),  -
+                      .array~of("options", .array~new),                     -
+                      .array~of("receiveBufferSize", .array~new),           -
+                      .array~of("receiveBufferSize=", .array~of(100000)),   -
+                      .array~of("sendBufferSize", .array~new),              -
+                      .array~of("sendBufferSize=", .array~of(100000)))
+    do t over tries
+      c = .nil
+      do
+        cl~sendWith(t[1], t[2])
+      catch c = syntax
+      end
+      if c == .nil then self~fail("an accepted DTLSSocket's" t[1] "raised nothing")
+      self~assertSame(88.938, c~code, t[1])
+      self~assertSame(t[1]~strip("T", "=") "cannot be used with an accepted DTLSSocket; use its DTLSServerSocket, whose socket it shares.", c~message)
+    end
+    cl~receiveTimeout = 10
+    d = cl~receive
+    cl~send(d~data~upper)
+    self~assertSame("HELLO" dtlsVersion(), msg~result)
+  finally
+    if cl \== .nil then cl~close
+    srv~close
+  end
+
+-- Closed: reading raises nothing (the sizes are 0, option by the
+-- attribute's name answers as the attribute); setting is 48.4.
+::method test_options_of_closed_dtls_sockets
+  srv = newServer()
+  s = .nil
+  do
+    msg = .Server~new~start("acceptAndWait", srv)
+    s = .DTLSSocket~new("localhost", srv~localPort, trustCA(), 10)
+    s~send("done")
+    self~assertSame("done", msg~result)
+    port = srv~localPort
+    s~close; srv~close
+    do o over .array~of(s, srv)
+      self~assertSame(0, o~receiveBufferSize, o~string)
+      self~assertSame(0, o~sendBufferSize, o~string)
+      self~assertSame(0, o~option("SO_RCVBUF"), o~string)
+      self~assertSame(.nil, o~options["SO_TYPE"], o~string)
+      do name over .array~of("receiveBufferSize=", "sendBufferSize=")
+        c = .nil
+        do
+          o~sendWith(name, .array~of(40000))
+        catch c = syntax
+        end
+        if c == .nil then self~fail(o~string name "on a closed socket raised nothing")
+        self~assertSame(48.4, c~code, o~string name)
+        self~assertTrue(c~additional[1]~startsWith("the DTLS"), c~additional[1])
+        self~assertTrue(c~additional[1]~pos("is closed (") > 0, c~additional[1])
+      end
+      c = .nil
+      do
+        o~option("SO_TYPE")
+      catch c = syntax
+      end
+      if c == .nil then self~fail(o~string "option SO_TYPE on a closed socket raised nothing")
+      self~assertSame(48.4, c~code)
+      self~assertTrue(c~additional[1]~startsWith("SO_TYPE:"), c~additional[1])
+    end
+  finally
+    if s \== .nil then s~close
+    srv~close
+  end
+
+/* ---- arguments ------------------------------------------------------------- */
+
+/* ---- certificates: the peer's, a client's own, pin ------------------------ */
+
+-- Each end reads the other's. A server that did not ask has none of its
+-- client's; and on a client just accepted, peerCertificate waits for the
+-- handshake to end.
+::method test_the_peers_certificate
+  srv = newServer()
+  c = .nil
+  do
+    msg = .Client~new~start("whoIsIt", srv~localPort)
+    c = srv~accept
+    c~receiveTimeout = 10
+    self~assertSame(.nil, c~peerCertificate)
+    self~assertSame(dtlsVersion(), c~protocol)             -- the handshake has ended
+    self~assertSame(0, c~peerCertificates~items)
+    c~send(c~receive~data)
+    self~assertSame("CN=localhost | CN=ooSockets test CA | 1 | CN=localhost", msg~result)
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
+
+-- A client with several certificates (P20 (e)) presents the one whose
+-- chain has an authority the server names.
+::method test_a_client_with_several_certificates
+  srv = .DTLSServerSocket~new(0, askingOptions("require"), "127.0.0.1")
+  c = .nil
+  do
+    opts = trustCA()~~certificate(certFile("otherclient.pem"))~~certificate(certFile("client.pem"))
+    if schannel() then do
+      -- as with one: Schannel's DTLS client cannot present one
+      co = connectFails("localhost", srv~localPort, opts)
+      self~assertSame(48.4, co~code)
+      return
+    end
+    msg = .Client~new~start("echoOnce", srv~localPort, "hello", opts)
+    c = srv~accept
+    c~receiveTimeout = 10
+    self~assertSame("CN=ooSockets test client,OU=Tests,O=ooSockets,C=AT", c~peerCertificate~subject)
+    c~send(c~receive~data)
+    self~assertSame("hello" dtlsVersion(), msg~result)
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
+
+-- Mutual DTLS: the server must have its client's certificate, and reads it.
+::method test_a_client_certificate
+  srv = .DTLSServerSocket~new(0, askingOptions("require"), "127.0.0.1")
+  c = .nil
+  do
+    opts = trustCA()~~certificate(certFile("client.pem"))
+    if schannel() then do
+      -- Schannel's DTLS client cannot present one: it says so
+      co = connectFails("localhost", srv~localPort, opts)
+      self~assertSame(48.4, co~code)
+      self~assertTrue(co~additional[1]~startsWith("DTLS with a client's certificate needs OpenSSL's DTLS client"), co~additional[1])
+      return
+    end
+    msg = .Client~new~start("echoOnce", srv~localPort, "hello", opts)
+    c = srv~accept
+    c~receiveTimeout = 10
+    who = c~peerCertificate
+    self~assertSame("CN=ooSockets test client,OU=Tests,O=ooSockets,C=AT", who~subject)
+    self~assertSame("client@example.org", who~names[1])
+    self~assertSame(who, c~peerCertificates[1])
+    c~send(c~receive~data)
+    self~assertSame("hello" dtlsVersion(), msg~result)
+    c~close
+    self~assertSame(who, c~peerCertificate)             -- still there once closed
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
+
+-- ... and a client that has none fails the handshake: its own new, and the
+-- server's first use of it (here, asking who it is).
+::method test_require_and_a_client_without_one
+  srv = .DTLSServerSocket~new(0, askingOptions("require"), "127.0.0.1")
+  c = .nil
+  do
+    port = srv~localPort
+    bad = .Client~new~start("connectOnly", port)
+    c = srv~accept
+    c~receiveTimeout = 10
+    co = .nil
+    do
+      c~peerCertificate
+    catch co = syntax
+    end
+    if co == .nil then self~fail("peerCertificate should have failed: the client sent no certificate")
+    self~assertSame(48.4, co~code)
+    self~assertTrue(co~additional[1]~startsWith("handshake failed: the client sent no certificate ("), co~additional[1])
+    r = bad~result
+    self~assertTrue(r~startsWith("48.4 "), r)
+    say "  (the client's side:" r")"
+    c~close
+    -- "request": a client may have none
+    srv~close
+    srv = .DTLSServerSocket~new(0, askingOptions("request"), "127.0.0.1")
+    msg = .Client~new~start("echoOnce", srv~localPort, "hello")
+    c = srv~accept
+    c~receiveTimeout = 10
+    self~assertSame(.nil, c~peerCertificate)
+    c~send(c~receive~data)
+    self~assertSame("hello" dtlsVersion(), msg~result)
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
+
+-- A certificate the server does not trust.
+::method test_a_client_certificate_that_is_not_trusted
+  if schannel() then return                    -- no client certificate there
+  srv = .DTLSServerSocket~new(0, askingOptions("require"), "127.0.0.1")
+  c = .nil
+  do
+    opts = trustCA()~~certificate(certFile("otherclient.pem"))
+    bad = .Client~new~start("connectOnly", srv~localPort, opts)
+    c = srv~accept
+    c~receiveTimeout = 10
+    co = .nil
+    do
+      c~receive
+    catch co = syntax
+    end
+    if co == .nil then self~fail("receive should have failed: the client's certificate is not trusted")
+    self~assertTrue(co~additional[1]~startsWith("handshake failed: certificate is not trusted"), co~additional[1])
+    self~assertTrue(bad~result~startsWith("48.4 "))
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
+
+-- The other end does not accept our certificate: as TLS's, in
+-- Certificates.testGroup (Rony, 18/12/2026).
+::method test_the_other_end_refuses_our_certificate
+  do version over .array~of("1.2", "1.3")
+    asking = askingOptions("require"); asking~maxVersion = version
+    plain = serverOptions("server.pem"); plain~maxVersion = version
+    if version == "1.2" then wrong = .array~new
+    cases = .array~of( -
+      ("a client's", asking, trustCA()~~certificate(certFile("otherclient.pem")), "client"), -
+      ("a server's", plain, .TLSOptions~new~~trust(certFile("clientca.pem")), "server"))
+    do x over cases
+      if x[4] == "client", schannel() then iterate        -- no client certificate there
+      srv = .DTLSServerSocket~new(0, x[2], "127.0.0.1")
+      do
+        srv~acceptTimeout = 15
+        msg = .Refused~new~start("connect", srv~localPort, x[3])
+        got = "no client"
+        c = srv~accept
+        if c \== .nil then do
+          c~receiveTimeout = 10
+          do
+            got = c~receive
+          catch co = syntax
+            got = co~additional
+          finally
+            c~close
+          end
+        end
+        client = msg~result
+        if x[4] == "client" then got = client
+        what = "DTLS" version":" x[1]
+        if \got~isA(.Array) then do
+          wrong~append(what":" got~string)
+          iterate
+        end
+        say "  ("what":" got~makeString("L", " | ")")"
+        if got[6] \== "CERTIFICATE" then wrong~append(what":" got~makeString("L", " | "))
+      finally
+        srv~close
+      end
+    end
+  end
+  self~assertSame("", wrong~makeString("L", "; "))
+
+-- A server that asks says whose certificates it takes (as TLSServerSocket).
+::method test_a_server_that_asks_must_trust
+  do mode over .array~of("request", "require")
+    opts = serverOptions("server.pem")
+    opts~clientCertificate = mode
+    co = .nil
+    do
+      srv = .DTLSServerSocket~new(0, opts, "127.0.0.1")
+      srv~close
+    catch co = syntax
+    end
+    if co == .nil then self~fail('a server with "'mode'" and nothing trusted should have failed')
+    self~assertSame(88.938, co~code)
+    self~assertTrue(co~message~pos("TLSOptions~trust") > 0, co~message)
+  end
+
+-- protocol and cipher wait for the handshake of an accepted client, as
+-- peerCertificate (Rony, 7/12/2026).
+::method test_protocol_and_cipher_wait_for_the_handshake
+  srv = .DTLSServerSocket~new(0, serverOptions("server.pem"), "127.0.0.1")
+  c = .nil
+  do
+    do which over .array~of("protocol", "cipher")
+      msg = .Client~new~start("echoOnce", srv~localPort, "hello")
+      c = srv~accept
+      c~receiveTimeout = 10
+      first = c~sendWith(which, .array~new)             -- before anything is received
+      self~assertTrue(first \== "", which)
+      if which == "protocol" then self~assertTrue(first~startsWith("DTLSv1."), first)
+      c~send(c~receive~data)
+      self~assertTrue(msg~result~startsWith("hello DTLSv1."))
+      c~close
+    end
+    -- a handshake that fails is a SYNTAX condition there, as a send's
+    srv~close
+    srv = .DTLSServerSocket~new(0, askingOptions("require"), "127.0.0.1")
+    bad = .Client~new~start("connectOnly", srv~localPort)
+    c = srv~accept
+    c~receiveTimeout = 10
+    co = .nil
+    do
+      c~protocol
+    catch co = syntax
+    end
+    if co == .nil then self~fail("protocol should have failed: the client sent no certificate")
+    self~assertSame(48.4, co~code)
+    self~assertTrue(co~additional[1]~startsWith("handshake failed: the client sent no certificate ("), co~additional[1])
+    bad~result
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
+
+-- The authorities a server that asks names, read by the client (OpenSSL's
+-- client; Schannel's gives them where it has them).
+::method test_acceptedIssuers
+  opts = serverOptions("server.pem")~~trust(certFile("clientca.pem"))~~trust(certFile("otherclient.pem"))
+  opts~clientCertificate = "request"
+  srv = .DTLSServerSocket~new(0, opts, "127.0.0.1")
+  c = .nil
+  do
+    msg = .Client~new~start("issuers", srv~localPort)
+    c = srv~accept
+    c~receiveTimeout = 10
+    c~send(c~receive~data)
+    self~assertSame(0, c~acceptedIssuers~items)         -- a server's has none
+    got = msg~result
+    if schannel() then say "  (Schannel's DTLS client: the server named" got~countStr("|") + (got \== "") "authorities)"
+    if \schannel() | got \== "" then self~assertSame("CN=ooSockets test client CA|CN=someone else", got)
+    c~close
+    -- a server that does not ask names none
+    srv~close
+    srv = .DTLSServerSocket~new(0, serverOptions("server.pem")~~trust(certFile("clientca.pem")), "127.0.0.1")
+    msg = .Client~new~start("issuers", srv~localPort)
+    c = srv~accept
+    c~receiveTimeout = 10
+    c~send(c~receive~data)
+    self~assertSame("", msg~result)
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
+
+::method test_pin
+  f = .Certificate~new(certData("server.pem"))~fingerprint
+  other = .Certificate~new(certData("selfsigned.pem"))~fingerprint
+  srv = newServer()
+  c = .nil
+  do
+    msg = .Client~new~start("echoOnce", srv~localPort, "pinned", trustCA()~~pin(other)~~pin(f))
+    c = srv~accept
+    c~receiveTimeout = 10
+    c~send(c~receive~data)
+    self~assertSame("pinned" dtlsVersion(), msg~result)
+    c~close
+    -- verified, but not the one pinned
+    bad = .Client~new~start("connectOnly", srv~localPort, trustCA()~~pin(other))
+    c = srv~accept
+    c~receiveTimeout = 2
+    do
+      c~receive                                -- the client goes away
+    catch syntax
+    end
+    self~assertSame("48.4 certificate is not one of those pinned (localhost, port" srv~localPort")", bad~result)
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
+
+-- A server does not pin: it says so.
+::method test_a_server_cannot_pin
+  co = .nil
+  do
+    srv = .DTLSServerSocket~new(0, serverOptions("server.pem")~~pin(copies("A", 64)), "127.0.0.1")
+  catch co = syntax
+  end
+  if co == .nil then self~fail("a server with a pin should have failed")
+  self~assertSame(88.938, co~code)
+
+::method test_the_server_needs_a_certificate
+  self~expectSyntax(88.917)
+  .DTLSServerSocket~new(0, .TLSOptions~new)
+
+-- ALPN over DTLS (P20 (g)), as over TLS: the server chooses the first of
+-- its own the client offers; both read it.
+::method test_alpn_over_dtls
+  opts = serverOptions("server.pem")
+  opts~protocols = .array~of("webrtc", "c-webrtc")
+  srv = .DTLSServerSocket~new(0, opts, "127.0.0.1")
+  c = .nil
+  do
+    msg = .Client~new~start("negotiate", "localhost", srv~localPort, .array~of("c-webrtc", "webrtc"))
+    c = srv~accept
+    c~receiveTimeout = 10
+    self~assertSame("hi", c~receive~data)
+    self~assertSame("webrtc", c~applicationProtocol)
+    self~assertSame("localhost", c~serverName)
+    c~send("back")
+    self~assertSame("webrtc localhost CN=localhost", msg~result)
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
+
+-- None in common: the handshake fails on both ends, with TLS's text.
+::method test_alpn_over_dtls_none_in_common
+  opts = serverOptions("server.pem")
+  opts~protocols = .array~of("webrtc")
+  srv = .DTLSServerSocket~new(0, opts, "127.0.0.1")
+  c = .nil
+  do
+    msg = .Client~new~start("negotiate", "localhost", srv~localPort, .array~of("spdy/3"))
+    c = srv~accept
+    c~receiveTimeout = 10
+    co = .nil
+    do
+      c~receive
+    catch co = syntax
+    end
+    if co == .nil then self~fail("the server's handshake should have failed")
+    self~assertSame(48.4, co~code)
+    self~assertTrue(co~additional[1]~startsWith("handshake failed: no application protocol in common"), co~additional[1])
+    self~assertSame("failed: handshake failed: no application protocol in common (localhost, port" srv~localPort")", msg~result)
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
+
+-- SNI over DTLS: the certificate for the name the client asked for. Needs
+-- a second name for this machine (other.example, wronghost.pem's: the
+-- workflows add it to the hosts file); without it, says so.
+::method test_sni_over_dtls
+  name = "other.example"
+  if \loopbackName(name) then do
+    say "  (" || name "is not 127.0.0.1 here: test_sni_over_dtls checked nothing)"
+    return
+  end
+  opts = serverOptions("server.pem")~~certificate(certFile("wronghost.pem"))
+  srv = .DTLSServerSocket~new(0, opts, "127.0.0.1")
+  do
+    do host over .array~of("localhost", name)
+      c = .nil
+      do
+        msg = .Client~new~start("negotiate", host, srv~localPort)
+        c = srv~accept
+        c~receiveTimeout = 10
+        self~assertSame("hi", c~receive~data)
+        self~assertSame(host, c~serverName)
+        c~send("back")
+        self~assertSame(" "host "CN="host, msg~result)
+      finally
+        if c \== .nil then c~close
+      end
+    end
+  finally
+    srv~close
+  end
+
+::method test_options_must_be_tls_options
+  self~expectSyntax(88.914)
+  .DTLSSocket~new("localhost", 4433, "options")
+
+::method test_send_after_close
+  srv = newServer()
+  s = .nil
+  do
+    msg = .Server~new~start("acceptAndWait", srv)
+    s = .DTLSSocket~new("localhost", srv~localPort, trustCA(), 10)
+    port = srv~localPort
+    s~send("done")
+    self~assertSame("done", msg~result)
+    s~close
+    srv~close
+    self~expectSyntax(.array~of(48.4, "the DTLS socket is closed (localhost, port" port")"))
+    s~send("again")
+  finally
+    if s \== .nil then s~close
+    srv~close
+  end
+
+
+
+-- A refused certificate's message: ours, then the system's own reason when it
+-- says more (additional[4]); then where. additional[5] is "TLS".
+::method assertTrustError private
+  use arg c, text, where
+  sys = c~additional[4]
+  self~assertTrue(c~additional[1] == text where | c~additional[1] == text":" sys where, -
+                  "the message:" c~additional[1])
+  self~assertSame("TLS", c~additional[5])
+
+/* ---- a server on a name (P15's point 6) ---------------------------------- */
+
+-- A DTLSServerSocket on a name receives on every address of it, on one
+-- port: the cookie goes back from the address the client came to, and so
+-- does everything else of its connection.
+::method test_a_name_serves_on_every_address
+  name = severalName()
+  srv = .DTLSServerSocket~new(0, serverOptions("server.pem"), name)
+  c = .nil
+  do
+    addrs = srv~localAddresses
+    self~assertTrue(addrs~isA(.Array))
+    self~assertSame(oo:Network~resolve(name)~items, addrs~items)
+    self~assertSame(srv~localAddress, addrs[1])
+    do round = 1 to 2
+      do a over addrs
+        msg = .Client~new~start("echoAt", a, srv~localPort, "to" a)
+        c = srv~accept
+        self~serveAt(c, a, msg)
+        c~close; c = .nil
+      end
+    end
+    all = srv~localAddresses
+    all~append("changed")                    -- a new Array each time
+    self~assertFalse(srv~localAddresses~hasItem("changed"))
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
+  self~assertSame(0, srv~localAddresses~items, "closed")
+
+-- A DTLSServerSocket made without an address answers each client from the
+-- address the client sent to (P26): the cookie, and everything else of its
+-- connection.
+::method test_every_address_serves_from_the_address_its_client_came_to
+  srv = .DTLSServerSocket~new(0, serverOptions("server.pem"))
+  c = .nil
+  do
+    srv~acceptTimeout = 15
+    do a over everyAddressHere()
+      msg = .Client~new~start("echoAt", a, srv~localPort, "to" a)
+      c = srv~accept
+      self~assertNotSame(.nil, c, "no client came to" a "(was the cookie answered from" a"?)")
+      self~serveAt(c, a, msg)
+      c~close; c = .nil
+    end
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
+
+-- "0.0.0.0" and "::": every address of one family.
+::method test_every_address_of_one_family_serves
+  do every over .array~of("0.0.0.0", "::")
+    addrs = .array~new
+    do a over everyAddressHere()
+      if (a~pos(":") > 0) == (every == "::") then addrs~append(a)
+    end
+    if addrs~items == 0 then iterate
+    srv = .DTLSServerSocket~new(0, serverOptions("server.pem"), every)
+    c = .nil
+    do
+      self~assertSame(every, srv~localAddress)
+      srv~acceptTimeout = 15
+      do a over addrs
+        msg = .Client~new~start("echoAt", a, srv~localPort, "to" a)
+        c = srv~accept
+        self~assertNotSame(.nil, c, every": no client came to" a)
+        self~serveAt(c, a, msg)
+        c~close; c = .nil
+      end
+    finally
+      if c \== .nil then c~close
+      srv~close
+    end
+  end
+
+-- The same, a client elsewhere of each other address (everyAddressPairs:
+-- on 127.0.0.1, or ::1), whose answers the system would send from
+-- elsewhere (Rony's B, 15/12/2026): its socket is connected, so an answer
+-- from elsewhere never reaches it, and its handshake fails. The
+-- certificate is for 127.0.0.1 and ::1: the client is told the name of its
+-- family's loopback address.
+::method test_every_address_serves_from_there_a_client_elsewhere
+  if \dtlsAvailable() then return
+  srv = .DTLSServerSocket~new(0, serverOptions("server.pem"))
+  c = .nil
+  pairs = everyAddressPairs()
+  if pairs~items == 0 then say "  (no client elsewhere can be made here (see everyAddressPairs): this test checked nothing)"
+  do
+    srv~acceptTimeout = 15
+    do p over pairs
+      msg = .Client~new~start("echoFrom", p[1], srv~localPort, p[2], "to" p[1])
+      c = srv~accept
+      self~assertNotSame(.nil, c, "no client came to" p[1] "from" p[2] "(was the cookie answered from" p[1]"?)")
+      if c == .nil then do
+        msg~result
+        iterate
+      end
+      self~assertSame(p[1], c~localAddress)
+      c~receiveTimeout = 10
+      d = c~receive
+      self~assertSame("to" p[1], d~data)
+      c~send(d~data~upper)
+      self~assertSame("TO" p[1]~upper, msg~result)
+      c~close; c = .nil
+    end
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
+
+-- The server's end of Client's echoAt, on an accepted connection that came
+-- to address a. The test certificate is for 127.0.0.1 and ::1: a client of
+-- another address (127.0.0.2, OOSOCKETS_TEST_NAME) gets the certificate,
+-- from that address, and refuses it.
+::method serveAt private
+  use arg c, a, msg
+  self~assertSame(a, c~localAddress)
+  c~receiveTimeout = 10
+  if a == "127.0.0.1" | a == "::1" then do
+    d = c~receive
+    self~assertSame("to" a, d~data)
+    self~assertSame(a, d~localAddress)
+    c~send(d~data~upper)
+    self~assertSame("TO" a~upper, msg~result)
+  end
+  else do
+    do
+      c~receive                              -- makes the handshake, which the client ends
+    catch syntax
+    end
+    answer = msg~result
+    self~assertTrue(answer~pos("certificate") > 0, answer)
+  end
+
+::method test_localAddresses_of_one_address_and_of_every_address
+  srv = newServer()
+  do
+    self~assertSame("127.0.0.1", srv~localAddresses~makeString("L", " "))
+  finally
+    srv~close
+  end
+  srv = .DTLSServerSocket~new(0, serverOptions("server.pem"))
+  do
+    self~assertSame(srv~localAddress, srv~localAddresses~makeString("L", " "))   -- "::", or "0.0.0.0" without IPv6
+    self~expectSyntax(93.902)
+    x = srv~localAddresses("x")
+  finally
+    srv~close
+  end
+
+-- readable (Network~select) sees a client on any of the addresses, and
+-- what is set is set on every address's socket.
+::method test_a_name_is_readable_on_its_last_address
+  name = severalName()
+  srv = .DTLSServerSocket~new(0, serverOptions("server.pem"), name)
+  c = .nil
+  do
+    addrs = srv~localAddresses
+    lastOne = addrs[addrs~last]
+    srv~receiveBufferSize = 100000
+    self~assertTrue(srv~receiveBufferSize > 0)
+    self~assertFalse(srv~readable(0))
+    msg = .Client~new~start("echoAt", lastOne, srv~localPort, "to" lastOne)
+    self~assertTrue(srv~readable(10))
+    self~assertSame(1, oo:Network~select(.array~of(srv), 5)~items)
+    c = srv~accept
+    self~serveAt(c, lastOne, msg)
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
+
+-- If one of the name's addresses cannot be used, there is no server: here
+-- 127.0.0.1's port is taken.
+::method test_a_name_with_an_address_in_use
+  name = severalName()
+  if \oo:Network~resolve(name)~hasItem("127.0.0.1") then do
+    say "  ("name "is not 127.0.0.1 here: test_a_name_with_an_address_in_use checked nothing)"
+    return
+  end
+  other = .UDPSocket~new(0, "127.0.0.1")
+  srv = .nil
+  do
+    port = other~localPort
+    e = .nil
+    do
+      srv = .DTLSServerSocket~new(port, serverOptions("server.pem"), name)
+    catch e = syntax
+    end
+    self~assertNotSame(.nil, e)
+    self~assertSame(48.4, e~code)
+    self~assertSame("address already in use ("name", port" port")", e~additional[1])
+  finally
+    if srv \== .nil then srv~close
+    other~close
+  end
+
+::class Client
+-- Sends text to the server at host (an address) and returns its answer;
+-- or, if the connection cannot be made, why.
+::method echoAt
+  use arg host, port, text
+  e = .nil
+  do
+    s = .DTLSSocket~new(host, port, trustCA(), 10)
+  catch e = syntax
+  end
+  if e \== .nil then return e~additional[1]
+  do
+    s~receiveTimeout = 10
+    s~send(text)
+    return s~receive~data
+  finally
+    s~close
+  end
+-- As echoAt, from a socket on from (a local address); the certificate is
+-- for 127.0.0.1 and ::1, so the name looked for is the one of from's family.
+::method echoFrom
+  use arg host, port, from, text
+  u = .UDPSocket~new(0, from)
+  do
+    u~connect(host, port)
+  catch e = syntax
+    u~close
+    return e~additional[1]
+  end
+  name = "127.0.0.1"
+  if from~pos(":") > 0 then name = "::1"
+  return self~echoOn(u, text, name)
+-- As echoAt, on u, a connected UDPSocket.
+::method echoOn
+  use arg u, text, name = "127.0.0.1"
+  e = .nil
+  do
+    s = .DTLSSocket~adopt(u~detach, name, trustCA(), 10)
+  catch e = syntax
+  end
+  if e \== .nil then do
+    u~close
+    return e~additional[1]
+  end
+  do
+    s~receiveTimeout = 10
+    s~send(text)
+    return s~receive~data
+  finally
+    s~close
+  end
+::method connect
+  use arg port, options
+  return .DTLSSocket~new("localhost", port, options, 10)
+::method echoOnce
+  use arg port, text, options = (trustCA()), wait = 0
+  call sysSleep wait
+  s = .DTLSSocket~new("localhost", port, options, 10)
+  do
+    s~receiveTimeout = 10
+    s~send(text)
+    return s~receive~data s~protocol
+  finally
+    s~close
+  end
+::method receiveOnce
+  use arg port, options = (trustCA())
+  s = .DTLSSocket~new("localhost", port, options, 10)
+  do
+    s~receiveTimeout = 10
+    return s~receive~data s~protocol
+  finally
+    s~close
+  end
+-- Whom it is talking to: the subject, the issuer and how many certificates
+-- the server presented; and the subject again once closed.
+::method whoIsIt
+  use arg port
+  s = .DTLSSocket~new("localhost", port, trustCA(), 10)
+  do
+    s~receiveTimeout = 10
+    c = s~peerCertificate
+    r = c~subject "|" c~issuer "|" s~peerCertificates~items
+    s~send("who")
+    s~receive
+  finally
+    s~close
+  end
+  return r "|" s~peerCertificate~subject
+-- The authorities the server named, joined by "|".
+::method issuers
+  use arg port, options = (trustCA())
+  s = .DTLSSocket~new("localhost", port, options, 10)
+  do
+    s~receiveTimeout = 10
+    s~send("hello")
+    s~receive
+    return s~acceptedIssuers~makeString("L", "|")
+  finally
+    s~close
+  end
+-- A DTLS client of host's port offering protocols (ALPN): sends "hi",
+-- reads the answer, and returns the protocol chosen, the name sent and the
+-- server's certificate's subject; or "failed:" and why.
+::method negotiate
+  use arg host, port, protocols = (.array~new)
+  opts = trustCA()
+  opts~protocols = protocols
+  do
+    s = .DTLSSocket~new(host, port, opts, 10)
+  catch e = syntax
+    return "failed:" e~additional[1]
+  end
+  do
+    s~receiveTimeout = 10
+    s~send("hi")
+    s~receive
+    return s~applicationProtocol s~serverName s~peerCertificate~subject
+  finally
+    s~close
+  end
+::method connectOnly
+  use arg port, options = (trustCA()), timeout = 10
+  do
+    s = .DTLSSocket~new("localhost", port, options, timeout)
+  catch c = syntax
+    return c~code c~additional[1]
+  end
+  s~close
+  return "connected"
+
+::class Server
+-- Echoes in upper case until "bye"; returns how many it echoed.
+::method echoAll
+  use arg srv
+  c = srv~accept
+  n = 0
+  do
+    c~receiveTimeout = 10
+    loop
+      d = c~receive
+      c~send(d~data~upper)
+      n += 1
+      if d~data == "bye" then leave
+    end
+  finally
+    c~close
+  end
+  return n
+::method echoOnceAndClose
+  use arg srv
+  c = srv~accept
+  do
+    c~receiveTimeout = 15
+    d = c~receive
+    c~send(d~data~upper)
+    call sysSleep 0.3
+  finally
+    c~close
+  end
+  return d~data
+::method acceptAndClose
+  use arg srv
+  c = srv~accept
+  do
+    c~receiveTimeout = 1
+    c~receive                                -- lets the handshake end (.nil after 1 s)
+  finally
+    c~close
+  end
+  return "closed"
+-- The client accepted; .nil if none came, or the server was closed.
+::method acceptOrNot
+  use arg srv
+  do
+    return srv~accept
+  catch syntax
+    return .nil
+  end
+::method acceptAndWait
+  use arg srv
+  c = srv~accept
+  do
+    c~receiveTimeout = 10
+    return c~receive~data
+  finally
+    c~close
+  end
+
+-- Passes datagrams between a client and the server on 127.0.0.1, port
+-- serverPort, but only the client's first `limit`; what comes after them is
+-- dropped, both ways.
+::class Relay
+/* Between a client and the server: passes every datagram of the client,
+   and of the server only the first limit (1: its HelloVerifyRequest), so
+   that the client answers the cookie and its handshake cannot end. It
+   counted the client's datagrams, two for "the two ClientHellos"; OpenSSL
+   4.1.1's ClientHello takes two datagrams (1200 and 393 bytes: DTLS 1.3
+   and a post-quantum key share), so the cookie was never answered and
+   accept waited forever (Arch Linux, branch openssl4-probe). */
+::method init
+  expose front back serverPort limit sent
+  use arg serverPort, limit
+  sent = .array~new
+  front = .UDPSocket~new(0, "127.0.0.1")
+  back = .UDPSocket~new(0, "127.0.0.1")
+  front~receiveTimeout = 0.05
+  back~receiveTimeout = 0.05
+-- Sends the server all that the client has sent, again.
+::method again unguarded
+  expose back serverPort sent
+  do d over sent~allItems
+    back~send(d, "127.0.0.1", serverPort)
+  end
+::method port unguarded
+  expose front
+  return front~localPort
+::method close unguarded
+  expose front back
+  front~close; back~close
+::method run unguarded
+  expose front back serverPort limit sent
+  passed = 0; client = .nil
+  do forever
+    d = front~receive
+    if d \== .nil then do
+      client = d
+      sent~append(d~data)
+      back~send(d~data, "127.0.0.1", serverPort)
+    end
+    d = back~receive
+    if d \== .nil, client \== .nil then do
+      passed += 1
+      if passed <= limit then front~send(d~data, client~address, client~port)
+    end
+  catch syntax                               -- closed
+  end
+  return passed
+
+::class Waiter
+-- Accepts (answering handshakes) for some seconds; then closes.
+::method acceptFor
+  use strict arg srv, seconds
+  srv~acceptTimeout = seconds
+  do
+    c = srv~accept
+    if c \== .nil then do
+      -- the server's side of the handshake ends on its first receive: wait
+      -- there until the client gives up (its alert raises SYNTAX here), so
+      -- that the server's port is still open while the client checks the
+      -- certificate (closing at once raced the client: "connection refused")
+      c~receiveTimeout = seconds
+      do
+        c~receive
+      catch syntax
+      end
+      c~close
+    end
+  catch syntax
+  finally
+    srv~close
+  end
+  return
+::method accept
+  use strict arg srv
+  do
+    srv~accept
+  catch c = syntax
+    return c~code c~message
+  end
+  return "accepted"
+
+::class Shell
+::method run
+  use arg cmd, line = .nil
+  out = .array~new; err = .array~new; in = .array~new
+  if line \== .nil then in~append(line)
+  address system cmd with input using (in) output using (out) error using (err)
+  return rc out~makeString("L", " ") "|" err~makeString("L", " ")
+
+::class Refused
+::method connect
+  use arg port, options
+  s = .nil
+  do
+    s = .DTLSSocket~new("localhost", port, options, 10)
+    s~receiveTimeout = 10
+    s~send("hello")
+    return s~receive
+  catch c = syntax
+    return c~additional
+  finally
+    if s \== .nil then s~close
+  end
+
+::routine tryConnect
+  use arg port
+  do
+    return .DTLSSocket~new("localhost", port, trustCA(), 2)
+  catch syntax
+    return .nil
+  end
+
+::routine opensslHere
+  parse source os .
+  if os~upper~pos("LINUX") == 0 then return .false
+  address system "openssl version > /dev/null 2>&1"
+  return rc == 0
+
+-- Whether name is this machine's 127.0.0.1 (a name the workflows add).
+::routine loopbackName
+  use arg name
+  do
+    return oo:Network~resolve(name, 5)~hasItem("127.0.0.1")
+  catch syntax
+    return .false
+  end
+
+-- The newest DTLS a DTLSServerSocket speaks here: 1.3 where the OpenSSL
+-- taken has it.
+::routine serverVersion
+  opts = serverOptions("server.pem")
+  opts~minVersion = "1.3"
+  do
+    .DTLSServerSocket~new(0, opts, "127.0.0.1")~close
+  catch syntax
+    return "DTLSv1.2"
+  end
+  return "DTLSv1.3"
+
+-- What a DTLSSocket and a DTLSServerSocket speak here.
+::routine dtlsVersion
+  if schannel() then return "DTLSv1.2"
+  return serverVersion()
+
+-- The datagrams a client begins with (one or two: see Relay), as an Array.
+::routine firstFlight
+  u = .UDPSocket~new(0, "127.0.0.1")
+  do
+    client = .Client~new~start("connectOnly", u~localPort, trustCA(), 0.7)
+    u~receiveTimeout = 5
+    all = .array~of(u~receive~data)
+    u~receiveTimeout = 0.3
+    d = u~receive
+    if d \== .nil then all~append(d~data)
+    client~result
+    return all
+  finally
+    u~close
+  end
+
+::routine newServer
+  return .DTLSServerSocket~new(0, serverOptions("server.pem"), "127.0.0.1")
+
+::routine trustCA
+  return .TLSOptions~new~~trust(certFile("ca.pem"))
+
+-- A server's options that ask its clients for a certificate, and trust
+-- the clients' test authority.
+::routine askingOptions
+  use arg mode
+  opts = serverOptions("server.pem")~~trust(certFile("clientca.pem"))
+  opts~clientCertificate = mode
+  return opts
+
+-- What a file of tests/certs/ holds.
+::routine certData
+  use arg name
+  f = .stream~new(certFile(name))
+  data = f~charIn(1, f~chars)
+  f~close
+  return data
+
+-- The condition object of the SYNTAX condition DTLSSocket~new raised.
+::routine connectFails
+  use arg host, port, options, timeout = 10
+  do
+    s = .DTLSSocket~new(host, port, options, timeout)
+  catch c = syntax
+    return c
+  end
+  s~close
+  raise syntax 40.900 array("expected DTLSSocket~new to fail; it connected to" host)
+
+-- Whether the client's DTLS is Schannel's: on Windows, with
+-- OOSOCKETS_TLS=schannel (the tests always have OpenSSL: the DTLS server needs it).
+::routine schannel
+  parse source os .
+  return os~upper~startsWith("WINDOWS") & value("OOSOCKETS_TLS", , "ENVIRONMENT")~lower == "schannel"

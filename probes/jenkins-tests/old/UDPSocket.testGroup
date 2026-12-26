@@ -1,0 +1,1327 @@
+#!/usr/bin/env rexx
+/* UDPSocket: UDP datagrams, addresses, connect, errors, timeouts.  */
+
+  parse source . . fileSpec
+  group = .TestGroup~new(fileSpec)
+  group~add(.UDPSocket.testGroup)
+  if group~isAutomatedTest then return group
+  testResult = group~suite~execute~~print
+return testResult
+
+::requires 'ooTest.frm'
+::requires 'oosockets.cls' namespace oo
+::requires 'peer.cls'
+
+::class "UDPSocket.testGroup" subclass ooTestCase public
+
+-- sendTimeout (Rony's R2, 18/12/2026): how long send waits while the
+-- system's buffer is full (OOSOCKETS_TEST_SEND_FULL makes it so: on a
+-- machine's own addresses it never is), then 48.3 "timed out"; HALT ends
+-- a wait without a limit.
+::method test_send_timeout
+  u = .UDPSocket~new(0, "127.0.0.1")
+  do
+    self~assertSame(.nil, u~sendTimeout)
+    self~assertSame(0, u~option("SO_SNDTIMEO"))
+    u~sendTimeout = 0.4
+    self~assertSame(0.4, u~sendTimeout)
+    self~assertSame(400, u~option("SO_SNDTIMEO"))
+    c = .nil
+    do
+      u~sendTimeout = -1
+    catch c = syntax
+    end
+    self~assertSame(88.925, c~code)
+    c = .nil
+    do
+      u~option("SO_SNDTIMEO", 100)
+    catch c = syntax
+    end
+    self~assertSame(88.937, c~code)
+    u~send("x", "127.0.0.1", u~localPort)
+    self~assertSame("x", u~receive~data)
+    if \testSwitches() then return
+    do limit over 0.4, 0
+      u~sendTimeout = limit
+      call value "OOSOCKETS_TEST_SEND_FULL", 1, "ENVIRONMENT"
+      c = .nil
+      call time "R"
+      do
+        u~send("x", "127.0.0.1", u~localPort)
+      catch c = syntax
+      end
+      took = time("E")
+      call value "OOSOCKETS_TEST_SEND_FULL", "", "ENVIRONMENT"
+      self~assertNotSame(.nil, c, limit)
+      self~assertSame(48.3, c~code)
+      self~assertSame("timed out (127.0.0.1, port" u~localPort")", c~additional[1])
+      self~assertSame("ETIMEDOUT TIMEOUT", c~additional[2] c~additional[6])
+      self~assertTrue(took >= limit - 0.05 & took < limit + 3, "the send took" took "s")
+    end
+    -- no limit: it goes as soon as there is room
+    u~sendTimeout = .nil
+    call value "OOSOCKETS_TEST_SEND_FULL", 1, "ENVIRONMENT"
+    msg = u~start("send", "late", "127.0.0.1", u~localPort)
+    call SysSleep 0.5
+    self~assertFalse(msg~completed)
+    call value "OOSOCKETS_TEST_SEND_FULL", "", "ENVIRONMENT"
+    self~assertTrue(u~readable(5))
+    self~assertSame("late", u~receive~data)
+  finally
+    call value "OOSOCKETS_TEST_SEND_FULL", "", "ENVIRONMENT"
+    u~close
+  end
+
+::method test_port_zero_gives_a_free_port
+  s = .UDPSocket~new(0, "127.0.0.1")
+  do
+    self~assertTrue(s~localPort > 0)
+    self~assertSame("127.0.0.1", s~localAddress)
+    self~assertSame("a UDPSocket on port" s~localPort, s~string)
+  finally
+    s~close
+  end
+
+::method test_no_arguments_gives_a_free_port
+  s = .UDPSocket~new
+  do
+    self~assertTrue(s~localPort > 0)
+  finally
+    s~close
+  end
+
+::method test_round_trip
+  srv = .UDPSocket~new(0, "127.0.0.1")
+  c = .nil
+  do
+    c = .UDPSocket~new(0, "127.0.0.1")
+    c~receiveTimeout = 5; srv~receiveTimeout = 5
+    c~send("hello", "127.0.0.1", srv~localPort)
+    d = srv~receive
+    self~assertTrue(d~isA(.Datagram))
+    self~assertSame("hello", d~data)
+    self~assertSame("hello", d~string)
+    self~assertSame("127.0.0.1", d~address)
+    self~assertSame(c~localPort, d~port)
+    srv~send(d~data~upper, d~address, d~port)
+    self~assertSame("HELLO", c~receive~data)
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
+
+::method test_every_address_takes_ipv4
+  srv = .UDPSocket~new                       -- IPv6 and IPv4, or IPv4 alone
+  c = .nil
+  do
+    srv~receiveTimeout = 5
+    c = .UDPSocket~new(0, "127.0.0.1")
+    c~send("v4", "127.0.0.1", srv~localPort)
+    d = srv~receive
+    self~assertSame("v4", d~data)
+    self~assertSame("127.0.0.1", d~address)    -- not ::ffff:127.0.0.1
+    -- and the answer, from the IPv6 socket, reaches the IPv4 one
+    c~receiveTimeout = 5
+    srv~send("back", d~address, d~port)
+    self~assertSame("back", c~receive~data)
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
+
+::method test_every_address_takes_ipv6_where_there_is_ipv6
+  if \hasIpv6() then do
+    say "  (no IPv6 on this machine: test_every_address_takes_ipv6_where_there_is_ipv6 checked nothing)"
+    return
+  end
+  srv = .UDPSocket~new
+  c = .nil
+  do
+    srv~receiveTimeout = 5
+    c = .UDPSocket~new(0, "::1")
+    c~send("v6", "::1", srv~localPort)
+    d = srv~receive
+    self~assertSame("v6", d~data)
+    self~assertSame("::1", d~address)
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
+
+::method test_a_name_with_ipv4_and_ipv6_goes_to_ipv4
+  srv = .UDPSocket~new(0, "127.0.0.1")
+  c = .nil
+  do
+    srv~receiveTimeout = 5
+    c = .UDPSocket~new
+    c~send("by name", "localhost", srv~localPort)
+    self~assertSame("by name", srv~receive~data)
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
+
+::method test_empty_datagram
+  srv = .UDPSocket~new(0, "127.0.0.1")
+  c = .nil
+  do
+    srv~receiveTimeout = 5
+    c = .UDPSocket~new
+    c~send("", "127.0.0.1", srv~localPort)
+    d = srv~receive
+    self~assertTrue(d \== .nil)
+    self~assertSame("", d~data)
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
+
+::method test_every_byte_value
+  srv = .UDPSocket~new(0, "127.0.0.1")
+  c = .nil
+  do
+    srv~receiveTimeout = 5
+    c = .UDPSocket~new
+    bytes = xrange("00"x, "ff"x)
+    c~send(bytes, "127.0.0.1", srv~localPort)
+    self~assertSame(bytes, srv~receive~data)
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
+
+::method test_largest_ipv4_datagram_arrives_whole
+  srv = .UDPSocket~new(0, "127.0.0.1")
+  c = .nil
+  do
+    srv~receiveTimeout = 5
+    c = .UDPSocket~new
+    big = copies("0123456789abcdef", 4095)~left(most(65507))
+    self~assertSame(most(65507), big~length)
+    c~send(big, "127.0.0.1", srv~localPort)
+    self~assertSame(big, srv~receive~data)
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
+
+-- A socket created for an IPv4 address sends IPv4's 65,507 bytes on every
+-- system (see "most").
+::method test_largest_ipv4_datagram_from_an_ipv4_socket
+  srv = .UDPSocket~new(0, "127.0.0.1")
+  c = .nil
+  do
+    srv~receiveTimeout = 5
+    c = .UDPSocket~new(0, "127.0.0.1")
+    big = copies("0123456789abcdef", 4095)~left(65507)
+    c~send(big, "127.0.0.1", srv~localPort)
+    self~assertSame(big, srv~receive~data)
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
+
+::method test_largest_ipv6_datagram_arrives_whole_where_there_is_ipv6
+  if \hasIpv6() then do
+    say "  (no IPv6 on this machine: test_largest_ipv6_datagram_arrives_whole_where_there_is_ipv6 checked nothing)"
+    return
+  end
+  srv = .UDPSocket~new(0, "::1")
+  c = .nil
+  do
+    srv~receiveTimeout = 5
+    c = .UDPSocket~new
+    big = copies("0123456789abcdef", 4096)~left(most(65527))
+    c~send(big, "::1", srv~localPort)
+    self~assertSame(big, srv~receive~data)
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
+
+::method test_too_big_is_an_error
+  srv = .UDPSocket~new(0, "127.0.0.1")
+  c = .nil
+  do
+    c = .UDPSocket~new
+    port = srv~localPort
+    self~expectSyntax(.array~of(48.3, "message too long (127.0.0.1, port" port")"))
+    c~send(copies("x", 65508), "127.0.0.1", port)
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
+
+-- 65,527 bytes go over IPv6 (above); one more is too much there.
+::method test_too_big_over_ipv6_is_an_error_where_there_is_ipv6
+  if \hasIpv6() then do
+    say "  (no IPv6 on this machine: test_too_big_over_ipv6_is_an_error_where_there_is_ipv6 checked nothing)"
+    return
+  end
+  srv = .UDPSocket~new(0, "::1")
+  c = .nil
+  do
+    c = .UDPSocket~new
+    port = srv~localPort
+    self~expectSyntax(.array~of(48.3, "message too long (::1, port" port")"))
+    c~send(copies("x", 65528), "::1", port)
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
+
+::method test_too_big_on_a_connected_socket_is_an_error
+  srv = .UDPSocket~new(0, "127.0.0.1")
+  c = .nil
+  do
+    c = .UDPSocket~new
+    port = srv~localPort
+    c~connect("127.0.0.1", port)
+    self~expectSyntax(.array~of(48.3, "message too long (127.0.0.1, port" port")"))
+    c~send(copies("x", 65508))
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
+
+::method test_receive_timeout_returns_nil
+  s = .UDPSocket~new(0, "127.0.0.1")
+  do
+    self~assertSame(.nil, s~receiveTimeout)
+    s~receiveTimeout = 0.1
+    self~assertSame(0.1, s~receiveTimeout)
+    self~assertSame(.nil, s~receive)
+  finally
+    s~close
+  end
+
+::method test_bad_receive_timeout
+  s = .UDPSocket~new(0, "127.0.0.1")
+  do
+    self~expectSyntax(88.925)
+    s~receiveTimeout = -1
+  finally
+    s~close
+  end
+
+::method test_port_in_use
+  s = .UDPSocket~new(0, "127.0.0.1")
+  other = .nil
+  do
+    port = s~localPort
+    self~expectSyntax(.array~of(48.3, "address already in use (127.0.0.1, port" port")"))
+    other = .UDPSocket~new(port, "127.0.0.1")
+  finally
+    if other \== .nil then other~close
+    s~close
+  end
+
+::method test_bad_port
+  self~expectSyntax(88.907)
+  s = .UDPSocket~new(65536)
+
+::method test_bad_address
+  self~expectSyntax(48.3)
+  s = .UDPSocket~new(0, "no-such-host.invalid")
+
+::method test_send_to_unknown_host
+  s = .UDPSocket~new
+  do
+    self~expectSyntax(.array~of(48.3, "unknown host (no-such-host.invalid, port 9)"))
+    s~send("x", "no-such-host.invalid", 9)
+  finally
+    s~close
+  end
+
+::method test_send_needs_a_host_when_not_connected
+  s = .UDPSocket~new
+  do
+    self~expectSyntax(93.901)
+    s~send("x")
+  finally
+    s~close
+  end
+
+::method test_unconnected_send_to_a_closed_port_is_not_an_error
+  -- Windows would report it on the next receive, unless switched off.
+  gone = .UDPSocket~new(0, "127.0.0.1")
+  s = .nil
+  do
+    port = gone~localPort
+    s = .UDPSocket~new(0, "127.0.0.1")       -- before gone's port is free: it must not get it
+    gone~close
+    s~receiveTimeout = 0.5
+    s~send("anyone?", "127.0.0.1", port)
+    self~assertSame(.nil, s~receive)
+    s~send("anyone?", "127.0.0.1", port)
+    self~assertSame(.nil, s~receive)
+  finally
+    if s \== .nil then s~close
+    gone~close
+  end
+
+::method test_connect
+  srv = .UDPSocket~new(0, "127.0.0.1")
+  c = .nil; other = .nil
+  do
+    srv~receiveTimeout = 5
+    c = .UDPSocket~new(0, "127.0.0.1")
+    c~receiveTimeout = 5
+    self~assertFalse(c~connected)
+    self~assertSame("", c~remoteAddress)
+    c~connect("127.0.0.1", srv~localPort)
+    self~assertTrue(c~connected)
+    self~assertSame("127.0.0.1", c~remoteAddress)
+    self~assertSame(srv~localPort, c~remotePort)
+    c~send("connected")
+    d = srv~receive
+    self~assertSame("connected", d~data)
+    -- a datagram from anyone else does not reach a connected socket
+    other = .UDPSocket~new(0, "127.0.0.1")
+    other~send("intruder", "127.0.0.1", c~localPort)
+    srv~send("answer", d~address, d~port)
+    self~assertSame("answer", c~receive~data)
+  finally
+    if other \== .nil then other~close
+    if c \== .nil then c~close
+    srv~close
+  end
+
+::method test_connected_send_takes_only_the_data
+  srv = .UDPSocket~new(0, "127.0.0.1")
+  c = .nil
+  do
+    c = .UDPSocket~new
+    c~connect("127.0.0.1", srv~localPort)
+    self~expectSyntax(88.938)
+    c~send("x", "127.0.0.1", srv~localPort)
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
+
+::method test_connected_to_a_closed_port_is_refused
+  gone = .UDPSocket~new(0, "127.0.0.1")
+  c = .nil
+  do
+    port = gone~localPort
+    gone~close
+    c = .UDPSocket~new(0, "127.0.0.1")
+    c~receiveTimeout = 5
+    -- the refusal comes at connect if the system gave c the closed port
+    -- (c would be connected to itself), else at receive (Rony, 11/12/2026)
+    co = .nil
+    do
+      c~connect("127.0.0.1", port)
+      c~send("anyone?")
+      c~receive
+    catch co = syntax
+    end
+    if co == .nil then self~fail("no condition: connected to" port", c's port" c~localPort)
+    self~assertSame(48.3, co~code)
+    self~assertSame("connection refused (127.0.0.1, port" port")", co~additional[1])
+  finally
+    if c \== .nil then c~close
+    gone~close
+  end
+
+-- A peek that meets an error leaves it for the receive that follows, as it
+-- leaves a datagram (Moritz and Rony, 19/12/2026); a receive takes it.
+::method test_peek_leaves_an_error
+  do how over .array~of("receive", "disconnect", "connect")
+    if how == "disconnect", \disconnectsHere() then iterate
+    gone = .UDPSocket~new(0, "127.0.0.1")
+    other = .UDPSocket~new(0, "127.0.0.1")
+    c = .nil
+    do
+      port = gone~localPort
+      gone~close
+      c = .UDPSocket~new(0, "127.0.0.1")
+      c~receiveTimeout = 5
+      co = .nil
+      do
+        c~connect("127.0.0.1", port)
+      catch co = syntax
+        iterate                                -- the system gave c the closed port
+      end
+      c~send("anyone?")
+      call sysSleep 0.3
+      do 2
+        self~assertSame("connection refused (127.0.0.1, port" port")", self~refusal(c, "peek"))
+        self~assertTrue(c~readable(0))
+      end
+      c~receiveTimeout = 0.3
+      select case how
+        when "receive" then self~assertSame("connection refused (127.0.0.1, port" port")", self~refusal(c, "receive"))
+        when "disconnect" then c~disconnect
+        otherwise c~connect("127.0.0.1", other~localPort)
+      end
+      self~assertSame("", self~refusal(c, "receive"), how)
+      self~assertFalse(c~readable(0), how)
+    finally
+      if c \== .nil then c~close
+      gone~close; other~close
+    end
+  end
+
+::method refusal private
+  use arg c, what
+  do
+    x = c~sendWith(what, .array~new)
+  catch co = syntax
+    return co~additional[1]
+  end
+  return ""
+
+-- A socket connected to its own address and port would receive its own
+-- datagrams: refused, as TCPSocket's and DTLSSocket's (Rony, 11/12/2026),
+-- and the socket is left as it was, not connected.
+::method test_connecting_to_itself_is_refused
+  c = .UDPSocket~new(0, "127.0.0.1")
+  other = .nil
+  do
+    port = c~localPort
+    co = .nil
+    do
+      c~connect("127.0.0.1", port)
+    catch co = syntax
+    end
+    if co == .nil then self~fail("connected to itself")
+    self~assertSame(48.3, co~code)
+    self~assertSame("connection refused (127.0.0.1, port" port")", co~additional[1])
+    self~assertSame("ECONNREFUSED", co~additional[2])
+    self~assertFalse(c~connected)
+    self~assertSame(port, c~localPort)
+    other = .UDPSocket~new(0, "127.0.0.1")
+    other~receiveTimeout = 5
+    c~send("still here", "127.0.0.1", other~localPort)
+    self~assertSame("still here", other~receive~data)
+  finally
+    c~close
+    if other \== .nil then other~close
+  end
+
+/* ---- peek (P6) ----------------------------------------------------------- */
+
+::method test_peek_then_receive
+  srv = .UDPSocket~new(0, "127.0.0.1")
+  c = .nil
+  do
+    c = .UDPSocket~new(0, "127.0.0.1")
+    srv~receiveTimeout = 5
+    c~send("first", "127.0.0.1", srv~localPort)
+    c~send("second", "127.0.0.1", srv~localPort)
+    d = srv~peek
+    self~assertTrue(d~isA(.Datagram))
+    self~assertSame("first", d~data)
+    self~assertSame("127.0.0.1", d~address)
+    self~assertSame(c~localPort, d~port)
+    self~assertSame("first", srv~peek~data)          -- still there
+    self~assertSame(5, srv~available)
+    self~assertSame("first", srv~receive~data)
+    self~assertSame("second", srv~peek~data)
+    self~assertSame("second", srv~receive~data)
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
+
+::method test_peek_an_empty_datagram
+  srv = .UDPSocket~new(0, "127.0.0.1")
+  c = .nil
+  do
+    c = .UDPSocket~new(0, "127.0.0.1")
+    srv~receiveTimeout = 5
+    c~send("", "127.0.0.1", srv~localPort)
+    self~assertSame("", srv~peek~data)
+    self~assertSame("", srv~receive~data)
+    srv~receiveTimeout = 0.1
+    self~assertSame(.nil, srv~receive)
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
+
+::method test_peek_timeout_returns_nil
+  s = .UDPSocket~new(0, "127.0.0.1")
+  do
+    s~receiveTimeout = 0.1
+    self~assertSame(.nil, s~peek)
+  finally
+    s~close
+  end
+
+::method test_peek_after_close
+  s = .UDPSocket~new(0, "127.0.0.1")
+  do
+    port = s~localPort
+    s~close
+    self~expectSyntax(.array~of(48.3, "the UDP socket is closed (port" port")"))
+    s~peek
+  finally
+    s~close
+  end
+
+-- On a socket without an address, IPv4 and IPv6 may come to it by two
+-- sockets underneath (NetBSD): what peek returns is what receive returns,
+-- also when something has come by the other one since.
+::method test_peek_then_receive_over_ipv4_and_ipv6
+  if \hasIpv6() then do
+    say "  (no IPv6 on this machine: test_peek_then_receive_over_ipv4_and_ipv6 checked nothing)"
+    return
+  end
+  srv = .UDPSocket~new
+  c4 = .nil; c6 = .nil
+  do
+    srv~receiveTimeout = 5
+    c4 = .UDPSocket~new(0, "127.0.0.1")
+    c6 = .UDPSocket~new(0, "::1")
+    c4~send("v4", "127.0.0.1", srv~localPort)
+    self~assertSame("v4", srv~peek~data)
+    c6~send("v6", "::1", srv~localPort)
+    call sysSleep 0.2
+    self~assertSame("v4", srv~peek~data)
+    self~assertSame("v4", srv~receive~data)
+    self~assertSame("v6", srv~receive~data)
+    c6~send("v6 again", "::1", srv~localPort)
+    self~assertSame("v6 again", srv~peek~data)
+    c4~send("v4 again", "127.0.0.1", srv~localPort)
+    call sysSleep 0.2
+    self~assertSame("v6 again", srv~receive~data)
+    self~assertSame("v4 again", srv~receive~data)
+  finally
+    if c4 \== .nil then c4~close
+    if c6 \== .nil then c6~close
+    srv~close
+  end
+
+/* ---- a socket on a name (P15's point 6) ---------------------------------- */
+
+-- A UDPSocket on a name is on every address of it, on one port: a datagram
+-- sent to any of them is received, and says where it came to.
+::method test_a_name_receives_on_every_address
+  name = severalName()
+  addrs = oo:Network~resolve(name)
+  srv = .UDPSocket~new(0, name)
+  c = .nil
+  do
+    srv~receiveTimeout = 5
+    self~assertTrue(addrs~hasItem(srv~localAddress))
+    do a over addrs
+      c = .UDPSocket~new(0, a)
+      c~send("to" a, a, srv~localPort)
+      d = srv~receive
+      self~assertNotSame(.nil, d, "nothing came to" a)
+      self~assertSame("to" a, d~data)
+      self~assertSame(a, d~localAddress)
+      self~assertSame(c~localPort, d~port)
+      c~close; c = .nil
+    end
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
+
+-- An answer leaves from the address its question was sent to: a client
+-- that is connected to that address gets nothing from any other.
+::method test_a_reply_leaves_from_the_address_its_datagram_came_to
+  name = severalName()
+  addrs = oo:Network~resolve(name)
+  srv = .UDPSocket~new(0, name)
+  c = .nil
+  do
+    srv~receiveTimeout = 5
+    do round = 1 to 2                        -- twice: each peer anew, in the other order
+      do a over addrs
+        c = .UDPSocket~new(0, a)
+        c~receiveTimeout = 5
+        c~connect(a, srv~localPort)
+        c~send("question" round)
+        d = srv~receive
+        self~assertSame(a, d~localAddress)
+        srv~send("answer" round, d~address, d~port)
+        r = c~receive
+        self~assertNotSame(.nil, r, "no answer from" a)
+        self~assertSame("answer" round, r~data)
+        self~assertSame(a, r~address)
+        c~close; c = .nil
+      end
+      addrs = addrs~section(2)~~append(addrs[1])
+    end
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
+
+/* ---- a socket on every address (P26) -------------------------------------- */
+
+-- A UDPSocket made without an address is told where each datagram was sent
+-- to, and its answer leaves from there: a client connected to that address
+-- (127.0.0.2, say, which the system would not choose to answer from) gets
+-- it. Also its peek, and a connected client's send.
+::method test_every_address_replies_from_the_address_its_datagram_came_to
+  srv = .UDPSocket~new
+  c = .nil
+  say "  (a socket on every address answers a client of" everyAddressHere()~makeString("L", ", ")")"
+  do why over everyAddressLeftOut()                   -- nothing left out unseen (Rony, 15/12/2026)
+    say "  (left out:" why")"
+  end
+  do
+    srv~receiveTimeout = 5
+    do round = 1 to 2
+      do a over everyAddressHere()
+        c = .UDPSocket~new
+        c~receiveTimeout = 5
+        c~connect(a, srv~localPort)
+        c~send("question" round)
+        p = srv~peek
+        self~assertNotSame(.nil, p, "nothing came to" a)
+        self~assertSame(a, p~localAddress)
+        d = srv~receive
+        self~assertSame("question" round, d~data)
+        self~assertSame(a, d~localAddress)
+        srv~send("answer" round, d~address, d~port)
+        r = c~receive
+        self~assertNotSame(.nil, r, "no answer from" a)
+        self~assertSame("answer" round, r~data)
+        self~assertSame(a, r~address)
+        c~close; c = .nil
+      end
+    end
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
+
+-- The answer leaves from the address the datagram reached also when the
+-- system would answer from another: a client on 127.0.0.1 (::1 for IPv6;
+-- on Windows, where it can be made: everyAddressPairs) sends to each other
+-- address, and is not connected, so that it sees where the answer comes
+-- from (Rony's B, 15/12/2026: macOS, FreeBSD and Solaris answered from
+-- 127.0.0.1 until they split: MCAST_SPLIT in oosockets.cpp).
+::method test_every_address_replies_from_there_to_a_client_elsewhere
+  self~answersFromThere(.UDPSocket~new, "UDPSocket")
+
+::method answersFromThere private
+  use arg srv, what
+  c = .nil
+  pairs = everyAddressPairs()
+  if pairs~items == 0 then say "  (no client elsewhere can be made here (see everyAddressPairs):" what"'s test checked nothing)"
+  else do
+    list = ""
+    do p over pairs
+      list ||= ";" p[2] "to" p[1]
+    end
+    say "  ("what "on every address, clients elsewhere:" list~substr(3)")"
+  end
+  do
+    srv~receiveTimeout = 5
+    do p over pairs
+      c = .UDPSocket~new(0, p[2])
+      c~receiveTimeout = 5
+      c~send("question", p[1], srv~localPort)
+      d = srv~receive
+      self~assertNotSame(.nil, d, what": nothing came to" p[1] "from" p[2])
+      if d == .nil then iterate
+      self~assertSame(p[1], d~localAddress)
+      srv~send("answer", d~address, d~port)
+      r = c~receive
+      self~assertNotSame(.nil, r, what": no answer from" p[1] "to" p[2])
+      if r \== .nil then self~assertSame(p[1], r~address, what": the answer to" p[2] "came from" r~address", not from" p[1])
+      c~close; c = .nil
+    end
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
+
+-- "0.0.0.0" and "::" are every address too, each of its own family.
+::method test_every_address_of_one_family
+  do class over .array~of(.UDPSocket, .MulticastSocket)
+    do every over .array~of("0.0.0.0", "::")
+      if every == "::", \hasIpv6() then iterate
+      srv = class~new(0, every)
+      c = .nil
+      do
+        self~assertSame(every, srv~localAddress)
+        self~assertSame(1, srv~handles~items)
+        srv~receiveTimeout = 5
+        do a over everyAddressHere()
+          if (a~pos(":") > 0) \== (every == "::") then iterate
+          c = .UDPSocket~new
+          c~receiveTimeout = 5
+          c~connect(a, srv~localPort)
+          c~send("question")
+          d = srv~receive
+          self~assertNotSame(.nil, d, class~id every": nothing came to" a)
+          self~assertSame(a, d~localAddress, class~id every)
+          srv~send("answer", d~address, d~port)
+          r = c~receive
+          self~assertNotSame(.nil, r, class~id every": no answer from" a)
+          self~assertSame("answer", r~data)
+          c~close; c = .nil
+        end
+        if every == "::" then do                  -- not IPv4's
+          c = .UDPSocket~new(0, "127.0.0.1")
+          c~send("x", "127.0.0.1", srv~localPort)
+          srv~receiveTimeout = 0.3
+          self~assertSame(.nil, srv~receive, class~id)
+        end
+      finally
+        if c \== .nil then c~close
+        srv~close
+      end
+    end
+  end
+
+-- The same, a MulticastSocket on every address.
+::method test_every_address_multicast_replies_from_there_to_a_client_elsewhere
+  self~answersFromThere(.MulticastSocket~new, "MulticastSocket")
+
+-- Two peers that sent to two addresses: each answer from its own, also
+-- when the answers go out after both questions came.
+::method test_every_address_remembers_each_peer
+  addrs = everyAddressHere()
+  if addrs~items < 2 then return                  -- a machine of one address
+  srv = .UDPSocket~new
+  c1 = .nil; c2 = .nil
+  do
+    srv~receiveTimeout = 5
+    c1 = .UDPSocket~new; c1~receiveTimeout = 5
+    c2 = .UDPSocket~new; c2~receiveTimeout = 5
+    c1~connect(addrs[1], srv~localPort)
+    c2~connect(addrs[2], srv~localPort)
+    c1~send("one"); d1 = srv~receive
+    c2~send("two"); d2 = srv~receive
+    self~assertSame(addrs[1], d1~localAddress)
+    self~assertSame(addrs[2], d2~localAddress)
+    srv~send("for one", d1~address, d1~port)
+    srv~send("for two", d2~address, d2~port)
+    self~assertSame("for one", c1~receive~data)
+    self~assertSame("for two", c2~receive~data)
+  finally
+    if c1 \== .nil then c1~close
+    if c2 \== .nil then c2~close
+    srv~close
+  end
+
+-- To someone no datagram came from: from the first socket of its family.
+::method test_send_on_a_name_to_a_new_peer
+  name = severalName()
+  srv = .UDPSocket~new(0, name)
+  c = .nil
+  do
+    do a over srv~localAddresses
+      c = .UDPSocket~new(0, a)
+      c~receiveTimeout = 5
+      srv~send("unasked", a, c~localPort)
+      r = c~receive
+      self~assertNotSame(.nil, r, "nothing reached" a)
+      self~assertSame("unasked", r~data)
+      self~assertTrue(srv~localAddresses~hasItem(r~address), r~address)
+      self~assertSame(a~pos(":") > 0, r~address~pos(":") > 0)
+      c~close; c = .nil
+    end
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
+
+::method test_localAddresses_of_a_name
+  name = severalName()
+  addrs = oo:Network~resolve(name)
+  srv = .UDPSocket~new(0, name)
+  do
+    all = srv~localAddresses
+    self~assertTrue(all~isA(.Array))
+    self~assertSame(addrs~items, all~items)
+    self~assertSame(srv~localAddress, all[1])
+    do a over all
+      self~assertTrue(addrs~hasItem(a), a "is not an address of" name)
+    end
+    all~append("changed")                    -- a new Array each time
+    self~assertFalse(srv~localAddresses~hasItem("changed"))
+  finally
+    srv~close
+  end
+  self~assertSame(0, srv~localAddresses~items, "closed")
+
+::method test_localAddresses_of_one_address_and_of_every_address
+  srv = .UDPSocket~new(0, "127.0.0.1")
+  c = .nil
+  do
+    self~assertSame("127.0.0.1", srv~localAddresses~makeString("L", " "))
+    c = .UDPSocket~new(0, "127.0.0.1")
+    c~send("x", "127.0.0.1", srv~localPort)
+    srv~receiveTimeout = 5
+    self~assertSame("127.0.0.1", srv~receive~localAddress)
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
+  srv = .UDPSocket~new
+  c = .nil
+  do
+    self~assertSame(srv~localAddress, srv~localAddresses~makeString("L", " "))   -- "::", or "0.0.0.0" without IPv6
+    c = .UDPSocket~new(0, "127.0.0.1")
+    c~send("x", "127.0.0.1", srv~localPort)
+    srv~receiveTimeout = 5
+    self~assertSame("127.0.0.1", srv~receive~localAddress)   -- where it was sent to (P26)
+    self~assertSame("", .Datagram~new("data", "127.0.0.1", 9)~localAddress)
+    self~expectSyntax(93.902)
+    x = srv~localAddresses("x")
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
+
+-- readable, select, available and peek see a datagram on any address; the
+-- datagram peeked is the one received, though another address has one too.
+::method test_a_name_is_readable_on_its_last_address
+  name = severalName()
+  srv = .UDPSocket~new(0, name)
+  c = .nil; c1 = .nil
+  do
+    addrs = srv~localAddresses
+    lastOne = addrs[addrs~last]
+    srv~receiveTimeout = 5
+    self~assertFalse(srv~readable(0))
+    self~assertSame(0, srv~available)
+    c = .UDPSocket~new(0, lastOne)
+    c~send("last", lastOne, srv~localPort)
+    self~assertTrue(srv~readable(5))
+    self~assertSame(1, oo:Network~select(.array~of(srv), 5)~items)
+    self~assertSame(4, srv~available)
+    p = srv~peek
+    self~assertSame("last", p~data)
+    self~assertSame(lastOne, p~localAddress)
+    c1 = .UDPSocket~new(0, addrs[1])
+    c1~send("first", addrs[1], srv~localPort)
+    call sysSleep 0.2
+    self~assertSame(4, srv~available)        -- still the one peeked
+    self~assertSame("last", srv~receive~data)
+    self~assertSame("first", srv~receive~data)
+    self~assertFalse(srv~readable(0))
+  finally
+    if c \== .nil then c~close
+    if c1 \== .nil then c1~close
+    srv~close
+  end
+
+-- No address is starved: receive looks first at the address after the one
+-- that gave the last datagram.
+::method test_a_busy_address_does_not_starve_another
+  name = severalName()
+  srv = .UDPSocket~new(0, name)
+  c1 = .nil; c2 = .nil
+  do
+    addrs = srv~localAddresses
+    if addrs~items < 2 then do
+      say "  ("name "has one address here: test_a_busy_address_does_not_starve_another checked nothing)"
+      return
+    end
+    srv~receiveTimeout = 5
+    c1 = .UDPSocket~new(0, addrs[1])
+    c2 = .UDPSocket~new(0, addrs[2])
+    do i = 1 to 3
+      c1~send("busy" i, addrs[1], srv~localPort)
+    end
+    c2~send("other", addrs[2], srv~localPort)
+    call sysSleep 0.2
+    self~assertSame("busy 1", srv~receive~data)
+    self~assertSame("other", srv~receive~data)
+    self~assertSame("busy 2", srv~receive~data)
+    self~assertSame("busy 3", srv~receive~data)
+  finally
+    if c1 \== .nil then c1~close
+    if c2 \== .nil then c2~close
+    srv~close
+  end
+
+-- If one of the name's addresses cannot be used, there is no socket: here
+-- 127.0.0.1's port is taken.
+::method test_a_name_with_an_address_in_use
+  name = severalName()
+  if \oo:Network~resolve(name)~hasItem("127.0.0.1") then do
+    say "  ("name "is not 127.0.0.1 here: test_a_name_with_an_address_in_use checked nothing)"
+    return
+  end
+  other = .UDPSocket~new(0, "127.0.0.1")
+  srv = .nil
+  do
+    port = other~localPort
+    c = .nil
+    do
+      srv = .UDPSocket~new(port, name)
+    catch c = syntax
+    end
+    self~assertNotSame(.nil, c)
+    self~assertSame(48.3, c~code)
+    self~assertSame("address already in use ("name", port" port")", c~additional[1])
+    do a over oo:Network~resolve(name)       -- the other addresses' port was given back
+      if a \== "127.0.0.1" then .UDPSocket~new(port, a)~close
+    end
+  finally
+    if srv \== .nil then srv~close
+    other~close
+  end
+
+-- connect connects the socket of the peer's family, and the others are
+-- left out until disconnect brings them back.
+::method test_connect_on_a_name
+  name = severalName()
+  srv = .UDPSocket~new(0, name)
+  peer = .nil; other = .nil
+  do
+    addrs = srv~localAddresses
+    peer = .UDPSocket~new(0, addrs[1])
+    peer~receiveTimeout = 5
+    srv~connect(addrs[1], peer~localPort)
+    self~assertTrue(srv~connected)
+    self~assertSame(addrs[1], srv~localAddress)
+    self~assertSame(addrs~items, srv~localAddresses~items)
+    srv~send("connected")
+    r = peer~receive
+    self~assertSame("connected", r~data)
+    self~assertSame(addrs[1], r~address)
+    if addrs~items > 1 then do
+      other = .UDPSocket~new(0, addrs[2])
+      other~send("late", addrs[2], srv~localPort)
+      srv~receiveTimeout = 0.3
+      self~assertSame(.nil, srv~receive)
+      self~assertFalse(srv~readable(0))
+      self~assertSame(0, srv~available)
+    end
+    peer~send("answer", addrs[1], srv~localPort)
+    srv~receiveTimeout = 5
+    self~assertSame("answer", srv~receive~data)
+    if disconnectsHere() then do
+      srv~disconnect
+      self~assertFalse(srv~connected)
+      if addrs~items > 1 then do
+        d = srv~receive
+        self~assertNotSame(.nil, d, "the other address did not come back")
+        self~assertSame("late", d~data)
+        self~assertSame(addrs[2], d~localAddress)
+      end
+    end
+  finally
+    if peer \== .nil then peer~close
+    if other \== .nil then other~close
+    srv~close
+  end
+
+-- What is set is set on every address's socket: no error, and the socket
+-- still works.
+::method test_options_on_a_name
+  name = severalName()
+  srv = .UDPSocket~new(0, name)
+  do
+    srv~receiveBufferSize = 100000
+    self~assertTrue(srv~receiveBufferSize > 0)
+    srv~broadcast = .true
+    self~assertTrue(srv~broadcast)
+    self~assertSame(1, srv~option("SO_BROADCAST"))
+    self~assertSame(0, srv~option("SO_BROADCAST", 0))
+    self~assertFalse(srv~broadcast)
+  finally
+    srv~close
+  end
+
+-- close ends a receive that waits on every address of a name.
+::method test_close_ends_a_receive_on_a_name
+  srv = .UDPSocket~new(0, severalName())
+  do
+    closer = .NameCloser~new~start("close", srv)
+    c = .nil
+    do
+      srv~receive
+    catch c = syntax
+    end
+    self~assertNotSame(.nil, c)
+    self~assertSame(48.3, c~code)
+    closer~result
+  finally
+    srv~close
+  end
+
+/* ---- disconnect (P8) ---------------------------------------------------- */
+
+/* FreeBSD 14 has no disconnect (oosockets.cpp, udp_disconnect): 48.3, and
+   the socket stays connected. */
+::method assertNotDisconnected
+  use arg c
+  e = .nil
+  do
+    c~disconnect
+  catch e = syntax
+  end
+  if e == .nil then self~fail("disconnect raised nothing on" sysName())
+  self~assertSame(48.3, e~code)
+  self~assertSame("EOPNOTSUPP", e~additional[2])
+  self~assertTrue(e~additional[1]~startsWith("disconnect is not supported on this system"), e~additional[1])
+  self~assertTrue(c~connected)
+
+-- After disconnect, send takes a host and a port again, and a datagram
+-- from anyone is received.
+::method test_disconnect
+  srv = .UDPSocket~new(0, "127.0.0.1")
+  c = .nil; other = .nil
+  do
+    srv~receiveTimeout = 5
+    c = .UDPSocket~new(0, "127.0.0.1")
+    c~receiveTimeout = 5
+    port = c~localPort
+    c~connect("127.0.0.1", srv~localPort)
+    if \disconnectsHere() then do
+      self~assertNotDisconnected(c)
+      return
+    end
+    c~disconnect
+    self~assertFalse(c~connected)
+    self~assertSame("", c~remoteAddress)
+    self~assertSame(0, c~remotePort)
+    self~assertSame(port, c~localPort)          -- the same port as before
+    c~send("unconnected", "127.0.0.1", srv~localPort)
+    self~assertSame("unconnected", srv~receive~data)
+    other = .UDPSocket~new(0, "127.0.0.1")
+    other~send("from another", "127.0.0.1", c~localPort)
+    d = c~receive
+    self~assertTrue(d \== .nil, "nothing received after disconnect")
+    self~assertSame("from another", d~data)
+    self~assertSame(other~localPort, d~port)
+    -- macOS and the BSDs put a socket bound to one address on every one
+    if bsdLike() then self~assertSame("0.0.0.0", c~localAddress)
+    else self~assertSame("127.0.0.1", c~localAddress, "the address it was bound to")
+  finally
+    if other \== .nil then other~close
+    if c \== .nil then c~close
+    srv~close
+  end
+
+-- A socket on every address keeps its port too.
+::method test_disconnect_keeps_the_port
+  c = .UDPSocket~new
+  srv = .nil
+  do
+    srv = .UDPSocket~new(0, "127.0.0.1")
+    srv~receiveTimeout = 5
+    port = c~localPort
+    address = c~localAddress
+    c~connect("127.0.0.1", srv~localPort)
+    if \disconnectsHere() then do
+      self~assertNotDisconnected(c)
+      return
+    end
+    c~disconnect
+    self~assertSame(port, c~localPort)
+    c~send("from the same port", "127.0.0.1", srv~localPort)
+    self~assertSame(port, srv~receive~port)
+    srv~send("back", "127.0.0.1", port)
+    c~receiveTimeout = 5
+    d = c~receive
+    self~assertTrue(d \== .nil, "nothing received after disconnect")
+    self~assertSame(address, c~localAddress, "the address it was bound to")
+  finally
+    if srv \== .nil then srv~close
+    c~close
+  end
+
+-- Connected again, to another: only its datagrams.
+::method test_connect_again_after_disconnect
+  a = .UDPSocket~new(0, "127.0.0.1")
+  b = .nil; c = .nil
+  do
+    b = .UDPSocket~new(0, "127.0.0.1")
+    c = .UDPSocket~new(0, "127.0.0.1")
+    c~receiveTimeout = 5
+    c~connect("127.0.0.1", a~localPort)
+    if \disconnectsHere() then do
+      self~assertNotDisconnected(c)
+      return
+    end
+    c~disconnect
+    c~connect("127.0.0.1", b~localPort)
+    self~assertSame(b~localPort, c~remotePort)
+    a~send("from a", "127.0.0.1", c~localPort)
+    b~send("from b", "127.0.0.1", c~localPort)
+    self~assertSame("from b", c~receive~data)
+    c~send("to b")
+    b~receiveTimeout = 5
+    self~assertSame("to b", b~receive~data)
+  finally
+    if c \== .nil then c~close
+    if b \== .nil then b~close
+    a~close
+  end
+
+-- Once disconnected, a port where nobody listens is no error, as for any
+-- unconnected socket (Windows: SIO_UDP_CONNRESET off again).
+::method test_disconnected_a_closed_port_is_not_refused
+  gone = .UDPSocket~new(0, "127.0.0.1")
+  srv = .UDPSocket~new(0, "127.0.0.1")
+  c = .nil
+  do
+    port = gone~localPort
+    c = .UDPSocket~new(0, "127.0.0.1")       -- before gone's port is free: it must not get it
+    gone~close
+    c~receiveTimeout = 5
+    c~connect("127.0.0.1", srv~localPort)
+    if \disconnectsHere() then do
+      self~assertNotDisconnected(c)
+      return
+    end
+    c~disconnect
+    c~send("anyone?", "127.0.0.1", port)
+    call sysSleep 0.2
+    srv~send("still here", "127.0.0.1", c~localPort)
+    d = c~receive
+    self~assertTrue(d \== .nil, "nothing received after disconnect")
+    self~assertSame("still here", d~data)
+  finally
+    if c \== .nil then c~close
+    srv~close
+    gone~close
+  end
+
+-- Not connected, or closed: nothing to undo.
+::method test_disconnect_with_nothing_to_undo
+  c = .UDPSocket~new(0, "127.0.0.1")
+  do
+    c~disconnect
+    self~assertFalse(c~connected)
+    c~connect("127.0.0.1", 9)
+    c~close
+    c~disconnect
+    self~assertFalse(c~connected)
+  finally
+    c~close
+  end
+
+::method test_disconnect_takes_no_arguments
+  c = .UDPSocket~new(0, "127.0.0.1")
+  do
+    self~expectSyntax(93.902)
+    c~disconnect("127.0.0.1")
+  finally
+    c~close
+  end
+
+::method test_receive_after_close
+  s = .UDPSocket~new(0, "127.0.0.1")
+  do
+    port = s~localPort
+    self~assertSame("READY:", s~close)
+    self~assertSame("READY:", s~close)        -- closing twice is harmless
+    self~expectSyntax(.array~of(48.3, "the UDP socket is closed (port" port")"))
+    s~receive
+  finally
+    s~close
+  end
+
+::method test_close_wakes_a_blocked_receive
+  s = .UDPSocket~new(0, "127.0.0.1")
+  do
+    port = s~localPort
+    msg = .Receiver~new~start("receive", s)
+    call sysSleep 0.3
+    s~close
+    -- at most a few seconds: the receiver has no timeout of its own
+    do 50 while \msg~completed
+      call sysSleep 0.1
+    end
+    self~assertTrue(msg~completed)
+    self~assertSame("48.3 Socket error: the UDP socket is closed (port" port").", msg~result)
+  finally
+    s~close
+  end
+
+::method test_broadcast
+  s = .UDPSocket~new
+  do
+    self~assertFalse(s~broadcast)
+    s~broadcast = .true
+    self~assertTrue(s~broadcast)
+    s~broadcast = .false
+    self~assertFalse(s~broadcast)
+  finally
+    s~close
+  end
+
+-- On every address, where a socket of IPv6 takes no IPv4 and two are made: the
+-- other has it too.
+::method test_broadcast_reaches_ipv4_on_every_address
+  s = .UDPSocket~new
+  r = .UDPSocket~new(0, "0.0.0.0")
+  do
+    s~broadcast = .true
+    do                                                       -- without it: permission denied
+      s~send("everybody", "255.255.255.255", r~localPort)
+    catch c = syntax                                         -- macOS, not root: host unreachable
+      self~assertEquals(0, c~additional[1]~pos("permission denied"), c~additional[1])
+    end
+    s~option("SO_BROADCAST", .false)
+    self~assertFalse(s~broadcast)
+  finally
+    s~close
+    r~close
+  end
+
+::method test_bad_broadcast_value
+  s = .UDPSocket~new
+  do
+    self~expectSyntax(88.927)
+    s~broadcast = "yes"
+  finally
+    s~close
+  end
+
+
+::class Receiver
+::method receive
+  use strict arg s
+  do
+    d = s~receive
+  catch c = syntax
+    return c~code c~message
+  end
+  return "received" d
+
+-- The most a socket of IPv6, as .UDPSocket~new is, sends: the protocol's
+-- limit, but 65,487 bytes on Solaris and illumos, to IPv4 addresses too
+-- (65,535 less IPv6's header and UDP's; measured: probes/platforms).
+::routine most
+  use arg limit
+  parse source os .
+  if os~upper == "SUNOS" then return 65487
+  return limit
+
+::routine hasIpv6
+  do
+    .UDPSocket~new(0, "::1")~close
+  catch syntax
+    return .false
+  end
+  return .true
+
+-- The system, as parse source names it.
+::routine sysName
+  parse source os .
+  return os~upper
+
+-- .false where disconnect is not supported (FreeBSD).
+::routine disconnectsHere
+  return sysName()~pos("FREEBSD") = 0
+
+-- macOS and the BSDs: disconnect puts a socket bound to one address on
+-- every address (it keeps its port).
+::routine bsdLike
+  n = sysName()
+  return n~pos("BSD") > 0 | n~pos("DARWIN") > 0 | n~pos("MAC") > 0
+
+::class NameCloser
+::method close
+  use strict arg srv
+  call SysSleep 0.3
+  srv~close
+  return 0
