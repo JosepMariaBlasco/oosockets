@@ -358,7 +358,7 @@ public:
         SecBufferDesc od = {SECBUFFER_VERSION, 1, &ob};
         unsigned long got = 0;
         std::wstring target = utf16(set.service + "/" + set.host);
-        const char *ts = getenv("SSPI_TRY"); int way = ts == nullptr || !set.datagrams ? 0 : atoi(ts);
+        const char *tryWay = getenv("SSPI_TRY"); int way = tryWay == nullptr || !set.datagrams ? 0 : atoi(tryWay);
         unsigned long protect = (set.datagrams ? 0 : ISC_REQ_REPLAY_DETECT | ISC_REQ_SEQUENCE_DETECT) | ISC_REQ_CONFIDENTIALITY | ISC_REQ_INTEGRITY;
         if (way == 1) protect = ISC_REQ_CONFIDENTIALITY;
         if (way == 2) protect = ISC_REQ_INTEGRITY;
