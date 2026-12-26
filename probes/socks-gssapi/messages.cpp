@@ -272,6 +272,13 @@ static void datagrams()
         result(!unwrap(s, t, e), "datagrams, one that was changed");
         result(unwrap(f[4], t, e) && t == "eee" && unwrap(f[3], t, e) && t == "ddd", "datagrams, and those after it");
     }
+    // a gap longer than what is remembered, and one from before it
+    good = good && wrap("old", true, s) && say(3, s) && hear(3, f[0]);
+    for (int k = 0; k < 1100; k++)
+    {
+        good = good && wrap("x", true, s) && say(3, s) && hear(3, f[1]);
+    }
+    result(good && unwrap(f[1], t, e) && !unwrap(f[1], t, e) && !unwrap(f[0], t, e), "datagrams, one that is too old");
     closesocket(fd);
 }
 

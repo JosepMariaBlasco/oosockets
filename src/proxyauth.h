@@ -77,6 +77,55 @@ struct Settings
     std::string random;                // 8 bytes, for NTLM
 };
 
+// Which of the proxy's messages have come, when they may be datagrams: each is
+// taken once, in any order, and none older than the last 1024. Ours, since the
+// libraries do not agree: Windows' takes none after one that is missing, and
+// Heimdal's counts one that was forged as if it had come (measured, 26/12/2026).
+// The number is in clear in RFC 4121's messages (AES), which the library has
+// checked. The older ones (RC4, RFC 1964) hide it: those are taken as they come,
+// as datagrams may come twice anyway.
+class Seen
+{
+public:
+    bool isNew(const std::string &message)
+    {
+        if (message.size() < 16 || message[0] != 5 || message[1] != 4)
+        {
+            return true;
+        }
+        uint64_t n = 0;
+        for (int i = 8; i < 16; i++)
+        {
+            n = n << 8 | (unsigned char)message[i];
+        }
+        if (!any)
+        {
+            any = true;
+            last = n;
+        }
+        else if ((int64_t)(n - last) > 0)
+        {
+            for (uint64_t k = last + 1; k != n && k - last <= SIZE; k++)
+            {
+                come[k % SIZE] = false;
+            }
+            last = n;
+        }
+        else if (last - n >= SIZE || come[n % SIZE])
+        {
+            return false;
+        }
+        come[n % SIZE] = true;
+        return true;
+    }
+
+private:
+    static const uint64_t SIZE = 1024;
+    bool come[1024] = {};
+    bool any = false;
+    uint64_t last = 0;
+};
+
 struct Answer
 {
     enum Status { DONE, MORE, NO };
@@ -307,7 +356,7 @@ public:
         SecBufferDesc od = {SECBUFFER_VERSION, 1, &ob};
         unsigned long got = 0;
         std::wstring target = utf16(set.service + "/" + set.host);
-        const unsigned long protect = ISC_REQ_REPLAY_DETECT | (set.datagrams ? 0 : ISC_REQ_SEQUENCE_DETECT) | ISC_REQ_CONFIDENTIALITY | ISC_REQ_INTEGRITY;
+        const unsigned long protect = (set.datagrams ? 0 : ISC_REQ_REPLAY_DETECT | ISC_REQ_SEQUENCE_DETECT) | ISC_REQ_CONFIDENTIALITY | ISC_REQ_INTEGRITY;
         s = InitializeSecurityContextW(&cred, haveCtx ? &ctx : nullptr, (SEC_WCHAR *)target.c_str(),
                                        ISC_REQ_ALLOCATE_MEMORY | (set.messages ? protect : ISC_REQ_CONNECTION) | (set.ntlm ? 0 : ISC_REQ_MUTUAL_AUTH),
                                        0, SECURITY_NATIVE_DREP, id.cBuffers > 0 ? &id : nullptr, 0, &ctx, &od, &got, &ts);
@@ -383,6 +432,7 @@ public:
         {
             return false;
         }
+        std::string start = in.substr(0, 16);        // it is read in place
         SecBuffer b[2] = {{(unsigned long)in.size(), SECBUFFER_STREAM, &in[0]}, {0, SECBUFFER_DATA, nullptr}};
         SecBufferDesc d = {SECBUFFER_VERSION, 2, b};
         unsigned long quality = 0;
@@ -392,7 +442,7 @@ public:
         }
         out.assign(b[1].pvBuffer == nullptr ? "" : (const char *)b[1].pvBuffer, b[1].cbBuffer);
         enciphered = quality != SECQOP_WRAP_NO_ENCRYPT;
-        return true;
+        return !set.datagrams || seen.isNew(start);
     }
 
 private:
@@ -401,6 +451,7 @@ private:
     CtxtHandle ctx;
     SecPkgContext_Sizes sizes;
     bool haveCred = false, haveCtx = false, ready = false;
+    Seen seen;
 };
 
 #else
@@ -946,7 +997,7 @@ public:
         {
             gss->release_buffer(&m, &o);
         }
-        return major == 0;
+        return major == 0 && (!set.datagrams || seen.isNew(data));
     }
 
 private:
@@ -954,6 +1005,7 @@ private:
     const Gss *gss = nullptr;
     void *ctx = nullptr, *name = nullptr, *cred = nullptr;
     bool begun = false, ready = false;
+    Seen seen;
 #ifdef __APPLE__
     MacTicket ticket;
 #endif
@@ -1113,8 +1165,8 @@ private:
 #ifdef __APPLE__
             ticket.use(true);
 #endif
-            // mutual; and for messages: replay, sequence (not for datagrams), enciphered, signed
-            major = gss->init_sec_context(&minor, cred, &ctx, name, krb5Mechanism(), set.messages ? 2 | 4 | (set.datagrams ? 0 : 8) | 16 | 32 : 2, 0,
+            // mutual; and for messages: replay and sequence (not for datagrams: see Seen), enciphered, signed
+            major = gss->init_sec_context(&minor, cred, &ctx, name, krb5Mechanism(), set.messages ? 2 | (set.datagrams ? 0 : 4 | 8) | 16 | 32 : 2, 0,
                                           set.binding.empty() ? nullptr : &b, begun ? &input : nullptr, nullptr, &output, &got, nullptr);
 #ifdef __APPLE__
             ticket.use(false);

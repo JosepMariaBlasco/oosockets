@@ -154,7 +154,7 @@ exit .bad
   do
     ds = oo:DTLSServerSocket~new(0, serverOptions("server.pem"), "127.0.0.1")
     m = .Writer~new~start("dtls", ds)
-    s = oo:DTLSSocket~viaProxy("socks5h://proxy.example.test:"proxy, "localhost", ds~localPort, oo:TLSOptions~new~~trust(certFile("ca.pem")), 20)
+    s = oo:DTLSSocket~viaProxy("socks5://proxy.example.test:"proxy, "localhost", ds~localPort, oo:TLSOptions~new~~trust(certFile("ca.pem")), 20)
     s~receiveTimeout = 10
     s~send("Hello"); d = s~receive
     if d == .nil then text = "nothing"
@@ -314,9 +314,11 @@ halt:
   end
 ::method dtls
   use arg srv
-  c = srv~accept
-  do forever
-    c~send(c~receive~data)
+  do
+    c = srv~accept
+    do forever
+      c~send(c~receive~data)
+    end
   catch syntax
   end
 
