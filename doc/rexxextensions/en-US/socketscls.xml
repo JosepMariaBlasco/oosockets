@@ -10262,6 +10262,10 @@ through it (its <literal>UDP ASSOCIATE</literal>; see <xref linkend="socketsProx
 <emphasis role="italic">proxy</emphasis> <literal>.nil</literal>, it is
 <methodname>new</methodname>.</para>
 
+<para>Datagrams go only through SOCKS5 proxies.  There is a standard for UDP
+through an HTTP proxy too (RFC 9298, <literal>connect-udp</literal>), but hardly any
+proxy offers it yet, and these classes do not have it.</para>
+
 <para><emphasis role="bold">Arguments:</emphasis></para>
 <variablelist>
  <varlistentry><term><emphasis role="italic">proxy</emphasis></term>
