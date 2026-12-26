@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 # rony/proxies.sh: SOCKS5 proxies of others on 127.0.0.1 and [::1], started as each system has them, and ways.rex through each.
+# lim: at most 150 seconds for a program (macOS has no timeout)
+lim() { perl -e 'my $p = fork; if (!$p) { exec @ARGV } $SIG{ALRM} = sub { print "(ended after 150 s)\n"; kill 9, $p; exit 1 }; alarm 150; waitpid $p, 0' "$@"; }
 cd "$(dirname "$0")"; W="$RUNNER_TEMP/proxies"; mkdir -p "$W"; urls=""
 case "$RUNNER_OS" in Linux) a='*linux_amd64.tar.gz';; Windows) a='*windows_amd64.zip';; macOS) if [ "$(uname -m)" = arm64 ]; then a='*darwin_arm64.tar.gz'; else a='*darwin_amd64.tar.gz'; fi;; esac
 (cd "$W" && gh release download -R go-gost/gost -p "$a" && for f in gost*; do case "$f" in *.zip) 7z x -y "$f" > /dev/null;; *.tar.gz) tar xzf "$f";; esac; done; ls)
@@ -28,7 +30,7 @@ if [ "$RUNNER_OS" = Windows ]; then
 fi
 sleep 4; echo "urls: $urls" >&2; a=""; for u in $urls; do v="${u#socks5h://}"; h="${v%:*}"; h="${h#[}"; h="${h%]}"; a="$a $h ${v##*:}"; done
 py=python3; command -v python3 > /dev/null || py=python; $py plain.py $a > "$W/plain.txt" 2>&1 || true
-echo "=== ooSockets as in trunk"; rexx ways.rex . $urls; six=""; for u in $urls; do case "$u" in *"["*) six="$six $u";; esac; done
-echo "=== with ::, where the proxy is reached over IPv6"; (cd six; rexx ways.rex .. $six)
-echo "=== a port where nobody listens"; for u in $urls; do case "$u" in *127*) echo "$u"; rexx dead.rex $u;; esac; done
-cp "$W/plain.txt" ../plain.txt; for f in "$W"/*.out "$W"/gost.log "$W"/19101.log "$W"/19106.log; do [ -s "$f" ] && { echo "--- ${f##*/}"; tail -12 "$f" | cut -c1-300; } done >&2; exit 0
+echo "=== ooSockets as in trunk"; lim rexx ways.rex . $urls; six=""; for u in $urls; do case "$u" in *"["*) six="$six $u";; esac; done
+echo "=== with ::, where the proxy is reached over IPv6"; (cd six; lim rexx ways.rex .. $six)
+echo "=== a port where nobody listens"; for u in $urls; do case "$u" in *127*) echo "$u"; lim rexx dead.rex $u;; esac; done
+cp "$W/plain.txt" ../plain.txt; sudo chmod a+r "$W"/*.log 2>/dev/null; for f in "$W"/*.out "$W"/gost.log "$W"/19101.log "$W"/19106.log; do [ -s "$f" ] && { echo "--- ${f##*/}"; tail -12 "$f" | cut -c1-300; } done >&2; exit 0

@@ -64,6 +64,7 @@ syntax:
 ::method one unguarded
   use arg s
   signal on syntax; signal on notready
+  s~receiveTimeout = 5
   do forever; d = s~receive; if d == .nil then leave; if \d~isA(.String) then d = d~data; s~send(d~upper); end
 notready:
 syntax:
