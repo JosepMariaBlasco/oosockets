@@ -11,8 +11,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-24.04, build: ubuntu2404.x86_64, version: trunk }
-          - { os: ubuntu-24.04, build: ubuntu2404.x86_64, version: 5.2.0 }
           - { os: macos-15-intel, build: macos.arm64.x86_64, version: trunk }
           - { os: macos-15, build: macos.arm64.x86_64, version: trunk }
     runs-on: ${{ matrix.os }}
@@ -27,6 +25,15 @@ jobs:
         with:
           version: ${{ matrix.version }}
           build: ${{ matrix.build }}
-      - run: |
-          cd rony; { rexx -v | head -1; bash halt52.sh 60; if [ "$RUNNER_OS" = macOS ]; then rexx ports.rex; fi; } > ../out.txt 2>&1 || true; cd ..; cat out.txt
-          printf '::notice title=%s %s::%s\n' "${{ matrix.os }}" "${{ matrix.version }}" "$(tr -d '\r' < out.txt | sed -e 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
+      - name: Ports
+        timeout-minutes: 8
+        run: |
+          lim() { perl -e 'my $p = fork; if (!$p) { exec @ARGV } $SIG{ALRM} = sub { print "(ended after 240 s)\n"; kill 9, $p; exit 1 }; alarm 240; waitpid $p, 0' "$@"; }
+          cd rony; lim rexx ports.rex > ../ports.txt 2>&1 || true; cd ..; cat ports.txt
+          printf '::notice title=%s ports::%s\n' "${{ matrix.os }}" "$(tr -d '\r' < ports.txt | sed -e 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
+      - name: Ctrl-C
+        if: always()
+        timeout-minutes: 8
+        run: |
+          cd rony; bash -x halt52.sh 3 2>&1 | tail -40; bash halt52.sh 20 > ../out.txt 2>&1 || true; cd ..; cat out.txt
+          printf '::notice title=%s halt::%s\n' "${{ matrix.os }}" "$(tr -d '\r' < out.txt | sed -e 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
