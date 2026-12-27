@@ -1453,7 +1453,7 @@ return testResult
     end
     proxy~hearing
     u~send("x", "192.0.2.7", 1)
-    self~assertSame("000000 01 C0000207 0001"x || "x", proxy~hear)
+    self~assertSame("000000 01 C0000207 0001"x || "x", proxy~hear("lost"))
     proxy~say("01 C0000207 0001"x || "good")
     u~receiveTimeout = 20
     self~assertSame("good", u~receive~data)
@@ -1472,7 +1472,7 @@ return testResult
     self~assertTrue(c~message~pos("does not take the datagrams") == 0, c~message)
     proxy~hearing                              -- and it goes on
     u~send("ask")
-    self~assertSame("000000 01 C0000207 0035"x || "ask", proxy~hear)
+    self~assertSame("000000 01 C0000207 0035"x || "ask", proxy~hear("lost"))
     -- once disconnected, silent again
     u~disconnect
     proxy~deaf
@@ -2921,10 +2921,15 @@ halt:
   expose relay relayPort
   relay = oo:UDPSocket~new(relayPort, "127.0.0.1")
   relay~receiveTimeout = 20
+-- late: a datagram that ends so is not waited for (sent while deaf, FreeBSD may
+-- deliver it once somebody listens again).
 ::method hear unguarded
   expose relay who
-  who = relay~receive
-  if who == .nil then return "nothing"
+  use arg late = .nil
+  do until late == .nil | \who~data~endsWith(late)
+    who = relay~receive
+    if who == .nil then return "nothing"
+  end
   return who~data
 ::method say unguarded
   use strict arg data
