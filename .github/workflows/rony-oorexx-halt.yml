@@ -32,9 +32,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: windows-2022, build: windows.x86_64, arch: x64, with: '' }
-          - { os: windows-2022, build: windows.x86_64, arch: x64, with: 'own' }
-          - { os: windows-2022, build: windows.x86_64, arch: x64, with: 'uninit own' }
+          - { os: macos-15-intel, build: macos.arm64.x86_64, with: '' }
+          - { os: macos-15-intel, build: macos.arm64.x86_64, with: 'uninit own' }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     defaults:
@@ -62,9 +61,16 @@ jobs:
           grep -i 'interpreter.*warning' "$RUNNER_TEMP"/oorexx/build-*.log | sort -u > "$RONY_OUT/warnings.txt" || true
           echo "warnings in interpreter/: $(wc -l < "$RONY_OUT/warnings.txt")" >> "$RONY_OUT/warnings.txt"; rony/oorexx/note.sh "$TITLE warnings" "$RONY_OUT/warnings.txt" 8
           if [ "$RUNNER_OS" = Linux ]; then for f in "$RONY_OUT"/*-now.diff; do [ -f "$f" ] && { gzip -9 -c "$f" | base64 -w 200 > "$RONY_OUT/b.txt"; rony/oorexx/note.sh "$TITLE $(basename "$f")" "$RONY_OUT/b.txt"; }; done; fi; true
-      - name: Ctrl-C and m~halt
-        timeout-minutes: 25
+      - name: ooRexx's test suite
+        if: always()
+        timeout-minutes: 60
         run: |
-          cd rony/oorexx; py=python3; command -v python3 > /dev/null || py=python
-          { rexx -v | head -1; $py ctrlc.py 40; } > "$RONY_OUT/halt.txt" 2>&1 || true
-          cat "$RONY_OUT/halt.txt"; ./note.sh "$TITLE halt" "$RONY_OUT/halt.txt"
+          [ "$RUNNER_OS" = Linux ] && export LD_LIBRARY_PATH="$OOREXX_HOME/lib"
+          t="$RUNNER_TEMP/test-trunk"
+          if command -v svn > /dev/null; then svn checkout -q -r "$OOREXX_TEST_REV" https://svn.code.sf.net/p/oorexx/code-0/test/trunk "$t"
+          else scripts/svn-fetch.py test/trunk "$OOREXX_TEST_REV" "$t"; fi
+          integration/apply-tests.sh "$t"
+          rony/oorexx/suite.sh "$t" || true
+          echo "trunk r$OOREXX_REV, tests r$OOREXX_TEST_REV" >> "$RONY_OUT/suite.txt"
+          cat "$RONY_OUT/suite.txt" "$RONY_OUT/failed.txt"
+          rony/oorexx/note.sh "$TITLE suite" "$RONY_OUT/suite.txt"; rony/oorexx/note.sh "$TITLE failed" "$RONY_OUT/failed.txt" 400
