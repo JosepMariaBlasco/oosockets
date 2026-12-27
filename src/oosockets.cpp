@@ -11172,7 +11172,8 @@ static int ctxExtraIndex()
 /* refused, and its session put out of use (schSessionBad): the next time, a  */
 /* full handshake decides. So is one made without the extended master secret  */
 /* (the client's hello says it), and that of a client that is refused. TLS    */
-/* 1.3's ticket is held until the server sends (schTicketGoes). New           */
+/* 1.3's ticket is held until the server sends (schTicketGoes). It resumes    */
+/* for another name too, if the certificate for it is the same. New           */
 /* credentials (renew) know none: that is how clearSessions forgets them.     */
 /*----------------------------------------------------------------------------*/
 
