@@ -84,8 +84,8 @@ return testResult
       o~protocols = .array~of("y")                   -- changed afterwards
       self~assertSame(0, srv~resumes(o))
       -- the same server by another of its names
-      self~assertSame(0, srv~resumes(client(version), "127.0.0.1"), "host")
-      self~assertSame(1, srv~resumes(client(version), "127.0.0.1"))
+      self~assertSame(0, srv~resumes(client(version), "localhost"), "host")
+      self~assertSame(1, srv~resumes(client(version), "localhost"))
     finally
       srv~stop
     end
@@ -204,7 +204,7 @@ return testResult
     do
       self~assertSame(0, srv~resumes(client(version)))
       f = srv~fingerprint
-      s = .TLSSocket~new("localhost", srv~port, client(version), 20)
+      s = .TLSSocket~new("127.0.0.1", srv~port, client(version), 20)
       do
         self~assertSame(.true, s~resumed)
         self~assertSame("TLSv"version, s~protocol)
@@ -234,7 +234,7 @@ return testResult
       self~assertSame(0, srv~resumes(o), version)
       self~assertSame(1, srv~resumes(o), version)
       self~assertSame(1, srv~resumes(o), version)
-      s = .TLSSocket~new("localhost", srv~port, o, 20)
+      s = .TLSSocket~new("127.0.0.1", srv~port, o, 20)
       do
         self~assertSame(.true, s~resumed)
         r = s~stapledResponses[1]
@@ -502,7 +502,7 @@ return testResult
   serving = self~start("serve")
 ::method fingerprint
   expose srv port
-  s = oo:TLSSocket~new("localhost", port, trustCA(), 20)
+  s = oo:TLSSocket~new("127.0.0.1", port, trustCA(), 20)
   f = s~peerCertificate~fingerprint
   s~close
   return f
@@ -528,10 +528,11 @@ return testResult
   expose srv serving
   srv~close
   serving~result
--- A client's connection: 1 if it resumed, 0 if not; or why it failed.
+-- A client's connection: 1 if it resumed, 0 if not; or why it failed. (By
+-- address: Windows takes a quarter of a second more to connect to localhost.)
 ::method resumes unguarded
   expose port
-  use arg o, host = "localhost", how = "close"
+  use arg o, host = "127.0.0.1", how = "close"
   s = .nil
   do
     s = oo:TLSSocket~new(host, port, o, 20)
@@ -554,7 +555,7 @@ return testResult
   down = 0
   relay = oo:TCPServerSocket~new(0, "127.0.0.1")
   serving = self~start("relay", relay, port)
-  s = oo:TLSSocket~new("localhost", relay~localPort, o, 20)
+  s = oo:TLSSocket~new("127.0.0.1", relay~localPort, o, 20)
   first = down
   s~lineOut("one")
   s~lineOut("two")
