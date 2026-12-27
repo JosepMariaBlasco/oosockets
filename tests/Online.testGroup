@@ -203,9 +203,12 @@ return testResult
         srv = resumingServer(way, "hard")
         o = resumingClient(version, "clientok.pem")
         self~assertSame("0 hello", resumeOnce(srv, o), which)
-        if way == "openssl" then self~assertSame(1, http~hits("/ocsp/clientok"))
-        self~assertSame("1 hello", resumeOnce(srv, o), which)
-        if way == "openssl" then self~assertSame(1, http~hits("/ocsp/clientok"))   -- known
+        -- (Windows Server 2022 gives no other ticket on a resumed session)
+        if way == "openssl" then do
+          self~assertSame(1, http~hits("/ocsp/clientok"))
+          self~assertSame("1 hello", resumeOnce(srv, o), which)
+          self~assertSame(1, http~hits("/ocsp/clientok"))     -- known
+        end
         .TLSOptions~clearRevocationCache
         n = http~hits("/ocsp/clientok")
         self~assertSame("1 hello", resumeOnce(srv, o), which)
