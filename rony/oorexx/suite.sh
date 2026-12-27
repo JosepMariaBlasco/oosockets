@@ -3,7 +3,8 @@
 # which tests failed -> $RONY_OUT/suite.txt, $RONY_OUT/failed.txt
 cd "$1"; if [ "$RUNNER_OS" = Windows ]; then export PATH="$PWD:$PWD/framework:$PATH" REXX_PATH="$(cygpath -w "$PWD");$(cygpath -w "$PWD/framework")"; else export PATH="$PWD:$PWD/framework:$PATH"; fi
 lim() { local t=$1; shift; "$@" & local p=$!; ( sleep $t; echo "(ended after $t s)"; kill -9 $p ) 2> /dev/null & local k=$!; wait $p; kill $k 2> /dev/null; }
-: > "$RONY_OUT/all.txt"; dirs="$(cd ooRexx && for d in */; do case $d in extensions/) for e in extensions/*/; do echo "$e"; done;; *) echo "$d";; esac; done)"
+: > "$RONY_OUT/all.txt"; dirs=""
+for d in ooRexx/*/; do d="${d#ooRexx/}"; if [ "$d" = extensions/ ]; then for e in ooRexx/extensions/*/; do dirs="$dirs ${e#ooRexx/}"; done; else dirs="$dirs $d"; fi; done; echo "$dirs"
 for d in $dirs; do
   case "$d" in *ooDialog*|*oodialog*) continue;; esac
   start=$SECONDS; lim 900 rexx testOORexx.rex -R "ooRexx/${d%/}" > "$RONY_OUT/one.txt" 2>&1 < /dev/null
