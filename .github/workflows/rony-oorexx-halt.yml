@@ -1,0 +1,152 @@
+# Rony's check (27/12/2026): two changes of ooRexx itself for HALT (rony/oorexx/uninit.diff, own.diff), each alone and together, on each
+# system: a real Ctrl-C, m~halt, and ooRexx's whole test suite, compared with ooRexx's trunk. And v104 through proxies of others.
+name: Rony HALT in ooRexx
+on:
+  push:
+    branches: [rony/oorexx-halt]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  revisions:
+    runs-on: ubuntu-24.04
+    outputs:
+      main: ${{ steps.r.outputs.main }}
+      test: ${{ steps.r.outputs.test }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: r
+        run: |
+          . scripts/oorexx-version.sh
+          echo "main=$OOREXX_REV" >> "$GITHUB_OUTPUT"
+          echo "test=$OOREXX_TEST_REV" >> "$GITHUB_OUTPUT"
+  halt:
+    name: ${{ matrix.os }} ${{ matrix.arch }} ${{ matrix.with || 'trunk' }}
+    needs: revisions
+    env:
+      OOREXX_REV: ${{ needs.revisions.outputs.main }}
+      OOREXX_TEST_REV: ${{ needs.revisions.outputs.test }}
+      RONY_PATCHES: ${{ matrix.with }}
+      TITLE: ${{ matrix.os }} ${{ matrix.arch }} ${{ matrix.with || 'trunk' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, build: ubuntu2404.x86_64, with: '' }
+          - { os: ubuntu-24.04, build: ubuntu2404.x86_64, with: 'uninit' }
+          - { os: ubuntu-24.04, build: ubuntu2404.x86_64, with: 'own' }
+          - { os: ubuntu-24.04, build: ubuntu2404.x86_64, with: 'uninit own' }
+          - { os: windows-2022, build: windows.x86_64, arch: x64, with: '' }
+          - { os: windows-2022, build: windows.x86_64, arch: x64, with: 'uninit' }
+          - { os: windows-2022, build: windows.x86_64, arch: x64, with: 'own' }
+          - { os: windows-2022, build: windows.x86_64, arch: x64, with: 'uninit own' }
+          - { os: windows-2022, build: windows.x86_32, arch: x86, with: '' }
+          - { os: windows-2022, build: windows.x86_32, arch: x86, with: 'uninit own' }
+          - { os: macos-15, build: macos.arm64.x86_64, with: '' }
+          - { os: macos-15, build: macos.arm64.x86_64, with: 'uninit' }
+          - { os: macos-15, build: macos.arm64.x86_64, with: 'own' }
+          - { os: macos-15, build: macos.arm64.x86_64, with: 'uninit own' }
+          - { os: macos-15-intel, build: macos.arm64.x86_64, with: '' }
+          - { os: macos-15-intel, build: macos.arm64.x86_64, with: 'uninit own' }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools
+        run: |
+          case "$RUNNER_OS" in
+            Linux) sudo apt-get update -qq; sudo apt-get install -y -qq subversion g++ cmake make libncurses-dev openssl > /dev/null ;;
+            Windows) command -v svn > /dev/null || choco install -y --no-progress sliksvn > /dev/null; echo "C:\\Program Files\\SlikSvn\\bin" >> "$GITHUB_PATH" ;;
+          esac
+          mkdir -p "$RUNNER_TEMP/out"; echo "RONY_OUT=$RUNNER_TEMP/out" | tr '\\' '/' >> "$GITHUB_ENV"
+      - name: MSVC environment (Windows)
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: ooRexx, with the changes
+        timeout-minutes: 45
+        run: |
+          home="$(scripts/get-oorexx.sh intree "${{ matrix.build }}" "$RUNNER_TEMP/oorexx")"
+          echo "OOREXX_HOME=$home" >> "$GITHUB_ENV"; echo "$home/bin" >> "$GITHUB_PATH"
+          grep -i 'interpreter.*warning' "$RUNNER_TEMP"/oorexx/build-*.log | sort -u > "$RONY_OUT/warnings.txt" || true
+          echo "warnings in interpreter/: $(wc -l < "$RONY_OUT/warnings.txt")" >> "$RONY_OUT/warnings.txt"; rony/oorexx/note.sh "$TITLE warnings" "$RONY_OUT/warnings.txt" 8
+          if [ "$RUNNER_OS" = Linux ]; then for f in "$RONY_OUT"/*-now.diff; do [ -f "$f" ] && { gzip -9 -c "$f" | base64 -w 200 > "$RONY_OUT/b.txt"; rony/oorexx/note.sh "$TITLE $(basename "$f")" "$RONY_OUT/b.txt"; }; done; fi; true
+      - name: Ctrl-C and m~halt
+        timeout-minutes: 25
+        run: |
+          [ "$RUNNER_OS" = Linux ] && export LD_LIBRARY_PATH="$OOREXX_HOME/lib"
+          cd rony/oorexx; rexx -v; py=python3; command -v python3 > /dev/null || py=python
+          { rexx -v | head -1; $py ctrlc.py 40; rexx own.rex 100; rexx because.rex 60; } > "$RONY_OUT/halt.txt" 2>&1 || true
+          cat "$RONY_OUT/halt.txt"; ./note.sh "$TITLE halt" "$RONY_OUT/halt.txt"
+      - name: ooRexx's test suite
+        if: always()
+        timeout-minutes: 60
+        run: |
+          [ "$RUNNER_OS" = Linux ] && export LD_LIBRARY_PATH="$OOREXX_HOME/lib"
+          t="$RUNNER_TEMP/test-trunk"
+          if command -v svn > /dev/null; then svn checkout -q -r "$OOREXX_TEST_REV" https://svn.code.sf.net/p/oorexx/code-0/test/trunk "$t"
+          else scripts/svn-fetch.py test/trunk "$OOREXX_TEST_REV" "$t"; fi
+          integration/apply-tests.sh "$t"
+          rony/oorexx/suite.sh "$t" || true
+          echo "trunk r$OOREXX_REV, tests r$OOREXX_TEST_REV" >> "$RONY_OUT/suite.txt"
+          cat "$RONY_OUT/suite.txt" "$RONY_OUT/failed.txt"
+          rony/oorexx/note.sh "$TITLE suite" "$RONY_OUT/suite.txt"; rony/oorexx/note.sh "$TITLE failed" "$RONY_OUT/failed.txt" 400
+  proxies:
+    name: ${{ matrix.os }} proxies
+    needs: revisions
+    env:
+      OOREXX_REV: ${{ needs.revisions.outputs.main }}
+      OOREXX_TEST_REV: ${{ needs.revisions.outputs.test }}
+      GH_TOKEN: ${{ github.token }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, build: ubuntu2404.x86_64 }
+          - { os: macos-15-intel, build: macos.arm64.x86_64 }
+          - { os: windows-2022, build: windows.x86_64, arch: x64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools
+        run: |
+          case "$RUNNER_OS" in
+            Linux) sudo apt-get update -qq; sudo apt-get install -y -qq subversion g++ cmake make libncurses-dev openssl > /dev/null ;;
+            Windows) command -v svn > /dev/null || choco install -y --no-progress sliksvn > /dev/null; echo "C:\\Program Files\\SlikSvn\\bin" >> "$GITHUB_PATH" ;;
+          esac
+      - name: MSVC environment (Windows)
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: ooRexx with v104
+        run: |
+          home="$(scripts/get-oorexx.sh intree "${{ matrix.build }}" "$RUNNER_TEMP/oorexx")"
+          echo "OOREXX_HOME=$home" >> "$GITHUB_ENV"; echo "$home/bin" >> "$GITHUB_PATH"
+      - name: vcpkg cache (as in ci.yml)
+        if: runner.os == 'Windows'
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/vcpkg-cache
+          key: vcpkg-openssl-x64-windows-v1
+      - name: OpenSSL
+        if: runner.os == 'Windows'
+        run: |
+          mkdir -p "$RUNNER_TEMP/vcpkg-cache"
+          export VCPKG_BINARY_SOURCES="clear;files,$(cygpath -w "$RUNNER_TEMP/vcpkg-cache"),readwrite"
+          "$VCPKG_INSTALLATION_ROOT/vcpkg" install "openssl:x64-windows" > vcpkg.log 2>&1 || { tail -40 vcpkg.log; exit 1; }
+          echo "OOSOCKETS_OPENSSL=$(cygpath -w "$VCPKG_INSTALLATION_ROOT/installed/x64-windows/bin")" >> "$GITHUB_ENV"
+      - name: Proxies of others
+        timeout-minutes: 14
+        run: |
+          [ "$RUNNER_OS" = Linux ] && export LD_LIBRARY_PATH="$OOREXX_HOME/lib"
+          rony/proxies.sh > ways.txt; echo "trunk r$OOREXX_REV" >> ways.txt; cat ways.txt
+          rony/oorexx/note.sh "${{ matrix.os }} ways" ways.txt; cat plain.txt; rony/oorexx/note.sh "${{ matrix.os }} plain" plain.txt

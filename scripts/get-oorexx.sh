@@ -62,6 +62,7 @@ from_svn() {
   done; fi
   [ -f "$src/CMakeLists.txt" ] || { echo "no ooRexx source from SVN" >&2; exit 1; }
   [ -z "$intree" ] || "$here/../integration/apply.sh" "$src"
+  [ -z "${RONY_PATCHES:-}" ] || "$here/../rony/oorexx/patch.sh" "$src" $RONY_PATCHES >&2 || exit 1
   # The messages ooSockets adds to rexxmsg.xml, while SVN does not have them
   # (scripts/add-messages.py made these files for this revision).
   if [ -d "$here/../integration/messages/r$rev" ]; then
@@ -93,6 +94,9 @@ from_svn() {
       cp "$prefix"/api/*.lib "$home/lib/"
       cp "$prefix"/api/*.h "$home/include/" ;;
   esac
+  # the native libraries and programs of ooRexx's tests (testbinaries), which are not installed
+  for f in "$bld"/bin/orx* "$bld"/bin/rexxinstance* "$bld"/bin/detach_root* "$bld"/bin/provoke_locks*; do if [ -f "$f" ]; then cp "$f" "$home/bin/"; fi; done
+  for f in "$bld"/lib/liborx[cefim]*; do if [ -f "$f" ]; then cp "$f" "$home/lib/"; fi; done
   rm -rf "$bld"
   own_only "$home"
   echo "$home"
