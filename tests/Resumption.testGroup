@@ -1,8 +1,6 @@
 #!/usr/bin/env rexx
-/* TLSOptions~resumption: a client that resumes its sessions, TLS and DTLS.
-   ooSockets' own servers give none: here they do, by the tests' switch
-   OOSOCKETS_TEST_SERVER_SESSIONS (test builds only: peer.cls). OpenSSL
-   verifies nothing on a resumed session, so most of these look for a
+/* TLSOptions~resumption: clients that resume their sessions, and servers
+   that let them, TLS and DTLS. OpenSSL verifies nothing on a resumed session, so most of these look for a
    connection that must not be made, or must not resume. (Online checking
    on a resumed session: Online.testGroup.)                               */
 
@@ -23,12 +21,10 @@ return testResult
   expose was
   was = value("OOSOCKETS_TLS", , "ENVIRONMENT")
   call clientsBy "openssl"
-  call value "OOSOCKETS_TEST_SERVER_SESSIONS", "1", "ENVIRONMENT"
   .TLSOptions~clearSessions
 
 ::method tearDown
   expose was
-  call value "OOSOCKETS_TEST_SERVER_SESSIONS", "", "ENVIRONMENT"
   call value "OOSOCKETS_TEST_VERIFY_TIME", "", "ENVIRONMENT"
   call value "OOSOCKETS_TEST_CLOCK", "", "ENVIRONMENT"
   call value "OOSOCKETS_TLS", was, "ENVIRONMENT"
@@ -249,17 +245,96 @@ return testResult
     end
   end
 
+-- A server resumes only if its TLSOptions say so.
+::method test_a_server_off_by_default
+  if \switches() then return
+  do version over .array~of("1.2", "1.3")
+    srv = .Echo~new(serverOptions("server.pem"))
+    do
+      self~assertSame(0, srv~resumes(client(version)), version)
+      self~assertSame(0, srv~resumes(client(version)), version)
+      self~assertSame(.false, srv~last~resumed)
+    finally
+      srv~stop
+    end
+  end
+
+-- The server knows its client on a resumed session as before, its whole
+-- chain included.
+::method test_a_server_knows_its_client
+  if \switches() then return
+  do version over .array~of("1.2", "1.3")
+    so = mutual()
+    srv = .Echo~new(so)
+    do
+      o = client(version)~~certificate(certFile("client.pem"), "test")
+      self~assertSame(0, srv~resumes(o), version)
+      self~assertSame(.false, srv~last~resumed)
+      f = srv~last~peerCertificate~fingerprint
+      n = srv~last~peerCertificates~items
+      do 2
+        self~assertSame(1, srv~resumes(o), version)
+        self~assertSame(.true, srv~last~resumed)
+        self~assertSame(f, srv~last~peerCertificate~fingerprint)
+        self~assertSame(n, srv~last~peerCertificates~items)
+      end
+    finally
+      srv~stop
+    end
+  end
+
+-- The sessions are each server socket's: another on the same port, alike,
+-- does not know them; nor one whose TLSOptions say otherwise.
+::method test_each_server_has_its_own
+  if \switches() then return
+  do version over .array~of("1.2", "1.3")
+    o = client(version)
+    srv = .Echo~new
+    port = srv~port
+    do
+      self~assertSame(0, srv~resumes(o), version)
+      self~assertSame(1, srv~resumes(o), version)
+      srv~stop
+      srv = .Echo~new("server.pem", port)
+      self~assertSame(0, srv~resumes(o), version)
+      self~assertSame(1, srv~resumes(o), version)
+    finally
+      srv~stop
+    end
+  end
+
+-- A TLS 1.3 server that sends no data sends no ticket: a client that never
+-- reads would close with a reset.
+::method test_a_client_that_never_reads
+  if \switches() then return
+  srv = oo:TLSServerSocket~new(0, set(serverOptions("server.pem"), "resumption", .true), "127.0.0.1")
+  do
+    s = .nil
+    msg = .Talker~new~start("talk", srv~localPort, client("1.3"))
+    c = srv~accept
+    c~readTimeout = 20
+    self~assertSame("one", c~lineIn)
+    self~assertSame("two", c~lineIn)
+    self~assertSame("", c~lineIn)
+    self~assertTrue(c~state \== "ERROR", c~description)
+    c~close
+    self~assertSame(0, msg~result, "bytes that came, and are not data")
+  finally
+    srv~close
+  end
+
 ::method test_dtls
   if \switches() | \dtlsAvailable() then return
   self~dtls(4, "0 1 1 1")
+  if dtls13() then self~dtls(4, "0 1 1 1", "1.3")
 
 -- n connections; the fourth, when the certificate is not valid.
 ::method dtls private
-  use arg n, expected
-  srv = oo:DTLSServerSocket~new(0, serverOptions("server.pem"), "127.0.0.1")
+  use arg n, expected, version = "1.2"
+  srv = oo:DTLSServerSocket~new(0, set(serverOptions("server.pem"), "resumption", .true), "127.0.0.1")
   serving = .DTLSEcho~new~start("serve", srv)
   do
-    o = client("1.2")
+    o = client(version)
     got = ""
     do i = 1 to n
       if i == 4 then call value "OOSOCKETS_TEST_VERIFY_TIME", "1000000000", "ENVIRONMENT"
@@ -322,6 +397,26 @@ return testResult
   o~resumption = .true
   return o
 
+-- A server that resumes and requires a client certificate.
+::routine mutual
+  o = serverOptions("server.pem")
+  o~clientCertificate = "require"
+  o~trust(certFile("clientca.pem"))
+  o~resumption = .true
+  return o
+
+-- Whether DTLS 1.3 is here (OpenSSL 4.1 on).
+::routine dtls13
+  o = serverOptions("server.pem")
+  o~minVersion = "1.3"
+  do
+    srv = oo:DTLSServerSocket~new(0, o, "127.0.0.1")
+    srv~close
+    return .true
+  catch syntax
+    return .false
+  end
+
 -- o, with one of its attributes set.
 ::routine set
   use arg o, name, value
@@ -343,14 +438,17 @@ return testResult
 ::class Echo
 ::attribute port get
 ::method init
-  expose srv port serving
-  use arg file = "server.pem", at = 0
-  if file~isA(.Array) then do                -- in certs/rev/, and what it staples
+  expose srv port serving last
+  use arg file = "server.pem", at = 0        -- file: or a TLSOptions
+  last = .nil
+  if file~isA(.TLSOptions) then o = file
+  else if file~isA(.Array) then do                -- in certs/rev/, and what it staples
     rev = certFile("rev" || .file~separator)
     o = .TLSOptions~new~~certificate(rev || file[1], "test", , rev || file[2])
   end
   else o = serverOptions(file)
-  way = value("OOSOCKETS_TLS", "openssl", "ENVIRONMENT")     -- Windows' own server gives none
+  if \file~isA(.TLSOptions) then o~resumption = .true
+  way = value("OOSOCKETS_TLS", "openssl", "ENVIRONMENT")
   srv = oo:TLSServerSocket~new(at, o, "127.0.0.1")
   call value "OOSOCKETS_TLS", way, "ENVIRONMENT"
   port = srv~localPort
@@ -361,8 +459,10 @@ return testResult
   f = s~peerCertificate~fingerprint
   s~close
   return f
+-- The last connection served, as the server has it.
+::attribute last get unguarded
 ::method serve unguarded
-  expose srv
+  expose srv last
   do forever
     do
       c = srv~accept
@@ -372,6 +472,7 @@ return testResult
     if c == .nil then return
     c~readTimeout = 20
     line = c~lineIn
+    last = c
     if line \== "" then c~lineOut(line)
     c~charIn                                 -- its end
     c~close
@@ -396,6 +497,50 @@ return testResult
   finally
     if s \== .nil then s~send(how)
   end
+
+-- A client that only writes, through a relay that counts what the server
+-- sends it: how much came once the handshake was over.
+::class Talker
+::method talk
+  expose down
+  use arg port, o
+  down = 0
+  relay = oo:TCPServerSocket~new(0, "127.0.0.1")
+  serving = self~start("relay", relay, port)
+  s = oo:TLSSocket~new("localhost", relay~localPort, o, 20)
+  first = down
+  s~lineOut("one")
+  s~lineOut("two")
+  call SysSleep 1
+  late = down - first
+  s~close
+  serving~result
+  relay~close
+  return late
+::method relay unguarded
+  use arg relay, port
+  client = relay~accept
+  server = oo:TCPSocket~new("127.0.0.1", port)
+  back = self~start("back", server, client)
+  self~copy(client, server, .false)
+  back~result
+  client~close; server~close
+::method back unguarded
+  use arg from, to
+  self~copy(from, to, .true)
+::method copy unguarded private
+  expose down
+  use arg from, to, counted
+  signal on notready name ended
+  do forever
+    data = from~charIn                       -- waits for one
+    data ||= from~charIn(, from~available)      -- and what came with it
+    if counted then down += data~length
+    to~charOut(data)
+  end
+ended:
+  to~shutdownOutput
+  return
 
 ::class DTLSEcho
 ::method serve

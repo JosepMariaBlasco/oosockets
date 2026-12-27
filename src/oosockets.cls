@@ -2173,7 +2173,7 @@ halted:
   use strict arg
   return tls
 
-/** resumed: .true if the handshake resumed an earlier session with the server
+/** resumed: .true if the handshake resumed an earlier session with the peer
     (TLSOptions~resumption); .false otherwise, without TLS too, and on a
     server's socket. */
 ::method resumed unguarded
@@ -3682,9 +3682,9 @@ halted:
 halted:
   raise propagate
 
-/** clearSessions (class method): forgets the sessions that clients keep in
-    this process (resumption): the next connection to each server makes a
-    full handshake. */
+/** clearSessions (class method): forgets the sessions that clients and
+    servers keep in this process (resumption): the next connection to each
+    server makes a full handshake. */
 ::method clearSessions class
   signal on halt name halted
   use strict arg
@@ -4408,7 +4408,7 @@ halted:
   expose minVersion maxVersion identities clientCertificate protocols lists ocspStapling ocspMaxAge onlineRevocation -
          fetchIntermediates resumption pins
   signal on halt name halted
-  use arg where = ""                         -- a client's, for its sessions: the socket's kind, and the port
+  use arg where = ""                         -- for its sessions: the socket's kind and, a client's, the port
   if resumption, where \== "" then where ||= "/" || pins~makeString("L", " ")
   else where = ""
   self~refresh
@@ -4577,7 +4577,11 @@ halted:
     a resumed session as on any other: its dates, its name, the pins, the
     revocation lists, the stapled response, and online; a session that is no
     longer good is not used. No data is sent early (0-RTT). See resumed, of the
-    sockets, and clearSessions. A server resumes none. */
+    sockets, and clearSessions.
+    A server's (TLSServerSocket, DTLSServerSocket): whether it lets its clients
+    resume. Each server socket keeps its own sessions, in memory, at most 1000,
+    each only once its client has passed every check; the client's certificate
+    is checked again before one is used. */
 ::attribute resumption get
 ::attribute resumption set
   expose resumption
@@ -6289,18 +6293,18 @@ halted:
   listening = .false
   if arg(1, "E"), arg(1)~isA(.Pointer) then do  -- adopt (P13)
     use strict arg pointer, options
-    settings = serverSettings(options, "TLSServerSocket~adopt")
+    settings = serverSettings(options, "TLSServerSocket~adopt", "TLS server")
     self~init:super(pointer)
     listening = .true
   end
   else if arg(1, "E"), arg(1)~isA(.ProxyRoute) then do   -- from viaProxy
     use strict arg route, options
-    settings = options~settings
+    settings = options~settings("TLS server")
     self~init:super(route)
   end
   else do
     use strict arg port, options, address = "", backlog = 0
-    settings = serverSettings(options, "TLSServerSocket~new")
+    settings = serverSettings(options, "TLSServerSocket~new", "TLS server")
     self~init:super(port, address, backlog)
     listening = .true
   end
@@ -6347,7 +6351,7 @@ halted:
   signal on halt name halted
   v = options~version
   if v == version then return
-  r = self~nTLS(options~settings)
+  r = self~nTLS(options~settings("TLS server"))
   if r[1] == "OK" then version = v
   return
 halted:
@@ -8543,7 +8547,7 @@ halted:
   use strict arg
   return .true
 
-/** resumed: .true if the handshake resumed an earlier session with the server
+/** resumed: .true if the handshake resumed an earlier session with the peer
     (TLSOptions~resumption), as a TCPSocket's. */
 ::method resumed unguarded
   use strict arg
@@ -8919,7 +8923,7 @@ halted:
     use strict arg adopted, options
     handle = adopted~handle
     port = 0; address = ""
-    settings = serverSettings(options, "DTLSServerSocket~adopt")
+    settings = serverSettings(options, "DTLSServerSocket~adopt", "DTLS server")
   end
   else do
     use strict arg port, options, address = ""
@@ -8928,7 +8932,7 @@ halted:
       raise syntax 88.903 array("port", port)
     if port < 0 | port > 65535 then
       raise syntax 88.907 array("port", 0, 65535, port)
-    settings = serverSettings(options, "DTLSServerSocket~new")
+    settings = serverSettings(options, "DTLSServerSocket~new", "DTLS server")
     port = port + 0
   end
   closed = .false; acceptTimeout = .nil
@@ -9047,7 +9051,7 @@ halted:
   if closed then return
   v = options~version
   if v == version then return
-  r = self~nRenew(options~settings)
+  r = self~nRenew(options~settings("DTLS server"))
   if r[1] == "OK" then version = v
   return
 halted:
@@ -12726,7 +12730,7 @@ halted:
 
 ::routine serverSettings
   signal on halt name halted
-  use arg options, who
+  use arg options, who, where = ""          -- where: as TLSOptions~settings takes it
   if \options~isA(.TLSOptions) then
     raise syntax 88.914 array("options", "TLSOptions")
   if options~identity == .nil then
@@ -12739,7 +12743,7 @@ halted:
   if options~clientCertificate \== "none", options~trusted~items == 0 then
     raise syntax 88.938 array('TLSOptions~clientCertificate "'options~clientCertificate'"', "the system's trusted certificates", "TLSOptions~trust with the clients' certificates or their CA")
   options~fetchStaples                       -- certificate's "fetch": what is due, now
-  return options~settings
+  return options~settings(where)
 halted:
   raise propagate
 
