@@ -10304,9 +10304,14 @@ Socket error: the proxy has closed the connection, and its datagrams end with it
 </programlisting>
 
 <itemizedlist>
- <listitem><para>A datagram that the proxy cannot deliver is lost, and nothing is said:
- there is no <literal>connection refused</literal>, nor an error for a name that the
- proxy does not find (some proxies then end it all).</para></listitem>
+ <listitem><para>A datagram that the proxy cannot deliver is lost, and nothing is said,
+ nor is there an error for a name that the proxy does not find (some proxies then end it
+ all).  After <link linkend="mthUDPSocketConnect">connect</link>, a proxy that says so
+ (Dante does) gives <literal>connection refused</literal>, as without a proxy; most say
+ nothing.</para></listitem>
+ <listitem><para>A proxy outside, as in a cloud, may know only its private address, and
+ name that for the datagrams.  They go then to the address at which the proxy was
+ reached, and the port it named.</para></listitem>
  <listitem><para>A datagram can hold less, for the proxy&apos;s header: 65,497 bytes to
  an IPv4 address.  Many proxies pass on much less, and cut the rest: 1200 bytes is a
  good limit.</para></listitem>

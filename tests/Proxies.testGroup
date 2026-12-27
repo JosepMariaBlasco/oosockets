@@ -1433,6 +1433,103 @@ return testResult
     proxy~close
   end
 
+-- A datagram that the proxy cannot deliver (Dante: a "port unreachable" in its
+-- own name; here nobody has the relay's port any more): lost without a word, and
+-- "connection refused" after connect, as without a proxy (Rony, 26/12/2026).
+::method test_udp_not_delivered
+  proxy = .RelayProxy~new; u = .nil
+  do
+    asked = proxy~start("associate")
+    u = oo:UDPSocket~viaProxy("socks5h://127.0.0.1:"proxy~port, 20)
+    u~receiveTimeout = 0.3
+    proxy~deaf
+    do 3
+      u~send("lost", "192.0.2.7", 1)
+      self~assertFalse(u~readable(0.2))
+      self~assertSame(.nil, u~receive)
+      u~send("lost", "192.0.2.7", 1)           -- the system may say it to the next send
+      u~send("lost", "192.0.2.7", 1)
+      self~assertSame(0, u~available)
+    end
+    proxy~hearing
+    u~send("x", "192.0.2.7", 1)
+    self~assertSame("000000 01 C0000207 0001"x || "x", proxy~hear)
+    proxy~say("01 C0000207 0001"x || "good")
+    u~receiveTimeout = 20
+    self~assertSame("good", u~receive~data)
+    -- after connect
+    proxy~deaf
+    u~send("lost", "192.0.2.7", 1)             -- of before: not the peer's
+    call SysSleep 0.2
+    u~connect("192.0.2.7", 53)
+    u~receiveTimeout = 0.3
+    self~assertSame(.nil, u~receive)
+    u~send("ask")
+    u~receiveTimeout = 20
+    self~assertTrue(u~readable(20))
+    c = self~failure(u, "receive", .array~new)
+    self~assertFails(c, "48.3", "connection refused (", "ECONNREFUSED", "SOCKET", "REFUSED")
+    self~assertTrue(c~message~pos("does not take the datagrams") == 0, c~message)
+    proxy~hearing                              -- and it goes on
+    u~send("ask")
+    self~assertSame("000000 01 C0000207 0035"x || "ask", proxy~hear)
+    -- once disconnected, silent again
+    u~disconnect
+    proxy~deaf
+    u~receiveTimeout = 0.3
+    u~send("lost", "192.0.2.7", 1)
+    self~assertSame(.nil, u~receive)
+  finally
+    if u \== .nil then u~close
+    proxy~close
+  end
+
+-- A proxy reached over IPv6 is asked with "every address" of IPv6: Dante
+-- refuses the other for UDP, and gost and 3proxy would listen on IPv4 only. For
+-- BIND, 0.0.0.0 if it refuses that (Dante does), but not if it has no BIND.
+::method test_over_ipv6
+  if \hasIpv6() then return
+  all = copies("00"x, 16)
+  proxy = .ProxyPeer~new("", "::1")
+  u = .nil; srv = .nil
+  do
+    asked = proxy~start("run", .array~of(4, "0500"x, 22, "05000004"x || all || "1F90"x))
+    u = oo:UDPSocket~viaProxy("socks5h://[::1]:"proxy~port, 20)
+    u~close
+    self~assertSame("05030004"x || all || "0000"x, asked~result[2])
+    asked = proxy~start("run", .array~of(4, "0500"x, 22, "05000004"x || all || "1F90"x))
+    srv = oo:TCPServerSocket~viaProxy("socks5h://[::1]:"proxy~port, , 20)
+    self~assertSame("::1", srv~localAddress)
+    self~assertSame(8080, srv~localPort)
+    srv~close
+    self~assertSame("05020004"x || all || "0000"x, asked~result[2])
+    -- refused, and asked again
+    asked = proxy~start("twice", .array~of(4, "0500"x, 22, "05030001 00000000 0000"x, "CLOSE"), .array~of(4, "0500"x, 10, "05000001 7F000001 1F90"x))
+    srv = oo:TCPServerSocket~viaProxy("socks5h://[::1]:"proxy~port, , 20)
+    self~assertSame("127.0.0.1", srv~localAddress)
+    srv~close
+    r = asked~result
+    self~assertSame("05020004"x || all || "0000"x, r[1][2])
+    self~assertSame("05020001 00000000 0000"x, r[2][2])
+    -- both refused
+    asked = proxy~start("twice", .array~of(4, "0500"x, 22, "05080001 00000000 0000"x, "CLOSE"), .array~of(4, "0500"x, 10, "05020001 00000000 0000"x))
+    c = self~failure(oo:TCPServerSocket, "viaProxy", .array~of("socks5h://[::1]:"proxy~port, .nil, 20))
+    self~assertFails(c, "48.3", "the proxy could not listen: its rules do not allow it (", "EACCES", "PROXY", "PERMISSION")
+    -- no BIND at all: once
+    asked = proxy~start("run", .array~of(4, "0500"x, 22, "05070001 00000000 0000"x))
+    c = self~failure(oo:TCPServerSocket, "viaProxy", .array~of("socks5h://[::1]:"proxy~port, .nil, 20))
+    self~assertFails(c, "48.3", "it does not listen for others (", "EOPNOTSUPP", "PROXY", "OTHER")
+    -- with a peer, its address
+    asked = proxy~start("run", .array~of(4, "0500"x, 10, "05000001 7F000001 1F90"x))
+    srv = oo:TCPServerSocket~viaProxy("socks5h://[::1]:"proxy~port, "192.0.2.7", 20)
+    srv~close
+    self~assertSame("05020001 C0000207 0000"x, asked~result[2])
+  finally
+    if u \== .nil then u~close
+    if srv \== .nil then srv~close
+    proxy~close
+  end
+
 -- The proxy ends it: what came before is given, and then it is an error.
 ::method test_udp_the_proxy_ends_it
   ended = "the proxy has closed the connection, and its datagrams end with it"
@@ -2635,6 +2732,12 @@ return testResult
   end
   return got
 
+-- Two clients, one after the other.
+::method twice unguarded
+  use strict arg first, second
+  one = self~run(first)
+  return .array~of(one, self~run(second))
+
 ::method client unguarded
   expose srv
   return srv~accept
@@ -2809,6 +2912,15 @@ halt:
 ::method "end" unguarded
   expose control
   if var("control") then control~close
+-- Nobody listens for the datagrams, and again.
+::method deaf unguarded
+  expose relay relayPort
+  relayPort = relay~localPort
+  relay~close
+::method hearing unguarded
+  expose relay relayPort
+  relay = oo:UDPSocket~new(relayPort, "127.0.0.1")
+  relay~receiveTimeout = 20
 ::method hear unguarded
   expose relay who
   who = relay~receive
@@ -2898,3 +3010,11 @@ halt:
 ::routine gonePort
   srv = oo:TCPServerSocket~new(0, "127.0.0.1"); port = srv~localPort; srv~close
   return port
+
+::routine hasIpv6
+  do
+    s = oo:TCPServerSocket~new(0, "::1"); s~close
+    return .true
+  catch syntax
+    return .false
+  end

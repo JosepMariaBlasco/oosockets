@@ -383,6 +383,10 @@ struct Arrival
 
 class RawCapture;
 struct UdpRelay;
+struct TlsOutcome;
+#ifdef _WIN32
+struct SchOutcome;
+#endif
 
 struct Sock : PeerCheck
 {
@@ -394,6 +398,10 @@ struct Sock : PeerCheck
     SSL_CTX *ctx = nullptr;
     SSL *ssl = nullptr;
     BIO *bio = nullptr;          // the SSL's, freed with it
+    // Why the handshake failed (OpenSSL's), once it has: whoever asks again (a
+    // read, then peerCertificate) is told the same. OpenSSL, asked to go on
+    // with it, would say that the peer has closed the connection.
+    std::shared_ptr<TlsOutcome> handshakeEnd;
     // Through an https:// proxy: the TLS connection to the proxy, which all
     // that this Sock sends and receives goes through (see "Through a TLS
     // proxy"). Its fd is this one's; its lock is taken after this one's.
@@ -402,6 +410,7 @@ struct Sock : PeerCheck
     short wireWants = 0;         // what outer waits for, when it could not go on
 #ifdef _WIN32
     Sch *sch = nullptr;          // Windows: TLS by Schannel instead (also under mu)
+    std::shared_ptr<SchOutcome> schEnd;   // as handshakeEnd
     std::shared_ptr<SchCred> schCred;  // TLSServerSocket with Schannel: for those it accepts
 #endif
     std::mutex mu;
@@ -2341,6 +2350,10 @@ static TlsOutcome tlsRun(Sock *s, bool hasDeadline, Clock::time_point deadline, 
                 out.status = TLS_CLOSED;
                 return out;
             }
+            if (s->handshakeEnd)
+            {
+                return *s->handshakeEnd;
+            }
             if (s->postFailed)
             {
                 postFailedOutcome(s, out);
@@ -2394,6 +2407,15 @@ static TlsOutcome tlsRun(Sock *s, bool hasDeadline, Clock::time_point deadline, 
             out.peerIsClient = s->peerIsClient;
             out.trust = s->trust;
             ERR_clear_error();
+            out.status = sslErr == SSL_ERROR_ZERO_RETURN ? TLS_EOF
+                         // A socket error; or none: the peer closed without close_notify.
+                         : sslErr == SSL_ERROR_SYSCALL ? (out.socketError != 0 ? TLS_SOCKET_ERROR : TLS_EOF)
+                         : TLS_SSL_ERROR;
+            if (handshake && sslErr != SSL_ERROR_WANT_RETRY_VERIFY && sslErr != SSL_ERROR_WANT_READ
+                && sslErr != SSL_ERROR_WANT_WRITE)
+            {
+                s->handshakeEnd = std::make_shared<TlsOutcome>(out);
+            }
         }
         if (sslErr == SSL_ERROR_WANT_RETRY_VERIFY)
         {
@@ -2421,19 +2443,6 @@ static TlsOutcome tlsRun(Sock *s, bool hasDeadline, Clock::time_point deadline, 
                 return out;
             }
             continue;
-        }
-        if (sslErr == SSL_ERROR_ZERO_RETURN)
-        {
-            out.status = TLS_EOF;
-        }
-        else if (sslErr == SSL_ERROR_SYSCALL)
-        {
-            // A socket error; or none: the peer closed without close_notify.
-            out.status = out.socketError != 0 ? TLS_SOCKET_ERROR : TLS_EOF;
-        }
-        else
-        {
-            out.status = TLS_SSL_ERROR;
         }
         return out;
     }
@@ -8644,8 +8653,17 @@ static SchOutcome schRun(Sock *s, bool hasDeadline, Clock::time_point deadline, 
                 out.status = TLS_CLOSED;
                 return out;
             }
+            if (s->schEnd)
+            {
+                return *s->schEnd;
+            }
             fd = s->fd;
             want = step(s, s->sch, out);
+            if (want == SCH_DONE && !s->sch->done
+                && (out.status == TLS_EOF || out.status == TLS_SOCKET_ERROR || out.status == TLS_SSL_ERROR))
+            {
+                s->schEnd = std::make_shared<SchOutcome>(out);   // see handshakeEnd
+            }
             wants = wireWait(s, want == SCH_READ ? POLLIN : POLLOUT);
         }
         if (want == SCH_FETCH)
@@ -16502,20 +16520,41 @@ static bool relayEnded(UdpRelay *r)
     return r->ended;
 }
 
+// A datagram that could not be delivered: Dante says so as a machine does, with
+// a "port unreachable", but in its own name (Windows calls it a reset).
+static bool relayRefused(int e)
+{
+#ifdef _WIN32
+    return e == WSAECONNREFUSED || e == WSAECONNRESET;
+#else
+    return e == ECONNREFUSED;
+#endif
+}
+
+// Whether that is to be dropped: as without a proxy, only a socket with a peer
+// (connect) hears of it (Rony, 26/12/2026).
+static bool relayDrops(UdpRelay *r, int e)
+{
+    if (!relayRefused(e))
+    {
+        return false;
+    }
+    std::lock_guard<std::mutex> guard(r->mu);
+    return r->peer.empty();
+}
+
 // The error of a relay: 0, the proxy has ended the association; else the
-// socket's, whose other end is the proxy.
+// socket's, whose other end is the proxy; a refusal is the peer's.
 static RexxArrayObject relayError(RexxMethodContext *context, int e)
 {
     if (e == 0)
     {
         return errorArray(context, "the proxy has closed the connection, and its datagrams end with it", "EOF", 0, "", "PROXY");
     }
-#ifdef _WIN32
-    if (e == WSAECONNRESET)
+    if (relayRefused(e))
     {
-        e = WSAECONNREFUSED;             // the "port unreachable" that Linux and macOS call so
+        return errorResult(context, refusedError());
     }
-#endif
     return errorArray(context, "the proxy does not take the datagrams: " + errorText(e), errInfo(e).name, e, systemText(e), "PROXY");
 }
 
@@ -16660,6 +16699,10 @@ static int relayFill(UdpRelay *r, sock_t fd)
             if (wouldBlock(e))
             {
                 return 0;
+            }
+            if (relayRefused(e) && r->peer.empty())
+            {
+                continue;                // see relayDrops
             }
             r->error = e;
             return -1;
@@ -16816,10 +16859,12 @@ static RexxArrayObject relayTarget(RexxMethodContext *context, UdpRelay *r, cons
     return nullptr;
 }
 
-// connect (to "": disconnect). What was kept of others' goes.
+// connect (to "": disconnect). What was kept of others' goes, and an error (the
+// socket's own: forgetError): it was of what was sent before.
 static void relayConnect(UdpRelay *r, const std::string &to)
 {
     std::lock_guard<std::mutex> guard(r->mu);
+    r->error = 0;
     r->peer = to;
     r->name = !to.empty() && to[0] == 3 ? to.substr(2, to.size() - 4) : "";
     r->sent = false;
@@ -17026,6 +17071,7 @@ RexxMethod4(RexxArrayObject, udp_connect, CSELF, cself, CSTRING, host, CSTRING, 
         {
             return no;
         }
+        forgetError(s);
         relayConnect(s->relay, peer);
         return statusResult(context, "OK");
     }
@@ -17226,6 +17272,7 @@ RexxMethod1(RexxArrayObject, udp_disconnect, CSELF, cself)
     }
     if (s->relay != nullptr)
     {
+        forgetError(s);
         relayConnect(s->relay, "");
         return statusResult(context, "OK");
     }
@@ -17456,7 +17503,12 @@ RexxMethod6(RexxArrayObject, udp_send, CSELF, cself, RexxStringObject, data, CST
         }
         if (s->relay != nullptr)
         {
-            return relayError(context, relayEnded(s->relay) ? 0 : e);
+            bool ended = relayEnded(s->relay);
+            if (!ended && relayDrops(s->relay, e))
+            {
+                continue;                // of an earlier datagram: this one has not gone yet
+            }
+            return relayError(context, ended ? 0 : e);
         }
         return errorResult(context, e);
     }
