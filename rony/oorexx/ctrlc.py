@@ -28,7 +28,7 @@ def one(args):
 for w in ("DateTime", "Difference", "File", "Set", "Properties", "Stream", "own method", "nothing of these"):
     h = f = 0; other = {}
     for i in range(n):
-        o = one(["ctrlc.rex", w])
+        o = one(["ctrlc.rex"] + w.split())
         if o.startswith("HALT"): h += 1
         elif o.startswith("4.1"): f += 1
         else: k = o.strip()[:80] or "nothing"; other[k] = other.get(k, 0) + 1
@@ -36,6 +36,6 @@ for w in ("DateTime", "Difference", "File", "Set", "Properties", "Stream", "own 
 for w in ("signal", "call", "catch in caller"):
     c = {}
     for i in range(n):
-        o = "|".join(l for l in one(["ctrlc2.rex", w]).splitlines() if "*-*" not in l and l.strip())
+        o = "|".join(l for l in one(["ctrlc2.rex"] + w.split()).splitlines() if "*-*" not in l and l.strip())
         o = re.sub(r"line \d+", "line n", o)[:150]; c[o] = c.get(o, 0) + 1
     print(w + ":"); [print("   %3d %s" % (v, k)) for k, v in sorted(c.items(), key=lambda x: -x[1])[:4]]
