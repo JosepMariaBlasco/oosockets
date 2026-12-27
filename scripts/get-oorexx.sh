@@ -97,7 +97,7 @@ from_svn() {
   # the native libraries and programs of ooRexx's tests (testbinaries), which are not installed
   for f in "$bld"/bin/orx* "$bld"/bin/rexxinstance* "$bld"/bin/detach_root* "$bld"/bin/provoke_locks*; do if [ -f "$f" ]; then cp "$f" "$home/bin/"; fi; done
   for f in "$bld"/lib/liborx[cefim]*; do if [ -f "$f" ]; then cp "$f" "$home/lib/"; fi; done
-  rm -rf "$bld"
+  [ "$(uname -s)" = Darwin ] || rm -rf "$bld"      # (macOS: the test programs find their libraries there)
   own_only "$home"
   echo "$home"
 }
