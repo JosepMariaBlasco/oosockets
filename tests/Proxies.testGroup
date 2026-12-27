@@ -2926,9 +2926,11 @@ halt:
 ::method hear unguarded
   expose relay who
   use arg late = .nil
-  do until late == .nil | \who~data~endsWith(late)
+  do forever
     who = relay~receive
     if who == .nil then return "nothing"
+    if late == .nil then leave                 -- ("|" would evaluate both)
+    if \who~data~endsWith(late) then leave
   end
   return who~data
 ::method say unguarded
