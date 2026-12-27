@@ -147,7 +147,7 @@ static void client(CredHandle *h, const wchar_t *target, int port, int refuse, c
     show(&c, "   after it");
     bye(s, h, &c, 0); shutdown(s, SD_SEND); while (recv(s, (char *)in, sizeof in, 0) > 0) { }
 end:
-    if (!first) DeleteSecurityContext(&c);
+    if (!first && !getenv("KEEP")) DeleteSecurityContext(&c);     /* KEEP: the old contexts stay */
     closesocket(s);
 }
 static int server(int ac, char **av)
