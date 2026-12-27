@@ -6888,11 +6888,22 @@ static int sslAfterHandshake(Sock *s)
 /* connection is good. So one whose connection fails is forgotten, whatever   */
 /* the reason. TLS 1.2: only with the extended master secret (RFC 7627, 5.3). */
 /* No early data.                                                             */
+/*                                                                            */
+/* Schannel keeps the sessions itself, by the credentials and the server's    */
+/* name (measured, 26/12/2026): so its credentials are what is kept here, in  */
+/* the same way (schSessionOffer), and taken out they are nobody else's. A    */
+/* resumed session shows the certificate, the chain and the stapled response  */
+/* at the same step as a full handshake, where schTrust checks them all. Not  */
+/* with a certificate of the client's own: its key would have to stay on the  */
+/* disk as long as the credentials.                                           */
 /*----------------------------------------------------------------------------*/
 
 struct KeptSession
 {
     SSL_SESSION *ses = nullptr;
+#ifdef _WIN32
+    std::shared_ptr<SchCred> cred;       // Schannel's, in place of ses
+#endif
     std::string key;
     long long until = 0;                 // when it ends (revocationNow's clock)
     bool once = false;                   // TLS 1.3's (and DTLS 1.3's)
@@ -7019,7 +7030,7 @@ static std::shared_ptr<KeptSession> sessionTake(const std::string &key)
         }
         std::shared_ptr<KeptSession> k = kept[i];
         kept.erase(kept.begin() + (std::ptrdiff_t)i);
-        if (now < k->until && SSL_SESSION_is_resumable(k->ses))
+        if (now < k->until && (k->ses == nullptr || SSL_SESSION_is_resumable(k->ses)))
         {
             return k;
         }
@@ -8150,6 +8161,7 @@ static SECURITY_STATUS schClientCredentials(Sch *c, DWORD enabled, bool legacyOn
 // certificates trusted explicitly (only those, as anchors and as the
 // peer's own certificate itself), and the host name (a server's).
 static bool schTrustOnly(PeerCheck *s, Sch *c, PCCERT_CONTEXT leaf, std::vector<std::string> &built);
+static void schSessionResumed(PeerCheck *s, Sch *c);
 static bool schStapled(PeerCheck *s, Sch *c, PCCERT_CONTEXT leaf, const std::vector<std::string> &built,
                        const std::vector<std::string> &responses);
 
@@ -8193,6 +8205,10 @@ static int schTrust(PeerCheck *s, Sch *c, PCCERT_CONTEXT leaf)
             }
         }
     }
+    if (s->session != nullptr)
+    {
+        s->session->staples = responses;
+    }
     if (c->ocsp.mode > 0 && !schStapled(s, c, leaf, built, responses))
     {
         return 0;
@@ -8232,6 +8248,107 @@ static bool schStapled(PeerCheck *s, Sch *c, PCCERT_CONTEXT leaf, const std::vec
                         "and " + nameText(certFacts(presented[0]).subject) + " requires one (must-staple)";
     }
     return ok;
+}
+
+// Whether k's certificate would still be taken (as sessionStillGood).
+static bool schSessionStillGood(PeerCheck *s, Sch *c, const KeptSession &k)
+{
+    HCERTSTORE store = CertOpenStore(CERT_STORE_PROV_MEMORY, 0, 0, 0, nullptr);
+    PCCERT_CONTEXT leaf = nullptr;
+    for (const std::string &der : k.ders)
+    {
+        PCCERT_CONTEXT one = nullptr;
+        if (CertAddEncodedCertificateToStore(store, X509_ASN_ENCODING, (const BYTE *)der.data(), (DWORD)der.size(),
+                                             CERT_STORE_ADD_ALWAYS, &one))
+        {
+            if (leaf == nullptr)
+            {
+                leaf = one;
+            }
+            else
+            {
+                CertFreeCertificateContext(one);
+            }
+        }
+    }
+    bool good = false;
+    if (leaf != nullptr)
+    {
+        PeerCheck p;
+        p.host = s->host;
+        std::vector<std::string> built;
+        good = schTrustOnly(&p, c, leaf, built)
+               && (c->rev == nullptr || revocationCheck(*c->rev, built, p.trust))
+               && (c->ocsp.mode == 0 || schStapled(&p, c, leaf, built, k.staples))
+               && (c->online.mode == 0
+                   || onlineCheck(&p, c->online, c->ocsp, c->rev.get(), built, k.staples) != ONLINE_FAIL);
+        CertFreeCertificateContext(leaf);
+    }
+    CertCloseStore(store, 0);
+    return good;
+}
+
+// sessionOffer, by Schannel: c, whose credentials have just been made, and
+// which has not begun, takes those kept in their place.
+static void schSessionOffer(PeerCheck *s, Sch *c, const TlsSettings &t)
+{
+    s->session = nullptr;
+    if (t.session.empty() || !t.ids.empty())
+    {
+        return;
+    }
+    BYTE md[32];
+    DWORD size = sizeof(md);
+    std::string all = "Schannel " + std::to_string(s->host.size()) + ":" + s->host + t.session;
+    if (!CryptHashCertificate2(L"SHA256", 0, nullptr, (const BYTE *)all.data(), (DWORD)all.size(), md,
+                               &size))
+    {
+        return;
+    }
+    std::shared_ptr<SessionWork> w = std::make_shared<SessionWork>();
+    w->key.assign((const char *)md, size);
+    s->session = w;
+    std::shared_ptr<KeptSession> k;
+    while ((k = sessionTake(w->key)) != nullptr)
+    {
+        if (schSessionStillGood(s, c, *k))
+        {
+            c->cred = k->cred;
+            w->offered = k;
+            break;
+        }
+    }
+}
+
+// The handshake has ended.
+static void schSessionResumed(PeerCheck *s, Sch *c)
+{
+    SecPkgContext_SessionInfo info;
+    memset(&info, 0, sizeof(info));
+    if (s->session != nullptr
+        && QueryContextAttributesW(&c->ctx, SECPKG_ATTR_SESSION_INFO, &info) == SEC_E_OK)
+    {
+        s->session->resumed = (info.dwFlags & SSL_SESSION_RECONNECT) != 0;
+    }
+}
+
+// sessionGood, by Schannel.
+static void schSessionGood(PeerCheck *s, Sch *c)
+{
+    SessionWork *w = s->session.get();
+    if (w == nullptr || w->good || s->postFailed || !s->peerKept || s->post != 0 || s->peerDers.empty())
+    {
+        return;
+    }
+    w->good = true;
+    std::shared_ptr<KeptSession> k = std::make_shared<KeptSession>();
+    k->cred = c->cred;
+    k->key = w->key;
+    k->ders = s->peerDers;
+    k->staples = w->staples;
+    // (a resumed session's end is the first one's)
+    k->until = w->resumed && w->offered != nullptr ? w->offered->until : revocationNow() + SESSION_LIFE;
+    sessionKeep(k);
 }
 
 static bool schTrustOnly(PeerCheck *s, Sch *c, PCCERT_CONTEXT leaf, std::vector<std::string> &built)
@@ -8774,6 +8891,7 @@ static void schFlight(Sock *s, Sch *c, const std::string &tok, SECURITY_STATUS s
         schPeerCertificates(c, s->peerDers);
         s->issuerNames = c->issuers;
         s->peerKept = true;
+        schSessionResumed(s, c);
         c->done = true;                   // what is left in in is the server's data
     }
 }
@@ -9206,6 +9324,7 @@ static RexxArrayObject schStartClient(RexxMethodContext *context, Sock *s, const
         s->trust = TrustError();
         fetchReset(s);
         s->peerIsClient = false;
+        schSessionOffer(s, c, t);
         s->sch = c;
         setBlocking(s->fd, false);
     }
@@ -10669,6 +10788,13 @@ RexxMethod1(RexxObjectPtr, socket_session_good, CSELF, cself)
     if (s != nullptr)
     {
         std::lock_guard<std::mutex> guard(s->mu);
+#ifdef _WIN32
+        if (s->sch != nullptr)
+        {
+            schSessionGood(s, s->sch);
+        }
+        else
+#endif
         sessionGood(s->ssl, s);
     }
     return NULLOBJECT;
@@ -21898,6 +22024,7 @@ static void schDtlsStep(DtlsEndpoint *ep, DtlsConn *c, std::string *d)
         schIssuerNames(x);
         c->issuerNames = x->issuers;
         c->peerKept = true;
+        schSessionResumed(c, x);
         x->done = true;
         schDtlsAfter(ep, c);
         return;
@@ -22074,7 +22201,12 @@ static SECURITY_STATUS schDtlsClient(DtlsConn *c, RexxMethodContext *context, co
     x->trusted = trustedDers(context, t.trusted);
     x->rev = t.rev;
     x->online = t.online;
-    return schClientCredentials(x, SP_PROT_DTLS1_2_CLIENT, true, t, why);
+    SECURITY_STATUS st = schClientCredentials(x, SP_PROT_DTLS1_2_CLIENT, true, t, why);
+    if (st == SEC_E_OK)
+    {
+        schSessionOffer(c, x, t);
+    }
+    return st;
 }
 
 #endif
@@ -23440,6 +23572,13 @@ RexxMethod1(RexxObjectPtr, dtls_session_good, CSELF, cself)
     if (h != nullptr && h->conn != nullptr)
     {
         std::lock_guard<std::mutex> guard(h->ep->mu);
+#ifdef _WIN32
+        if (h->conn->sch != nullptr)
+        {
+            schSessionGood(h->conn, h->conn->sch);
+        }
+        else
+#endif
         sessionGood(h->conn->ssl, h->conn);
     }
     return NULLOBJECT;

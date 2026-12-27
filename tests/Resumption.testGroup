@@ -22,7 +22,7 @@ return testResult
 ::method setUp
   expose was
   was = value("OOSOCKETS_TLS", , "ENVIRONMENT")
-  if .TLSOptions~openSSLVersion \== .nil then call value "OOSOCKETS_TLS", "openssl", "ENVIRONMENT"
+  call clientsBy "openssl"
   call value "OOSOCKETS_TEST_SERVER_SESSIONS", "1", "ENVIRONMENT"
   .TLSOptions~clearSessions
 
@@ -246,12 +246,17 @@ return testResult
 
 ::method test_dtls
   if \switches() | \dtlsAvailable() then return
+  self~dtls(4, "0 1 1 1")
+
+-- n connections; the fourth, when the certificate has expired.
+::method dtls private
+  use arg n, expected
   srv = oo:DTLSServerSocket~new(0, serverOptions("server.pem"), "127.0.0.1")
   serving = .DTLSEcho~new~start("serve", srv)
   do
     o = client("1.2")
     got = ""
-    do i = 1 to 4
+    do i = 1 to n
       if i == 4 then call value "OOSOCKETS_TEST_VERIFY_TIME", "32000000000", "ENVIRONMENT"
       do
         s = oo:DTLSSocket~new("localhost", srv~localPort, o, 20)
@@ -264,16 +269,40 @@ return testResult
         got ||= c~message~pos("certificate has expired") > 0
       end
     end
-    self~assertSame("0 1 1 1", got)
+    self~assertSame(expected, got~strip)
   finally
     call value "OOSOCKETS_TEST_VERIFY_TIME", "", "ENVIRONMENT"
     srv~close
   end
   serving~result
 
+-- The same with Windows' own TLS in the client (the servers are OpenSSL's all
+-- the same). Without the tests that set OpenSSL's clock, and Windows' own
+-- DTLS client, which is given no stapled response.
+::method test_windows_own_tls
+  if \switches() | \windows() then return
+  do name over ("test_tls test_what_the_options_say test_clear_sessions test_a_session_ends test_refused_by_a_pin" -
+                "test_another_server test_after_an_abort test_the_certificate_is_there test_stapling_required")~makeArray(" ")
+    .TLSOptions~clearSessions
+    call clientsBy "schannel"
+    self~sendWith(name, .array~new)
+  end
+  call clientsBy "schannel"
+  .TLSOptions~clearSessions
+  self~dtls(3, "0 1 1")
+
 /* ---- helpers -------------------------------------------------------------- */
 
--- The tests' switches, and OpenSSL's client (Windows' own resumes none yet).
+-- Whose TLS the clients are, on Windows (elsewhere, always OpenSSL's).
+::routine clientsBy
+  use arg way
+  if windows() then call value "OOSOCKETS_TLS", way, "ENVIRONMENT"
+
+::routine windows
+  parse source os .
+  return os~upper~pos("WINDOWS") > 0
+
+-- The tests' switches, and OpenSSL, whose servers can give sessions.
 ::routine switches
   return testSwitches() & .TLSOptions~openSSLVersion \== .nil
 
@@ -316,7 +345,9 @@ return testResult
     o = .TLSOptions~new~~certificate(rev || file[1], "test", , rev || file[2])
   end
   else o = serverOptions(file)
+  way = value("OOSOCKETS_TLS", "openssl", "ENVIRONMENT")     -- Windows' own server gives none
   srv = oo:TLSServerSocket~new(at, o, "127.0.0.1")
+  call value "OOSOCKETS_TLS", way, "ENVIRONMENT"
   port = srv~localPort
   serving = self~start("serve")
 ::method fingerprint
