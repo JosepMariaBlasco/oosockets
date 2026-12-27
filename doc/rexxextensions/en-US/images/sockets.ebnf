@@ -264,6 +264,9 @@ socket_remoteAddress
 socket_remotePort
          ::= 'remotePort'
 
+socket_resumed
+         ::= 'resumed'
+
 socket_say
          ::= 'say' ( '(' string ')' )?
 
@@ -412,6 +415,9 @@ tlsOptions_new
 tlsOptions_certificate
          ::= 'certificate(' file ( ',' password? ( ',' names? ( ',' response )? )? )? ')'
 
+tlsOptions_clearSessions
+         ::= 'clearSessions'
+
 tlsOptions_clientCertificate
          ::= 'clientCertificate' ( '=' ( '"none"' | '"request"' | '"require"' ) )?
 
@@ -456,6 +462,9 @@ tlsOptions_protocols
 
 tlsOptions_trust
          ::= 'trust(' file ( ',' password )? ')'
+
+tlsOptions_resumption
+         ::= 'resumption' ( '=' ( '.true' | '.false' ) )?
 
 tlsOptions_revocationList
          ::= 'revocationList(' source ')'
@@ -824,6 +833,9 @@ dtlsSocket_remoteAddress
 
 dtlsSocket_remotePort
          ::= 'remotePort'
+
+dtlsSocket_resumed
+         ::= 'resumed'
 
 dtlsSocket_secure
          ::= 'secure'

@@ -68,6 +68,22 @@ def socksproxy():
     s=socket.create_server(('127.0.0.1',1080))
     while True: threading.Thread(target=socks,args=(s.accept()[0],),daemon=True).start()
 threading.Thread(target=socksproxy,daemon=True).start()
+# a TLS server that gives sessions (ooSockets' own give none): exaSocketsResumption
+W=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); W.load_cert_chain('www.pem')
+def web(c):
+    try:
+        t=W.wrap_socket(c,server_side=True); q=b''
+        while b'\r\n\r\n' not in q:
+            d=t.recv(2000)
+            if not d: break
+            q+=d
+        t.sendall(b'HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n'); t.unwrap()
+    except OSError: pass
+    finally: c.close()
+def webserver():
+    s=socket.create_server(('127.0.0.1',18445))
+    while True: threading.Thread(target=web,args=(s.accept()[0],),daemon=True).start()
+threading.Thread(target=webserver,daemon=True).start()
 def nm(x): return b''.join(bytes([len(p)])+p.encode() for p in x.split('.'))+b'\0'
 def txt(t): return bytes([len(t)])+t.encode()
 A={1:[socket.inet_aton('192.0.2.80')],15:[struct.pack('>H',20)+nm('mail2.example.com'),struct.pack('>H',10)+nm('mail.example.com')],16:[txt('v=spf1 -all')],12:[nm('host.example.com')],6:[nm('ns.example.com')+nm('admin.example.com')+struct.pack('>5I',1,2,3,4,5)],257:[b'\0\5issueletsencrypt.org']}

@@ -2249,6 +2249,83 @@ after the handshake (see above).</para>
 </section>
 
 <!-- ================================================================== -->
+<!--  Resuming a Session                                                -->
+<!-- ================================================================== -->
+
+<section id="socketsResumption"><title>Resuming a Session</title>
+<indexterm><primary>TLS</primary><secondary>resuming a session</secondary></indexterm>
+<indexterm><primary>session</primary><secondary>TLS, resuming</secondary></indexterm>
+
+<para>Most of what a TLS handshake costs is the exchange and the
+verification of certificates.  A client that connects to the same server
+again can do without the exchange, if the server allows it: it offers the
+session of an earlier connection, and the server resumes it.  With <xref
+linkend="mthTLSOptionsResumption" xrefstyle="select:title"/> set to
+<literal>.true</literal>, a client (a <classname>TLSSocket</classname>,
+<methodname>startTLS</methodname>, a <classname>DTLSSocket</classname>)
+keeps the sessions its servers give it, and offers them; <xref
+linkend="mthTCPSocketResumed" xrefstyle="select:title"/> says whether a
+connection resumed one.  It is off by default.</para>
+
+<example id="exaSocketsResumption"><title>Connecting several times to a server</title>
+<programlisting language="rexx">
+opts = .TLSOptions~new
+opts~resumption = .true
+do 3
+  s = .TLSSocket~new("www.example.org", 443, opts)
+  s~lineOut("HEAD / HTTP/1.1")
+  s~lineOut("Host: www.example.org")
+  s~lineOut("Connection: close")
+  s~lineOut("")
+  say s~lineIn s~resumed        -- HTTP/1.1 200 OK 0, and then 1
+  s~close
+end
+
+::requires "oosockets.cls"
+</programlisting>
+</example>
+
+<para>The sessions are kept in memory, for the process, by the host, the
+port and everything the <classname>TLSOptions</classname> says: two
+<classname>TLSOptions</classname> that say the same share their sessions,
+and one that is changed makes a full handshake.  A session is kept only
+once its connection has passed every check, for as long as the server
+says, and at most for 7 days.  <xref linkend="mthTLSOptionsClearSessions"
+xrefstyle="select:title"/> forgets them all.</para>
+
+<para>A resumed connection is as secure as any other.  TLS itself does not
+verify the server&apos;s certificate again when a session is resumed, so
+ooSockets does: its dates, its chain, the host name, the certificates
+pinned, the revocation lists, the response the server stapled (the one
+that came with the session, which must still be good) and, if it is
+asked for, online checking.  A session whose certificate would no longer
+be accepted is not offered: a full handshake is made, and the
+certificate the server has now decides.  With TLS 1.2 a session is kept
+only if it was made with the extended master secret (RFC 7627; Windows&apos;
+own TLS does not say whether it was).  No data is sent before the handshake has ended
+(TLS 1.3&apos;s 0-RTT, which can be replayed).</para>
+
+<para>When a session is not resumed, nothing fails: the handshake is a full
+one.  That is so when the server gives no sessions (ooSockets&apos; own
+servers give none) or no longer knows this one, and:</para>
+
+<itemizedlist>
+ <listitem><para>With TLS 1.3, when the server&apos;s sessions have not been
+ read: they come after the handshake, with the first data.  A client that
+ reads nothing has none.</para></listitem>
+ <listitem><para>When several connections are made at once: a session is
+ offered by one of them.  With Windows&apos; own TLS and TLS 1.3, it can be
+ offered only once the connection that brought it has been closed.</para></listitem>
+ <listitem><para>With Windows&apos; own TLS, when the client has a certificate
+ of its own (<xref linkend="mthTLSOptionsCertificate"
+ xrefstyle="select:title"/>).</para></listitem>
+ <listitem><para>On a <classname>UnixSocket</classname>, and on a
+ <classname>DTLSSocket</classname> made with
+ <methodname>adopt</methodname>.</para></listitem>
+</itemizedlist>
+</section>
+
+<!-- ================================================================== -->
 <!--  The TLS Library                                                   -->
 <!-- ================================================================== -->
 
@@ -2709,6 +2786,7 @@ methods it inherits read and write lines with
    <member><xref linkend="mthTCPSocketReceiveBufferSize" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPSocketRemoteAddress" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPSocketRemotePort" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthTCPSocketResumed" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPSocketSay" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPSocketSecure" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTCPSocketSendBufferSize" xrefstyle="select:title"/></member>
@@ -4636,6 +4714,25 @@ closed.</para>
 
 <para>Returns the port of the peer, or <literal>0</literal> if the socket
 is closed.</para>
+</section>
+
+
+<!-- resumed method -->
+<section id="mthTCPSocketResumed"><title>&added53; resumed</title>
+<indexterm><primary>resumed method</primary>
+<secondary>of TCPSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/socket_resumed.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns <literal>.true</literal> if the TLS handshake resumed an
+earlier session with the server (<xref linkend="mthTLSOptionsResumption"
+xrefstyle="select:title"/>), <literal>.false</literal> otherwise: also
+without TLS, and on a server&apos;s socket.  See <xref
+linkend="socketsResumption" xrefstyle="select:title"/>.</para>
 </section>
 
 
@@ -7451,6 +7548,7 @@ and the problem&apos;s text is added to the message.</para>
   <simplelist columns="3">
    <member><xref linkend="mthTLSOptionsCertificate" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTLSOptionsClearRevocationCache" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthTLSOptionsClearSessions" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTLSOptionsClientCertificate" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTLSOptionsFetchIntermediates" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTLSOptionsMaxVersion" xrefstyle="select:title"/></member>
@@ -7465,6 +7563,7 @@ and the problem&apos;s text is added to the message.</para>
    <member><xref linkend="mthTLSOptionsPins" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTLSOptionsProblems" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTLSOptionsProtocols" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthTLSOptionsResumption" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTLSOptionsRevocationList" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTLSOptionsRevocationLists" xrefstyle="select:title"/></member>
    <member><xref linkend="mthTLSOptionsString" xrefstyle="select:title"/></member>
@@ -7607,6 +7706,24 @@ it needs no administrator and makes nothing trusted), by a server and by a
 client that presents the certificate, and are left there.  If that cannot
 be done, the connection goes on with the certificate alone, and <xref
 linkend="mthTLSOptionsProblems" xrefstyle="select:title"/> says why.</para>
+</section>
+
+
+<!-- clearSessions class method -->
+<section id="mthTLSOptionsClearSessions"><title>&added53; clearSessions (Class Method)</title>
+<indexterm><primary>clearSessions method</primary>
+<secondary>of TLSOptions class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/tlsOptions_clearSessions.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Forgets the sessions that the clients of the process keep (<xref
+linkend="mthTLSOptionsResumption" xrefstyle="select:title"/>): the next
+connection to each server makes a full handshake.  See <xref
+linkend="socketsResumption" xrefstyle="select:title"/>.</para>
 </section>
 
 
@@ -8105,6 +8222,34 @@ gets none from any server, and a server that speaks none chooses none.
 DTLS takes them as TLS does: a <classname>DTLSSocket</classname> offers
 them, a <classname>DTLSServerSocket</classname> chooses, and both read the
 choice with <link linkend="mthDTLSSocketApplicationProtocol">applicationProtocol</link>.</para>
+</section>
+
+
+<!-- resumption attribute -->
+<section id="mthTLSOptionsResumption"><title>&added53; resumption (Attribute)</title>
+<indexterm><primary>resumption attribute</primary>
+<secondary>of TLSOptions class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/tlsOptions_resumption.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<variablelist>
+  <varlistentry><term><emphasis role="bold">resumption get:</emphasis></term>
+  <listitem><para>Returns whether a client may resume an earlier session
+  with the same server, which makes the handshake shorter:
+  <literal>.false</literal> (the default) or
+  <literal>.true</literal>.</para></listitem></varlistentry>
+  <varlistentry><term><emphasis role="bold">resumption set:</emphasis></term>
+  <listitem><para>Sets it: <literal>.true</literal> or
+  <literal>.false</literal>; anything else raises a
+  <literal>SYNTAX</literal> condition (<literal>88.927</literal>).  The
+  server&apos;s certificate is checked on a resumed session as on any other.
+  A server takes no notice of it: it resumes none.  See <xref
+  linkend="socketsResumption" xrefstyle="select:title"/>.</para></listitem></varlistentry>
+</variablelist>
 </section>
 
 
@@ -11171,6 +11316,7 @@ s~close
    <member><xref linkend="mthDTLSSocketReceiveTimeout" xrefstyle="select:title"/></member>
    <member><xref linkend="mthDTLSSocketRemoteAddress" xrefstyle="select:title"/></member>
    <member><xref linkend="mthDTLSSocketRemotePort" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthDTLSSocketResumed" xrefstyle="select:title"/></member>
    <member><xref linkend="mthDTLSSocketSecure" xrefstyle="select:title"/></member>
    <member><xref linkend="mthDTLSSocketSend" xrefstyle="select:title"/></member>
    <member><xref linkend="mthDTLSSocketSendBufferSize" xrefstyle="select:title"/></member>
@@ -11777,6 +11923,24 @@ there).</para>
 </mediaobject>
 
 <para>Returns the port of the peer.</para>
+</section>
+
+
+<!-- resumed method -->
+<section id="mthDTLSSocketResumed"><title>&added53; resumed</title>
+<indexterm><primary>resumed method</primary>
+<secondary>of DTLSSocket class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/dtlsSocket_resumed.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns <literal>.true</literal> if the handshake resumed an earlier
+session with the server (<xref linkend="mthTLSOptionsResumption"
+xrefstyle="select:title"/>), <literal>.false</literal> otherwise.  See
+<xref linkend="socketsResumption" xrefstyle="select:title"/>.</para>
 </section>
 
 
