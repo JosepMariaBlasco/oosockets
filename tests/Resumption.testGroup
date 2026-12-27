@@ -1,0 +1,379 @@
+#!/usr/bin/env rexx
+/* TLSOptions~resumption: a client that resumes its sessions, TLS and DTLS.
+   ooSockets' own servers give none: here they do, by the tests' switch
+   OOSOCKETS_TEST_SERVER_SESSIONS (test builds only: peer.cls). OpenSSL
+   verifies nothing on a resumed session, so most of these look for a
+   connection that must not be made, or must not resume. (Online checking
+   on a resumed session: Online.testGroup.)                               */
+
+  parse source . . fileSpec
+  group = .TestGroup~new(fileSpec)
+  if tlsAvailable() then group~add(.Resumption.testGroup)
+  if group~isAutomatedTest then return group
+  testResult = group~suite~execute~~print
+return testResult
+
+::requires 'ooTest.frm'
+::requires 'oosockets.cls' namespace oo
+::requires 'peer.cls'
+
+::class "Resumption.testGroup" subclass ooTestCase public
+
+::method setUp
+  expose was
+  was = value("OOSOCKETS_TLS", , "ENVIRONMENT")
+  if .TLSOptions~openSSLVersion \== .nil then call value "OOSOCKETS_TLS", "openssl", "ENVIRONMENT"
+  call value "OOSOCKETS_TEST_SERVER_SESSIONS", "1", "ENVIRONMENT"
+  .TLSOptions~clearSessions
+
+::method tearDown
+  expose was
+  call value "OOSOCKETS_TEST_SERVER_SESSIONS", "", "ENVIRONMENT"
+  call value "OOSOCKETS_TEST_VERIFY_TIME", "", "ENVIRONMENT"
+  call value "OOSOCKETS_TEST_CLOCK", "", "ENVIRONMENT"
+  call value "OOSOCKETS_TLS", was, "ENVIRONMENT"
+  .TLSOptions~clearSessions
+
+::method test_the_option
+  o = .TLSOptions~new
+  self~assertSame(.false, o~resumption)
+  self~assertEquals(0, o~string~pos("resumption"))
+  o~resumption = .true
+  self~assertSame(.true, o~resumption)
+  self~assertTrue(o~string~endsWith(", resumption"), o~string)
+  self~assertSame(.true, o~copy~resumption)
+  c = .nil
+  do
+    o~resumption = "yes"
+  catch c = syntax
+  end
+  if c == .nil then self~fail("88.927 expected")
+  else self~assertSame("88.927", c~code)
+
+::method test_without_tls
+  srv = .TCPServerSocket~new(0, "127.0.0.1")
+  c = .TCPSocket~new("127.0.0.1", srv~localPort)
+  self~assertSame(.false, c~resumed)
+  c~close; srv~close
+
+::method test_off_by_default
+  if \switches() then return
+  self~assertSame("0 0 0", echoes(trustCA(), 3))
+
+::method test_tls
+  if \switches() then return
+  do version over .array~of("1.2", "1.3")
+    self~assertSame("0 1 1 1", echoes(client(version), 4), version)
+  end
+
+-- Two TLSOptions that say the same share their sessions; whatever one says
+-- otherwise, and it does not use them.
+::method test_what_the_options_say
+  if \switches() then return
+  do version over .array~of("1.2", "1.3")
+    srv = .Echo~new
+    do
+      o = client(version)
+      self~assertSame(0, srv~resumes(o))
+      self~assertSame(1, srv~resumes(client(version)))
+      self~assertSame(0, srv~resumes(set(client(version), "protocols", .array~of("x"))), "protocols")
+      self~assertSame(0, srv~resumes(client(version)~~trust(certFile("clientca.pem"))), "trust")
+      self~assertSame(0, srv~resumes(client(version)~~certificate(certFile("client.pem"))), "certificate")
+      self~assertSame(0, srv~resumes(client(version)~~pin(srv~fingerprint)), "pin")
+      self~assertSame(0, srv~resumes(set(client(version), "ocspStapling", "none")), "stapling")
+      self~assertSame(0, srv~resumes(set(client(version), "resumption", .false)), "off")
+      self~assertSame(1, srv~resumes(o), "the first's, still there")
+      o~protocols = .array~of("y")                   -- changed afterwards
+      self~assertSame(0, srv~resumes(o))
+      -- the same server by another of its names
+      self~assertSame(0, srv~resumes(client(version), "127.0.0.1"), "host")
+      self~assertSame(1, srv~resumes(client(version), "127.0.0.1"))
+    finally
+      srv~stop
+    end
+  end
+
+::method test_clear_sessions
+  if \switches() then return
+  srv = .Echo~new
+  do
+    o = client("1.2")
+    self~assertSame(0, srv~resumes(o))
+    self~assertSame(1, srv~resumes(o))
+    .TLSOptions~clearSessions
+    self~assertSame(0, srv~resumes(o))
+  finally
+    srv~stop
+  end
+
+-- The certificate has expired since: OpenSSL would resume and say it is good.
+::method test_the_certificate_has_expired
+  if \switches() then return
+  do version over .array~of("1.2", "1.3")
+    srv = .Echo~new
+    do
+      o = client(version)
+      self~assertSame(0, srv~resumes(o))
+      self~assertSame(1, srv~resumes(o))
+      call value "OOSOCKETS_TEST_VERIFY_TIME", "32000000000", "ENVIRONMENT"     -- the year 2984
+      r = srv~resumes(o)
+      self~assertTrue(r~pos("certificate has expired") > 0, version r)
+      call value "OOSOCKETS_TEST_VERIFY_TIME", "", "ENVIRONMENT"
+      self~assertSame(0, srv~resumes(o), "it was forgotten")
+    finally
+      call value "OOSOCKETS_TEST_VERIFY_TIME", "", "ENVIRONMENT"
+      srv~stop
+    end
+  end
+
+-- No session outlives what the server says, nor 7 days.
+::method test_a_session_ends
+  if \switches() then return
+  do version over .array~of("1.2", "1.3")
+    srv = .Echo~new
+    do
+      o = client(version)
+      self~assertSame(0, srv~resumes(o))
+      call value "OOSOCKETS_TEST_CLOCK", 8 * 86400, "ENVIRONMENT"
+      self~assertSame(0, srv~resumes(o), version)
+      self~assertSame(1, srv~resumes(o), version)
+      call value "OOSOCKETS_TEST_CLOCK", "", "ENVIRONMENT"
+    finally
+      call value "OOSOCKETS_TEST_CLOCK", "", "ENVIRONMENT"
+      srv~stop
+    end
+  end
+
+-- A connection refused by a pin leaves no session.
+::method test_refused_by_a_pin
+  if \switches() then return
+  do version over .array~of("1.2", "1.3")
+    srv = .Echo~new
+    do
+      o = client(version)~~pin(copies("0", 64))
+      do 2
+        r = srv~resumes(o)
+        self~assertTrue(r~pos("not one of those pinned") > 0, version r)
+      end
+      o~pin(srv~fingerprint)
+      self~assertSame(0, srv~resumes(o))
+      self~assertSame(1, srv~resumes(o))
+    finally
+      srv~stop
+    end
+  end
+
+-- The server has another certificate now, on the same port.
+::method test_another_server
+  if \switches() then return
+  do version over .array~of("1.2", "1.3")
+    srv = .Echo~new
+    port = srv~port
+    do
+      o = client(version)~~trust(certFile("ec.pem"))
+      self~assertSame(0, srv~resumes(o))
+      self~assertSame(1, srv~resumes(o))
+      srv~stop
+      srv = .Echo~new("ec.pem", port)
+      self~assertSame(0, srv~resumes(o), version)
+      self~assertSame(1, srv~resumes(o), version)
+    finally
+      srv~stop
+    end
+  end
+
+-- A connection that ends badly (no close_notify, a reset) does not spoil
+-- the session it was given.
+::method test_after_an_abort
+  if \switches() then return
+  do version over .array~of("1.2", "1.3")
+    srv = .Echo~new
+    do
+      self~assertSame(0, srv~resumes(client(version), , "abort"))
+      self~assertSame(1, srv~resumes(client(version), , "abort"), version)
+      self~assertSame(1, srv~resumes(client(version)), version)
+    finally
+      srv~stop
+    end
+  end
+
+-- What the server is known to be on a resumed session is what it was.
+::method test_the_certificate_is_there
+  if \switches() then return
+  do version over .array~of("1.2", "1.3")
+    srv = .Echo~new
+    do
+      self~assertSame(0, srv~resumes(client(version)))
+      f = srv~fingerprint
+      s = .TLSSocket~new("localhost", srv~port, client(version), 20)
+      do
+        self~assertSame(.true, s~resumed)
+        self~assertSame("TLSv"version, s~protocol)
+        self~assertSame(f, s~peerCertificate~fingerprint)
+      finally
+        s~close
+      end
+    finally
+      srv~stop
+    end
+  end
+
+-- ocspStapling "require": the response the session came with is kept, and
+-- must still be good (a TLS 1.3 server staples none on a resumed one).
+::method test_stapling_required
+  if \switches() then return
+  do version over .array~of("1.2", "1.3")
+    srv = .Echo~new(.array~of("good.pem", "good.ocsp"))
+    do
+      o = client(version)
+      o~trust(certFile("rev" || .file~separator || "root.pem"))
+      o~ocspStapling = "require"
+      self~assertSame(0, srv~resumes(o), version)
+      self~assertSame(1, srv~resumes(o), version)
+      self~assertSame(1, srv~resumes(o), version)
+      s = .TLSSocket~new("localhost", srv~port, o, 20)
+      do
+        self~assertSame(.true, s~resumed)
+        r = s~stapledResponses[1]
+        self~assertTrue(r \== .nil, version "no response")
+      finally
+        s~close
+      end
+    finally
+      srv~stop
+    end
+  end
+
+::method test_dtls
+  if \switches() | \dtlsAvailable() then return
+  srv = oo:DTLSServerSocket~new(0, serverOptions("server.pem"), "127.0.0.1")
+  serving = .DTLSEcho~new~start("serve", srv)
+  do
+    o = client("1.2")
+    got = ""
+    do i = 1 to 4
+      if i == 4 then call value "OOSOCKETS_TEST_VERIFY_TIME", "32000000000", "ENVIRONMENT"
+      do
+        s = oo:DTLSSocket~new("localhost", srv~localPort, o, 20)
+        s~receiveTimeout = 20
+        s~send("hello")
+        self~assertSame("hello", s~receive~data)
+        got ||= s~resumed" "
+        s~close
+      catch c = syntax
+        got ||= c~message~pos("certificate has expired") > 0
+      end
+    end
+    self~assertSame("0 1 1 1", got)
+  finally
+    call value "OOSOCKETS_TEST_VERIFY_TIME", "", "ENVIRONMENT"
+    srv~close
+  end
+  serving~result
+
+/* ---- helpers -------------------------------------------------------------- */
+
+-- The tests' switches, and OpenSSL's client (Windows' own resumes none yet).
+::routine switches
+  return testSwitches() & .TLSOptions~openSSLVersion \== .nil
+
+::routine trustCA
+  return .TLSOptions~new~~trust(certFile("ca.pem"))
+
+::routine client
+  use arg version
+  o = trustCA()
+  if version == "1.2" then o~maxVersion = version
+  else o~minVersion = version
+  o~resumption = .true
+  return o
+
+-- o, with one of its attributes set.
+::routine set
+  use arg o, name, value
+  o~sendWith(name"=", .array~of(value))
+  return o
+
+-- n connections to one server: "0" or "1" for each, whether it resumed.
+::routine echoes
+  use arg o, n
+  srv = .Echo~new
+  got = .array~new
+  do n
+    got~append(srv~resumes(o))
+  end
+  srv~stop
+  return got~makeString("L", " ")
+
+-- A server that answers a line of each of its clients, one after the other.
+::class Echo
+::attribute port get
+::method init
+  expose srv port serving
+  use arg file = "server.pem", at = 0
+  if file~isA(.Array) then do                -- in certs/rev/, and what it staples
+    rev = certFile("rev" || .file~separator)
+    o = .TLSOptions~new~~certificate(rev || file[1], "test", , rev || file[2])
+  end
+  else o = serverOptions(file)
+  srv = oo:TLSServerSocket~new(at, o, "127.0.0.1")
+  port = srv~localPort
+  serving = self~start("serve")
+::method fingerprint
+  expose srv port
+  s = oo:TLSSocket~new("localhost", port, trustCA(), 20)
+  f = s~peerCertificate~fingerprint
+  s~close
+  return f
+::method serve unguarded
+  expose srv
+  do forever
+    do
+      c = srv~accept
+    catch syntax
+      return
+    end
+    if c == .nil then return
+    c~readTimeout = 20
+    line = c~lineIn
+    if line \== "" then c~lineOut(line)
+    c~charIn                                 -- its end
+    c~close
+  end
+::method stop
+  expose srv serving
+  srv~close
+  serving~result
+-- A client's connection: 1 if it resumed, 0 if not; or why it failed.
+::method resumes unguarded
+  expose port
+  use arg o, host = "localhost", how = "close"
+  s = .nil
+  do
+    s = oo:TLSSocket~new(host, port, o, 20)
+    s~readTimeout = 20
+    s~lineOut("hello")
+    if s~lineIn \== "hello" then return "no answer:" s~description
+    return s~resumed~string
+  catch c = syntax
+    return c~message
+  finally
+    if s \== .nil then s~send(how)
+  end
+
+::class DTLSEcho
+::method serve
+  use arg srv
+  do forever
+    do
+      c = srv~accept
+      if c == .nil then return "ended"
+      c~receiveTimeout = 5
+      d = c~receive
+      if d \== .nil then c~send(d~data)
+      c~receive
+      c~close
+    catch cond = syntax
+      if srv~localPort == 0 | srv~handle == .nil then return "ended"
+    end
+  end

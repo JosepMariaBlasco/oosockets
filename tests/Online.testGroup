@@ -141,6 +141,49 @@ return testResult
   self~assertSame(0, http~hits("/inter.crl"))               -- OCSP answered first
   self~assertSame(0, http~badRequests)
 
+-- On a resumed session (TLSOptions~resumption) OpenSSL checks nothing: the
+-- certificate is asked about all the same, once what was known has gone
+-- (after the handshake); what is known is enough. "hard", and nobody
+-- answers: refused.
+::method test_a_resumed_session_is_checked
+  expose http
+  if \testSwitches() | .TLSOptions~openSSLVersion == .nil then return
+  was = value("OOSOCKETS_TLS", , "ENVIRONMENT")
+  call value "OOSOCKETS_TLS", "openssl", "ENVIRONMENT"
+  call value "OOSOCKETS_TEST_SERVER_SESSIONS", "1", "ENVIRONMENT"
+  srv = .nil
+  do
+    do version over .array~of("1.2", "1.3")
+      .TLSOptions~clearSessions
+      .TLSOptions~clearRevocationCache
+      http~stop
+      http = .HttpServer~new
+      srv = .TLSServerSocket~new(0, serverOptions("online" || .file~separator || "ok.pem"), "127.0.0.1")
+      o = trustRoot()
+      if version == "1.2" then o~maxVersion = version
+      o~resumption = .true
+      o~onlineRevocation = "hard"
+      self~assertSame("0 hello", resumeOnce(srv, o), version)
+      self~assertSame(1, http~hits("/ocsp/ok"))
+      self~assertSame("1 hello", resumeOnce(srv, o), version)
+      self~assertSame(1, http~hits("/ocsp/ok"))               -- known
+      .TLSOptions~clearRevocationCache
+      self~assertSame("1 hello", resumeOnce(srv, o), version)
+      self~assertSame(2, http~hits("/ocsp/ok"))               -- asked
+      self~assertSame(2, http~hits("/ocsp/inter"))
+      .TLSOptions~clearRevocationCache
+      http~stop
+      r = resumeOnce(srv, o)
+      self~assertTrue(r~pos("revocation status not known") > 0, version r)
+      srv~close
+    end
+  finally
+    call value "OOSOCKETS_TEST_SERVER_SESSIONS", "", "ENVIRONMENT"
+    call value "OOSOCKETS_TLS", was, "ENVIRONMENT"
+    if srv \== .nil then srv~close
+    .TLSOptions~clearSessions
+  end
+
 ::method test_revoked_by_ocsp
   r = connect("revoked.pem", "soft")
   self~assertRevoked(r, "revoked.pem")
@@ -1034,6 +1077,23 @@ return testResult
     srv~close
   end
 
+-- One connection to srv: whether it resumed a session, and what it got back;
+-- or why it was not made.
+::routine resumeOnce
+  use arg srv, o
+  msg = .Client~new~start("resuming", srv~localPort, o)
+  c = .nil
+  srv~acceptTimeout = 20
+  do
+    c = srv~accept
+    c~readTimeout = 20
+    c~lineOut(c~lineIn)
+  catch notready
+  finally
+    if c \== .nil then c~close
+  end
+  return msg~result
+
 -- A server's options with the certificate file (in online/) and "fetch".
 ::routine fetchOptions
   use arg file
@@ -1189,6 +1249,22 @@ return testResult
     return "failed:" s~description
   finally
     s~close
+  end
+
+-- Whether the connection resumed a session, and the answer to a line; or why
+-- it was not made.
+::method resuming
+  use arg port, options
+  s = .nil
+  do
+    s = .TLSSocket~new("localhost", port, options, 20)
+    s~readTimeout = 20
+    s~lineOut("hello")
+    return s~resumed s~lineIn
+  catch c = syntax
+    return c~message
+  finally
+    if s \== .nil then s~close
   end
 
 -- A plain connection, then TLS (startTLS); the condition if it fails.

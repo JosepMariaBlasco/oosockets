@@ -222,6 +222,8 @@ struct FetchJob
     std::string kind, url, body, key;
 };
 
+struct SessionWork;              // a client's that resumes (see "Resumed sessions")
+
 // Whom a TLS (or DTLS) connection must be with: the host name verified
 // (client) and why the system refused its certificate. SSL_get_app_data
 // of every SSL is one.
@@ -267,6 +269,7 @@ struct PeerCheck
     int post = 0;
     std::vector<std::string> postSent;
     bool postFailed = false;
+    std::shared_ptr<SessionWork> session;   // TLSOptions~resumption; else none
 };
 
 // What PeerCheck::post may say is left for after the handshake.
@@ -1928,6 +1931,7 @@ struct TlsSettings
     int clientCert = 0;           // 0 none, 1 request, 2 require
     std::vector<std::string> protocols;
     std::vector<TlsIdentity> ids;
+    std::string session;          // resumption: what its sessions are kept by ("": off)
 };
 
 // The strings of a Rexx array (none for anything else).
@@ -1953,6 +1957,8 @@ static std::vector<std::string> stringsOf(RexxMethodContext *context, RexxObject
 }
 
 static std::shared_ptr<RevocationSet> revocationSettings(RexxMethodContext *context, RexxArrayObject a);
+
+static std::string sessionSettings(RexxMethodContext *context, const TlsSettings &t, const std::string &where);
 
 static TlsSettings tlsSettings(RexxMethodContext *context, RexxArrayObject a)
 {
@@ -2025,6 +2031,10 @@ static TlsSettings tlsSettings(RexxMethodContext *context, RexxArrayObject a)
     if (context->ArraySize(a) >= 14 && text(14) == "1.2")
     {
         t.maxVersion = "1.2";
+    }
+    if (context->ArraySize(a) >= 15 && !text(15).empty())
+    {
+        t.session = sessionSettings(context, t, text(15));
     }
     return t;
 }
@@ -2321,6 +2331,7 @@ static std::vector<std::string> trustedDers(RexxMethodContext *context, RexxArra
 // handshake"), under s's lock: 0 none left, 1 something to fetch (s->fetch),
 // 2 failed (s->trust; the connection refused from now on).
 static int sslAfterHandshake(Sock *s);
+static void sessionResumed(SSL *ssl, SSL_CTX *ctx, PeerCheck *s);
 
 // The outcome of a connection whose checks after the handshake failed: as a
 // failed handshake's.
@@ -2374,6 +2385,7 @@ static TlsOutcome tlsRun(Sock *s, bool hasDeadline, Clock::time_point deadline, 
                     sslIssuerNames(s->ssl, s->issuerNames);
                 }
                 s->peerKept = true;
+                sessionResumed(s->ssl, s->ctx, s);
             }
             if (rc > 0 && s->post != 0)
             {
@@ -6689,9 +6701,10 @@ static int peerVerify(X509_STORE_CTX *store, void *arg)
 /* postFailed, the socket shut down), and what the peer sent is thrown away.  */
 /*----------------------------------------------------------------------------*/
 
-// The client certificate's chain verified again (POST_VERIFY), with the
-// issuers fetched so far, as the handshake verified it: 1, and s->built;
-// 2, with s->fetch saying what to fetch; 0, with s->trust saying why not.
+// The peer's chain (postSent) verified again (POST_VERIFY; a resumed
+// session's), with the issuers fetched so far, as the handshake verified it:
+// 1, and s->built; 2, with s->fetch saying what to fetch; 0, with s->trust
+// saying why not.
 static int sslReverify(SSL *ssl, SSL_CTX *ctx, PeerCheck *s)
 {
     std::vector<X509 *> xs;
@@ -6706,6 +6719,23 @@ static int sslReverify(SSL *ssl, SSL_CTX *ctx, PeerCheck *s)
     }
     int ok = 0;
     s->fetch.clear();
+#if defined(__APPLE__) || defined(_WIN32)
+    VerifyWay *way = (VerifyWay *)SSL_CTX_get_ex_data(ctx, verifyWayIndex());
+    if (!xs.empty() && way != nullptr && way->bySystem)
+    {
+        std::vector<std::string> built;
+        ok = systemTrust(xs, s->host, s->peerIsClient, s->trust, built, !way->online.intermediates) ? 1 : 0;
+        if (ok == 1)
+        {
+            s->built = built;
+        }
+        for (X509 *one : xs)
+        {
+            X509_free(one);
+        }
+    }
+    else
+#endif
     if (!xs.empty())
     {
         OPENSSL_STACK *others = OPENSSL_sk_new_null();
@@ -6838,6 +6868,366 @@ static int sslAfterHandshake(Sock *s)
     }
     return 0;
 }
+
+/*----------------------------------------------------------------------------*/
+/* Resumed sessions (R9; Rony, 26/12/2026): TLSOptions~resumption, a client's */
+/*                                                                            */
+/* A client that has resumption on keeps the sessions its servers give it (in */
+/* memory, for the process), and offers one when it connects again: a shorter */
+/* handshake. OpenSSL verifies nothing on a resumed one: neither the          */
+/* certificate (TLS 1.2: not even its name), nor the lists, nor the stapled   */
+/* response. So all of it is checked here again, before a session is offered  */
+/* (sessionOffer); one that is no longer good is forgotten, and a full        */
+/* handshake decides. What needs something fetched is done after the          */
+/* handshake, as POST_*, before the connection gives anything.                */
+/*                                                                            */
+/* A session is kept by the host, the port, and all that the TLSOptions said  */
+/* when it was made (sessionSettings), and only once its connection has       */
+/* passed every check, oosockets.cls's too (sessionGood). It is taken out     */
+/* when it is offered: TLS 1.3's are good once; TLS 1.2's goes back if its    */
+/* connection is good. So one whose connection fails is forgotten, whatever   */
+/* the reason. TLS 1.2: only with the extended master secret (RFC 7627, 5.3). */
+/* No early data.                                                             */
+/*----------------------------------------------------------------------------*/
+
+struct KeptSession
+{
+    SSL_SESSION *ses = nullptr;
+    std::string key;
+    long long until = 0;                 // when it ends (revocationNow's clock)
+    bool once = false;                   // TLS 1.3's (and DTLS 1.3's)
+    std::vector<std::string> ders;       // what the server sent, its own certificate first
+    std::vector<std::string> staples;    // the responses it stapled, as they came
+    KeptSession() {}
+    KeptSession(const KeptSession &) = delete;
+    KeptSession &operator=(const KeptSession &) = delete;
+    ~KeptSession()
+    {
+        if (ses != nullptr)
+        {
+            SSL_SESSION_free(ses);
+        }
+    }
+};
+
+// A connection's part in it (PeerCheck::session), under its lock.
+struct SessionWork
+{
+    std::string key;
+    std::shared_ptr<KeptSession> offered;
+    std::vector<std::string> built, stapled, stapledIssuers;   // the offered one's, checked again
+    bool verified = false;               // offered's chain has been (else: an issuer is to be fetched)
+    std::vector<std::string> staples;    // as KeptSession's
+    std::vector<SSL_SESSION *> fresh;    // given before the connection was known to be good
+    bool good = false;
+    bool resumed = false;
+    ~SessionWork()
+    {
+        for (SSL_SESSION *one : fresh)
+        {
+            SSL_SESSION_free(one);
+        }
+    }
+};
+
+static const size_t SESSIONS_KEPT = 500;             // in all; the oldest goes
+static const size_t SESSIONS_PER_KEY = 4;
+static const long long SESSION_LIFE = 7 * 86400;     // RFC 8446, 4.6.1
+
+static std::mutex sessionsMu;
+
+// The oldest first. Never destroyed: OpenSSL may be gone by then.
+static std::deque<std::shared_ptr<KeptSession>> &sessionsKept()
+{
+    static std::deque<std::shared_ptr<KeptSession>> *kept = new std::deque<std::shared_ptr<KeptSession>>();
+    return *kept;
+}
+
+// What a TLSOptions says, where (oosockets.cls's: the kind of socket, the
+// host, the port and the pins) included, each with its length before it.
+static std::string sessionSettings(RexxMethodContext *context, const TlsSettings &t, const std::string &where)
+{
+    std::string all;
+    auto add = [&](const std::string &one)
+    {
+        all += std::to_string(one.size()) + ":" + one;
+    };
+    auto addAll = [&](const std::vector<std::string> &many)
+    {
+        add(std::to_string(many.size()));
+        for (const std::string &one : many)
+        {
+            add(one);
+        }
+    };
+    add(where);
+    addAll(stringsOf(context, t.trusted));
+    addAll({t.minVersion, t.maxVersion});
+    addAll(t.protocols);
+    add(std::to_string(t.ids.size()));
+    for (const TlsIdentity &id : t.ids)
+    {
+        addAll({id.file, id.password, id.data});
+        addAll(id.names);
+    }
+    addAll({std::to_string(t.ocsp.mode), std::to_string(t.ocsp.maxAge), std::to_string(t.online.mode),
+            t.online.intermediates ? "1" : "0"});
+    if (t.rev != nullptr)
+    {
+        std::vector<std::string> lists;
+        for (const std::shared_ptr<Crl> &one : t.rev->lists)
+        {
+            lists.push_back(one != nullptr ? one->der : "");
+        }
+        addAll(lists);
+        addAll(t.rev->problems);
+        addAll(t.rev->certs);
+    }
+    return all;
+}
+
+static void sessionKeep(const std::shared_ptr<KeptSession> &k)
+{
+    std::lock_guard<std::mutex> guard(sessionsMu);
+    std::deque<std::shared_ptr<KeptSession>> &kept = sessionsKept();
+    kept.push_back(k);
+    size_t same = 0;
+    for (size_t i = kept.size(); i-- > 0;)
+    {
+        if (kept[i]->key == k->key && ++same > SESSIONS_PER_KEY)
+        {
+            kept.erase(kept.begin() + (std::ptrdiff_t)i);
+        }
+    }
+    while (kept.size() > SESSIONS_KEPT)
+    {
+        kept.pop_front();
+    }
+}
+
+// The newest of key's, taken out; those that have ended go. nullptr: none.
+static std::shared_ptr<KeptSession> sessionTake(const std::string &key)
+{
+    long long now = revocationNow();
+    std::lock_guard<std::mutex> guard(sessionsMu);
+    std::deque<std::shared_ptr<KeptSession>> &kept = sessionsKept();
+    for (size_t i = kept.size(); i-- > 0;)
+    {
+        if (kept[i]->key != key)
+        {
+            continue;
+        }
+        std::shared_ptr<KeptSession> k = kept[i];
+        kept.erase(kept.begin() + (std::ptrdiff_t)i);
+        if (now < k->until && SSL_SESSION_is_resumable(k->ses))
+        {
+            return k;
+        }
+    }
+    return nullptr;
+}
+
+// .TLSOptions~clearSessions: forgets them all. (A connection made before
+// may still be given one, and keep it.)
+RexxMethod0(RexxObjectPtr, tls_clear_sessions)
+{
+    std::lock_guard<std::mutex> guard(sessionsMu);
+    sessionsKept().clear();
+    return NULLOBJECT;
+}
+
+// Keeps ses (ours: freed here if it is not to be kept), given on ssl, whose
+// connection is good.
+static void sessionStore(SSL *ssl, PeerCheck *s, SSL_SESSION *ses)
+{
+    std::shared_ptr<KeptSession> k = std::make_shared<KeptSession>();
+    k->ses = ses;
+    int version = SSL_SESSION_get_protocol_version(ses);
+    k->once = version == 0x0304 || version == 0xFEFC;
+    if (!k->once && SSL_ctrl(ssl, SSL_CTRL_GET_EXTMS_SUPPORT, 0, nullptr) != 1)
+    {
+        return;
+    }
+    long long life = SSL_SESSION_get_timeout(ses);
+    long long hint = (long long)SSL_SESSION_get_ticket_lifetime_hint(ses);
+    if (hint > 0 && hint < life)
+    {
+        life = hint;
+    }
+    k->until = revocationNow() + (life < SESSION_LIFE ? life : SESSION_LIFE);
+    k->key = s->session->key;
+    k->ders = s->peerDers;
+    k->staples = s->session->staples;
+    if (!k->ders.empty())
+    {
+        sessionKeep(k);
+    }
+}
+
+// OpenSSL's callback: the server has given a session (TLS 1.2, as the
+// handshake ends; TLS 1.3, whenever its ticket is read). A copy is kept:
+// OpenSSL spoils its own when a connection ends without close_notify.
+static int sessionNew(SSL *ssl, SSL_SESSION *ses)
+{
+    PeerCheck *s = (PeerCheck *)SSL_get_app_data(ssl);
+    if (s == nullptr || s->session == nullptr || s->postFailed || !SSL_SESSION_is_resumable(ses))
+    {
+        return 0;
+    }
+    SSL_SESSION *copy = SSL_SESSION_dup(ses);
+    if (copy == nullptr)
+    {
+        ERR_clear_error();
+    }
+    else if (s->session->good)
+    {
+        sessionStore(ssl, s, copy);
+    }
+    else
+    {
+        s->session->fresh.push_back(copy);
+    }
+    return 0;
+}
+
+// The connection has passed every check: its sessions may be kept.
+static void sessionGood(SSL *ssl, PeerCheck *s)
+{
+    SessionWork *w = s->session.get();
+    if (w == nullptr || ssl == nullptr || w->good || s->postFailed || !s->peerKept || s->post != 0)
+    {
+        return;
+    }
+    w->good = true;
+    if (w->resumed && w->fresh.empty() && w->offered != nullptr && !w->offered->once)
+    {
+        sessionKeep(w->offered);         // with its own end, not a new one
+    }
+    for (SSL_SESSION *one : w->fresh)
+    {
+        sessionStore(ssl, s, one);
+    }
+    w->fresh.clear();
+}
+
+// Whether k may still be used, as a new connection's certificate would be
+// checked: its chain (at today's date, with the host's name), the lists
+// given, what was stapled, and what online checking already knows. Then w
+// has what came of it.
+static bool sessionStillGood(SSL *ssl, SSL_CTX *ctx, PeerCheck *s, const KeptSession &k, SessionWork &w)
+{
+    VerifyWay *way = (VerifyWay *)SSL_CTX_get_ex_data(ctx, verifyWayIndex());
+    if (way == nullptr)
+    {
+        return false;
+    }
+    PeerCheck p;                         // s is left as it is, for a full handshake
+    p.host = s->host;
+    p.postSent = k.ders;
+    int v = sslReverify(ssl, ctx, &p);
+    if (v == 2)
+    {
+        w.verified = false;              // an issuer is to be fetched: after the handshake
+        return way->ocsp.mode == 0;      // (what was stapled cannot be checked without it)
+    }
+    if (v != 1 || (way->rev != nullptr && !revocationCheck(*way->rev, p.built, p.trust)))
+    {
+        return false;
+    }
+    if (way->ocsp.mode > 0
+        && !ocspCheck(way->ocsp, k.ders, p.built, k.staples, p.stapled, p.trust, way->rev.get(), &p.stapledIssuers))
+    {
+        return false;
+    }
+    if (way->online.mode > 0
+        && onlineCheck(&p, way->online, way->ocsp, way->rev.get(), p.built, p.stapled, ONLINE_ALL) == ONLINE_FAIL)
+    {
+        return false;
+    }
+    w.verified = true;
+    w.built = p.built;
+    w.stapled = p.stapled;
+    w.stapledIssuers = p.stapledIssuers;
+    return true;
+}
+
+// A client's connection about to begin (its host set, and its name to be
+// verified): it keeps the sessions it is given, by settings (sessionSettings;
+// "": resumption is off), and offers one if there is one that is still good.
+static void sessionOffer(SSL *ssl, SSL_CTX *ctx, PeerCheck *s, const std::string &settings)
+{
+    s->session = nullptr;
+    unsigned char md[64];
+    unsigned int n = 0;
+    std::string all = std::to_string(s->host.size()) + ":" + s->host + settings;
+    if (settings.empty() || EVP_Digest(all.data(), all.size(), md, &n, EVP_sha256(), nullptr) != 1)
+    {
+        return;
+    }
+    std::shared_ptr<SessionWork> w = std::make_shared<SessionWork>();
+    w->key.assign((const char *)md, n);
+    s->session = w;
+    std::shared_ptr<KeptSession> k;
+    while ((k = sessionTake(w->key)) != nullptr)
+    {
+        if (!sessionStillGood(ssl, ctx, s, *k, *w))
+        {
+            continue;
+        }
+        SSL_SESSION *copy = SSL_SESSION_dup(k->ses);     // (sessionNew says why)
+        if (copy != nullptr && SSL_set_session(ssl, copy) == 1)
+        {
+            w->offered = k;
+        }
+        if (copy != nullptr)
+        {
+            SSL_SESSION_free(copy);
+        }
+        break;
+    }
+    ERR_clear_error();
+}
+
+// The handshake has ended (peerDers set). If it resumed a session, OpenSSL
+// has verified nothing: the session's check counts if the certificates are
+// those checked; if not, they are verified now.
+static void sessionResumed(SSL *ssl, SSL_CTX *ctx, PeerCheck *s)
+{
+    if (s->peerIsClient || !SSL_session_reused(ssl))
+    {
+        return;
+    }
+    SessionWork *w = s->session.get();
+    VerifyWay *way = (VerifyWay *)SSL_CTX_get_ex_data(ctx, verifyWayIndex());
+    s->postSent = s->peerDers;
+    if (w != nullptr && w->offered != nullptr && w->verified && w->offered->ders == s->peerDers)
+    {
+        s->built = w->built;
+        s->stapled = w->stapled;
+        s->stapledIssuers = w->stapledIssuers;
+    }
+    else
+    {
+        s->post |= POST_VERIFY;
+        if (way == nullptr || way->ocsp.mode > 0)
+        {
+            s->postSent.clear();         // refused: what was stapled is not known (sessionStillGood)
+        }
+    }
+    if (way != nullptr && way->online.mode > 0)
+    {
+        s->post |= POST_ONLINE;
+    }
+    if (w != nullptr)
+    {
+        w->resumed = true;
+        if (w->offered != nullptr)
+        {
+            w->staples = w->offered->staples;
+        }
+    }
+}
+
 
 /* ---- certificate files -------------------------------------------------- */
 
@@ -10025,6 +10415,10 @@ static int ocspClientStatus(SSL *ssl, void *arg)
     {
         return 1;
     }
+    if (s->session != nullptr && SSL_session_reused(ssl))
+    {
+        return 1;                        // TLS 1.3 calls this with none: the kept one was checked (sessionOffer)
+    }
     std::vector<std::string> responses;
     OPENSSL_STACK *many = nullptr;
     long n = -1;
@@ -10054,6 +10448,10 @@ static int ocspClientStatus(SSL *ssl, void *arg)
         {
             responses.push_back(std::string((const char *)p, (size_t)len));
         }
+    }
+    if (s->session != nullptr)
+    {
+        s->session->staples = responses;
     }
     std::vector<std::string> presented;
     sslPeerCertificates(ssl, presented);
@@ -10101,6 +10499,11 @@ static SSL_CTX *clientContext(RexxMethodContext *context, const SSL_METHOD *meth
     if (!alpn.empty())
     {
         SSL_CTX_set_alpn_protos(ctx, (const unsigned char *)alpn.data(), (unsigned int)alpn.size());
+    }
+    if (!t.session.empty())
+    {
+        SSL_CTX_set_session_cache_mode(ctx, SSL_SESS_CACHE_CLIENT | SSL_SESS_CACHE_NO_INTERNAL);
+        SSL_CTX_sess_set_new_cb(ctx, sessionNew);
     }
     if (t.ids.size() > 1)
     {
@@ -10237,6 +10640,7 @@ RexxMethod4(RexxArrayObject, socket_starttls, CSELF, cself, CSTRING, host, RexxA
         {
             return errorArray(context, NO_PEER_NAME, "", 0);
         }
+        sessionOffer(s->ssl, s->ctx, s, t.session);
     }
     SSL_set_connect_state(s->ssl);
     return handshakeStep(context, s, timeout);
@@ -10253,6 +10657,33 @@ RexxMethod3(RexxObjectPtr, socket_revocation_fetched, CSELF, cself, RexxArrayObj
         fetchedAll(context, s, results, timeUp);
     }
     return NULLOBJECT;
+}
+
+// nSessionGood: the connection has passed all its checks (oosockets.cls's
+// too: pins), so that its sessions may be used again. nResumed: 1 if it
+// resumed one.
+RexxMethod1(RexxObjectPtr, socket_session_good, CSELF, cself)
+{
+    (void)context;
+    Sock *s = (Sock *)cself;
+    if (s != nullptr)
+    {
+        std::lock_guard<std::mutex> guard(s->mu);
+        sessionGood(s->ssl, s);
+    }
+    return NULLOBJECT;
+}
+
+RexxMethod1(logical_t, socket_resumed, CSELF, cself)
+{
+    (void)context;
+    Sock *s = (Sock *)cself;
+    if (s == nullptr)
+    {
+        return 0;
+    }
+    std::lock_guard<std::mutex> guard(s->mu);
+    return s->session != nullptr && s->session->resumed ? 1 : 0;
 }
 
 // nTLSMore(timeout): goes on with a handshake that returned "AGAIN".
@@ -10457,8 +10888,13 @@ static SSL_CTX *serverContextFor(RexxMethodContext *context, const TlsSettings &
     // not called), and OpenSSL gives the ticket before the checks after the
     // handshake, so that a client refused by those would be taken when it
     // came back with it.
-    SSL_CTX_set_num_tickets(ctx, 0);
-    SSL_CTX_set_options(ctx, SSL_OP_NO_TICKET);
+    // OOSOCKETS_TEST_SERVER_SESSIONS: tickets, for the tests of a client's
+    // resumption (test builds only: testMs).
+    if (testMs("OOSOCKETS_TEST_SERVER_SESSIONS") == 0)
+    {
+        SSL_CTX_set_num_tickets(ctx, 0);
+        SSL_CTX_set_options(ctx, SSL_OP_NO_TICKET);
+    }
     SSL_CTX_set_session_cache_mode(ctx, SSL_SESS_CACHE_OFF);
     // (OpenSSL wants one of a server that checks its clients' certificates,
     // for a client that offers a TLS 1.2 session all the same.)
@@ -21671,6 +22107,7 @@ static void driveConn(DtlsEndpoint *ep, DtlsConn *c)
                     sslIssuerNames(c->ssl, c->issuerNames);
                 }
                 c->peerKept = true;
+                sessionResumed(c->ssl, ep->ctx, c);
             }
             int p = c->post != 0 ? sslPostChecks(c->ssl, ep->ctx, c) : ONLINE_OK;
             if (p == ONLINE_FETCH)
@@ -22976,6 +23413,10 @@ RexxMethod9(RexxArrayObject, dtls_connect, CSTRING, host, CSTRING, port, RexxArr
     c->accepted = true;                  // it belongs to its DTLSSocket
     fetchReset(c);
     bool named = setPeerName(c->ssl, c->host);
+    if (named)
+    {
+        sessionOffer(c->ssl, ep->ctx, c, t.session);
+    }
     SSL_set_connect_state(c->ssl);
     ep->client = c;
     h->conn = c;
@@ -22989,6 +23430,31 @@ RexxMethod9(RexxArrayObject, dtls_connect, CSTRING, host, CSTRING, port, RexxArr
         driveConn(ep, c);                // the ClientHello goes out
     }
     return clientStep(context, h, timeout);
+}
+
+// nSessionGood, nResumed: as a TCPSocket's.
+RexxMethod1(RexxObjectPtr, dtls_session_good, CSELF, cself)
+{
+    (void)context;
+    DtlsHandle *h = handleOf(cself);
+    if (h != nullptr && h->conn != nullptr)
+    {
+        std::lock_guard<std::mutex> guard(h->ep->mu);
+        sessionGood(h->conn->ssl, h->conn);
+    }
+    return NULLOBJECT;
+}
+
+RexxMethod1(logical_t, dtls_resumed, CSELF, cself)
+{
+    (void)context;
+    DtlsHandle *h = handleOf(cself);
+    if (h == nullptr || h->conn == nullptr)
+    {
+        return 0;
+    }
+    std::lock_guard<std::mutex> guard(h->ep->mu);
+    return h->conn->session != nullptr && h->conn->session->resumed ? 1 : 0;
 }
 
 // nRevocationFetched(results, timeUp): what oosockets.cls fetched for the
@@ -27039,6 +27505,11 @@ static RexxMethodEntry oosockets_methods[] =
     REXX_METHOD(socket_held, socket_held),
     REXX_METHOD(socket_revocation_fetched, socket_revocation_fetched),
     REXX_METHOD(tls_clear_revocation_cache, tls_clear_revocation_cache),
+    REXX_METHOD(tls_clear_sessions, tls_clear_sessions),
+    REXX_METHOD(socket_session_good, socket_session_good),
+    REXX_METHOD(socket_resumed, socket_resumed),
+    REXX_METHOD(dtls_session_good, dtls_session_good),
+    REXX_METHOD(dtls_resumed, dtls_resumed),
     REXX_METHOD(socket_starttls_server, socket_starttls_server),
     REXX_METHOD(socket_tlsinfo,  socket_tlsinfo),
     REXX_METHOD(socket_peer_certificates, socket_peer_certificates),
