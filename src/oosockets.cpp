@@ -1605,6 +1605,9 @@ static void outerGoodbye(Sock *s);
 static void outerClosed(Sock *s);
 
 static void relayClose(UdpRelay *r);
+#ifdef _WIN32
+static void schRelease(Sock *s);
+#endif
 static void closeSock(Sock *s, CloseMode mode = CLOSE_NORMAL)
 {
     if (s == nullptr)
@@ -1619,6 +1622,13 @@ static void closeSock(Sock *s, CloseMode mode = CLOSE_NORMAL)
         Sock *s;
         ~UnixFile() { removeUnixFile(s); }
     } unixFile{s};
+#ifdef _WIN32
+    struct Release
+    {
+        Sock *s;
+        ~Release() { schRelease(s); }
+    } release{s};
+#endif
     for (sock_t t : s->trying)
     {
         closesock(t);
@@ -6891,9 +6901,11 @@ static int sslAfterHandshake(Sock *s)
 /*                                                                            */
 /* Schannel keeps the sessions itself, by the credentials and the server's    */
 /* name (measured, 26/12/2026): so its credentials are what is kept here, in  */
-/* the same way (schSessionOffer), and taken out they are nobody else's. A    */
-/* resumed session shows the certificate, the chain and the stapled response  */
-/* at the same step as a full handshake, where schTrust checks them all. Not  */
+/* the same way (schSessionOffer), and taken out they are nobody else's. With */
+/* TLS 1.3 it resumes one only once the connection before it has been closed  */
+/* (schRelease): one made meanwhile makes a full handshake. A resumed session */
+/* shows the certificate, the chain and the stapled response at the same step */
+/* as a full handshake, where schTrust checks them all. Not                   */
 /* with a certificate of the client's own: its key would have to stay on the  */
 /* disk as long as the credentials.                                           */
 /*----------------------------------------------------------------------------*/
@@ -7871,6 +7883,8 @@ struct Sch
     bool server = false;               // the server's side
     bool datagram = false;             // DTLS (the client)
     bool haveCtx = false;
+    bool released = false;             // ctx has gone (schRelease); what may still be asked of it:
+    std::string kProtocol, kCipher, kAlpn;
     std::wstring target;               // the server's name (SNI); empty for an address
     std::vector<std::string> trusted;  // DER; empty: the system decides
     std::shared_ptr<RevocationSet> rev;    // the revocation lists, if any
@@ -9461,6 +9475,12 @@ static void schSayGoodbye(Sock *s, Sch *c)
 // nTLSInfo for Schannel: the protocol ("TLSv1.3") and the cipher suite.
 static void schInfo(Sch *c, std::string &protocol, std::string &cipher)
 {
+    if (c->released)
+    {
+        protocol = c->kProtocol;
+        cipher = c->kCipher;
+        return;
+    }
     if (!c->done)
     {
         return;
@@ -9499,6 +9519,11 @@ static void schInfo(Sch *c, std::string &protocol, std::string &cipher)
 static void schNegotiated(Sch *c, std::string &alpn, std::string &serverName)
 {
     serverName = c->server ? c->serverName : (c->target.empty() ? std::string() : narrow(c->target.c_str()));
+    if (c->released)
+    {
+        alpn = c->kAlpn;
+        return;
+    }
     if (!c->done)
     {
         return;
@@ -9510,6 +9535,38 @@ static void schNegotiated(Sch *c, std::string &alpn, std::string &serverName)
         && ap.ProtoNegoExt == SecApplicationProtocolNegotiationExt_ALPN && ap.ProtocolIdSize > 0)
     {
         alpn.assign((const char *)ap.ProtocolId, ap.ProtocolIdSize);
+    }
+}
+
+// A socket closed (its lock held): Schannel's context of a connection that
+// may be resumed goes at once, not when Rexx frees the socket: Schannel uses
+// a TLS 1.3 session again only once the context it came with has been
+// deleted (measured, Windows Server 2022: probes/resumption/, KEEP).
+static void schReleaseOne(Sock *s)
+{
+    Sch *c = s->sch;
+    if (c == nullptr || s->session == nullptr || !c->haveCtx || c->released || s->fd != BAD_SOCKET)
+    {
+        return;
+    }
+    std::string protocol, cipher, alpn, name;
+    schInfo(c, protocol, cipher);
+    schNegotiated(c, alpn, name);
+    c->kProtocol = protocol;
+    c->kCipher = cipher;
+    c->kAlpn = alpn;
+    c->released = true;
+    DeleteSecurityContext(&c->ctx);
+    c->haveCtx = false;
+}
+
+static void schRelease(Sock *s)
+{
+    schReleaseOne(s);
+    if (s->outer != nullptr)
+    {
+        std::lock_guard<std::mutex> guard(s->outer->mu);
+        schReleaseOne(s->outer);
     }
 }
 
