@@ -17140,7 +17140,8 @@ static bool relayEnded(UdpRelay *r)
 }
 
 // A datagram that could not be delivered: Dante says so as a machine does, with
-// a "port unreachable", but in its own name (Windows calls it a reset).
+// a "port unreachable", but in its own name (Windows calls it a reset). Over
+// IPv4 only: over IPv6 it says nothing (Rony, 27/12/2026: rony/dante-ipv6).
 static bool relayRefused(int e)
 {
 #ifdef _WIN32
