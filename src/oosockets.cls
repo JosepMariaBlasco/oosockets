@@ -3682,12 +3682,20 @@ halted:
 halted:
   raise propagate
 
+-- How many times clearSessions has been called.
+::method sessionsCleared class package unguarded
+  expose cleared
+  if \var("cleared") then return 0
+  return cleared
+
 /** clearSessions (class method): forgets the sessions that clients and
     servers keep in this process (resumption): the next connection to each
     server makes a full handshake. */
 ::method clearSessions class
+  expose cleared
   signal on halt name halted
   use strict arg
+  cleared = self~sessionsCleared + 1       -- Windows' own servers: see TLSServerSocket's renew
   self~nClearSessions
   return
 halted:
@@ -6288,7 +6296,7 @@ halted:
   raise propagate
 
 ::method init
-  expose options version
+  expose options version cleared
   signal on halt name halted
   listening = .false
   if arg(1, "E"), arg(1)~isA(.Pointer) then do  -- adopt (P13)
@@ -6309,6 +6317,7 @@ halted:
     listening = .true
   end
   version = options~version
+  cleared = .TLSOptions~sessionsCleared
   r = self~nTLS(settings)
   if r[1] \== "OK" then do
     self~close
@@ -6345,14 +6354,17 @@ halted:
   raise propagate
 
 -- The server's context made again when its TLSOptions' files have changed,
--- or a response to staple has been fetched.
+-- or a response to staple has been fetched; or, if it resumes sessions,
+-- after clearSessions (Windows' own TLS keeps them with the context).
 ::method renew private
-  expose options version
+  expose options version cleared
   signal on halt name halted
-  v = options~version
-  if v == version then return
+  v = options~version; n = .TLSOptions~sessionsCleared
+  if v == version, n == cleared | \options~resumption then return
   r = self~nTLS(options~settings("TLS server"))
-  if r[1] == "OK" then version = v
+  if r[1] == "OK" then do
+    version = v; cleared = n
+  end
   return
 halted:
   raise propagate

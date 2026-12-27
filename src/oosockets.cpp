@@ -2170,11 +2170,12 @@ static size_t clientChoose(const std::vector<std::vector<std::string>> &names, c
 // HELLO-PARSER-BEGIN
 // What a client's first flight says that a Schannel server must know before
 // Schannel reads it (P20): the name it asks for (SNI) and the application
-// protocols it offers (ALPN). in: what has arrived, from its first byte.
+// protocols it offers (ALPN); and whether it can do the extended master
+// secret (ems, RFC 7627). in: what has arrived, from its first byte.
 // 1 when the ClientHello is all there and has been read; 0 when more must
 // arrive; -1 when it is not one (Schannel says why).
 static int readClientHello(const std::string &in, std::string &serverName, bool &offersAlpn,
-                           std::vector<std::string> &alpn)
+                           std::vector<std::string> &alpn, bool *ems = nullptr)
 {
     serverName.clear();
     offersAlpn = false;
@@ -2284,6 +2285,10 @@ static int readClientHello(const std::string &in, std::string &serverName, bool 
                     alpn.clear();
                 }
             }
+        }
+        else if (type == 23 && ems != nullptr)   // extended_master_secret
+        {
+            *ems = true;
         }
         i = d + len;
     }
@@ -7933,6 +7938,7 @@ struct SchCred
     std::vector<std::string> trusted;
     std::shared_ptr<RevocationSet> rev;    // the revocation lists its clients' are checked with
     OnlineWay online;                      // and online (after the handshake)
+    bool resumes = false;                  // Schannel keeps its clients' sessions (see "A server's sessions")
     // A server's, on the credentials of its first certificate (P20): the
     // protocols it speaks (ALPN), every certificate's names (SNI; [0] its
     // own), and the credentials of the others (ids[1], ids[2], ...).
@@ -8007,6 +8013,8 @@ struct Sch
     bool credLegacy = false;
     std::shared_ptr<SchCred> first;
     bool helloRead = false;
+    bool helloEms = false;             // the client can do the extended master secret
+    std::string ticket;                // TLS 1.3, a server's: made, and not sent yet (schTicketGoes)
     std::string serverName;
     std::string alpnChosen;
     Sch() { memset(&sizes, 0, sizeof(sizes)); }
@@ -8419,7 +8427,7 @@ static void schSessionResumed(PeerCheck *s, Sch *c)
 static void schSessionGood(PeerCheck *s, Sch *c)
 {
     SessionWork *w = s->session.get();
-    if (w == nullptr || w->good || s->postFailed || !s->peerKept || s->post != 0 || s->peerDers.empty())
+    if (w == nullptr || c->server || w->good || s->postFailed || !s->peerKept || s->post != 0 || s->peerDers.empty())
     {
         return;
     }
@@ -8499,9 +8507,34 @@ static DWORD alertFor(const TrustError &t)
     return TLS1_ALERT_BAD_CERTIFICATE;
 }
 
+// A server's TLS 1.3 ticket, held since the handshake (schFlight), goes
+// before whatever is enciphered next: Schannel has numbered it already.
+static void schTicketGoes(Sch *c)
+{
+    c->out += c->ticket;
+    c->ticket.clear();
+}
+
+// Puts the session of a server's connection out of use: whoever offers it
+// makes a full handshake (measured, Windows Server 2022 and 2025, also when
+// the client has it already: probes/resumption/schannel-server.c).
+static void schSessionBad(Sch *c)
+{
+    if (c->server && c->cred->resumes && c->haveCtx)
+    {
+        SCHANNEL_SESSION_TOKEN t;
+        t.dwTokenType = SCHANNEL_SESSION;
+        t.dwFlags = SSL_SESSION_DISABLE_RECONNECTS;
+        SecBuffer b = { sizeof(t), SECBUFFER_TOKEN, &t };
+        SecBufferDesc d = { SECBUFFER_VERSION, 1, &b };
+        ApplyControlToken(&c->ctx, &d);
+    }
+}
+
 // What Schannel makes after ApplyControlToken (an alert, close_notify).
 static std::string schControl(Sch *c, void *token, unsigned long size)
 {
+    schTicketGoes(c);
     SecBuffer b = { size, SECBUFFER_TOKEN, token };
     SecBufferDesc d = { SECBUFFER_VERSION, 1, &b };
     if (ApplyControlToken(&c->ctx, &d) != SEC_E_OK)
@@ -8677,7 +8710,7 @@ static SECURITY_STATUS schInitialize(Sch *c, std::string &tok)
         // says why.
         bool offers = false;
         std::vector<std::string> theirs;
-        int r = readClientHello(c->in, c->serverName, offers, theirs);
+        int r = readClientHello(c->in, c->serverName, offers, theirs, &c->helloEms);
         if (r == 0)
         {
             c->needMore = true;
@@ -8794,6 +8827,16 @@ static bool schSameCertificate(Sch *c, const std::string &checked)
         CertFreeCertificateContext(now);
     }
     return same;
+}
+
+// tok, if it is a TLS 1.3 server's last flight, which is the ticket; else "".
+static std::string schTicketOf(Sch *c, const std::string &tok)
+{
+    SecPkgContext_ConnectionInfo info;
+    memset(&info, 0, sizeof(info));
+    return c->server && c->cred->resumes
+           && QueryContextAttributesW(&c->ctx, SECPKG_ATTR_CONNECTION_INFO, &info) == SEC_E_OK
+           && (info.dwProtocol & SP_PROT_TLS1_3_SERVER) != 0 ? tok : "";
 }
 
 static void schFlight(Sock *s, Sch *c, const std::string &tok, SECURITY_STATUS st);
@@ -8941,6 +8984,8 @@ static SchWant schHandshake(Sock *s, Sch *c, SchOutcome &o)
                 CertFreeCertificateContext(leaf);
                 if (!ok)
                 {
+                    schSessionBad(c);
+                    c->ticket = schTicketOf(c, tok);     // (before the alert)
                     c->out += schRefusal(c, alertFor(s->trust), tok);
                     c->failed = SEC_E_CERT_UNKNOWN;
                     continue;
@@ -8949,6 +8994,12 @@ static SchWant schHandshake(Sock *s, Sch *c, SchOutcome &o)
             else if (c->clientCert == 2)
             {
                 noPeerCertificate(s->trust, true);
+                schSessionBad(c);
+                c->ticket = schTicketOf(c, tok);
+                if (!c->ticket.empty())
+                {
+                    tok.clear();
+                }
                 // certificate_required (116) is TLS 1.3's; before it (a
                 // flight of ours is left), and if Schannel does not make
                 // that one, handshake_failure
@@ -8966,9 +9017,28 @@ static SchWant schHandshake(Sock *s, Sch *c, SchOutcome &o)
 // ends.
 static void schFlight(Sock *s, Sch *c, const std::string &tok, SECURITY_STATUS st)
 {
-    c->out += tok;
     if (st == SEC_E_OK)
     {
+        c->ticket = schTicketOf(c, tok);
+    }
+    if (st != SEC_E_OK || c->ticket.empty())
+    {
+        c->out += tok;
+    }
+    if (st == SEC_E_OK)
+    {
+        if (c->server && c->cred->resumes)
+        {
+            s->session = std::make_shared<SessionWork>();       // for resumed
+            SecPkgContext_ConnectionInfo info;
+            memset(&info, 0, sizeof(info));
+            if (!c->helloEms
+                && (QueryContextAttributesW(&c->ctx, SECPKG_ATTR_CONNECTION_INFO, &info) != SEC_E_OK
+                    || (info.dwProtocol & SP_PROT_TLS1_3_SERVER) == 0))
+            {
+                schSessionBad(c);             // TLS 1.2: only with the extended master secret (RFC 7627)
+            }
+        }
         QueryContextAttributesW(&c->ctx, SECPKG_ATTR_STREAM_SIZES, &c->sizes);
         c->identity.reset();              // the client's key is not needed any more
         schPeerCertificates(c, s->peerDers);
@@ -9043,6 +9113,7 @@ static bool schHandshaken(Sock *s, Sch *c, SchOutcome &o, SchWant &want)
         if (r == ONLINE_FAIL)
         {
             s->postFailed = true;
+            schSessionBad(c);
             postRefuse(s->fd);
         }
     }
@@ -9100,6 +9171,10 @@ static SchWant schRecv(Sock *s, Sch *c, size_t max, std::string &got, SchOutcome
                 // key update) goes to the handshake's function (probes/schannel)
                 std::string tok;
                 SECURITY_STATUS st = schInitialize(c, tok);
+                if (!tok.empty())
+                {
+                    schTicketGoes(c);
+                }
                 c->out += tok;
                 if (st == SEC_E_OK)
                 {
@@ -9206,6 +9281,7 @@ static SchWant schSend(Sock *s, Sch *c, const char *p, size_t left, size_t &n, S
     {
         return schSocketError(o, WSAESHUTDOWN);
     }
+    schTicketGoes(c);
     size_t chunk = left < c->sizes.cbMaximumMessage ? left : c->sizes.cbMaximumMessage;
     std::string rec(c->sizes.cbHeader + chunk + c->sizes.cbTrailer, '\0');
     memcpy(&rec[c->sizes.cbHeader], p, chunk);
@@ -10347,7 +10423,8 @@ static bool schServerCredFor(RexxMethodContext *context, const TlsSettings &t, c
     }
     schIntermediates(id, one.file);
     DWORD enabled = (t.maxVersion == "1.2" ? 0 : SP_PROT_TLS1_3_SERVER) | (t.minVersion == "1.3" ? 0 : SP_PROT_TLS1_2_SERVER);
-    DWORD flags = SCH_USE_STRONG_CRYPTO | SCH_CRED_DISABLE_RECONNECTS;
+    // Its sessions are these credentials' (see "A server's sessions").
+    DWORD flags = SCH_USE_STRONG_CRYPTO | (t.session.empty() ? SCH_CRED_DISABLE_RECONNECTS : 0);
     if (t.clientCert > 0)
     {
         flags |= SCH_CRED_MANUAL_CRED_VALIDATION;
@@ -10367,6 +10444,7 @@ static bool schServerCredFor(RexxMethodContext *context, const TlsSettings &t, c
         return false;
     }
     out->clientCert = t.clientCert;
+    out->resumes = !t.session.empty();
     if (t.clientCert > 0)
     {
         out->trusted = trustedDers(context, t.trusted);
@@ -11086,6 +11164,16 @@ static int ctxExtraIndex()
 /* A store goes on in a context made again (TLSServerSocket's renew) only if  */
 /* the TLSOptions still say the same. startTLSServer has no server socket,    */
 /* and gives none. No early data.                                             */
+/*                                                                            */
+/* Schannel keeps a server's sessions itself, for its credentials, which are  */
+/* each server socket's (SchCred::resumes; measured, 27/12/2026). It shows    */
+/* the client's certificate on a resumed one, and schHandshake checks it as   */
+/* on any other; it cannot be asked before. So one that is no longer good is  */
+/* refused, and its session put out of use (schSessionBad): the next time, a  */
+/* full handshake decides. So is one made without the extended master secret  */
+/* (the client's hello says it), and that of a client that is refused. TLS    */
+/* 1.3's ticket is held until the server sends (schTicketGoes). New           */
+/* credentials (renew) know none: that is how clearSessions forgets them.     */
 /*----------------------------------------------------------------------------*/
 
 static std::shared_ptr<SessionStore> storeOf(SSL_CTX *ctx)
