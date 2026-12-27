@@ -109,6 +109,7 @@ static void client(CredHandle *h, const wchar_t *target, int port, int refuse, c
         EncryptMessage(&c, 0, &md, 0); send(s, (char *)b, m[0].cbBuffer + m[1].cbBuffer + m[2].cbBuffer, 0);
         ms = 700; setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, (char *)&ms, sizeof ms);
         paged = 0;
+        if (getenv("WAIT")) Sleep(400);          /* the tickets and the answer come together */
         for (i = 0; i < 60; i++)
         {
             SecBuffer r[4]; SecBufferDesc rd = { SECBUFFER_VERSION, 4, r }; int k, x = -1;
@@ -123,11 +124,19 @@ static void client(CredHandle *h, const wchar_t *target, int port, int refuse, c
                 SecBuffer ib[2], o = { 0, SECBUFFER_TOKEN, NULL }; SecBufferDesc id = { SECBUFFER_VERSION, 2, ib }, od = { SECBUFFER_VERSION, 1, &o };
                 if (x < 0) { have = 0; continue; }
                 memmove(in, r[x].pvBuffer, r[x].cbBuffer); have = r[x].cbBuffer;
-                ib[0].cbBuffer = have; ib[0].BufferType = SECBUFFER_TOKEN; ib[0].pvBuffer = in;
+                int one = have, all = have;
+                printf("   (left: %d bytes: %02x %02x %02x %02x %02x %02x)\n", have, in[0], in[1], in[2], in[3], in[4], in[5]);
+                if (getenv("SPLIT") && have >= 5 && 5 + in[3] * 256 + in[4] < have) one = 5 + in[3] * 256 + in[4];
+                ib[0].cbBuffer = one; ib[0].BufferType = SECBUFFER_TOKEN; ib[0].pvBuffer = in;
                 ib[1].cbBuffer = 0; ib[1].BufferType = SECBUFFER_EMPTY; ib[1].pvBuffer = NULL;
                 st = InitializeSecurityContextW(h, &c, (SEC_WCHAR *)target, CF, 0, 0, &id, 0, NULL, &od, &at, &e);
                 printf("   (a message after the handshake: ISC %lx)\n", (unsigned long)st);
-                keep(&ib[1]); out(s, &o); continue;
+                printf("   (given %d, not used %lu)\n", one, ib[1].BufferType == SECBUFFER_EXTRA ? (unsigned long)ib[1].cbBuffer : 0ul);
+                {
+                    int rest = ib[1].BufferType == SECBUFFER_EXTRA ? (int)ib[1].cbBuffer : 0;
+                    memmove(in, in + one - rest, rest + all - one); have = rest + all - one;
+                }
+                out(s, &o); continue;
             }
             for (k = 0; k < 4; k++) if (st == SEC_E_OK && r[k].BufferType == SECBUFFER_DATA && paged + r[k].cbBuffer < sizeof page) { memcpy(page + paged, r[k].pvBuffer, r[k].cbBuffer); paged += r[k].cbBuffer; }
             if (x >= 0) { memmove(in, r[x].pvBuffer, r[x].cbBuffer); have = r[x].cbBuffer; } else have = 0;
