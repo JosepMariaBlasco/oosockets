@@ -675,6 +675,10 @@ return testResult
         c~connect(a, srv~localPort)
         c~send("question" round)
         p = srv~peek
+        if p == .nil, \stillHere(a) then do
+          c~close; c = .nil
+          iterate a
+        end
         self~assertNotSame(.nil, p, "nothing came to" a)
         self~assertSame(a, p~localAddress)
         d = srv~receive
@@ -720,12 +724,21 @@ return testResult
   do
     srv~receiveTimeout = 5
     do p over pairs
-      c = .UDPSocket~new(0, p[2])
-      c~receiveTimeout = 5
-      c~send("question", p[1], srv~localPort)
-      d = srv~receive
-      self~assertNotSame(.nil, d, what": nothing came to" p[1] "from" p[2])
-      if d == .nil then iterate
+      d = .nil; why = ""
+      do
+        c = .UDPSocket~new(0, p[2])
+        c~receiveTimeout = 5
+        c~send("question", p[1], srv~localPort)
+        d = srv~receive
+      catch e = syntax                         -- one of the two is no longer there?
+        why = "("e~message")"
+      end
+      if d == .nil then do
+        if stillHere(p[1]), stillHere(p[2]) then self~fail(what": nothing came to" p[1] "from" p[2] why)
+        if c \== .nil then c~close
+        c = .nil
+        iterate
+      end
       self~assertSame(p[1], d~localAddress)
       srv~send("answer", d~address, d~port)
       r = c~receive
@@ -756,6 +769,10 @@ return testResult
           c~connect(a, srv~localPort)
           c~send("question")
           d = srv~receive
+          if d == .nil, \stillHere(a) then do
+            c~close; c = .nil
+            iterate a
+          end
           self~assertNotSame(.nil, d, class~id every": nothing came to" a)
           self~assertSame(a, d~localAddress, class~id every)
           srv~send("answer", d~address, d~port)
