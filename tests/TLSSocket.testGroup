@@ -679,6 +679,41 @@ return testResult
   self~assertSame("TLS 1.3, trust: 1 certificate, own: 1 certificate, revocation: soft, stapling: none, 2 pins," -
                   "protocols: h2 http/1.1", o~string)
 
+-- The first data after a handshake does not wait for the server to acknowledge
+-- the handshake's end: 40 ms with Nagle's algorithm (Linux), when the server
+-- has nothing to say then, as with TLS 1.3 and no tickets (Rony, 27/12/2026).
+-- The least of ten: a busy machine makes some slow. And noDelay is what the
+-- program has said.
+::method test_the_first_data_goes_at_once
+  srv = oo:TLSServerSocket~new(0, serverOptions("server.p12"), "127.0.0.1")
+  do
+    srv~acceptTimeout = 20
+    least = 9
+    do i = 1 to 10
+      msg = .Reader~new~start("answer", srv)
+      s = oo:TLSSocket~new("localhost", srv~localPort, trustCA(), 20)
+      do
+        s~readTimeout = 20
+        said = i // 2 == 0
+        if said then s~noDelay = .true
+        started = .DateTime~new
+        s~lineOut("hello")
+        self~assertSame("hello", s~lineIn)
+        if \said then least = min(least, (.DateTime~new - started)~totalSeconds)
+        self~assertSame(said, s~noDelay)
+        s~lineOut("again")
+        self~assertSame("again", s~lineIn)
+        self~assertSame(said, s~noDelay)
+      finally
+        s~close
+        x = msg~result
+      end
+    end
+    self~assertTrue(least < 0.03, "the first answer took" least "seconds or more")
+  finally
+    srv~close
+  end
+
 -- The kind of failure (Rony's R7) of a certificate that is not trusted,
 -- and of a file that cannot be used.
 ::method test_the_kind_of_failure
@@ -832,6 +867,22 @@ return testResult
 ::method readLine
   use arg s
   return s~lineIn
+-- Two lines, sent back.
+::method answer
+  use arg srv
+  c = srv~accept
+  if c == .nil then return ""
+  do
+    c~readTimeout = 20
+    do 2
+      c~lineOut(c~lineIn)
+    end
+  catch notready
+  catch syntax
+  finally
+    c~close
+  end
+  return ""
 
 ::routine trustCA
   return .TLSOptions~new~~trust(certFile("ca.pem"))

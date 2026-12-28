@@ -942,7 +942,7 @@ halted:
   -- refused, and not because it has no BIND (7)
   if asksIPv6, r[1] \== .nil, r[3] \== 0, r[3] \== 7 then return .array~of(.true)
   if r[1] \== .nil then return r
-  if route~command \== "CONNECT" then self~listensThere(r[2], r[3])
+  if route~command \== "CONNECT" then self~listensThere(r[2], r[3], route)
   return .nil
 halted:
   raise propagate
@@ -1057,7 +1057,7 @@ halted:
   if r[1] \== "OK" then return r[2]
   r = socksReply(r[2], 4, route~command)
   if r[1] \== .nil then return r
-  if bind then self~listensThere(r[2], r[3])
+  if bind then self~listensThere(r[2], r[3], route)
   return .nil
 halted:
   raise propagate
@@ -1070,9 +1070,14 @@ halted:
 ::method listensThere private
   expose boundAddress boundPort
   signal on halt name halted
-  use arg boundAddress, boundPort
+  use arg boundAddress, boundPort, route
   -- "every address" is the proxy's own, as this machine sees it
   if boundAddress == "0.0.0.0" | boundAddress == "::" then boundAddress = self~remoteAddress
+  -- A private address is no use to a peer outside: see outsideAddress. But a
+  -- peer that is known to have a private one itself is inside, as the proxy
+  -- (Rony, 27/12/2026). An association's is relayAt's affair.
+  if route~command == "BIND", \privateAddress(route~address) then
+    boundAddress = outsideAddress(boundAddress, self)
   return
 halted:
   raise propagate
@@ -10365,10 +10370,18 @@ halted:
     if left \== .nil then left = max(0.001, left)
     address = .Network~resolve(address, left)[1]
   end
-  -- A proxy in a cloud may know only its private address, and name that: from
-  -- outside it is of no use, and may be somebody else's in our own network. The
-  -- address we reached the proxy at is taken, with the port it named (Rony,
-  -- 26/12/2026).
+  return outsideAddress(address, control)
+halted:
+  raise propagate
+
+-- The address a proxy has named, for its own end: a proxy in a cloud may know
+-- only its private address, and name that. From outside it is of no use, and
+-- may be somebody else's in our own network. The address we reached the proxy
+-- at is taken then, for the port it named (Rony, 26/12/2026). control is the
+-- connection to the proxy.
+::routine outsideAddress
+  signal on halt name halted
+  use arg address, control
   if privateAddress(address), \privateAddress(control~remoteAddress) then return control~remoteAddress
   return address
 halted:

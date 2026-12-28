@@ -408,6 +408,8 @@ struct Sock : PeerCheck
     Sock *outer = nullptr;
     struct Kerberized *messages = nullptr;   // outer's: a SOCKS5 proxy's messages by Kerberos, not TLS
     short wireWants = 0;         // what outer waits for, when it could not go on
+    bool tlsSaid = false;        // data has been sent over TLS (see FirstAtOnce)
+    bool noDelaySaid = false;    // the program has set noDelay since then
 #ifdef _WIN32
     Sch *sch = nullptr;          // Windows: TLS by Schannel instead (also under mu)
     std::shared_ptr<SchOutcome> schEnd;   // as handshakeEnd
@@ -7551,6 +7553,15 @@ static const DWORD SCH_DTLS_FLAGS = (SCH_CLIENT_FLAGS & ~(DWORD)ISC_REQ_STREAM) 
 static const DWORD SCH_SERVER_FLAGS = ASC_REQ_SEQUENCE_DETECT | ASC_REQ_REPLAY_DETECT | ASC_REQ_CONFIDENTIALITY |
     ASC_REQ_EXTENDED_ERROR | ASC_REQ_ALLOCATE_MEMORY | ASC_REQ_STREAM;
 
+// A client's flags. With several certificates Schannel must say when the
+// server asks for one (SEC_I_INCOMPLETE_CREDENTIALS), so that it can be
+// chosen: with ISC_REQ_USE_SUPPLIED_CREDS it says nothing, and sends none
+// (Rony, 27/12/2026: measured).
+static DWORD schClientFlags(const Sch *c, DWORD flags)
+{
+    return !c->clientIds.empty() && !c->identity ? flags & ~(DWORD)ISC_REQ_USE_SUPPLIED_CREDS : flags;
+}
+
 // A server's flags: one that asks its clients for a certificate says so.
 static DWORD schServerFlags(const Sch *c)
 {
@@ -8144,7 +8155,7 @@ static SECURITY_STATUS schInitialize(Sch *c, std::string &tok)
     SECURITY_STATUS st = c->server
         ? AcceptSecurityContext(&c->cred->h, first ? nullptr : &c->ctx, &ind, schServerFlags(c), 0,
                                 &c->ctx, &outd, &attrs, &expiry)
-        : InitializeSecurityContextW(&c->cred->h, first ? nullptr : &c->ctx, target, SCH_CLIENT_FLAGS,
+        : InitializeSecurityContextW(&c->cred->h, first ? nullptr : &c->ctx, target, schClientFlags(c, SCH_CLIENT_FLAGS),
                                      0, 0, first ? (ap.empty() ? nullptr : &offer) : &ind, 0, &c->ctx, &outd,
                                      &attrs, &expiry);
     if (first && (st == SEC_I_CONTINUE_NEEDED || st == SEC_E_OK))
@@ -11559,8 +11570,53 @@ static RexxArrayObject tlsRecv(RexxMethodContext *context, Sock *s, size_t max, 
     return tlsIoResult(context, o);
 }
 
+// The first data after a handshake goes at once. Nagle's algorithm would keep
+// it until the peer has acknowledged the handshake's last flight, and a peer
+// with nothing to say acknowledges late: 40 ms (Linux; Windows may wait 200).
+// So it is with TLS 1.2 when a session is resumed, and with TLS 1.3 when the
+// server gives no tickets, as ours (Rony, 27/12/2026: measured). Then the
+// socket is again as the program has it (noDelay), as with TCP.
+struct FirstAtOnce
+{
+    Sock *s;
+    bool mine = false;
+    explicit FirstAtOnce(Sock *k) : s(k)
+    {
+        std::lock_guard<std::mutex> guard(s->mu);
+        int flag = 0;
+        socklen_type len = sizeof(flag);
+        if (s->tlsSaid || s->fd == BAD_SOCKET)
+        {
+            return;
+        }
+        s->tlsSaid = true;
+        if (getsockopt(s->fd, IPPROTO_TCP, TCP_NODELAY, (char *)&flag, &len) == 0 && flag == 0)
+        {
+            s->noDelaySaid = false;
+            mine = set(1);
+        }
+    }
+    ~FirstAtOnce()
+    {
+        if (mine)
+        {
+            std::lock_guard<std::mutex> guard(s->mu);
+            if (!s->noDelaySaid)             // (another activity, meanwhile)
+            {
+                set(0);
+            }
+        }
+    }
+    bool set(int flag)
+    {
+        return s->fd != BAD_SOCKET
+               && setsockopt(s->fd, IPPROTO_TCP, TCP_NODELAY, (const char *)&flag, sizeof(flag)) == 0;
+    }
+};
+
 static RexxArrayObject tlsSend(RexxMethodContext *context, Sock *s, const char *p, size_t left, double timeout)
 {
+    FirstAtOnce first(s);
 #ifdef _WIN32
     if (s->sch != nullptr)
     {
@@ -13427,6 +13483,8 @@ RexxMethod2(RexxArrayObject, socket_nodelay, CSELF, cself, int, value)
     if (value >= 0)
     {
         int flag = value ? 1 : 0;
+        std::lock_guard<std::mutex> guard(s->mu);
+        s->noDelaySaid = true;               // see FirstAtOnce
         if (setsockopt(s->fd, IPPROTO_TCP, TCP_NODELAY, (const char *)&flag, sizeof(flag)) != 0)
         {
             return errorResult(context, lastError());
@@ -14420,6 +14478,11 @@ static RexxArrayObject optionOf(RexxMethodContext *context, sock_t fd, CSTRING n
 RexxMethod4(RexxArrayObject, sock_option, CSELF, cself, CSTRING, name, int, set, int, value)
 {
     Sock *s = (Sock *)cself;
+    if (s != nullptr && set && strcmp(name, "TCP_NODELAY") == 0)
+    {
+        std::lock_guard<std::mutex> guard(s->mu);
+        s->noDelaySaid = true;                   // see FirstAtOnce
+    }
     RexxArrayObject r = optionOf(context, s == nullptr ? BAD_SOCKET : s->fd, name, set, value);
     // A TCPServerSocket, or a UDPSocket, on a name's several addresses
     // (P15), or a UDPSocket on every address that is two (MCAST_SPLIT: its

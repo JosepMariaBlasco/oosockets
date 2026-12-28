@@ -5854,8 +5854,11 @@ this machine&apos;s, on every address and a free port.</para>
 
 <para><emphasis role="bold">Returns:</emphasis> a new
 <classname>TCPServerSocket</classname>.  Its <methodname>localAddress</methodname> and
-<methodname>localPort</methodname> are where the proxy listens, as the proxy says: some say
-an address of their inner side, which is of no use outside.
+<methodname>localPort</methodname> are where the proxy listens, as the proxy says.  A proxy
+outside, as in a cloud, may know only its private address, and name that:
+<methodname>localAddress</methodname> is then the address at which the proxy was reached,
+unless <emphasis role="italic">peer</emphasis> is known to have a private address too, and so
+to be on the proxy&apos;s side.
 <methodname>accept</methodname>, <methodname>acceptTimeout</methodname>,
 <methodname>readable</methodname>, <literal>select</literal> and
 <methodname>close</methodname> are as ever.  The <classname>TCPSocket</classname> that
