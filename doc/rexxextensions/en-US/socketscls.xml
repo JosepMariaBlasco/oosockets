@@ -2545,7 +2545,7 @@ servers give none) or no longer knows this one, and:</para>
  <listitem><para>When several connections are made at once: a session is
  offered by one of them.  With Windows&apos; own TLS and TLS 1.3, it can be
  offered only once the connection that brought it has been closed.</para></listitem>
- <listitem><para>With Windows&apos; own TLS, when the client has a certificate
+ <listitem><para>With Windows&apos; own TLS, when the client has several certificates
  of its own (<xref linkend="mthTLSOptionsCertificate"
  xrefstyle="select:title"/>).</para></listitem>
  <listitem><para>On a <classname>UnixSocket</classname>, and on a
