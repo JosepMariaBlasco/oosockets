@@ -1082,6 +1082,73 @@ return testResult
     end
   end
 
+-- A proxy that names a private address, for somebody outside: the one it was
+-- reached at, if that is not private; but not if the peer is known to have a
+-- private address itself, and so is inside (Rony, 27/12/2026). Only where this
+-- machine has an address that is not private.
+::method test_bind_a_private_address
+  -- reached at a private address: what it says
+  self~assertSame("10.1.2.3", self~bindAt("127.0.0.1", "socks5", .nil, "10.1.2.3"))
+  outside = .nil
+  do a over oo:Network~localAddresses until outside \== .nil
+    if a~pos(":") > 0 then iterate
+    parse var a one "." two "."
+    select
+      when wordPos(one, "10 127 0") > 0 then nop
+      when one == 172 & two >= 16 & two <= 31 then nop
+      when one == 192 & two == 168 then nop
+      when one == 169 & two == 254 then nop
+      when one == 100 & two >= 64 & two <= 127 then nop
+      otherwise outside = a
+    end
+  end
+  if outside == .nil then do
+    say "  (no address here that is not private: BIND's not tested)"
+    return
+  end
+  do scheme over .array~of("socks5", "socks4")
+    do peer over .array~of(.nil, "192.0.2.7", "8.8.8.8")
+      self~assertSame(outside, self~bindAt(outside, scheme, peer, "10.1.2.3"), scheme peer)
+    end
+    -- the peer is inside too
+    self~assertSame("10.1.2.3", self~bindAt(outside, scheme, "192.168.7.7", "10.1.2.3"), scheme)
+    -- looked up here: 127.0.0.1
+    self~assertSame("10.1.2.3", self~bindAt(outside, scheme, "localhost", "10.1.2.3"), scheme)
+    -- one that is not private is believed
+    self~assertSame("198.51.100.9", self~bindAt(outside, scheme, .nil, "198.51.100.9"), scheme)
+  end
+  -- a name that the proxy looks up: not known to be inside
+  self~assertSame(outside, self~bindAt(outside, "socks5h", "peer.example", "10.1.2.3"))
+  self~assertSame(outside, self~bindAt(outside, "socks4a", "peer.example", "10.1.2.3"))
+
+-- Where the server socket says it is, with a proxy at address that names named.
+::method bindAt private
+  use arg address, scheme, peer, named
+  parse var named a "." b "." c "." d
+  bytes = a~d2c || b~d2c || c~d2c || d~d2c
+  proxy = .ProxyPeer~new("", address)
+  do
+    if scheme~left(6) == "socks4" then do
+      n = 9
+      if scheme == "socks4a" then n = 9 + peer~length + 1
+      steps = .array~of(n, "005A1F90"x || bytes)
+    end
+    else do
+      n = 10
+      if scheme == "socks5h" then n = 7 + peer~length
+      steps = .array~of(4, "0500"x, n, "05000001"x || bytes || "1F90"x)
+    end
+    asked = proxy~start("run", steps)
+    srv = oo:TCPServerSocket~viaProxy(scheme"://"address":"proxy~port, peer, 20)
+    self~assertSame(8080, srv~localPort)
+    there = srv~localAddress
+    srv~close
+    asked~result
+    return there
+  finally
+    proxy~close
+  end
+
 ::method test_bind_refusals
   -- the first answer
   cases = .array~of( -
