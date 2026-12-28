@@ -2179,8 +2179,7 @@ halted:
   return tls
 
 /** resumed: .true if the handshake resumed an earlier session with the peer
-    (TLSOptions~resumption); .false otherwise, without TLS too, and on a
-    server's socket. */
+    (TLSOptions~resumption); .false otherwise, without TLS too. */
 ::method resumed unguarded
   use strict arg
   return self~nResumed
