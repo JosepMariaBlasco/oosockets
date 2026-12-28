@@ -183,6 +183,40 @@ return testResult
     end
   end
 
+-- A client with a certificate of its own, for a server that requires one. And
+-- for one that did not ask while the session was made, and requires one when
+-- it is back on the same port: Windows' own TLS, whose key is not kept, has not
+-- signed yet then.
+::method test_the_clients_own_certificate
+  if \switches() then return
+  do version over .array~of("1.2", "1.3")
+    srv = .Echo~new(asking("require"))
+    port = srv~port
+    do
+      o = client(version)~~certificate(certFile("client.pem"), "test")
+      self~assertSame("0", srv~resumes(o), version)
+      self~assertSame("1", srv~resumes(o), version)
+      self~assertSame("1", srv~resumes(o), version)
+      r = srv~resumes(client(version))
+      self~assertTrue(\r~dataType("W"), version", without a certificate:" r)
+      srv~stop
+      srv = .Echo~new(asking("require"), port)
+      self~assertSame("0", srv~resumes(o), version", another server")
+      self~assertSame("1", srv~resumes(o), version", another server")
+      srv~stop
+      .TLSOptions~clearSessions
+      srv = .Echo~new("server.pem", port)
+      self~assertSame("0", srv~resumes(o), version", not asked")
+      self~assertSame("1", srv~resumes(o), version", not asked")
+      srv~stop
+      srv = .Echo~new(asking("require"), port)
+      self~assertSame("0", srv~resumes(o), version", asked now")
+      self~assertSame("1", srv~resumes(o), version", asked now")
+    finally
+      srv~stop
+    end
+  end
+
 -- A connection that ends badly (no close_notify, a reset) does not spoil
 -- the session it was given.
 ::method test_after_an_abort
@@ -287,7 +321,7 @@ return testResult
 ::method test_windows_own_tls
   if \switches() | \windows() then return
   do name over ("test_tls test_what_the_options_say test_clear_sessions test_a_session_ends test_refused_by_a_pin" -
-                "test_another_server test_after_an_abort test_the_certificate_is_there test_stapling_required")~makeArray(" ")
+                "test_another_server test_the_clients_own_certificate test_after_an_abort test_the_certificate_is_there test_stapling_required")~makeArray(" ")
     .TLSOptions~clearSessions
     call clientsBy "schannel"
     self~sendWith(name, .array~new)
@@ -322,6 +356,13 @@ return testResult
   o~resumption = .true
   return o
 
+-- A server's options that ask for a client's certificate.
+::routine asking
+  use arg mode
+  o = serverOptions("server.pem")~~trust(certFile("clientca.pem"))
+  o~clientCertificate = mode
+  return o
+
 -- o, with one of its attributes set.
 ::routine set
   use arg o, name, value
@@ -349,6 +390,7 @@ return testResult
     rev = certFile("rev" || .file~separator)
     o = .TLSOptions~new~~certificate(rev || file[1], "test", , rev || file[2])
   end
+  else if file~isA(oo:TLSOptions) then o = file
   else o = serverOptions(file)
   way = value("OOSOCKETS_TLS", "openssl", "ENVIRONMENT")     -- Windows' own server gives none
   srv = oo:TLSServerSocket~new(at, o, "127.0.0.1")

@@ -8318,10 +8318,14 @@ static bool schSessionStillGood(PeerCheck *s, Sch *c, const KeptSession &k)
 static void schSessionOffer(PeerCheck *s, Sch *c, const TlsSettings &t)
 {
     s->session = nullptr;
-    if (t.session.empty() || !t.ids.empty())
+    if (t.session.empty() || t.ids.size() > 1)
     {
-        return;
+        return;                          // (several: the one for a full handshake is chosen as the server asks)
     }
+    // (With a certificate of the client's own too: once Schannel has signed
+    // with its key, the credentials do without it in the key store, even for
+    // a full handshake. Measured, Windows Server 2022 and 2025, TLS 1.2 and
+    // 1.3: rony/clientkey.c.)
     BYTE md[32];
     DWORD size = sizeof(md);
     std::string all = "Schannel " + std::to_string(s->host.size()) + ":" + s->host + t.session;
