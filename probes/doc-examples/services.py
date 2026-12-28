@@ -1,4 +1,4 @@
-# OCSP over HTTP on 8099, DNS on 127.0.0.1:5353 (UDP), an https:// proxy on 3129, an http:// one on 3128, a SOCKS5 one (BIND, UDP ASSOCIATE; no authentication) on 1080
+# OCSP over HTTP on 8099, DNS on 127.0.0.1:5353 (UDP), an https:// proxy on 3129, an http:// one on 3128, a SOCKS5 one (CONNECT, BIND, UDP ASSOCIATE; no authentication; SOCKS4a too, CONNECT only) on 1080
 import http.server,socket,ssl,struct,threading
 R=open('server.ocsp','rb').read()
 class H(http.server.BaseHTTPRequestHandler):
@@ -49,8 +49,16 @@ def pipe(a,b):
 def socks(c):
     import select
     try:
-        exact(c,exact(c,2)[1]); c.sendall(b'\5\0'); h=exact(c,4)
-        exact(c,exact(c,1)[0] if h[3]==3 else 4 if h[3]==1 else 16); exact(c,2)
+        h=exact(c,2)
+        if h[0]==4:                                  # SOCKS4a's CONNECT: the port, 0.0.0.1, the user, the name
+            p=exact(c,6); f=[b'',b'']
+            for i in 0,1:
+                while not f[i].endswith(b'\0'): f[i]+=exact(c,1)
+            o=socket.create_connection((f[1][:-1].decode(),struct.unpack('>H',p[:2])[0])); c.sendall(b'\0\x5a'+bytes(6)); pipe(c,o); o.close(); return
+        exact(c,h[1]); c.sendall(b'\5\0'); h=exact(c,4)
+        w=exact(c,exact(c,1)[0] if h[3]==3 else 4 if h[3]==1 else 16); p=struct.unpack('>H',exact(c,2))[0]
+        if h[1]==1:
+            o=socket.create_connection((w.decode() if h[3]==3 else socket.inet_ntoa(w),p)); c.sendall(addr(o.getsockname())); pipe(c,o); o.close(); return
         if h[1]==2:
             l=socket.create_server(('127.0.0.1',11080)); c.sendall(addr(l.getsockname())); o,b=l.accept(); l.close(); c.sendall(addr(b)); pipe(c,o); o.close(); return
         u=socket.socket(socket.AF_INET,socket.SOCK_DGRAM); u.bind(('127.0.0.1',0)); o=socket.socket(socket.AF_INET,socket.SOCK_DGRAM); o.bind(('127.0.0.1',0)); c.sendall(addr(u.getsockname())); me=None
