@@ -135,6 +135,12 @@ jobs:
       - name: ooRexxUnit
         run: scripts/get-oorexxunit.sh
 
+      # An address that is not private (one of documentation's, RFC 5737):
+      # test_bind_a_private_address needs one.
+      - name: 203.0.113.5 (Linux)
+        if: runner.os == 'Linux'
+        run: sudo ip addr add 203.0.113.5/32 dev lo
+
       # A second loopback address, which Linux and Windows have already: the
       # tests of a socket on every address (P26) answer a client of it.
       - name: 127.0.0.2 (macOS)
