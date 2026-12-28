@@ -915,6 +915,235 @@ host and port, with brackets around an IPv6 address:
 </section>
 
 <!-- ================================================================== -->
+<!--  What a Proxy Is                                                   -->
+<!-- ================================================================== -->
+
+<section id="socketsWhatProxy"><title>What a Proxy Is</title>
+<indexterm><primary>oosockets.cls</primary><secondary>proxies</secondary></indexterm>
+<indexterm><primary>proxy</primary></indexterm>
+
+<para>This section is for those who have never used a proxy.  Whoever knows what
+one is can go on to <xref linkend="socketsProxies" xrefstyle="select:title"/>.</para>
+
+<para>Usually a program connects to the other machine, the host, by itself.  A
+<emphasis role="italic">proxy</emphasis> is a machine in between that does it for
+the program: the program connects to the proxy, and says to which host and port it
+wants to go; the proxy connects there, and from then on passes on what each end
+sends to the other.  There are two connections, but for the program it is as if
+there were one, with the host:</para>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/proxy_concept.svg" scale="70" />
+</imageobject>
+<textobject><phrase>Without a proxy there is one connection, from the program to
+the host.  Through a proxy there are two: from the program to the proxy, inside the
+company&apos;s network, and from the proxy to the host.</phrase></textobject>
+</mediaobject>
+
+<para>Companies and universities have proxies so that their machines need not
+reach the Internet, nor be reached from it: only the proxy does.  There they can
+decide who may go out and where to, and keep a record of it.  In such a
+network a program that connects by itself fails, usually with
+<literal>timed out</literal>, although the browser works: the browser uses the
+proxy.</para>
+
+<section id="socketsProxyKinds"><title>The Kinds of Proxies</title>
+<indexterm><primary>proxy</primary><secondary>kinds</secondary></indexterm>
+
+<para>Proxies differ in the language in which they are asked.  ooSockets speaks
+them all, and is told which one by the first word of the proxy&apos;s URL, its
+<emphasis role="italic">scheme</emphasis>.  Nothing else changes in a program:
+<methodname>viaProxy</methodname> takes the proxy first, and then the host and
+the port, as <methodname>new</methodname> does.</para>
+
+<para><emphasis role="bold">An HTTP proxy</emphasis> is the most common one.  It was
+made for browsers, but passes any connection on, if its rules allow the
+port:</para>
+
+<example id="exaSocketsWhatProxyHTTP"><title>Through an HTTP proxy</title>
+<programlisting language="rexx">
+s = .TLSSocket~viaProxy("http://proxy.example:3128", "www.example.org", 443)
+say s                     -- www.example.org:443
+s~close
+
+::requires "oosockets.cls"
+</programlisting>
+</example>
+
+<para><emphasis role="bold">An HTTP proxy reached over TLS</emphasis> is the same,
+but what the program says to the proxy is enciphered too, so nobody on the way to it
+can read the password, or to which host the program goes:</para>
+
+<example id="exaSocketsWhatProxyHTTPS"><title>Through an HTTP proxy reached over TLS</title>
+<programlisting language="rexx">
+s = .TLSSocket~viaProxy("https://proxy.example:3129", "www.example.org", 443)
+say s                     -- www.example.org:443
+s~close
+
+::requires "oosockets.cls"
+</programlisting>
+</example>
+
+<para><emphasis role="bold">A SOCKS5 proxy</emphasis> was made for any program, not
+for browsers only:</para>
+
+<example id="exaSocketsWhatProxySOCKS5"><title>Through a SOCKS5 proxy</title>
+<programlisting language="rexx">
+s = .TLSSocket~viaProxy("socks5h://proxy.example:1080", "www.example.org", 443)
+say s                     -- www.example.org:443
+s~close
+
+::requires "oosockets.cls"
+</programlisting>
+</example>
+
+<para><emphasis role="bold">A SOCKS4 proxy</emphasis> is an older one.  It knows only
+IPv4 addresses, and no password:</para>
+
+<example id="exaSocketsWhatProxySOCKS4"><title>Through a SOCKS4 proxy</title>
+<programlisting language="rexx">
+s = .TLSSocket~viaProxy("socks4a://proxy.example:1080", "www.example.org", 443)
+say s                     -- www.example.org:443
+s~close
+
+::requires "oosockets.cls"
+</programlisting>
+</example>
+
+<para>Somebody has to look up the address that the host&apos;s name stands for:
+this machine, or the proxy.  An HTTP proxy always does it itself.  With SOCKS the
+program chooses, by the scheme: with <literal>socks5h</literal> and
+<literal>socks4a</literal> the proxy does it, with <literal>socks5</literal> and
+<literal>socks4</literal> this machine.  Inside a company this machine often does not
+know the names of the Internet, so the first two are the ones to begin with.</para>
+
+<para>A SOCKS proxy can do more than connect, if it is set up for it:</para>
+
+<itemizedlist>
+ <listitem><para><emphasis role="italic">wait for a connection</emphasis>
+ (<literal>BIND</literal>): somebody outside, who could not reach the program, connects
+ to the proxy, and the proxy passes the connection on (<xref
+ linkend="exaSocketsProxyBind" xrefstyle="select:label"/>);</para></listitem>
+ <listitem><para><emphasis role="italic">pass datagrams on</emphasis> (<literal>UDP
+ ASSOCIATE</literal>), SOCKS5 only: for a <classname>UDPSocket</classname> or a
+ <classname>DTLSSocket</classname> (<xref linkend="exaSocketsProxyUDP"
+ xrefstyle="select:label"/>).</para></listitem>
+</itemizedlist>
+</section>
+
+<section id="socketsProxyWhich"><title>Which Proxy to Use</title>
+<indexterm><primary>proxy</primary><secondary>finding out which</secondary></indexterm>
+
+<para>A program need not have the proxy written in it.  <link
+linkend="mthNetworkProxyFor">Network~proxyFor</link> says which one this machine is
+set to use for a host.  It looks at:</para>
+
+<itemizedlist>
+ <listitem><para>the <emphasis role="italic">environment variables</emphasis>
+ <literal>https_proxy</literal>, <literal>http_proxy</literal>,
+ <literal>all_proxy</literal> and <literal>no_proxy</literal> (the hosts that need no
+ proxy), which many programs know;</para></listitem>
+ <listitem><para>the <emphasis role="italic">machine&apos;s settings</emphasis>, those
+ that the browser uses;</para></listitem>
+ <listitem><para>a <emphasis role="italic">proxy script</emphasis> (a PAC file), if the
+ settings name one: a small program of the company&apos;s that says the proxy of each
+ host.  Windows and macOS run it; on the other systems it is not run yet.</para></listitem>
+</itemizedlist>
+
+<para>If none of them gives a proxy, the result is <literal>.nil</literal>, and
+<methodname>viaProxy</methodname> with <literal>.nil</literal> connects directly.  So
+this works everywhere, with a proxy and without one, and is the best way to
+begin:</para>
+
+<example id="exaSocketsWhatProxyAny"><title>The proxy of this machine, if it has one</title>
+<programlisting language="rexx">
+proxy = .Network~proxyFor("www.example.org")
+if proxy == .nil then say "directly"
+else say "through" proxy
+s = .TLSSocket~viaProxy(proxy, "www.example.org", 443)
+s~close
+
+::requires "oosockets.cls"
+</programlisting>
+</example>
+
+<para>To name the proxy in the program instead, this is what to write:</para>
+
+<table id="tabSocketsWhichProxy" frame="all">
+<title>Which proxy do I have, and what do I write?</title>
+<tgroup cols="2">
+<colspec colwidth="1*" /><colspec colwidth="1*" />
+<thead>
+<row><entry>What I know</entry><entry>The proxy, in <methodname>viaProxy</methodname></entry></row>
+</thead>
+<tbody>
+<row><entry>Nothing</entry>
+<entry><literal>.Network~proxyFor(host)</literal></entry></row>
+<row><entry>There is none</entry>
+<entry><literal>.nil</literal>, or <methodname>new</methodname> in place of <methodname>viaProxy</methodname></entry></row>
+<row><entry>A name and a port, as <literal>proxy.example:3128</literal> or <literal>:8080</literal>,
+and no more; or &quot;HTTP proxy&quot;, &quot;web proxy&quot;</entry>
+<entry><literal>&quot;http://proxy.example:3128&quot;</literal></entry></row>
+<row><entry>&quot;HTTPS proxy&quot; in the settings of a system or a browser: it is the one
+<emphasis role="italic">for</emphasis> <literal>https</literal> pages, nearly always an HTTP proxy</entry>
+<entry><literal>&quot;http://proxy.example:3128&quot;</literal></entry></row>
+<row><entry>An address that begins with <literal>https://</literal></entry>
+<entry><literal>&quot;https://proxy.example:3129&quot;</literal></entry></row>
+<row><entry>&quot;SOCKS&quot;, &quot;SOCKS5&quot;, &quot;SOCKS v5&quot;</entry>
+<entry><literal>&quot;socks5h://proxy.example:1080&quot;</literal></entry></row>
+<row><entry>&quot;SOCKS4&quot;, &quot;SOCKS v4&quot;</entry>
+<entry><literal>&quot;socks4a://proxy.example:1080&quot;</literal>, and if it fails, <literal>socks4</literal></entry></row>
+<row><entry>The address of a script, often one that ends in <literal>.pac</literal>, or
+&quot;detect automatically&quot;</entry>
+<entry><literal>.Network~proxiesFor(host)</literal>, with that in the machine&apos;s settings</entry></row>
+<row><entry><literal>ssh -D 1080</literal> runs on this machine</entry>
+<entry><literal>&quot;socks5h://localhost:1080&quot;</literal></entry></row>
+</tbody>
+</tgroup>
+</table>
+</section>
+
+<section id="socketsProxyLogonIntro"><title>Logging On to a Proxy</title>
+<indexterm><primary>proxy</primary><secondary>logging on</secondary></indexterm>
+
+<para>Some proxies want to know who is asking.  The user and the password go in
+the URL, <literal>&quot;http://ana:secret@proxy.example:3128&quot;</literal>, and ooSockets and
+the proxy agree on the way to use them:</para>
+
+<itemizedlist>
+ <listitem><para><emphasis role="bold">Basic</emphasis>: the password is sent as it is, and
+ whoever is on the way to the proxy can read it, unless that goes over
+ TLS.</para></listitem>
+ <listitem><para><emphasis role="bold">Digest</emphasis>: a proof that the program knows the
+ password is sent, not the password.</para></listitem>
+ <listitem><para><emphasis role="bold">NTLM</emphasis>: Windows&apos; older way, a proof
+ too, but a weaker one.</para></listitem>
+ <listitem><para><emphasis role="bold">Kerberos</emphasis>: a server of the company, which
+ knows the user already, gives the program a ticket for the proxy, so no password need
+ be in the program at all.</para></listitem>
+</itemizedlist>
+</section>
+
+<section id="socketsProxySees"><title>What a Proxy Can See</title>
+<indexterm><primary>proxy</primary><secondary>what it can see</secondary></indexterm>
+
+<para>Everything goes through the proxy, so with a <classname>TCPSocket</classname> it can
+read all that is sent, and even change it.  With a <classname>TLSSocket</classname> it cannot:
+the program and the host encipher what they say, and the program checks the
+host&apos;s certificate, which the proxy cannot imitate.  What the proxy still knows is to
+which host and port the program goes, when, and how much is sent.</para>
+
+<para>Some companies do read what goes over TLS: their proxy answers in the host&apos;s
+place, with a certificate that the company has made.  A
+<classname>TLSSocket</classname> refuses it, with <literal>certificate is not
+trusted</literal>, unless the machine, or the program with <link
+linkend="mthTLSOptionsTrust">trust</link>, has been told to trust the
+company&apos;s authority.</para>
+</section>
+</section>
+
+<!-- ================================================================== -->
 <!--  Connecting through a Proxy                                        -->
 <!-- ================================================================== -->
 

@@ -30,6 +30,7 @@ X={ # name: pre, post, client program, substitutions
 'SocketsTLSClient':dict(first='SocketsTLSServer',sub=[('9999','19999')]),
 'SocketsDTLSServer':dict(peerof='SocketsDTLSClient',sub=[('server.pem','selfsigned.pem')]),'SocketsDTLSClient':dict(first='SocketsDTLSServer'),
 'SocketsNetwork':dict(pre=DNS),
+'SocketsWhatProxyHTTPS':dict(sub=[('443)','443, , , .TLSOptions~new~~trust("company-ca.pem"))')]),
 'SocketsProxyBind':dict(oneshot=1,peer=tc(11080,'say "PEER:" c~lineIn; c~close')),
 'SocketsProxyUDP':dict(pre='r = .UDPSocket~new(7, "127.0.0.1")\n.Back~new~start("run", r)\n',post='r~close\nexit\n::class Back\n::method run\n  use arg r\n  d = r~receive\n  r~send(d~data~upper, d~address, d~port)\n'),
 'SocketsCatchNotready':dict(pre=CL+'s~lineOut("one line")\n'),

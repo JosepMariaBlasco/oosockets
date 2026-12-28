@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="330" viewBox="0 0 640 330">
+  <title>A connection without a proxy, and through one</title>
+  <g font-family="Verdana, Sans-serif" font-size="12" fill="#0A0A0A">
+    <!-- without a proxy -->
+    <text x="10" y="18" font-weight="bold">Without a proxy</text>
+    <rect x="10" y="34" width="120" height="44" rx="6" fill="#E3E3E3" stroke="#1F1F1F"/>
+    <text x="70" y="61" text-anchor="middle">your program</text>
+    <rect x="510" y="34" width="120" height="44" rx="6" fill="#E3E3E3" stroke="#1F1F1F"/>
+    <text x="570" y="61" text-anchor="middle">the host</text>
+    <line x1="130" y1="56" x2="502" y2="56" stroke="#1F1F1F" stroke-width="2"/>
+    <polygon points="510,56 500,51 500,61" fill="#1F1F1F"/>
+    <text x="320" y="48" text-anchor="middle">one connection</text>
+
+    <!-- through a proxy -->
+    <text x="10" y="118" font-weight="bold">Through a proxy</text>
+    <rect x="2" y="130" width="352" height="84" rx="8" fill="none" stroke="#7F7F7F" stroke-dasharray="6 4"/>
+    <text x="178" y="230" text-anchor="middle" fill="#4F4F4F">the company&#8217;s network</text>
+    <text x="500" y="230" text-anchor="middle" fill="#4F4F4F">the Internet</text>
+    <rect x="10" y="150" width="120" height="44" rx="6" fill="#E3E3E3" stroke="#1F1F1F"/>
+    <text x="70" y="177" text-anchor="middle">your program</text>
+    <rect x="260" y="150" width="84" height="44" rx="6" fill="#CCCCCC" stroke="#1F1F1F" stroke-width="2"/>
+    <text x="302" y="177" text-anchor="middle" font-weight="bold">proxy</text>
+    <rect x="510" y="150" width="120" height="44" rx="6" fill="#E3E3E3" stroke="#1F1F1F"/>
+    <text x="570" y="177" text-anchor="middle">the host</text>
+    <line x1="130" y1="172" x2="252" y2="172" stroke="#1F1F1F" stroke-width="2"/>
+    <polygon points="260,172 250,167 250,177" fill="#1F1F1F"/>
+    <text x="195" y="164" text-anchor="middle">the first</text>
+    <line x1="344" y1="172" x2="502" y2="172" stroke="#1F1F1F" stroke-width="2"/>
+    <polygon points="510,172 500,167 500,177" fill="#1F1F1F"/>
+    <text x="432" y="164" text-anchor="middle">the second</text>
+
+    <!-- TLS -->
+    <text x="10" y="268" font-weight="bold">With TLS</text>
+    <rect x="90" y="282" width="460" height="26" rx="13" fill="#F4F4F4" stroke="#1F1F1F"/>
+    <text x="320" y="299" text-anchor="middle">enciphered from your program to the host: the proxy cannot read it</text>
+    <line x1="90" y1="194" x2="90" y2="295" stroke="#7F7F7F" stroke-dasharray="3 3"/>
+    <line x1="550" y1="194" x2="550" y2="295" stroke="#7F7F7F" stroke-dasharray="3 3"/>
+  </g>
+</svg>
