@@ -6923,9 +6923,10 @@ static int sslAfterHandshake(Sock *s)
 /* TLS 1.3 it resumes one only once the connection before it has been closed  */
 /* (schRelease): one made meanwhile makes a full handshake. A resumed session */
 /* shows the certificate, the chain and the stapled response at the same step */
-/* as a full handshake, where schTrust checks them all. Not                   */
-/* with a certificate of the client's own: its key would have to stay on the  */
-/* disk as long as the credentials.                                           */
+/* as a full handshake, where schTrust checks them all. Not with several      */
+/* certificates of the client's own: one is chosen as the server asks. With   */
+/* TLS 1.2 Windows itself resumes only with the extended master secret, since */
+/* October 2019 (CVE-2019-1318; Rony measured it, 27/12/2026).                */
 /*----------------------------------------------------------------------------*/
 
 struct KeptSession
