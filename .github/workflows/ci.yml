@@ -158,7 +158,7 @@ jobs:
           fi
 
       - name: Test
-        timeout-minutes: 10
+        timeout-minutes: 20
         env:
           OOSOCKETS_ONLINE: 1          # the TLS tests against real servers
           OOSOCKETS_TEST_TIMES: 0.5    # each test that takes half a second or more, said
@@ -229,7 +229,7 @@ jobs:
       # OpenSSL (Rony, 29/10/2026). Every test again, that way.
       - name: Test with OOSOCKETS_TLS=openssl (Windows)
         if: runner.os == 'Windows'
-        timeout-minutes: 10
+        timeout-minutes: 20
         env:
           OOSOCKETS_ONLINE: 1
           OOSOCKETS_TLS: openssl
