@@ -2546,11 +2546,9 @@ return testResult
 -- viaProxy with an Array: the next when one cannot be reached, not when one
 -- refuses; .nil, directly.
 ::method test_viaproxy_tries_each
-  srv = oo:TCPServerSocket~new(0, "127.0.0.1")
-  dead = srv~localPort
-  srv~close
   peer = .Peer~new
   proxy = .ProxyPeer~new
+  dead = deadPort()                          -- after them, or one of them may get it
   do
     msg = peer~start("echo")
     asked = proxy~start("run", .array~of("HEAD", ok()), peer~port)
@@ -2565,6 +2563,7 @@ return testResult
   end
   -- direct at the end
   peer = .Peer~new
+  dead = deadPort()
   do
     msg = peer~start("echo")
     s = oo:TCPSocket~viaProxy(.array~of("socks5h://127.0.0.1:"dead, .nil), "127.0.0.1", peer~port, 20)
@@ -2586,6 +2585,7 @@ return testResult
     proxy~close
   end
   -- none can be reached: the last one's error
+  dead = deadPort()
   c = self~failure(oo:TCPSocket, "viaProxy", .array~of(.array~of("http://127.0.0.1:"dead, "socks4a://127.0.0.1:"dead), "h", 80, 20))
   self~assertFails(c, "48.3", "no connection to the proxy: connection refused (127.0.0.1, port" dead")", "ECONNREFUSED", "SOCKET", "REFUSED")
   -- TLSSocket's too, and what is wrong in an item at once
@@ -2738,6 +2738,13 @@ return testResult
     s~lineOut(i "y"~copies(size))
   end
   return 0
+
+-- A port of 127.0.0.1 that nobody listens on.
+::routine deadPort
+  srv = oo:TCPServerSocket~new(0, "127.0.0.1")
+  port = srv~localPort
+  srv~close
+  return port
 
 -- certificate: a file in tests/certs, for a proxy reached over TLS.
 ::class ProxyPeer

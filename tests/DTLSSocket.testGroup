@@ -1592,6 +1592,10 @@ return testResult
     do a over everyAddressHere()
       msg = .Client~new~start("echoAt", a, srv~localPort, "to" a)
       c = srv~accept
+      if c == .nil, \stillHere(a) then do
+        msg~result
+        iterate
+      end
       self~assertNotSame(.nil, c, "no client came to" a "(was the cookie answered from" a"?)")
       self~serveAt(c, a, msg)
       c~close; c = .nil
@@ -1617,6 +1621,10 @@ return testResult
       do a over addrs
         msg = .Client~new~start("echoAt", a, srv~localPort, "to" a)
         c = srv~accept
+        if c == .nil, \stillHere(a) then do
+          msg~result
+          iterate
+        end
         self~assertNotSame(.nil, c, every": no client came to" a)
         self~serveAt(c, a, msg)
         c~close; c = .nil
@@ -1647,8 +1655,9 @@ return testResult
     do p over pairs
       msg = .Client~new~start("echoFrom", p[1], srv~localPort, p[2], "to" p[1])
       c = srv~accept
-      self~assertNotSame(.nil, c, "no client came to" p[1] "from" p[2] "(was the cookie answered from" p[1]"?)")
       if c == .nil then do
+        if stillHere(p[1]), stillHere(p[2]) then
+          self~fail("no client came to" p[1] "from" p[2] "(was the cookie answered from" p[1]"?)")
         msg~result
         iterate
       end
