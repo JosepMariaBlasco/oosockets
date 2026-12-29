@@ -1,0 +1,32 @@
+# Rony's check (30/12/2026): which test stood still on ARM Linux, and are HALTs lost there
+name: Rony ARM
+on:
+  push:
+    branches: [rony/proxy-scripts]
+    paths: ['.github/workflows/rony-arm.yml']
+permissions:
+  contents: read
+jobs:
+  arm:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -qq; sudo apt-get install -y -qq subversion g++ cmake make libncurses-dev openssl > /dev/null
+      - name: ooRexx with this branch
+        run: |
+          . scripts/oorexx-version.sh
+          home="$(scripts/get-oorexx.sh intree ubuntu2404.aarch64 "$RUNNER_TEMP/oorexx")"
+          echo "$home/bin" >> "$GITHUB_PATH"; echo "LD_LIBRARY_PATH=$home/lib" >> "$GITHUB_ENV"; echo "OOREXX_HOME=$home" >> "$GITHUB_ENV"
+      - name: The tests
+        timeout-minutes: 40
+        run: |
+          . scripts/oorexx-version.sh; t="$RUNNER_TEMP/tt"
+          svn checkout -q --depth immediates -r "$OOREXX_TEST_REV" https://svn.code.sf.net/p/oorexx/code-0/test/trunk "$t"
+          svn update -q -r "$OOREXX_TEST_REV" --set-depth infinity "$t/framework"; svn update -q -r "$OOREXX_TEST_REV" --set-depth immediates "$t/ooRexx" "$t/ooRexx/extensions"
+          integration/apply-tests.sh "$t"; r="$PWD/rony"; export PATH="$t:$t/framework:$PATH"; d="$t/ooRexx/extensions/sockets"
+          cp "$r/ProxyScripts-before.testGroup" "$d/PSbefore.testGroup"; sed -i 's/::class "ProxyScripts.testGroup"/::class "PSbefore.testGroup"/' "$d/PSbefore.testGroup"
+          cd "$d"
+          for g in PSbefore ProxyScripts; do h=0; ok=0; for i in $(seq 25); do timeout 40 rexx $g.testGroup > o.txt 2>&1; x=$?; if [ $x = 124 ]; then h=$((h+1)); tail -c 300 o.txt; elif grep -q "^Failures: *0" o.txt && grep -q "^Errors: *0" o.txt; then ok=$((ok+1)); else cat o.txt | head -40; fi; done; echo "=== $g: 25 runs, $ok right, $h stood still"; done
+          cd "$r"; python3 server.py 21180 & sleep 1
+          for v in ours his; do cp "$OOREXX_HOME/bin/oosockets.cls" /tmp/ours.cls 2>/dev/null || true; [ $v = his ] && cp his-oosockets.cls "$OOREXX_HOME/bin/oosockets.cls"; echo "=== $v"; timeout 500 rexx halts.rex 200 http://127.0.0.1:21180 | cut -c1-150 | sed 's/after [0-9]* answers.*//' ; done

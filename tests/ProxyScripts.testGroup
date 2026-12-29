@@ -346,6 +346,11 @@ return testResult
     m = waiter~start("answers", "http://a:1/")
     call SysSleep random(1, 40) / 1000
     m~halt
+    -- (ooRexx itself loses one that comes while an UNINIT method runs: again)
+    do 50 while \m~completed
+      call SysSleep 0.1
+    end
+    if \m~completed then m~halt
     self~assertSame("HALT", m~result)
   end
 
