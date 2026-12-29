@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # What ooSockets' server does with sessions that openssl's own client offers:
 # the same name, another, none; after clearSessions; without the extended
-# master secret. (Windows' own TLS resumes for no name too: the same
-# certificate; "WRONG" there is expected.) PORT; oosockets.cls and its library found by rexx.
+# master secret. (Windows' own TLS 1.3 resumes for no name too: the same
+# certificate, as RFC 8446 allows; "WRONG" there is expected.) PORT; oosockets.cls and its library found by rexx.
 cd "$(dirname "$0")"; port=${1:-40111}
 printf 'openssl_conf = a\n[a]\nssl_conf = b\n[b]\nsystem_default = c\n[c]\nOptions = -ExtendedMasterSecret\n' > noems.cnf
 rexx server.rex $port & sleep 3

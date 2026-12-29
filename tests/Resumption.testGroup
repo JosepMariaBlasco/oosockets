@@ -319,6 +319,41 @@ return testResult
     end
   end
 
+-- The name the client asked for is there on a resumed session too, also if
+-- the server has one certificate only (Rony, 28/12/2026: OpenSSL's session
+-- did not have it then).
+::method test_the_name_is_there
+  if \switches() then return
+  do version over .array~of("1.2", "1.3")
+    srv = .Echo~new
+    do
+      do expected over .array~of(0, 1)
+        self~assertSame(expected, srv~resumes(client(version), "localhost"), version)
+        self~assertSame("localhost", srv~last~serverName, version "resumed" expected)
+      end
+    finally
+      srv~stop
+    end
+  end
+
+-- A TLS 1.2 session is good only for the name it was made with (RFC 6066, 3).
+-- Our clients offer it for no other, so this sends the ClientHello of one that
+-- resumes with the name changed. The server's answer comes in clear: it
+-- repeats the session's id if it resumes.
+::method test_another_name
+  if \switches() then return
+  srv = .Echo~new
+  do
+    hello = .HelloTaker~new~take(srv~port, client("1.2"))
+    id = sessionId(hello)
+    self~assertTrue(id \== "", "the client offers no session")
+    self~assertEquals(1, hello~countStr("localhost"))
+    self~assertTrue(id \== srv~answers(hello~changeStr("localhost", "elsewhere")), "resumed for another name")
+    self~assertSame(id, srv~answers(hello~changeStr("localhost", "LocalHost")), "the same name")
+  finally
+    srv~stop
+  end
+
 -- The sessions are each server socket's: another on the same port, alike,
 -- does not know them; nor one whose TLSOptions say otherwise.
 ::method test_each_server_has_its_own
@@ -378,7 +413,7 @@ return testResult
         s = oo:DTLSSocket~new("localhost", srv~localPort, o, 20)
         s~receiveTimeout = 20
         s~send("hello")
-        self~assertSame("hello", s~receive~data)
+        self~assertSame("hello localhost", s~receive~data)      -- (and the name asked for)
         got ||= s~resumed" "
         s~close
       catch c = syntax
@@ -400,7 +435,7 @@ return testResult
   do name over ("test_tls test_what_the_options_say test_clear_sessions test_a_session_ends test_refused_by_a_pin" -
                 "test_another_server test_the_clients_own_certificate test_after_an_abort test_the_certificate_is_there test_stapling_required" -
                 "test_a_server_off_by_default test_each_server_has_its_own test_a_client_that_never_reads" -
-                "test_a_server_knows_its_client")~makeArray(" ")
+                "test_a_server_knows_its_client test_the_name_is_there test_another_name")~makeArray(" ")
     .TLSOptions~clearSessions
     call clientsBy "schannel"
     self~sendWith(name, .array~new)
@@ -423,7 +458,7 @@ return testResult
       names = "test_tls test_what_the_options_say test_clear_sessions test_a_session_ends test_refused_by_a_pin" -
               "test_another_server test_after_an_abort test_the_certificate_is_there test_a_server_off_by_default" -
               "test_each_server_has_its_own test_a_client_that_never_reads test_the_clients_own_certificate" -
-              "test_a_server_knows_its_client"
+              "test_a_server_knows_its_client test_the_name_is_there test_another_name"
       if way == "openssl" then names ||= " test_the_certificate_is_not_valid_now"
       do name over names~makeArray(" ")
         .TLSOptions~clearSessions
@@ -480,6 +515,18 @@ return testResult
   srv = oo:TLSServerSocket~new(at, o, "127.0.0.1")
   call value "OOSOCKETS_TLS", was, "ENVIRONMENT"
   return srv
+
+-- The session's id in a ClientHello or a ServerHello (a whole record): after
+-- the record's header (5 bytes), the message's (4), the version and the random.
+::routine sessionId
+  use arg hello
+  return hello~substr(45, hello~subchar(44)~c2d)
+
+-- One TLS record, as it comes.
+::routine tlsRecord
+  use arg s
+  head = s~charIn(, 5)
+  return head || s~charIn(, head~substr(4, 2)~c2d)
 
 -- A server that resumes and requires a client certificate.
 ::routine mutual
@@ -581,9 +628,25 @@ return testResult
     if s \== .nil then s~send(how)
   end
 
+-- The id of the session in the server's answer to this ClientHello.
+::method answers unguarded
+  expose port
+  use arg hello
+  s = oo:TCPSocket~new("127.0.0.1", port, 20)
+  do
+    s~readTimeout = 20
+    s~charOut(hello)
+    return sessionId(tlsRecord(s))
+  finally
+    s~close
+  end
+
 -- A client that only writes, through a relay that counts what the server
 -- sends it: how much came once the handshake was over.
 ::class Talker
+::method init
+  expose down
+  down = 0
 ::method talk
   expose down
   use arg port, o
@@ -625,6 +688,38 @@ ended:
   to~shutdownOutput
   return
 
+-- The ClientHello of a client that offers its session: it connects twice to
+-- a relay, which takes the second one's.
+::class HelloTaker subclass Talker
+::method take
+  use arg port, o
+  relay = oo:TCPServerSocket~new(0, "127.0.0.1")
+  do
+    serving = self~start("relay", relay, port)
+    s = oo:TLSSocket~new("localhost", relay~localPort, o, 20)
+    s~readTimeout = 20
+    s~lineOut("hello")
+    s~lineIn
+    s~close
+    serving~result
+    taking = self~start("hello", relay)
+    do
+      s = oo:TLSSocket~new("localhost", relay~localPort, o, 20)
+      s~close
+    catch syntax                             -- as expected: nobody answers
+    end
+    return taking~result
+  finally
+    relay~close
+  end
+::method hello unguarded
+  use arg relay
+  c = relay~accept
+  c~readTimeout = 20
+  hello = tlsRecord(c)
+  c~close
+  return hello
+
 ::class DTLSEcho
 ::method serve
   use arg srv
@@ -634,7 +729,7 @@ ended:
       if c == .nil then return "ended"
       c~receiveTimeout = 5
       d = c~receive
-      if d \== .nil then c~send(d~data)
+      if d \== .nil then c~send(d~data c~serverName)
       c~receive
       c~close
     catch cond = syntax
