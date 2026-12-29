@@ -85,6 +85,12 @@ TLS and DTLS are made by the system&apos;s own TLS or by OpenSSL, which
 some systems need installed: see <xref linkend="socketsTLSLibrary"
 xrefstyle="select:title"/>.  Everything else works without it.</para>
 
+<para>On Windows, the package needs Windows 10, Windows Server 2016 or later.
+On an older one it does not load: the program that requires it ends with a
+<literal>SYNTAX</literal> condition (<literal>48.3</literal>,
+<literal>Socket error: oosockets.cls needs Windows 10, Windows Server 2016 or
+later</literal>, and the version found).</para>
+
 <para>Strings are sequences of bytes, and so is what travels over a
 network: <literal>oosockets.cls</literal> sends and receives the bytes of the
 strings it is given, and converts nothing.</para>
@@ -1938,8 +1944,7 @@ themselves instead of the authority (a server has no
 <methodname>pin</methodname>).</para>
 
 <para>This is so with OpenSSL.  Windows&apos; own TLS (Schannel) decides
-the list by itself: a server names none, since Windows 8 and Windows
-Server 2012, unless the registry value
+the list by itself: a server names none, unless the registry value
 <literal>SendTrustedIssuerList</literal> (under
 <literal>HKLM\SYSTEM\CurrentControlSet\Control\SecurityProviders\SCHANNEL</literal>)
 is 1, and then it names the machine&apos;s trusted roots, not the
@@ -3781,8 +3786,8 @@ s~keepAliveCount = 5          -- and after 5 without an answer the connection en
 
 <para>It counts once <link linkend="mthTCPSocketKeepAlive">keepAlive</link>
 has turned the probes on, and does not turn them on itself; see there for
-an example.  Where the system cannot set it for one socket (OpenBSD,
-Windows before Windows 10), setting it raises a
+an example.  Where the system cannot set it for one socket (OpenBSD),
+setting it raises a
 <literal>SYNTAX</literal> condition with code <literal>48.3</literal>
 (<literal>ENOPROTOOPT</literal>).</para>
 </section>
@@ -6725,7 +6730,7 @@ the file at the path; a client connects to the path.  Only the machine&apos;s
 own programs can connect, and the file&apos;s permissions say which of them
 may.  Linux, macOS, the BSDs, Solaris and illumos have Unix domain sockets,
 and so has Windows since Windows 10 version 1803 (April 2018); on an
-older Windows, <methodname>new</methodname> raises a
+older Windows 10, <methodname>new</methodname> raises a
 <literal>SYNTAX</literal> condition (<literal>48.3</literal>,
 <literal>Socket error: Unix domain sockets are not supported on this
 system.</literal>).</para>
@@ -14761,7 +14766,7 @@ take it, and so is Windows&apos; <literal>socks=</literal>; macOS&apos;s own SOC
 proxy, and a desktop&apos;s, is a SOCKS5 one (a desktop&apos;s may also be written
 <literal>socks4://proxy.example</literal>).</para>
 
-<para>Windows (8 or later) and macOS fetch the script and run it themselves, and one
+<para>Windows and macOS fetch the script and run it themselves, and one
 that fails there counts as none too.  On the other systems ooSockets does
 it:</para>
 
