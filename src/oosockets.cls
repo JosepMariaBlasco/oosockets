@@ -10945,6 +10945,7 @@ halted:
 
 -- Whether host is this machine: localhost, its name, or one of its addresses.
 ::routine thisMachine
+  signal on halt name halted
   use arg host
   b = addressBytes(host)
   if b == .nil then do
@@ -10952,7 +10953,8 @@ halted:
     if name == "localhost" | name~endsWith(".localhost") then return .true
     do
       return name == .Network~localHostName~lower
-    catch syntax
+    catch c = syntax
+      if c~code == 4.1 then raise halt
       return .false
     end
   end
@@ -10962,10 +10964,12 @@ halted:
     do a over .Network~localAddresses
       if addressBytes(a) == b then return .true
     end
-  catch syntax
-    nop
+  catch c = syntax
+    if c~code == 4.1 then raise halt
   end
   return .false
+halted:
+  raise propagate
 
 -- A proxy's URL as proxyFor gives it: a URL; "", .nil.
 ::routine proxyMade
@@ -11094,7 +11098,8 @@ halted:
     do a over .Network~resolve(name, left)
       if a~pos("%") == 0 then out~append(a)    -- a link's, of no use to a script
     end
-  catch syntax
+  catch c = syntax
+    if c~code == 4.1 then raise halt
     if timeLeft(seconds, started) <= 0 then late = .true
   end
   return out
@@ -11117,6 +11122,7 @@ halted:
 -- The path of a script that is a file's: "/a/b" or "file:///a/b"; "", a file of
 -- another machine's; .nil, it is no file.
 ::routine scriptPath
+  signal on halt name halted
   use arg address
   if address~left(1) == "/" then return address
   if address~left(7)~lower \== "file://" then return .nil
@@ -11126,10 +11132,13 @@ halted:
   path = urlDecoded(path)
   if path == .nil then return ""
   return "/"path
+halted:
+  raise propagate
 
 -- A file's script; .nil, it cannot be read, or is too large. Not what is no
 -- file: a pipe would wait for ever.
 ::routine scriptFile
+  signal on halt name halted
   use arg path
   if path == "" | path~pos("00"x) > 0 then return .nil
   f = .File~new(path)
@@ -11142,16 +11151,23 @@ halted:
   do
     if s~open("READ SHARED") \== "READY:" then return .nil
     text = s~charIn(1, size)
-  catch any
+  catch c = syntax
+    if c~code == 4.1 then raise halt           -- (a HALT inside a Stream's method)
     text = .nil
+  catch notready
+    text = .nil
+  finally
+    s~close
   end
-  s~close
   return text
+halted:
+  raise propagate
 
 -- This machine's addresses towards the outside, IPv4 first: those that a
 -- datagram to a far address would leave from (none is sent: connect only
 -- chooses the way), or, without a way out, those that it has.
 ::routine outsideAddresses
+  signal on halt name halted
   out = .array~new
   do to over .array~of("8.8.8.8", "2001:4860:4860::8888")
     s = .nil
@@ -11160,7 +11176,8 @@ halted:
       s~connect(to, 53)
       a = s~localAddress
       if a~pos("%") == 0, \outsideNone(a) then out~append(a)
-    catch syntax
+    catch c = syntax
+      if c~code == 4.1 then raise halt
       nop                                      -- no way there
     finally
       if s \== .nil then s~close
@@ -11169,7 +11186,8 @@ halted:
   if out~items > 0 then return out
   do
     all = .Network~localAddresses
-  catch syntax
+  catch c = syntax
+    if c~code == 4.1 then raise halt
     return out
   end
   do six over .array~of(.false, .true)
@@ -11178,14 +11196,20 @@ halted:
     end
   end
   return out
+halted:
+  raise propagate
 
 ::routine outsideNone
+  signal on halt name halted
   use arg a
   return a == "" | a == "0.0.0.0" | a == "::" | a == "::1" | a~left(4) == "127."
+halted:
+  raise propagate
 
 -- What a script returned, "PROXY a:1; SOCKS b:2; DIRECT": as systemProxiesFrom.
 -- What is none of these, or no address, is passed over, as the browsers do.
 ::routine scriptProxiesFrom
+  signal on halt name halted
   use arg text
   list = .array~new
   do entry over text~translate(" ", "09"x)~makeArray(";")
@@ -11206,6 +11230,8 @@ halted:
     if urlParts(scheme"://"name)[1] == "OK" then list~append(scheme"://"name)
   end
   return list
+halted:
+  raise propagate
 
 -- A desktop's proxy, "[SCHEME://][USER@]HOST[:PORT]" or with a blank before the
 -- port (KDE), as a URL, a string: only checked later. scheme is the one it has
@@ -13384,6 +13410,7 @@ halted:
     if s \== .nil then s~close
   end
   if c \== .nil then do
+    if c~code == 4.1 then raise halt           -- (it is no fault of the server's)
     if c~code == 48.3 then return .array~of("ERROR", c~additional[1])
     return .array~of("ERROR", c~message)
   end
