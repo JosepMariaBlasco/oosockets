@@ -47,7 +47,7 @@
 <indexterm><primary>RxSock description</primary></indexterm>
 <indexterm><primary>description, RxSock</primary></indexterm>
 <note><title>New programs: use oosockets.cls</title>
-<para>Since ooRexx 5.3.0 there is a newer and more powerful implementation of
+<para>Since ooRexx 5.4.0 there is a newer and more powerful implementation of
 sockets, the package <literal>oosockets.cls</literal>, and it is the one to
 use in new programs.  It has IPv4 and IPv6, timeouts, TLS, UDP, multicast,
 DTLS and Unix domain sockets, and it treats a TCP connection as a Rexx

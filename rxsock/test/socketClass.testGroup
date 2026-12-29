@@ -82,6 +82,38 @@ return testResult
 
 -- getOption, setOption
 
+-- A command that the program runs does not inherit its sockets: while the
+-- command is still running, a socket that the program closes is closed.  This
+-- uses the functions, because the CLOSE method also shuts the socket down.
+::method test_sockets_not_inherited
+  address.!family = "AF_INET"
+  address.!addr = "127.0.0.1"
+  address.!port = 0
+  door = SockSocket("AF_INET", "SOCK_STREAM", "0")
+  self~assertEquals(0, SockBind(door, "address.!"))
+  self~assertEquals(0, SockListen(door, 1))
+  self~assertEquals(0, SockGetSockName(door, "address.!"))
+  client = SockSocket("AF_INET", "SOCK_STREAM", "0")
+  self~assertEquals(0, SockConnect(client, "address.!"))
+  accepted = SockAccept(door)
+  self~assertTrue(accepted >= 0)
+  if .RexxInfo~platform~caselessStartsWith("Windows") then
+    address system "start /b ping -n 9 127.0.0.1 >nul 2>&1"
+  else
+    address system "sleep 8 </dev/null >/dev/null 2>&1 &"
+  call SockClose accepted
+  call SockClose door
+  late = SockSocket("AF_INET", "SOCK_STREAM", "0")
+  connected = SockConnect(late, "address.!")
+  call SockClose late
+  -- wait up to 3 seconds for the end of the connection
+  read.0 = 1
+  read.1 = client
+  ended = SockSelect("read.", "", "", 3)
+  call SockClose client
+  self~assertEquals(-1, connected, "the listening socket was inherited")
+  self~assertEquals(1, ended, "the accepted socket was inherited")
+
 ::method test_getoption_no_args
   self~expectSyntax((93.901, 1)) -- Not enough arguments for method; 1 expected
   .Socket~new~getOption
