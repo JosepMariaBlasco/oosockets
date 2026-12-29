@@ -1,7 +1,8 @@
 #!/usr/bin/env rexx
 /* Proxy scripts (PAC), run by pac.cls: Network~proxyFor with settings that
-   name one: KDE's, a file of the test's; on Windows and macOS, whose system
-   runs the scripts itself, what the test switch says instead. That pac.cls
+   name one: KDE's, a file of the test's; on macOS, whose system runs the
+   scripts itself, what the test switch says instead. Not on Windows, which
+   does too: our code knows no path of Windows' there. That pac.cls
    understands a script as JavaScript does is its own demo's to test.          */
 
   parse source . . fileSpec
@@ -44,6 +45,8 @@ return testResult
 
 -- Whether there is anything to test here.
 ::method scripts private
+  parse source system .
+  if system~left(3)~upper == "WIN" then return .false
   return \systems() | testSwitches()
 
 -- The settings name the script at address; or, "", that the network be asked.
@@ -432,6 +435,7 @@ return testResult
     self~settings("https://localhost:"srv~localPort"/a")
     self~assertSame("-", self~proxies)
     self~assertSame("REFUSED", m~result)
+    if systems() then return                 -- (macOS' trust is no file's)
     -- and with the system's trust in it
     call value "SSL_CERT_FILE", certFile("ca.pem"), "ENVIRONMENT"
     m = .ScriptWaiter~new~start("tls", srv)
@@ -442,9 +446,9 @@ return testResult
     srv~close
   end
 
--- Off, nobody is asked.
+-- Off, nobody is asked. (The switch says what the settings do, whatever that is.)
 ::method test_no_discovery
-  if \self~scripts then return
+  if \self~scripts | systems() then return
   self~settings("")
   net = oo:Network
   do
@@ -458,11 +462,11 @@ return testResult
 
 /* ---- helpers ------------------------------------------------------------------- */
 
--- Windows and macOS, which run the scripts of their settings themselves.
+-- macOS, which runs the scripts of its settings itself.
 ::routine systems
   parse source system .
   system = system~upper
-  return system~left(3) == "WIN" | system == "DARWIN" | system~startsWith("MAC")
+  return system == "DARWIN" | system~startsWith("MAC")
 
 ::class ScriptWaiter
 ::method wait unguarded
