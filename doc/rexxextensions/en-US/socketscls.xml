@@ -4998,7 +4998,7 @@ is closed.</para>
 
 
 <!-- resumed method -->
-<section id="mthTCPSocketResumed"><title>&added53; resumed</title>
+<section id="mthTCPSocketResumed"><title>&added54; resumed</title>
 <indexterm><primary>resumed method</primary>
 <secondary>of TCPSocket class</secondary></indexterm>
 
@@ -7993,7 +7993,7 @@ linkend="mthTLSOptionsProblems" xrefstyle="select:title"/> says why.</para>
 
 
 <!-- clearSessions class method -->
-<section id="mthTLSOptionsClearSessions"><title>&added53; clearSessions (Class Method)</title>
+<section id="mthTLSOptionsClearSessions"><title>&added54; clearSessions (Class Method)</title>
 <indexterm><primary>clearSessions method</primary>
 <secondary>of TLSOptions class</secondary></indexterm>
 
@@ -8509,7 +8509,7 @@ choice with <link linkend="mthDTLSSocketApplicationProtocol">applicationProtocol
 
 
 <!-- resumption attribute -->
-<section id="mthTLSOptionsResumption"><title>&added53; resumption (Attribute)</title>
+<section id="mthTLSOptionsResumption"><title>&added54; resumption (Attribute)</title>
 <indexterm><primary>resumption attribute</primary>
 <secondary>of TLSOptions class</secondary></indexterm>
 
@@ -12210,7 +12210,7 @@ there).</para>
 
 
 <!-- resumed method -->
-<section id="mthDTLSSocketResumed"><title>&added53; resumed</title>
+<section id="mthDTLSSocketResumed"><title>&added54; resumed</title>
 <indexterm><primary>resumed method</primary>
 <secondary>of DTLSSocket class</secondary></indexterm>
 
