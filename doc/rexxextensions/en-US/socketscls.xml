@@ -925,21 +925,32 @@ host and port, with brackets around an IPv6 address:
 <para>This section is for those who have never used a proxy.  Whoever knows what
 one is can go on to <xref linkend="socketsProxies" xrefstyle="select:title"/>.</para>
 
-<para>Usually a program connects to the other machine, the host, by itself.  A
-<emphasis role="italic">proxy</emphasis> is a machine in between that does it for
-the program: the program connects to the proxy, and says to which host and port it
-wants to go; the proxy connects there, and from then on passes on what each end
-sends to the other.  There are two connections, but for the program it is as if
-there were one, with the host:</para>
+<para>Usually a program connects to the other machine, the server, by itself.  It sends
+its question there, and the server sends the answer back.  A <emphasis
+role="italic">proxy</emphasis> is a machine in between, which does it for the
+program:</para>
 
 <mediaobject>
 <imageobject>
 <imagedata fileref="images/sockets/proxy_concept.svg" scale="70" />
 </imageobject>
-<textobject><phrase>Without a proxy there is one connection, from the program to
-the host.  Through a proxy there are two: from the program to the proxy, inside the
-company&apos;s network, and from the proxy to the host.</phrase></textobject>
+<textobject><phrase>Without a proxy the computer sends its question to the server, and the
+server its answer to the computer.  Through a proxy the question goes from the computer to
+the proxy, and from the proxy to the server; the answer goes from the server to the proxy, and
+from the proxy to the computer.</phrase></textobject>
 </mediaobject>
+
+<orderedlist>
+ <listitem><para>The program connects to the proxy, says to which server and port it wants to
+ go, and sends its question.</para></listitem>
+ <listitem><para>The proxy connects to the server, and passes the question on.</para></listitem>
+ <listitem><para>The server answers.  It answers the proxy, since that is who asked: the
+ server does not see the computer behind it.</para></listitem>
+ <listitem><para>The proxy passes the answer on to the program.</para></listitem>
+</orderedlist>
+
+<para>So there are two connections, one on each side of the proxy, but for the program it is
+as if there were one, with the server.</para>
 
 <para>Companies and universities have proxies so that their machines need not
 reach the Internet, nor be reached from it: only the proxy does.  There they can
@@ -955,7 +966,9 @@ proxy.</para>
 them all, and is told which one by the first word of the proxy&apos;s URL, its
 <emphasis role="italic">scheme</emphasis>.  Nothing else changes in a program:
 <methodname>viaProxy</methodname> takes the proxy first, and then the host and
-the port, as <methodname>new</methodname> does.</para>
+the port, as <methodname>new</methodname> does.  In all the examples
+<literal>proxy.example</literal> stands for the name of your own proxy: with that name as it
+is they fail, since there is no such machine.</para>
 
 <para><emphasis role="bold">An HTTP proxy</emphasis> is the most common one.  It was
 made for browsers, but passes any connection on, if its rules allow the
@@ -972,7 +985,7 @@ s~close
 </example>
 
 <para><emphasis role="bold">An HTTP proxy reached over TLS</emphasis> is the same,
-but what the program says to the proxy is enciphered too, so nobody on the way to it
+but what the program says to the proxy is encrypted too, so nobody on the way to it
 can read the password, or to which host the program goes:</para>
 
 <example id="exaSocketsWhatProxyHTTPS"><title>Through an HTTP proxy reached over TLS</title>
@@ -1128,11 +1141,49 @@ the proxy agree on the way to use them:</para>
 <section id="socketsProxySees"><title>What a Proxy Can See</title>
 <indexterm><primary>proxy</primary><secondary>what it can see</secondary></indexterm>
 
-<para>Everything goes through the proxy, so with a <classname>TCPSocket</classname> it can
-read all that is sent, and even change it.  With a <classname>TLSSocket</classname> it cannot:
-the program and the host encipher what they say, and the program checks the
-host&apos;s certificate, which the proxy cannot imitate.  What the proxy still knows is to
-which host and port the program goes, when, and how much is sent.</para>
+<para>Everything goes through the proxy, there and back.  Whether it can read it depends on
+the program:</para>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/proxy_tls.svg" scale="70" />
+</imageobject>
+<textobject><phrase>Without TLS the proxy reads what the computer and the server send each
+other.  With TLS both encrypt it with a key that the proxy does not have; it passes on what it
+cannot read, and sees only to which server and port it goes.</phrase></textobject>
+</mediaobject>
+
+<para>In the picture Ana logs on to a server with her PIN.  A PIN (<emphasis
+role="italic">personal identification number</emphasis>) is a short secret number, like the one
+of a bank card: whoever knows it can pretend to be Ana, so only she and the server should know
+it.  The server answers <quote>Welcome, Ana</quote>.</para>
+
+<para>Without TLS, with a <classname>TCPSocket</classname>, the messages travel as the program
+and the server write them.  The proxy can read them all, and even change them.</para>
+
+<para>With TLS, with a <classname>TLSSocket</classname>, the program and the server encrypt
+what they send, and only they can decrypt it.  It works like this:</para>
+
+<orderedlist>
+ <listitem><para>The program asks the proxy for a connection to
+ <literal>www.example.org</literal>, port 443, where web servers expect TLS.  The proxy has to
+ read that, or it would not know where to go.</para></listitem>
+ <listitem><para>The proxy connects to the server, and tells the program that it is ready.  From
+ now on it passes on whatever comes, from either side.</para></listitem>
+ <listitem><para>The program and the server make the TLS handshake, through the proxy.  The
+ server shows its certificate, and the program checks that it is that of
+ <literal>www.example.org</literal>.  The proxy cannot pretend to be the server: it does not have
+ the private key that belongs to the certificate.</para></listitem>
+ <listitem><para>In the handshake the two also agree on a key.  The proxy sees these messages,
+ but cannot find out the key from them: each side works it out with a secret of its own, which
+ it does not send.</para></listitem>
+ <listitem><para>With that key each side encrypts what it sends, and decrypts what it gets.  For
+ the proxy it is unreadable, and if it changed anything, the other side would notice, and end
+ the connection.</para></listitem>
+</orderedlist>
+
+<para>What the proxy still knows is to which server and port the program goes, when, and how
+much is sent.</para>
 
 <para>Some companies do read what goes over TLS: their proxy answers in the host&apos;s
 place, with a certificate that the company has made.  A
