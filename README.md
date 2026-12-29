@@ -5,8 +5,8 @@ IPv4 and IPv6, sockets that are Rexx streams, TLS with the operating
 system deciding which certificates to trust, and UDP, with multicast and
 DTLS (TLS over UDP).
 
-> **ooSockets is part of ooRexx** since 1 December 2026 (ooRexx 5.3.0
-> beta, RFE [#889](https://sourceforge.net/p/oorexx/feature-requests/889/)):
+> **ooSockets is part of ooRexx** since 1 December 2026 (it comes with
+> ooRexx 5.4.0, not 5.3.0; RFE [#889](https://sourceforge.net/p/oorexx/feature-requests/889/)):
 > `oosockets.cls` comes with ooRexx, built from main/trunk r13722 on. **The
 > original is in ooRexx's Subversion repository**, not here:
 > [`main/trunk/extensions/sockets`](https://sourceforge.net/p/oorexx/code-0/HEAD/tree/main/trunk/extensions/sockets/)
@@ -23,8 +23,8 @@ DTLS (TLS over UDP).
 > on the platforms ooRexx is built for, alone and inside ooRexx's tree. It
 > makes no releases of its own.
 >
-> Status: beta, as ooRexx 5.3.0 is. Names and behaviour may still change
-> until 5.3.0. Not for ooRexx 5.2.0.
+> Status: beta. Names and behaviour may still change until ooRexx 5.4.0.
+> Not for ooRexx 5.2.0.
 
 ```rexx
 s = .TCPSocket~new("localhost", 8888)     -- IPv6 or IPv4, whichever answers
