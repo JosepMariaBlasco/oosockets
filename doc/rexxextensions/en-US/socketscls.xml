@@ -1061,7 +1061,8 @@ set to use for a host.  It looks at:</para>
  that the browser uses;</para></listitem>
  <listitem><para>a <emphasis role="italic">proxy script</emphasis> (a PAC file), if the
  settings name one: a small program of the company&apos;s that says the proxy of each
- host.  Windows and macOS run it; on the other systems it is not run yet.</para></listitem>
+ host.  Windows and macOS run it themselves; on the other systems ooSockets
+does.</para></listitem>
 </itemizedlist>
 
 <para>If none of them gives a proxy, the result is <literal>.nil</literal>, and
@@ -13906,9 +13907,12 @@ xrefstyle="select:title"/>).</para>
    <member><xref linkend="mthNetworkNameServerTimeout" xrefstyle="select:title"/></member>
    <member><xref linkend="mthNetworkProxiesFor" xrefstyle="select:title"/></member>
    <member><xref linkend="mthNetworkProxyBasic" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthNetworkProxyComputedNames" xrefstyle="select:title"/></member>
    <member><xref linkend="mthNetworkProxyDiscovery" xrefstyle="select:title"/></member>
    <member><xref linkend="mthNetworkProxyFor" xrefstyle="select:title"/></member>
    <member><xref linkend="mthNetworkProxyLogon" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthNetworkProxyProtection" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthNetworkProxyService" xrefstyle="select:title"/></member>
    <member><xref linkend="mthNetworkResolve" xrefstyle="select:title"/></member>
    <member><xref linkend="mthNetworkSelect" xrefstyle="select:title"/></member>
    <member><xref linkend="mthNetworkToASCII" xrefstyle="select:title"/></member>
@@ -14604,6 +14608,30 @@ sent.</para>
 </section>
 
 
+<!-- proxyComputedNames attribute -->
+<section id="mthNetworkProxyComputedNames"><title>&added54; proxyComputedNames (Class Attribute)</title>
+<indexterm><primary>proxyComputedNames attribute</primary>
+<secondary>of Network class</secondary></indexterm>
+<indexterm><primary>proxy</primary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/socket_proxyComputedNames.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Which names a proxy script may look up when ooSockets runs it (see <link
+linkend="mthNetworkProxyFor">proxyFor</link>).  With <literal>.false</literal>, the
+default, only the name of the host asked about, and those that are written in the script as
+they are.  With <literal>.true</literal>, also those that the script makes, as in
+<literal>dnsResolve(host + &quot;.corp.example&quot;)</literal>: with such names a script
+could tell somebody to which hosts the program goes.  A script that looks up a name that it
+may not raises a <literal>SYNTAX</literal> condition (<literal>48.3</literal>).  On Windows
+and macOS, which run the scripts themselves, it changes nothing.  Any other value raises a
+<literal>SYNTAX</literal> condition (<literal>88.927</literal>).</para>
+</section>
+
+
 <!-- proxyDiscovery attribute -->
 <section id="mthNetworkProxyDiscovery"><title>&added54; proxyDiscovery (Class Attribute)</title>
 <indexterm><primary>proxyDiscovery attribute</primary>
@@ -14617,8 +14645,8 @@ sent.</para>
 </imageobject>
 </mediaobject>
 
-<para>Whether <link linkend="mthNetworkProxyFor">proxyFor</link> lets the system
-ask the network for its proxy, where the system&apos;s settings say so.
+<para>Whether the network may be asked for the proxy by <link
+linkend="mthNetworkProxyFor">proxyFor</link>, where the system&apos;s settings say so.
 <literal>.true</literal> is the default: the program finds the proxy that the
 browsers of the machine find.  With <literal>.false</literal>, the network is
 never asked; the rest of the settings count as ever.  Any other value raises a
@@ -14643,8 +14671,8 @@ never asked; the rest of the settings count as ever.  Any other value raises a
 <methodname>viaProxy</methodname> of <link
 linkend="mthTCPSocketViaProxy">TCPSocket</link> and <link
 linkend="mthTLSSocketViaProxy">TLSSocket</link>, or <literal>.nil</literal> if
-the connection is to be made directly.  The host is neither connected to nor
-looked up.</para>
+the connection is to be made directly.  The host is not connected to, nor looked
+up, unless a script does it (see below).</para>
 
 <para><emphasis role="bold">Arguments:</emphasis></para>
 <variablelist>
@@ -14653,7 +14681,7 @@ looked up.</para>
  connection is for, a string or a <classname>URL</classname> object.  Anything
  else raises a <literal>SYNTAX</literal> condition (<literal>88.917</literal>).</para></listitem></varlistentry>
  <varlistentry><term><emphasis role="italic">timeout</emphasis></term>
- <listitem><para>The seconds that the system may take to find, fetch and run a
+ <listitem><para>The seconds that it may take to find, fetch and run a
  script (see below); fractions are allowed.  If omitted or
  <literal>.nil</literal>, those of
  <link linkend="mthNetworkLookupTimeout">lookupTimeout</link>, and without it
@@ -14714,27 +14742,55 @@ browsers use:</para>
 none; one for FTP is used for <literal>ftp</literal> and <literal>ftps</literal>
 URLs, which without it have that of HTTPS;</para></listitem>
 <listitem><para>the address of a <emphasis role="italic">script</emphasis> (a PAC
-file), which says the proxy of each host.  The system fetches it and runs it.  It
-is told the scheme, the host and the port, and nothing else of a
-URL;</para></listitem>
+file), which says the proxy of each host.  It is told the scheme, the host and
+the port, and nothing else of a URL;</para></listitem>
 <listitem><para>that the network be asked for such a script (<emphasis
 role="italic">discovery</emphasis>, or WPAD: <emphasis role="italic">Automatically
 detect settings</emphasis> on Windows, <emphasis role="italic">Auto Proxy
-Discovery</emphasis> on macOS).  The system does it, only if it is set so, and
+Discovery</emphasis> on macOS, <emphasis role="italic">Automatic</emphasis>
+without an address in GNOME).  It is done only if it is set so, and
 <link linkend="mthNetworkProxyDiscovery">proxyDiscovery</link> turns it off for a
 program.</para></listitem>
 </itemizedlist>
 
-<para>A script that cannot be found, fetched or run in time counts as none: the
-other settings are used, or no proxy, as the browsers do.  Scripts are run on
-Windows (8 or later) and on macOS; on the other systems they are not yet, and a
-desktop whose settings are a script, or discovery, counts as one without a proxy.
-A script may name
+<para>A script that cannot be found or fetched counts as none: the
+other settings are used, or no proxy, as the browsers do.  A script may name
 several proxies: the first is returned, and <link linkend="mthNetworkProxiesFor">proxiesFor</link> returns them
 all.  A script&apos;s <literal>SOCKS</literal> is a SOCKS4 proxy, as the browsers
 take it, and so is Windows&apos; <literal>socks=</literal>; macOS&apos;s own SOCKS
 proxy, and a desktop&apos;s, is a SOCKS5 one (a desktop&apos;s may also be written
 <literal>socks4://proxy.example</literal>).</para>
+
+<para>Windows (8 or later) and macOS fetch the script and run it themselves, and one
+that fails there counts as none too.  On the other systems ooSockets does
+it:</para>
+
+<itemizedlist>
+<listitem><para>The script may be at an <literal>http://</literal>, an
+<literal>https://</literal> or a <literal>file://</literal> address, or be the
+path of a file; it has 1 MiB at most.  One that was fetched is kept for five
+minutes.  With discovery, it is <literal>http://wpad/wpad.dat</literal>, a name
+that is looked up with the domains that the system adds to any
+name.</para></listitem>
+<listitem><para>It is run by <literal>pac.cls</literal>, written in Rexx by Tom Dyer
+and installed next to <literal>oosockets.cls</literal>.  It is no JavaScript engine: it
+knows the part of JavaScript that such scripts use, with the functions that they have,
+Microsoft&apos;s for IPv6 (<literal>dnsResolveEx</literal> and the others) included, and
+refuses the rest, <literal>while</literal> loops and recursion among it.  A script can
+open no file and connect to nothing.</para></listitem>
+<listitem><para>A script that is refused, that fails, or whose answer names no proxy that
+can be used raises a <literal>SYNTAX</literal> condition (<literal>48.3</literal>) with the
+reason, and so does one that takes longer than the timeout.  It is not taken for
+<quote>no proxy</quote>: the program would go round the company&apos;s proxy without a
+word.</para>
+<programlisting>
+Socket error: the proxy script http://proxy.example/proxy.pac cannot be used: line 12: while loops are not in the language.
+</programlisting></listitem>
+<listitem><para>It may look up the host&apos;s own name, and ten others at most, which must
+be written in the script as they are; <link
+linkend="mthNetworkProxyComputedNames">proxyComputedNames</link> allows those that it
+makes.</para></listitem>
+</itemizedlist>
 
 <para>The hosts that a desktop leaves out are read as those of
 <literal>no_proxy</literal>, and KDE&apos;s <literal>&lt;local&gt;</literal> is any

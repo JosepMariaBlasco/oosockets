@@ -49,7 +49,9 @@ if command -v gsettings > /dev/null 2>&1 && gsettings get $s mode > /dev/null 2>
   check "GNOME, only SOCKS" "DESKTOP||||c.example 3||0"
   asked www.example socks5h://c.example:3
   gsettings set $s mode auto; gsettings set $s autoconfig-url http://127.0.0.1:1/x.pac
-  check "GNOME, a script" NONE
+  check "GNOME, a script" "SCRIPT|http://127.0.0.1:1/x.pac"
+  gsettings set $s autoconfig-url ""
+  check "GNOME, discovery" DISCOVER
   XDG_CURRENT_DESKTOP=XFCE; gsettings set $s mode manual
   check "another desktop" NONE
 else
@@ -62,5 +64,9 @@ check "KDE, no file" NONE
 printf '[Proxy Settings]\nProxyType=1\nhttpProxy=http://a.example 1\nhttpsProxy=http://b.example 2\nftpProxy=http://f.example 4\nsocksProxy=socks://c.example 3\nNoProxyFor=.corp.example\n' > "$HOME/.config/kioslaverc"
 check "KDE, manual" "DESKTOP|http://a.example 1|http://b.example 2|http://f.example 4|socks://c.example 3|.corp.example|0"
 asked www.example http://b.example:2/; asked ftp://www.example http://f.example:4/; asked x.corp.example none
+printf '[Proxy Settings]\nProxyType=2\nProxy Config Script=file:///a/x.pac\n' > "$HOME/.config/kioslaverc"
+check "KDE, a script" "SCRIPT|file:///a/x.pac"
+printf '[Proxy Settings]\nProxyType=3\nProxy Config Script=file:///a/x.pac\n' > "$HOME/.config/kioslaverc"
+check "KDE, discovery" DISCOVER
 echo "bad: $bad"
 [ $bad = 0 ]

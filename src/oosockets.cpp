@@ -15920,9 +15920,9 @@ RexxMethod3(RexxArrayObject, network_system_proxy, CSTRING, url, int, ms, logica
 #if defined(_WIN32) || defined(__APPLE__)
         std::string key = std::string(discover ? "1" : "0") + std::to_string(ms) + " " + url;
 #else
-        // a desktop's settings are the same for every URL: one thread at most,
-        // even if it never ends
-        std::string key;
+        // a desktop's settings are the same for every URL: two threads at most
+        // (with discovery and without it), even if they never end
+        std::string key = discover ? "1" : "0";
 #endif
         std::shared_ptr<ProxyAsked> p;
         {

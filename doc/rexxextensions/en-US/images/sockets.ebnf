@@ -87,6 +87,9 @@ socket_nameServerTimeout
 socket_proxyBasic
          ::= 'proxyBasic' ( '=' ( '.true' | '.false' ) )?
 
+socket_proxyComputedNames
+         ::= 'proxyComputedNames' ( '=' ( '.true' | '.false' ) )?
+
 socket_proxyDiscovery
          ::= 'proxyDiscovery' ( '=' ( '.true' | '.false' ) )?
 
