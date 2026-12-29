@@ -176,7 +176,12 @@ return testResult
     "sortIpAddressList('x;1.1.1.1')",                    "false", -
     "shExpMatch('http://a.b/x', '*.b/*')",               "true", -
     "shExpMatch('abc', 'a?')",                           "false", -
-    "shExpMatch('a+b', 'a+b')",                          "true", -
+    "shExpMatch('a+b', 'a+b')",                          "false", -
+    "shExpMatch('aab', 'a+b')",                          "true", -
+    "shExpMatch('www.b.example', '(*.b.example|b.example)')", "true", -
+    "shExpMatch('b.example', '(*.b.example|b.example)')", "true", -
+    "shExpMatch('b.example.org', '(*.b.example|b.example)')", "false", -
+    "shExpMatch('h7', 'h[0-9]')",                        "true", -
     "alert('x')",                                        "undefined")
   self~checked(checks)
 
