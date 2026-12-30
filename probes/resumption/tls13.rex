@@ -4,9 +4,8 @@
 parse arg kind port
 certs = "tests/certs/"
 if kind == "own" then do
-  call value "OOSOCKETS_TEST_SERVER_SESSIONS", "1", "ENVIRONMENT"
   call value "OOSOCKETS_TLS", "openssl", "ENVIRONMENT"
-  srv = .TLSServerSocket~new(0, .TLSOptions~new~~certificate(certs"server.pem", "test"), "127.0.0.1")
+  srv = .TLSServerSocket~new(0, .TLSOptions~new~~certificate(certs"server.pem", "test")~~sendWith("resumption=", .array~of(.true)), "127.0.0.1")
   port = srv~localPort
   .Server~new~start("serve", srv)
 end

@@ -76,7 +76,7 @@ def socksproxy():
     s=socket.create_server(('127.0.0.1',1080))
     while True: threading.Thread(target=socks,args=(s.accept()[0],),daemon=True).start()
 threading.Thread(target=socksproxy,daemon=True).start()
-# a TLS server that gives sessions (ooSockets' own give none): exaSocketsResumption
+# a TLS server that gives sessions (www.example.org's): exaSocketsResumption
 W=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); W.load_cert_chain('www.pem')
 def web(c):
     try:

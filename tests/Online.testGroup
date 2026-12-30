@@ -150,7 +150,6 @@ return testResult
   if \testSwitches() | .TLSOptions~openSSLVersion == .nil then return
   was = value("OOSOCKETS_TLS", , "ENVIRONMENT")
   call value "OOSOCKETS_TLS", "openssl", "ENVIRONMENT"
-  call value "OOSOCKETS_TEST_SERVER_SESSIONS", "1", "ENVIRONMENT"
   srv = .nil
   do
     do version over .array~of("1.2", "1.3")
@@ -158,7 +157,9 @@ return testResult
       .TLSOptions~clearRevocationCache
       http~stop
       http = .HttpServer~new
-      srv = .TLSServerSocket~new(0, serverOptions("online" || .file~separator || "ok.pem"), "127.0.0.1")
+      so = serverOptions("online" || .file~separator || "ok.pem")
+      so~resumption = .true
+      srv = .TLSServerSocket~new(0, so, "127.0.0.1")
       o = trustRoot()
       if version == "1.2" then o~maxVersion = version
       o~resumption = .true
@@ -178,7 +179,81 @@ return testResult
       srv~close
     end
   finally
-    call value "OOSOCKETS_TEST_SERVER_SESSIONS", "", "ENVIRONMENT"
+    call value "OOSOCKETS_TLS", was, "ENVIRONMENT"
+    if srv \== .nil then srv~close
+    .TLSOptions~clearSessions
+  end
+
+-- The same of a server that resumes: its client's certificate. (On Windows,
+-- its own TLS in the server too; the clients are OpenSSL's.)
+::method test_a_resumed_client_is_checked
+  expose http
+  if \quiet() then return                     -- see quietServer
+  if \testSwitches() | .TLSOptions~openSSLVersion == .nil then return
+  was = value("OOSOCKETS_TLS", , "ENVIRONMENT")
+  srv = .nil
+  do
+    do way over serverWays()
+      do version over .array~of("1.2", "1.3")
+        which = way version
+        .TLSOptions~clearSessions
+        .TLSOptions~clearRevocationCache
+        http~stop
+        http = .HttpServer~new
+        srv = resumingServer(way, "hard")
+        o = resumingClient(version, "clientok.pem")
+        self~assertSame("0 hello", resumeOnce(srv, o), which)
+        -- (Windows Server 2022 gives no other ticket on a resumed session)
+        if way == "openssl" then do
+          self~assertSame(1, http~hits("/ocsp/clientok"))
+          self~assertSame("1 hello", resumeOnce(srv, o), which)
+          self~assertSame(1, http~hits("/ocsp/clientok"))     -- known
+        end
+        .TLSOptions~clearRevocationCache
+        n = http~hits("/ocsp/clientok")
+        self~assertSame("1 hello", resumeOnce(srv, o), which)
+        self~assertTrue(http~hits("/ocsp/clientok") > n, which "asked")
+        .TLSOptions~clearRevocationCache
+        http~stop
+        self~assertTrue(resumeOnce(srv, o)~pos("hello") == 0, which "nobody answers: refused")
+        .TLSOptions~clearRevocationCache
+        http = .HttpServer~new
+        s = .Resuming~new
+        r = resumeOnce(srv, o, s)
+        self~assertTrue(r~pos("hello") > 0, which r)
+        self~assertSame(.false, s~resumed, which "its session was forgotten")
+        srv~close
+      end
+    end
+  finally
+    call value "OOSOCKETS_TLS", was, "ENVIRONMENT"
+    if srv \== .nil then srv~close
+    .TLSOptions~clearSessions
+  end
+
+-- A client that the checks after the handshake refuse has a session (TLS
+-- 1.2's comes within the handshake), which is worth nothing: refused each
+-- time, and not resumed.
+::method test_a_refused_client_does_not_resume
+  if \testSwitches() | .TLSOptions~openSSLVersion == .nil then return
+  was = value("OOSOCKETS_TLS", , "ENVIRONMENT")
+  srv = .nil
+  do
+    do way over serverWays()
+      do version over .array~of("1.2", "1.3")
+        .TLSOptions~clearSessions
+        srv = resumingServer(way, "soft")
+        o = resumingClient(version, "clientrevoked.pem")
+        do 3
+          s = .Resuming~new
+          self~assertTrue(resumeOnce(srv, o, s)~pos("hello") == 0, way version "refused")
+          self~assertSame(.false, s~resumed, way version)
+          self~assertTrue(s~description~pos("certificate has been revoked") > 0, way version s~description)
+        end
+        srv~close
+      end
+    end
+  finally
     call value "OOSOCKETS_TLS", was, "ENVIRONMENT"
     if srv \== .nil then srv~close
     .TLSOptions~clearSessions
@@ -1080,7 +1155,7 @@ return testResult
 -- One connection to srv: whether it resumed a session, and what it got back;
 -- or why it was not made.
 ::routine resumeOnce
-  use arg srv, o
+  use arg srv, o, seen = .nil                -- seen: a Resuming, what the server saw
   msg = .Client~new~start("resuming", srv~localPort, o)
   c = .nil
   srv~acceptTimeout = 20
@@ -1090,9 +1165,45 @@ return testResult
     c~lineOut(c~lineIn)
   catch notready
   finally
-    if c \== .nil then c~close
+    if c \== .nil then do
+      if seen \== .nil then do
+        seen~resumed = c~resumed
+        seen~description = c~description
+      end
+      c~close
+    end
   end
   return msg~result
+
+::class Resuming
+::attribute resumed
+::attribute description
+
+-- Whose TLS a server can be.
+::routine serverWays
+  if windows() then return .array~of("openssl", "schannel")
+  return .array~of("openssl")
+
+-- A server that resumes and asks its clients for a certificate, its TLS way's;
+-- the clients' from then on, OpenSSL's.
+::routine resumingServer
+  use arg way, online
+  so = serverOptions("online" || .file~separator || "ok.pem")
+  so~clientCertificate = "require"
+  so~trust(online("root.pem"))
+  so~onlineRevocation = online
+  so~resumption = .true
+  call value "OOSOCKETS_TLS", way, "ENVIRONMENT"
+  srv = .TLSServerSocket~new(0, so, "127.0.0.1")
+  call value "OOSOCKETS_TLS", "openssl", "ENVIRONMENT"
+  return srv
+
+::routine resumingClient
+  use arg version, file
+  o = trustRoot()~~certificate(online(file))
+  if version == "1.2" then o~maxVersion = version
+  o~resumption = .true
+  return o
 
 -- A server's options with the certificate file (in online/) and "fetch".
 ::routine fetchOptions
