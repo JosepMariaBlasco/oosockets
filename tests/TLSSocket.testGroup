@@ -861,8 +861,6 @@ return testResult
   self~assertTrustError(c, text, "(" || host || ", port 443)")
 
 
-/* ---- helpers ------------------------------------------------------------ */
-
 /* ---- An older Windows ------------------------------------------------------ */
 
 -- Before Windows 10 every way into TLS and DTLS says why it does not work
@@ -901,6 +899,8 @@ return testResult
   call windowsVersion .nil
   self~assertSame("made", made)
   srv~close
+
+/* ---- helpers ------------------------------------------------------------ */
 
 ::class Reader
 ::method readLine
