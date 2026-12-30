@@ -1,0 +1,40 @@
+# Rony's check (30/12/2026): the two HALT changes are in ooRexx's trunk (r14466, r14471): as proposed? And Ctrl-C and m~halt with it
+name: Rony HALT in ooRexx
+on:
+  push:
+    branches: [rony/oorexx-halt-trunk]
+permissions:
+  contents: read
+jobs:
+  halt:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update -qq; sudo apt-get install -y -qq subversion g++ cmake make libncurses-dev openssl > /dev/null
+      - if: runner.os == 'macOS'
+        run: brew install subversion > /dev/null 2>&1 || true
+      - name: As we proposed?
+        if: runner.os == 'Linux'
+        run: |
+          U=https://svn.code.sf.net/p/oorexx/code-0/main/trunk; svn info $U | grep -E "Revision|Last"
+          mkdir /tmp/a /tmp/b; svn export -q --force -r 14465 $U/interpreter /tmp/a/interpreter; svn export -q --force $U/interpreter /tmp/b/interpreter
+          (cd /tmp/a; for d in oorexx-halt-uninit oorexx-own-classes-halt; do patch -p0 < $GITHUB_WORKSPACE/rony/oorexx/$d.diff; done; find . -name '*.orig' -delete)
+          echo "=== r14465 with our two diffs, against trunk"; diff -ru /tmp/a/interpreter /tmp/b/interpreter && echo "=== the same"; true
+      - name: ooRexx
+        timeout-minutes: 45
+        run: |
+          . scripts/oorexx-version.sh; echo "=== main/trunk r$OOREXX_REV"
+          p=ubuntu2404.x86_64; [ "$RUNNER_OS" = macOS ] && p=macos.arm64
+          home="$(scripts/get-oorexx.sh intree $p "$RUNNER_TEMP/oorexx")"
+          echo "$home/bin" >> "$GITHUB_PATH"; echo "LD_LIBRARY_PATH=$home/lib" >> "$GITHUB_ENV"; echo "DYLD_LIBRARY_PATH=$home/lib" >> "$GITHUB_ENV"
+      - name: Ctrl-C and m~halt
+        timeout-minutes: 25
+        run: |
+          cd rony/oorexx; rexx -v | head -1; t() { python3 -c 'import subprocess,sys; subprocess.run(sys.argv[2:],timeout=int(sys.argv[1]))' "$@" || true; }
+          for i in 1 2; do t 500 python3 ctrlc.py 40; t 200 rexx own.rex 100; t 200 rexx because.rex 60; done

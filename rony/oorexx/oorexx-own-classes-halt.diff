@@ -1,0 +1,154 @@
+--- interpreter/classes/PackageClass.cpp
++++ interpreter/classes/PackageClass.cpp
+@@ -135,6 +135,7 @@
+     // NOTE:  For GC purposes, don't do involved processing here that creates lots of objects.
+     programName = p;
+     source = s;
++    ownCode = false;
+     // we always start out at the default language level
+     requiredLanguageLevel = DefaultLanguageLevel;
+ 
+@@ -286,6 +287,7 @@
+     if (reason == PREPARINGIMAGE)
+     {
+         detachSource();
++        ownCode = true;
+     }
+ 
+     memory_mark_general(source);
+--- interpreter/classes/PackageClass.hpp
++++ interpreter/classes/PackageClass.hpp
+@@ -136,6 +136,8 @@
+     void          processInstall(RexxActivation *);
+     void          install();
+     bool          isTraceable();
++    // ooRexx's own code, saved with the image (CoreClasses.orx and so on)
++    inline bool   isOwnCode() { return ownCode; }
+     RexxString   *getLine(size_t position);
+     void          attachSource(BufferClass *s);
+     void          checkRexxPackage();
+@@ -338,6 +340,8 @@
+ 
+ protected:
+ 
++    bool          ownCode;                   // see isOwnCode()
++
+     LanguageLevel requiredLanguageLevel; // the language version required to run this program
+     ProgramSource *source;               // the reader for the program source...different flavors of this
+     RexxString *programName;             // name of the source program        */
+--- interpreter/concurrency/Activity.cpp
++++ interpreter/concurrency/Activity.cpp
+@@ -1819,6 +1819,49 @@
+ 
+ 
+ /**
++ * A HALT that came while ooRexx's own code ran (a method of DateTime, File,
++ * Set...: Rexx code in the image) is meant for the program that called it.
++ * That code has no trap for it, and the program cannot give it one: without
++ * this, the program would get error 4.1 instead of the HALT.
++ *
++ * @param description
++ *               The description of the HALT.
++ *
++ * @return false, if the program does not trap HALT where it called (the caller
++ *         reports 4.1, as for any code). true, if it is CALL ON HALT: our code
++ *         goes on, and the HALT is taken when it has returned. For SIGNAL ON
++ *         HALT or a CATCH clause this does not return: our code ends.
++ */
++bool Activity::haltCaller(RexxString *description)
++{
++    ActivationBase *caller = getTopStackFrame();
++    while (caller != OREF_NULL && !caller->isStackBase() &&
++           (!isOfClass(Activation, caller) || ((RexxActivation *)caller)->isOwnCode()))
++    {
++        caller = caller->getPreviousStackFrame();
++    }
++    if (caller == OREF_NULL || caller->isStackBase() || !caller->willTrap(GlobalNames::HALT))
++    {
++        return false;
++    }
++    RexxActivation *program = (RexxActivation *)caller;
++    if (program->haltIsCallOn())
++    {
++        haltRequestDescription = description;
++        haltRequestDepth = program->getStackFrameDepth();
++        haltRequest.store(true, std::memory_order_release);
++        return true;
++    }
++    Protected<DirectoryClass> condition = createConditionObject(GlobalNames::HALT, OREF_NULL, description, OREF_NULL, OREF_NULL);
++    conditionobj = condition;
++    condition->put(TheTrueObject, GlobalNames::PROPAGATED);
++    unwindToFrame(program);
++    program->trap(GlobalNames::HALT, condition);
++    return false;
++}
++
++
++/**
+  * Create the condition object of a THROW, or of the Throw() API, and
+  * throw it (RFE #31).  This does not return.
+  *
+--- interpreter/concurrency/Activity.hpp
++++ interpreter/concurrency/Activity.hpp
+@@ -154,6 +154,7 @@
+     void        reraiseException(DirectoryClass *);
+     void        raisePropagate(DirectoryClass *);
+     void        throwCondition(DirectoryClass *);
++    bool        haltCaller(RexxString *);
+     void        throwNewCondition(RexxString *, RexxObject *, RexxString *, RexxObject *);
+     void        apiThrow(const char *, RexxObject *, RexxObject *, RexxObject *);
+     static bool isThrown(RexxString *, DirectoryClass *);
+--- interpreter/execution/RexxActivation.cpp
++++ interpreter/execution/RexxActivation.cpp
+@@ -5439,7 +5439,8 @@
+         // flip this off and raise the condition
+         // if not handled as a condition, turn into a syntax error
+         settings.setHaltCondition(false);
+-        if (!activity->raiseCondition(GlobalNames::HALT, OREF_NULL, settings.haltDescription, OREF_NULL, OREF_NULL))
++        if (!activity->raiseCondition(GlobalNames::HALT, OREF_NULL, settings.haltDescription, OREF_NULL, OREF_NULL) &&
++            !(isOwnCode() && activity->haltCaller(settings.haltDescription)))
+         {
+             reportException(Error_Program_interrupted_condition, GlobalNames::HALT);
+         }
+@@ -6789,3 +6790,20 @@
+     return tmpStringTable;
+ }
+ 
++
++
++/**
++ * Whether a HALT would be taken by CALL ON HALT here, after which the
++ * program goes on where it was (see Activity::haltCaller()).
++ *
++ * @return true for CALL ON HALT, false for SIGNAL ON HALT or a CATCH clause.
++ */
++bool RexxActivation::haltIsCallOn()
++{
++    RexxActivation *catchOwner;
++    DoBlock *catchingBlock;
++    RexxInstructionCatch *clause;
++    TrapHandler *handler = findTrapHandler(GlobalNames::HALT, OREF_NULL);
++    return handler != OREF_NULL && !handler->isSignal() &&
++        !findCatch(GlobalNames::HALT, OREF_NULL, catchOwner, catchingBlock, clause);
++}
+--- interpreter/execution/RexxActivation.hpp
++++ interpreter/execution/RexxActivation.hpp
+@@ -174,6 +174,8 @@
+    // running (this is the paused code, not the code of the pause)
+    inline bool isPausedForDebug() { return debugPause && !(isInterpret() && parent != OREF_NULL && parent->debugPause); }
+    inline bool isInternalCall() { return activationContext == INTERNALCALL; }
++   inline bool isOwnCode() { return code != OREF_NULL && code->isOwnCode(); }
++   bool haltIsCallOn();
+    inline bool isMethod() { return activationContext == METHODCALL; }
+    inline bool isRoutine() { return activationContext == EXTERNALCALL; }
+    inline bool isProgram() { return activationContext == PROGRAMCALL; }
+--- interpreter/execution/RexxCode.hpp
++++ interpreter/execution/RexxCode.hpp
+@@ -88,6 +88,7 @@
+    inline StringTable *getLocalRoutines() { return package->getLocalRoutines(); }
+    inline StringTable *getPublicRoutines() { return package->getPublicRoutines(); }
+    inline bool isTraceable() { return package->isTraceable(); }
++   inline bool isOwnCode() { return package != OREF_NULL && package->isOwnCode(); }
+    inline RexxString *extract(SourceLocation &l) { return package->extract(l); }
+    inline SecurityManager *getSecurityManager() { return package->getSecurityManager(); }
+    inline void        install(RexxActivation *activation) { package->install(activation); }

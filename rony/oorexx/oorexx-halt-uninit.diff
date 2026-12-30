@@ -1,0 +1,77 @@
+--- interpreter/concurrency/Activity.cpp
++++ interpreter/concurrency/Activity.cpp
+@@ -137,6 +137,7 @@
+     memory_mark(waitingObject);
+     memory_mark(dispatchMessage);
+     memory_mark(haltRequestDescription);
++    memory_mark(haltInUninitsDescription);
+     memory_mark(heldMutexes);
+     memory_mark(spawnerStackFrameInfo);
+ 
+@@ -172,6 +173,7 @@
+     memory_mark_general(waitingObject);
+     memory_mark_general(dispatchMessage);
+     memory_mark_general(haltRequestDescription);
++    memory_mark_general(haltInUninitsDescription);
+     memory_mark_general(heldMutexes);
+     memory_mark_general(spawnerStackFrameInfo);
+ 
+--- interpreter/concurrency/Activity.hpp
++++ interpreter/concurrency/Activity.hpp
+@@ -206,12 +206,29 @@
+     inline bool takeHaltRequest(RexxString *&d)
+     {
+         if (!haltRequested() || !haltRequest.exchange(false, std::memory_order_acquire)) return false;
++        // taken by an UNINIT method: the code it interrupted gets it too (see endUninits())
++        if (inUninits) { haltInUninits = true; haltInUninitsDescription = haltRequestDescription; }
+         d = haltRequestDescription; haltRequestDescription = OREF_NULL; return true;
+     }
++    // UNINIT methods run on top of whatever this activity does, and their errors
++    // are swallowed. A HALT that comes meanwhile ends the UNINIT method, but it is
++    // meant for the program: it is requested again for the code that was interrupted.
++    inline void beginUninits() { inUninits = true; haltInUninits = false; haltInUninitsDescription = OREF_NULL; }
++    inline void endUninits()
++    {
++        inUninits = false;
++        if (haltInUninits)
++        {
++            RexxString *d = haltInUninitsDescription;
++            haltInUninits = false; haltInUninitsDescription = OREF_NULL;
++            halt(d);
++        }
++    }
+     inline void clearHaltRequest()
+     {
+         if (haltRequest.load(std::memory_order_acquire) && haltRequestDepth > stackFrameDepth)
+         {
++            if (inUninits) { haltInUninits = true; haltInUninitsDescription = haltRequestDescription; }
+             haltRequest.store(false, std::memory_order_release);
+             haltRequestDescription = OREF_NULL;
+         }
+@@ -439,6 +456,9 @@
+     InternalStack *activations;
+     std::atomic<bool> haltRequest{false};       // see takeHaltRequest()
+     RexxString *haltRequestDescription = OREF_NULL;
++    bool inUninits = false;                     // see beginUninits()
++    bool haltInUninits = false;
++    RexxString *haltInUninitsDescription = OREF_NULL;
+     size_t haltRequestDepth = 0;                // the depth of the frame it was aimed at
+     size_t   activationStackSize;
+     size_t   stackFrameDepth;
+--- interpreter/memory/RexxMemory.cpp
++++ interpreter/memory/RexxMemory.cpp
+@@ -389,11 +389,14 @@
+ 
+     // now run the uninit methods, with appropriate error trapping
+     size_t count = ready->items();
++    // (a HALT that comes meanwhile is for the interrupted program too)
++    activity->beginUninits();
+     for (size_t i = 1; i <= count; i++)
+     {
+         UninitDispatcher dispatcher(ready->get(i));
+         activity->run(dispatcher);
+     }
++    activity->endUninits();
+ 
+     // turn off the interlock
+     processingUninits = false; ;
