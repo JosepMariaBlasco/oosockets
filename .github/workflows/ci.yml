@@ -235,6 +235,27 @@ jobs:
           OOSOCKETS_TLS: openssl
         run: scripts/test.sh "$PWD/build/Release"
 
+      # Rony's check: as on Windows 8, with OpenSSL (every test), and without it (each group as ooRexx's test program runs it)
+      - name: As on Windows 8, with OpenSSL (Windows)
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        timeout-minutes: 25
+        env:
+          OOSOCKETS_ONLINE: 1
+          OOSOCKETS_TLS: openssl
+          OOSOCKETS_TEST_WINDOWS_VERSION: 62
+        run: scripts/test.sh "$PWD/build/Release"
+      - name: As on Windows 8, without OpenSSL (Windows)
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        timeout-minutes: 25
+        env:
+          OOSOCKETS_ONLINE: 1
+          OOSOCKETS_TEST_WINDOWS_VERSION: 62
+        run: |
+          w() { cygpath -w "$1"; }; lib="$PWD/build/Release"; alone="$RUNNER_TEMP/lib-alone8"; mkdir -p "$RUNNER_TEMP/none8" "$alone"
+          cp "$lib/oosockets.dll" "$lib/oosockets.cls" "$alone/"
+          export OOSOCKETS_OPENSSL="$(w "$RUNNER_TEMP/none8")" REXX_PATH="$(w "$alone");$(w "$PWD/tests");$(w "$PWD/tests/framework")" PATH="$alone:$PATH"
+          cd tests; for t in *.testGroup; do timeout 200 rexx $t > ../g.txt 2>&1; echo "=8= $t $(grep -E '^(Tests ran|Failures|Errors):' ../g.txt | tr -s ' ' | tr '\r\n' '  ') $(grep -m1 '(no .*TLS here' ../g.txt | tr -d '\r' | cut -c1-330)"; grep -A12 -E '^\[(failure|error)\]' ../g.txt | head -40 || true; done
+
       # Windows: Schannel's server names authorities with its request for a
       # client's certificate only where the machine-wide registry value
       # SendTrustedIssuerList is 1 (0 since Windows 8), and then the
