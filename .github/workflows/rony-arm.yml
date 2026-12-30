@@ -20,5 +20,5 @@ jobs:
       - name: HALTs while a proxy is looked for
         timeout-minutes: 30
         run: |
-          rexx -v | head -1; cd rony; python3 server.py 21180 & sleep 1; cd rony
+          rexx -v | head -1; cd rony; python3 server.py 21180 & sleep 1
           for i in 1 2; do timeout 500 rexx halts.rex 200 http://127.0.0.1:21180 | cut -c1-150 | sed 's/after [0-9]* answers.*//'; done
