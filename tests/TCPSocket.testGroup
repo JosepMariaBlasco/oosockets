@@ -1999,17 +1999,45 @@ noLine:
   end
 
 
-/* ---- Loading the package --------------------------------------------------- */
+/* ---- An older Windows ------------------------------------------------------ */
 
--- Before Windows 10 it does not load, and says why (the user, 29/12/2026).
+-- Before Windows 10 every way into TLS and DTLS says why it does not work
+-- there, as on a system without OpenSSL, and all the rest works (Rony,
+-- 30/12/2026).
 ::method test_an_old_windows
   if \testSwitches() then return               -- OOSOCKETS_TEST_WINDOWS_VERSION: test builds only
+  if \tlsAvailable() then return
+  options = serverOptions("server.p12")        -- made where it works, to come as far as each way
+  srv = oo:TCPServerSocket~new(0, "127.0.0.1")
+  at = "(127.0.0.1, port" srv~localPort")"
   do v over .array~of(61, 62, 63)              -- Windows 7, 8 and 8.1
-    self~assertSame("48.3 Socket error: oosockets.cls needs Windows 10, Windows Server 2016 or later" -
-      "(this is Windows version" (v / 10)").", loadedOnWindows(v))
+    call windowsVersion v
+    do
+      why = "TLS and DTLS need Windows 10, Windows Server 2016 or later (this is Windows version" (v / 10)")"
+      file = certFile("server.p12")
+      self~assertSame("48.4 TLS error: cannot use" file":" why".", tlsMade("certificate", srv, options))
+      self~assertSame("48.4 TLS error: cannot use" file":" why".", tlsMade("trust", srv, options))
+      self~assertSame("48.4 TLS error:" why".", tlsMade("TLSServerSocket", srv, options))
+      self~assertSame("48.4 TLS error:" why at".", tlsMade("TLSSocket", srv, options))
+      self~assertSame("48.4 TLS error:" why at".", tlsMade("startTLS", srv, options))
+      self~assertSame("48.4 TLS error:" why at".", tlsMade("startTLSServer", srv, options))
+      self~assertSame("48.4 TLS error:" why at".", tlsMade("DTLSSocket", srv, options))
+      self~assertSame("48.4 TLS error:" why "(127.0.0.1, port 0).", tlsMade("DTLSServerSocket", srv, options))
+      -- without TLS, as ever
+      s = oo:TCPSocket~new("127.0.0.1", srv~localPort)
+      c = srv~accept
+      s~lineOut("hello")
+      self~assertSame("hello", c~lineIn)
+      s~close; c~close
+    finally
+      call windowsVersion .nil
+    end
   end
-  self~assertSame("loaded", loadedOnWindows(100))
-  self~assertSame("loaded", loadedOnWindows(""))   -- this system
+  call windowsVersion 100                      -- Windows 10
+  made = tlsMade("TLSServerSocket", srv, options)
+  call windowsVersion .nil
+  self~assertSame("made", made)
+  srv~close
 
 -- Accepts n connections after a while, in its own activity, and returns
 -- them.
@@ -2171,33 +2199,42 @@ noLine:
     throw user protocol description ("expected" code"; got" reply)
   return reply
 
--- A program that loads oosockets.cls where Windows says it is version / 10
--- (OOSOCKETS_TEST_WINDOWS_VERSION, on every system): what it says.
-::routine loadedOnWindows
-  use arg version
-  dir = value("TMPDIR", , "ENVIRONMENT")
-  if dir == "" then dir = value("TEMP", , "ENVIRONMENT")
-  if dir == "" then dir = "/tmp"
-  sep = .file~separator
-  if dir~right(1) == sep then dir = dir~left(dir~length - 1)
-  script = dir || sep"oosockets-old-windows-"SysQueryProcess("PID")".rex"
-  call sysFileDelete script
-  call lineOut script, "do"
-  call lineOut script, "  .context~package~loadPackage('oosockets.cls')"
-  call lineOut script, "  say 'loaded'"
-  call lineOut script, "catch c = syntax"
-  call lineOut script, "  say c~code c~message"
-  call lineOut script, "end"
-  call lineOut script
-  out = .array~new; err = .array~new
+-- What Windows says its version is, times ten, on every system; .nil, the
+-- system's own.
+::routine windowsVersion
+  use strict arg version
+  call value "OOSOCKETS_TEST_WINDOWS_VERSION", version, "ENVIRONMENT"
+
+-- One of the ways into TLS and DTLS: "made", or what it says. Where a
+-- connection had been made, it must be closed, and nothing sent on it.
+::routine tlsMade
+  use strict arg way, srv, options
+  s = .nil
   do
-    call value "OOSOCKETS_TEST_WINDOWS_VERSION", version, "ENVIRONMENT"
-    address system 'rexx "'script'"' with output using (out) error using (err)
-  finally
-    call value "OOSOCKETS_TEST_WINDOWS_VERSION", "", "ENVIRONMENT"
-    call sysFileDelete script
+    select case way
+      when "certificate"      then made = oo:TLSOptions~new~~certificate(certFile("server.p12"), "test")
+      when "trust"            then made = oo:TLSOptions~new~~trust(certFile("server.p12"), "test")
+      when "TLSServerSocket"  then made = oo:TLSServerSocket~new(0, options, "127.0.0.1")~~close
+      when "DTLSServerSocket" then made = oo:DTLSServerSocket~new(0, options, "127.0.0.1")~~close
+      when "TLSSocket"        then made = oo:TLSSocket~new("127.0.0.1", srv~localPort)
+      when "DTLSSocket"       then made = oo:DTLSSocket~new("127.0.0.1", srv~localPort)
+      otherwise
+        s = oo:TCPSocket~new("127.0.0.1", srv~localPort)
+        if way == "startTLS" then s~startTLS("127.0.0.1")
+        else s~startTLSServer(options)
+    end
+    return "made"
+  catch c = syntax
+    said = c~code c~message
   end
-  return (out~makeString("L", " | ") err~makeString("L", " | "))~strip
+  if way == "TLSSocket" | s \== .nil then do
+    peer = srv~accept
+    peer~readTimeout = 10
+    if peer~charIn(, 1) \== "" then said ||= " (something was sent)"
+    if peer~state \== "NOTREADY" then said ||= " (not closed:" peer~description")"
+    peer~close
+  end
+  return said
 
 ::routine isWindows
   parse source os .
