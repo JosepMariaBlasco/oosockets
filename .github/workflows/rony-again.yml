@@ -1,18 +1,17 @@
-# Rony's check (30/12/2026): a package whose first lines end in an error, loaded a second time, with ooRexx's newest trunk
-name: Rony a second load
+# Rony's check (30/12/2026): what came into ooRexx's SVN lately
+name: Rony SVN log
 on:
   push:
     branches: [rony/oorexx-halt-trunk]
 permissions:
   contents: read
 jobs:
-  again:
+  log:
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - run: sudo apt-get update -qq; sudo apt-get install -y -qq subversion g++ cmake make libncurses-dev openssl > /dev/null
+      - run: sudo apt-get update -qq; sudo apt-get install -y -qq subversion > /dev/null
       - run: |
-          . scripts/oorexx-version.sh; echo "=== main/trunk r$OOREXX_REV"
-          home="$(scripts/get-oorexx.sh intree ubuntu2404.x86_64 "$RUNNER_TEMP/oorexx")"
-          export PATH="$home/bin:$PATH" LD_LIBRARY_PATH="$home/lib"; cd rony/again; echo "=== RESULT"; rexx -v | head -1; rexx again.rex; rexx again2.rex
+          echo "=== RESULT"; U=https://svn.code.sf.net/p/oorexx/code-0
+          svn log -v -r HEAD:14463 $U
+          svn export -q --force $U/main/trunk/interpreter /tmp/i; grep -rlE "inUninits|haltCaller|isOwnCode" /tmp/i || echo "=== none of our names in interpreter/"
