@@ -1,0 +1,24 @@
+# Rony's check (30/12/2026): HALTs while a proxy is looked for, on ARM Linux, with pac-cls and ooRexx's trunk, which has both HALT changes now
+name: Rony ARM
+on:
+  push:
+    branches: [rony/proxy-halts-arm]
+permissions:
+  contents: read
+jobs:
+  arm:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -qq; sudo apt-get install -y -qq subversion g++ cmake make libncurses-dev openssl > /dev/null
+      - name: ooRexx with this branch
+        run: |
+          . scripts/oorexx-version.sh
+          home="$(scripts/get-oorexx.sh intree ubuntu2404.aarch64 "$RUNNER_TEMP/oorexx")"
+          echo "$home/bin" >> "$GITHUB_PATH"; echo "LD_LIBRARY_PATH=$home/lib" >> "$GITHUB_ENV"; echo "OOREXX_HOME=$home" >> "$GITHUB_ENV"
+      - name: HALTs while a proxy is looked for
+        timeout-minutes: 30
+        run: |
+          rexx -v | head -1; cd rony; python3 server.py 21180 & sleep 1; cd rony
+          for i in 1 2; do timeout 500 rexx halts.rex 200 http://127.0.0.1:21180 | cut -c1-150 | sed 's/after [0-9]* answers.*//'; done
