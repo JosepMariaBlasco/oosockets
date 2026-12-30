@@ -1,0 +1,18 @@
+# Rony's check (30/12/2026): a package whose first lines end in an error, loaded a second time, with ooRexx's newest trunk
+name: Rony a second load
+on:
+  push:
+    branches: [rony/oorexx-halt-trunk]
+permissions:
+  contents: read
+jobs:
+  again:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -qq; sudo apt-get install -y -qq subversion g++ cmake make libncurses-dev openssl > /dev/null
+      - run: |
+          . scripts/oorexx-version.sh; echo "=== main/trunk r$OOREXX_REV"
+          home="$(scripts/get-oorexx.sh intree ubuntu2404.x86_64 "$RUNNER_TEMP/oorexx")"
+          export PATH="$home/bin:$PATH" LD_LIBRARY_PATH="$home/lib"; cd rony/again; echo "=== RESULT"; rexx -v | head -1; rexx again.rex; rexx again2.rex
