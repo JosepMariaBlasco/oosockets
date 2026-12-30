@@ -1057,6 +1057,8 @@ return testResult
 -- Windows' own TLS cannot staple: a server with "fetch" needs OpenSSL.
 ::method test_fetch_with_windows_own_tls
   if \windows() then return
+  parse value SysVersion() with . major "."     -- before Windows 10 OpenSSL does TLS
+  if major < 10 | value("OOSOCKETS_TEST_WINDOWS_VERSION", , "ENVIRONMENT") \== "" then return
   was = value("OOSOCKETS_TLS", "schannel", "ENVIRONMENT")
   c = .nil
   do
