@@ -39,7 +39,7 @@ X={ # name: pre, post, client program, substitutions
 'SocketsClientCertificatesServer':dict(sub=[('9999','19998')],peer=tl(19998,'say c~acceptedIssuers~makeString("L","; ")\ncall SysSleep .5','~~trust("ca.pem")~~certificate("ada.p12","secret")'),oneshot=1),
 'SocketsStaplingServer':dict(post='c = srv~accept; c~lineOut(c~lineIn~upper); c~close\n',oneshot=1,peer=tl(8443,'say c~stapledResponse~statusOf(c~peerCertificate)~status\n'+SAY)),
 'SocketsStaplingFetch':dict(post='c = srv~accept; c~lineOut(c~lineIn~upper); c~close; say "problems:" opts2()\nexit\nopts2: return srvOpts~problems~items\n',oneshot=1,peer=tl(8443,'say c~stapledResponse~statusOf(c~peerCertificate)~status\n'+SAY)),
-'SocketsOnline':{},
+'SocketsOnline':{},'SocketsResumption':dict(sub=[('443','18445')]),
 'TCPSocketAbort':dict(pre=PAIR+'request = "x"\n',post='exit\nvalid: return .false\n'),
 'TCPSocketAcceptedIssuers':dict(pre='opts = .TLSOptions~new\n'),
 'TCPSocketAdopt':dict(inetd=1),
