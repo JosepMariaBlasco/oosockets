@@ -1,0 +1,91 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="372" viewBox="0 0 640 372">
+<title>Through a proxy, without TLS and with TLS</title>
+<desc>Without TLS the messages go through the proxy in clear, and it can read them. With TLS the computer and the server have a key, and encrypt what they send; the proxy has none, and passes on what it cannot read. It knows only to which server and port the computer goes.</desc>
+<g font-family="Verdana, Sans-serif" font-size="12" fill="#0A0A0A">
+<text x="10" y="18" text-anchor="start" font-weight="bold">Without TLS: the proxy can read what it passes on</text>
+<rect x="10" y="46" width="120" height="64" rx="6" fill="#E3E3E3" stroke="#1F1F1F" stroke-width="1"/>
+<text x="70" y="75" text-anchor="middle" font-weight="bold">computer</text>
+<text x="70" y="92" text-anchor="middle" font-size="11">your program</text>
+<rect x="262" y="46" width="116" height="64" rx="6" fill="#CCCCCC" stroke="#1F1F1F" stroke-width="2"/>
+<text x="320" y="75" text-anchor="middle" font-weight="bold">proxy</text>
+<text x="320" y="92" text-anchor="middle" font-size="11">proxy.example</text>
+<rect x="510" y="46" width="120" height="64" rx="6" fill="#E3E3E3" stroke="#1F1F1F" stroke-width="1"/>
+<text x="570" y="75" text-anchor="middle" font-weight="bold">server</text>
+<text x="570" y="92" text-anchor="middle" font-size="11">www.example.org</text>
+<line x1="130" y1="66" x2="254" y2="66" stroke="#1F1F1F" stroke-width="2"/>
+<polygon points="262,66 252,61 252,71" fill="#1F1F1F"/>
+<circle cx="196" cy="66" r="9" fill="#FFFFFF" stroke="#1F1F1F"/>
+<text x="196" y="70" text-anchor="middle" font-size="11" font-weight="bold">1</text>
+<rect x="137" y="32" width="118" height="20" fill="#FFFFFF" stroke="#1F1F1F"/>
+<text x="196" y="46" text-anchor="middle" font-family="Courier New, monospace" font-size="12">My PIN is 1234</text>
+<line x1="378" y1="66" x2="502" y2="66" stroke="#1F1F1F" stroke-width="2"/>
+<polygon points="510,66 500,61 500,71" fill="#1F1F1F"/>
+<circle cx="444" cy="66" r="9" fill="#FFFFFF" stroke="#1F1F1F"/>
+<text x="444" y="70" text-anchor="middle" font-size="11" font-weight="bold">2</text>
+<rect x="385" y="32" width="118" height="20" fill="#FFFFFF" stroke="#1F1F1F"/>
+<text x="444" y="46" text-anchor="middle" font-family="Courier New, monospace" font-size="12">My PIN is 1234</text>
+<line x1="510" y1="92" x2="386" y2="92" stroke="#1F1F1F" stroke-width="2"/>
+<polygon points="378,92 388,87 388,97" fill="#1F1F1F"/>
+<circle cx="444" cy="92" r="9" fill="#FFFFFF" stroke="#1F1F1F"/>
+<text x="444" y="96" text-anchor="middle" font-size="11" font-weight="bold">3</text>
+<rect x="385" y="106" width="118" height="20" fill="#FFFFFF" stroke="#1F1F1F"/>
+<text x="444" y="120" text-anchor="middle" font-family="Courier New, monospace" font-size="12">Welcome, Ana</text>
+<line x1="262" y1="92" x2="138" y2="92" stroke="#1F1F1F" stroke-width="2"/>
+<polygon points="130,92 140,87 140,97" fill="#1F1F1F"/>
+<circle cx="196" cy="92" r="9" fill="#FFFFFF" stroke="#1F1F1F"/>
+<text x="196" y="96" text-anchor="middle" font-size="11" font-weight="bold">4</text>
+<rect x="137" y="106" width="118" height="20" fill="#FFFFFF" stroke="#1F1F1F"/>
+<text x="196" y="120" text-anchor="middle" font-family="Courier New, monospace" font-size="12">Welcome, Ana</text>
+<text x="320" y="128" text-anchor="middle" font-size="11">reads</text>
+<text x="320" y="143" text-anchor="middle" font-size="11">&#8220;My PIN is 1234&#8221;</text>
+<text x="320" y="158" text-anchor="middle" font-size="11">&#8220;Welcome, Ana&#8221;</text>
+<line x1="2" y1="180" x2="638" y2="180" stroke="#BFBFBF"/>
+<text x="10" y="204" text-anchor="start" font-weight="bold">With TLS: the proxy passes on what it cannot read</text>
+<rect x="10" y="232" width="120" height="64" rx="6" fill="#E3E3E3" stroke="#1F1F1F" stroke-width="1"/>
+<text x="70" y="261" text-anchor="middle" font-weight="bold">computer</text>
+<text x="70" y="278" text-anchor="middle" font-size="11">your program</text>
+<rect x="262" y="232" width="116" height="64" rx="6" fill="#CCCCCC" stroke="#1F1F1F" stroke-width="2"/>
+<text x="320" y="261" text-anchor="middle" font-weight="bold">proxy</text>
+<text x="320" y="278" text-anchor="middle" font-size="11">proxy.example</text>
+<rect x="510" y="232" width="120" height="64" rx="6" fill="#E3E3E3" stroke="#1F1F1F" stroke-width="1"/>
+<text x="570" y="261" text-anchor="middle" font-weight="bold">server</text>
+<text x="570" y="278" text-anchor="middle" font-size="11">www.example.org</text>
+<line x1="130" y1="252" x2="254" y2="252" stroke="#1F1F1F" stroke-width="2"/>
+<polygon points="262,252 252,247 252,257" fill="#1F1F1F"/>
+<circle cx="196" cy="252" r="9" fill="#FFFFFF" stroke="#1F1F1F"/>
+<text x="196" y="256" text-anchor="middle" font-size="11" font-weight="bold">1</text>
+<rect x="137" y="218" width="118" height="20" fill="#5A5A5A" stroke="#1F1F1F"/>
+<text x="196" y="232" text-anchor="middle" font-family="Courier New, monospace" font-size="12" fill="#FFFFFF">k9#x2Qv!7fRt3s</text>
+<line x1="378" y1="252" x2="502" y2="252" stroke="#1F1F1F" stroke-width="2"/>
+<polygon points="510,252 500,247 500,257" fill="#1F1F1F"/>
+<circle cx="444" cy="252" r="9" fill="#FFFFFF" stroke="#1F1F1F"/>
+<text x="444" y="256" text-anchor="middle" font-size="11" font-weight="bold">2</text>
+<rect x="385" y="218" width="118" height="20" fill="#5A5A5A" stroke="#1F1F1F"/>
+<text x="444" y="232" text-anchor="middle" font-family="Courier New, monospace" font-size="12" fill="#FFFFFF">k9#x2Qv!7fRt3s</text>
+<line x1="510" y1="278" x2="386" y2="278" stroke="#1F1F1F" stroke-width="2"/>
+<polygon points="378,278 388,273 388,283" fill="#1F1F1F"/>
+<circle cx="444" cy="278" r="9" fill="#FFFFFF" stroke="#1F1F1F"/>
+<text x="444" y="282" text-anchor="middle" font-size="11" font-weight="bold">3</text>
+<rect x="385" y="292" width="118" height="20" fill="#5A5A5A" stroke="#1F1F1F"/>
+<text x="444" y="306" text-anchor="middle" font-family="Courier New, monospace" font-size="12" fill="#FFFFFF">w4%Zp0@m1cYd</text>
+<line x1="262" y1="278" x2="138" y2="278" stroke="#1F1F1F" stroke-width="2"/>
+<polygon points="130,278 140,273 140,283" fill="#1F1F1F"/>
+<circle cx="196" cy="278" r="9" fill="#FFFFFF" stroke="#1F1F1F"/>
+<text x="196" y="282" text-anchor="middle" font-size="11" font-weight="bold">4</text>
+<rect x="137" y="292" width="118" height="20" fill="#5A5A5A" stroke="#1F1F1F"/>
+<text x="196" y="306" text-anchor="middle" font-family="Courier New, monospace" font-size="12" fill="#FFFFFF">w4%Zp0@m1cYd</text>
+<g stroke="#1F1F1F" stroke-width="2" fill="none"><circle cx="16" cy="312" r="5"/><line x1="21" y1="312" x2="36" y2="312"/><line x1="31" y1="312" x2="31" y2="317"/><line x1="36" y1="312" x2="36" y2="317"/></g>
+<text x="42" y="316" text-anchor="start" font-size="11">has the key,</text>
+<text x="10" y="332" text-anchor="start" font-size="11">reads</text>
+<text x="10" y="347" text-anchor="start" font-size="11">&#8220;My PIN is 1234&#8221;</text>
+<text x="10" y="362" text-anchor="start" font-size="11">&#8220;Welcome, Ana&#8221;</text>
+<g stroke="#1F1F1F" stroke-width="2" fill="none"><circle cx="516" cy="312" r="5"/><line x1="521" y1="312" x2="536" y2="312"/><line x1="531" y1="312" x2="531" y2="317"/><line x1="536" y1="312" x2="536" y2="317"/></g>
+<text x="542" y="316" text-anchor="start" font-size="11">has the key,</text>
+<text x="510" y="332" text-anchor="start" font-size="11">reads</text>
+<text x="510" y="347" text-anchor="start" font-size="11">&#8220;My PIN is 1234&#8221;</text>
+<text x="510" y="362" text-anchor="start" font-size="11">&#8220;Welcome, Ana&#8221;</text>
+<text x="320" y="314" text-anchor="middle" font-size="11">has no key,</text>
+<text x="320" y="329" text-anchor="middle" font-size="11">sees only where it goes:</text>
+<text x="320" y="344" text-anchor="middle" font-size="11">www.example.org, port 443</text>
+</g>
+</svg>

@@ -316,6 +316,19 @@
   .local["OOSOCKETS.TESTS.LEFTOUT"] = out
   return list~copy
 
+-- Whether address, one of everyAddressHere's, is still usable, asked when
+-- nothing came to it: an IPv6 temporary address may end while the tests run
+-- (Jenkins, Ubuntu 26, 27/12/2026). If not, that is said, and it is taken out.
+::routine stillHere public
+  use strict arg address
+  why = usableHere(address)
+  if why == "" then return .true
+  if why == "absent" then why = "no socket can be bound to it"
+  say "  (left out:" address "was usable when the tests began, and is no longer:" why")"
+  .local["OOSOCKETS.TESTS.EVERYADDRESS"]~removeItem(address)
+  .local~remove("OOSOCKETS.TESTS.EVERYPAIR")
+  return .false
+
 -- Pairs to test that a socket on every address answers from the address a
 -- datagram reached, not from the one routing would choose (Rony's B,
 -- 15/12/2026): each address of everyAddressHere but the loopback ones, with

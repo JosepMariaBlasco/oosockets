@@ -133,6 +133,37 @@ return testResult
     srv~close
   end
 
+-- Why a client was refused stays what it was, whoever asks afterwards: a read
+-- finds it, then peerCertificate and another read.
+::method test_a_refused_client_stays_refused
+  so = serverOptions("server.pem", "test")
+  so~clientCertificate = "require"
+  so~trust(certFile("clientca.pem"))
+  do max over .array~of("1.2", "1.3")
+    srv = .TLSServerSocket~new(0, so, "127.0.0.1")
+    c = .nil
+    do
+      co = trustCA()~~certificate(certFile("selfsigned.pem"))
+      co~maxVersion = max
+      msg = .Client~new~start("attempt", srv~localPort, co)
+      srv~acceptTimeout = 20
+      c = srv~accept
+      c~readTimeout = 20
+      self~assertSame("", c~lineIn, max)
+      why = c~description; failure = c~failure[1]
+      self~assertTrue(why~startsWith("ERROR:TLS handshake failed:"), why)
+      self~assertTrue(why~pos("closed the connection") == 0, why)
+      self~assertSame(.nil, c~peerCertificate)
+      self~assertSame("", c~lineIn)
+      self~assertSame(why, c~description, max)
+      self~assertSame(failure~word(1), c~failure[1]~word(1))
+      msg~result
+    finally
+      if c \== .nil then c~close
+      srv~close
+    end
+  end
+
 -- A client that does not speak TLS (telnet, a browser on http://).
 ::method test_a_client_in_clear
   srv = .TLSServerSocket~new(0, serverOptions("server.pem"), "127.0.0.1")
@@ -644,6 +675,21 @@ return testResult
     return s~lineIn
   finally
     s~close
+  end
+-- As far as it gets: with TLS 1.3 it hears that it is refused at its first read.
+::method attempt
+  use arg port, options
+  s = .nil
+  do
+    s = .TLSSocket~new("localhost", port, options, 20)
+    s~readTimeout = 20
+    return s~lineIn
+  catch syntax
+    return "refused"
+  catch notready
+    return "refused"
+  finally
+    if s \== .nil then s~close
   end
 ::method connectOnly
   use arg port, options

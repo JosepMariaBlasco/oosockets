@@ -1082,6 +1082,73 @@ return testResult
     end
   end
 
+-- A proxy that names a private address, for somebody outside: the one it was
+-- reached at, if that is not private; but not if the peer is known to have a
+-- private address itself, and so is inside (Rony, 27/12/2026). Only where this
+-- machine has an address that is not private.
+::method test_bind_a_private_address
+  -- reached at a private address: what it says
+  self~assertSame("10.1.2.3", self~bindAt("127.0.0.1", "socks5", .nil, "10.1.2.3"))
+  outside = .nil
+  do a over oo:Network~localAddresses until outside \== .nil
+    if a~pos(":") > 0 then iterate
+    parse var a one "." two "."
+    select
+      when wordPos(one, "10 127 0") > 0 then nop
+      when one == 172 & two >= 16 & two <= 31 then nop
+      when one == 192 & two == 168 then nop
+      when one == 169 & two == 254 then nop
+      when one == 100 & two >= 64 & two <= 127 then nop
+      otherwise outside = a
+    end
+  end
+  if outside == .nil then do
+    say "  (no address here that is not private: BIND's not tested)"
+    return
+  end
+  do scheme over .array~of("socks5", "socks4")
+    do peer over .array~of(.nil, "192.0.2.7", "8.8.8.8")
+      self~assertSame(outside, self~bindAt(outside, scheme, peer, "10.1.2.3"), scheme peer)
+    end
+    -- the peer is inside too
+    self~assertSame("10.1.2.3", self~bindAt(outside, scheme, "192.168.7.7", "10.1.2.3"), scheme)
+    -- looked up here: 127.0.0.1
+    self~assertSame("10.1.2.3", self~bindAt(outside, scheme, "localhost", "10.1.2.3"), scheme)
+    -- one that is not private is believed
+    self~assertSame("198.51.100.9", self~bindAt(outside, scheme, .nil, "198.51.100.9"), scheme)
+  end
+  -- a name that the proxy looks up: not known to be inside
+  self~assertSame(outside, self~bindAt(outside, "socks5h", "peer.example", "10.1.2.3"))
+  self~assertSame(outside, self~bindAt(outside, "socks4a", "peer.example", "10.1.2.3"))
+
+-- Where the server socket says it is, with a proxy at address that names named.
+::method bindAt private
+  use arg address, scheme, peer, named
+  parse var named a "." b "." c "." d
+  bytes = a~d2c || b~d2c || c~d2c || d~d2c
+  proxy = .ProxyPeer~new("", address)
+  do
+    if scheme~left(6) == "socks4" then do
+      n = 9
+      if scheme == "socks4a" then n = 9 + peer~length + 1
+      steps = .array~of(n, "005A1F90"x || bytes)
+    end
+    else do
+      n = 10
+      if scheme == "socks5h" then n = 7 + peer~length
+      steps = .array~of(4, "0500"x, n, "05000001"x || bytes || "1F90"x)
+    end
+    asked = proxy~start("run", steps)
+    srv = oo:TCPServerSocket~viaProxy(scheme"://"address":"proxy~port, peer, 20)
+    self~assertSame(8080, srv~localPort)
+    there = srv~localAddress
+    srv~close
+    asked~result
+    return there
+  finally
+    proxy~close
+  end
+
 ::method test_bind_refusals
   -- the first answer
   cases = .array~of( -
@@ -1430,6 +1497,103 @@ return testResult
     self~assertSame("000000 01 C0000207 0001"x || "x", proxy~hear)
   finally
     if u \== .nil then u~close
+    proxy~close
+  end
+
+-- A datagram that the proxy cannot deliver (Dante: a "port unreachable" in its
+-- own name; here nobody has the relay's port any more): lost without a word, and
+-- "connection refused" after connect, as without a proxy (Rony, 26/12/2026).
+::method test_udp_not_delivered
+  proxy = .RelayProxy~new; u = .nil
+  do
+    asked = proxy~start("associate")
+    u = oo:UDPSocket~viaProxy("socks5h://127.0.0.1:"proxy~port, 20)
+    u~receiveTimeout = 0.3
+    proxy~deaf
+    do 3
+      u~send("lost", "192.0.2.7", 1)
+      self~assertFalse(u~readable(0.2))
+      self~assertSame(.nil, u~receive)
+      u~send("lost", "192.0.2.7", 1)           -- the system may say it to the next send
+      u~send("lost", "192.0.2.7", 1)
+      self~assertSame(0, u~available)
+    end
+    proxy~hearing
+    u~send("x", "192.0.2.7", 1)
+    self~assertSame("000000 01 C0000207 0001"x || "x", proxy~hear("lost"))
+    proxy~say("01 C0000207 0001"x || "good")
+    u~receiveTimeout = 20
+    self~assertSame("good", u~receive~data)
+    -- after connect
+    proxy~deaf
+    u~send("lost", "192.0.2.7", 1)             -- of before: not the peer's
+    call SysSleep 0.2
+    u~connect("192.0.2.7", 53)
+    u~receiveTimeout = 0.3
+    self~assertSame(.nil, u~receive)
+    u~send("ask")
+    u~receiveTimeout = 20
+    self~assertTrue(u~readable(20))
+    c = self~failure(u, "receive", .array~new)
+    self~assertFails(c, "48.3", "connection refused (", "ECONNREFUSED", "SOCKET", "REFUSED")
+    self~assertTrue(c~message~pos("does not take the datagrams") == 0, c~message)
+    proxy~hearing                              -- and it goes on
+    u~send("ask")
+    self~assertSame("000000 01 C0000207 0035"x || "ask", proxy~hear("lost"))
+    -- once disconnected, silent again
+    u~disconnect
+    proxy~deaf
+    u~receiveTimeout = 0.3
+    u~send("lost", "192.0.2.7", 1)
+    self~assertSame(.nil, u~receive)
+  finally
+    if u \== .nil then u~close
+    proxy~close
+  end
+
+-- A proxy reached over IPv6 is asked with "every address" of IPv6: Dante
+-- refuses the other for UDP, and gost and 3proxy would listen on IPv4 only. For
+-- BIND, 0.0.0.0 if it refuses that (Dante does), but not if it has no BIND.
+::method test_over_ipv6
+  if \hasIpv6() then return
+  all = copies("00"x, 16)
+  proxy = .ProxyPeer~new("", "::1")
+  u = .nil; srv = .nil
+  do
+    asked = proxy~start("run", .array~of(4, "0500"x, 22, "05000004"x || all || "1F90"x))
+    u = oo:UDPSocket~viaProxy("socks5h://[::1]:"proxy~port, 20)
+    u~close
+    self~assertSame("05030004"x || all || "0000"x, asked~result[2])
+    asked = proxy~start("run", .array~of(4, "0500"x, 22, "05000004"x || all || "1F90"x))
+    srv = oo:TCPServerSocket~viaProxy("socks5h://[::1]:"proxy~port, , 20)
+    self~assertSame("::1", srv~localAddress)
+    self~assertSame(8080, srv~localPort)
+    srv~close
+    self~assertSame("05020004"x || all || "0000"x, asked~result[2])
+    -- refused, and asked again
+    asked = proxy~start("twice", .array~of(4, "0500"x, 22, "05030001 00000000 0000"x, "CLOSE"), .array~of(4, "0500"x, 10, "05000001 7F000001 1F90"x))
+    srv = oo:TCPServerSocket~viaProxy("socks5h://[::1]:"proxy~port, , 20)
+    self~assertSame("127.0.0.1", srv~localAddress)
+    srv~close
+    r = asked~result
+    self~assertSame("05020004"x || all || "0000"x, r[1][2])
+    self~assertSame("05020001 00000000 0000"x, r[2][2])
+    -- both refused
+    asked = proxy~start("twice", .array~of(4, "0500"x, 22, "05080001 00000000 0000"x, "CLOSE"), .array~of(4, "0500"x, 10, "05020001 00000000 0000"x))
+    c = self~failure(oo:TCPServerSocket, "viaProxy", .array~of("socks5h://[::1]:"proxy~port, .nil, 20))
+    self~assertFails(c, "48.3", "the proxy could not listen: its rules do not allow it (", "EACCES", "PROXY", "PERMISSION")
+    -- no BIND at all: once
+    asked = proxy~start("run", .array~of(4, "0500"x, 22, "05070001 00000000 0000"x))
+    c = self~failure(oo:TCPServerSocket, "viaProxy", .array~of("socks5h://[::1]:"proxy~port, .nil, 20))
+    self~assertFails(c, "48.3", "it does not listen for others (", "EOPNOTSUPP", "PROXY", "OTHER")
+    -- with a peer, its address
+    asked = proxy~start("run", .array~of(4, "0500"x, 10, "05000001 7F000001 1F90"x))
+    srv = oo:TCPServerSocket~viaProxy("socks5h://[::1]:"proxy~port, "192.0.2.7", 20)
+    srv~close
+    self~assertSame("05020001 C0000207 0000"x, asked~result[2])
+  finally
+    if u \== .nil then u~close
+    if srv \== .nil then srv~close
     proxy~close
   end
 
@@ -2382,11 +2546,9 @@ return testResult
 -- viaProxy with an Array: the next when one cannot be reached, not when one
 -- refuses; .nil, directly.
 ::method test_viaproxy_tries_each
-  srv = oo:TCPServerSocket~new(0, "127.0.0.1")
-  dead = srv~localPort
-  srv~close
   peer = .Peer~new
   proxy = .ProxyPeer~new
+  dead = deadPort()                          -- after them, or one of them may get it
   do
     msg = peer~start("echo")
     asked = proxy~start("run", .array~of("HEAD", ok()), peer~port)
@@ -2401,6 +2563,7 @@ return testResult
   end
   -- direct at the end
   peer = .Peer~new
+  dead = deadPort()
   do
     msg = peer~start("echo")
     s = oo:TCPSocket~viaProxy(.array~of("socks5h://127.0.0.1:"dead, .nil), "127.0.0.1", peer~port, 20)
@@ -2422,6 +2585,7 @@ return testResult
     proxy~close
   end
   -- none can be reached: the last one's error
+  dead = deadPort()
   c = self~failure(oo:TCPSocket, "viaProxy", .array~of(.array~of("http://127.0.0.1:"dead, "socks4a://127.0.0.1:"dead), "h", 80, 20))
   self~assertFails(c, "48.3", "no connection to the proxy: connection refused (127.0.0.1, port" dead")", "ECONNREFUSED", "SOCKET", "REFUSED")
   -- TLSSocket's too, and what is wrong in an item at once
@@ -2575,6 +2739,13 @@ return testResult
   end
   return 0
 
+-- A port of 127.0.0.1 that nobody listens on.
+::routine deadPort
+  srv = oo:TCPServerSocket~new(0, "127.0.0.1")
+  port = srv~localPort
+  srv~close
+  return port
+
 -- certificate: a file in tests/certs, for a proxy reached over TLS.
 ::class ProxyPeer
 ::method init unguarded
@@ -2634,6 +2805,12 @@ return testResult
     if other \== .nil then other~close
   end
   return got
+
+-- Two clients, one after the other.
+::method twice unguarded
+  use strict arg first, second
+  one = self~run(first)
+  return .array~of(one, self~run(second))
 
 ::method client unguarded
   expose srv
@@ -2809,10 +2986,26 @@ halt:
 ::method "end" unguarded
   expose control
   if var("control") then control~close
+-- Nobody listens for the datagrams, and again.
+::method deaf unguarded
+  expose relay relayPort
+  relayPort = relay~localPort
+  relay~close
+::method hearing unguarded
+  expose relay relayPort
+  relay = oo:UDPSocket~new(relayPort, "127.0.0.1")
+  relay~receiveTimeout = 20
+-- late: a datagram that ends so is not waited for (sent while deaf, FreeBSD may
+-- deliver it once somebody listens again).
 ::method hear unguarded
   expose relay who
-  who = relay~receive
-  if who == .nil then return "nothing"
+  use arg late = .nil
+  do forever
+    who = relay~receive
+    if who == .nil then return "nothing"
+    if late == .nil then leave                 -- ("|" would evaluate both)
+    if \who~data~endsWith(late) then leave
+  end
   return who~data
 ::method say unguarded
   use strict arg data
@@ -2898,3 +3091,11 @@ halt:
 ::routine gonePort
   srv = oo:TCPServerSocket~new(0, "127.0.0.1"); port = srv~localPort; srv~close
   return port
+
+::routine hasIpv6
+  do
+    s = oo:TCPServerSocket~new(0, "::1"); s~close
+    return .true
+  catch syntax
+    return .false
+  end
