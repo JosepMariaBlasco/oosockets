@@ -115,11 +115,12 @@ return testResult
       .array~of(oo:TCPSocket, "new", .array~of(bad, 80), "48.3", why", port 80)"), -
       .array~of(oo:TCPSocket, "new", .array~of(.array~of(bad), 80), "48.3", why", port 80)"), -
       .array~of(oo:TLSSocket, "new", .array~of(bad, 80), "48.4", why", port 80)"), -
-      .array~of(oo:DTLSSocket, "new", .array~of(bad, 80), "48.4", why", port 80)"), -
       .array~of(oo:TCPServerSocket, "new", .array~of(0, bad), "48.3", why", port 0)"), -
       .array~of(oo:UDPSocket, "new", .array~of(0, bad), "48.3", why", port 0)"), -
       .array~of(udp, "send", .array~of("x", bad, 80), "48.3", why", port 80)"), -
       .array~of(udp, "connect", .array~of(bad, 80), "48.3", why", port 80)"))
+    if dtlsAvailable() then                    -- where it is not, DTLSSocket says that first
+      cases~append(.array~of(oo:DTLSSocket, "new", .array~of(bad, 80), "48.4", why", port 80)"))
     do case over cases
       c = self~failure(case[1], case[2], case[3])
       if c == .nil then self~fail("accepted:" case[2])

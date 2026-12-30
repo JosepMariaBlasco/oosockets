@@ -512,7 +512,7 @@
     if c \== .nil then do
       why = c~message
       if c~additional~isA(.Array), c~additional~items > 0 then why = c~additional[1]
-      ok = why~pos("OpenSSL 3") == 0
+      ok = why~pos("OpenSSL 3") == 0 & why~pos("need Windows 10") == 0
       if \ok then say "  (no" what "here:" why")"
     end
     .local[key] = ok
