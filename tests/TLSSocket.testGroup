@@ -863,46 +863,61 @@ return testResult
 
 /* ---- An older Windows ------------------------------------------------------ */
 
--- Before Windows 10 every way into TLS and DTLS says why it does not work
--- there, as on a system without OpenSSL, and all the rest works (Rony,
--- 30/12/2026).
+-- Before Windows 10, OpenSSL does TLS and DTLS and reads the certificate
+-- files, whatever OOSOCKETS_TLS says (Rony, 30/12/2026).
 ::method test_an_old_windows
   if \testSwitches() then return               -- OOSOCKETS_TEST_WINDOWS_VERSION: test builds only
-  options = serverOptions("server.p12")        -- made where it works, to come as far as each way
-  srv = oo:TCPServerSocket~new(0, "127.0.0.1")
-  at = "(127.0.0.1, port" srv~localPort")"
-  do v over .array~of(61, 62, 63)              -- Windows 7, 8 and 8.1
-    call windowsVersion v
-    do
-      why = "TLS and DTLS need Windows 10, Windows Server 2016 or later (this is Windows version" (v / 10)")"
-      file = certFile("server.p12")
-      self~assertSame("48.4 TLS error: cannot use" file":" why".", tlsMade("certificate", srv, options))
-      self~assertSame("48.4 TLS error: cannot use" file":" why".", tlsMade("trust", srv, options))
-      self~assertSame("48.4 TLS error:" why".", tlsMade("TLSServerSocket", srv, options))
-      self~assertSame("48.4 TLS error:" why at".", tlsMade("TLSSocket", srv, options))
-      self~assertSame("48.4 TLS error:" why at".", tlsMade("startTLS", srv, options))
-      self~assertSame("48.4 TLS error:" why at".", tlsMade("startTLSServer", srv, options))
-      self~assertSame("48.4 TLS error:" why at".", tlsMade("DTLSSocket", srv, options))
-      self~assertSame("48.4 TLS error:" why "(127.0.0.1, port 0).", tlsMade("DTLSServerSocket", srv, options))
-      -- without TLS, as ever
-      s = oo:TCPSocket~new("127.0.0.1", srv~localPort)
-      c = srv~accept
-      s~lineOut("hello")
-      self~assertSame("hello", c~lineIn)
-      s~close; c~close
-    finally
-      call windowsVersion .nil
+  if oo:TLSOptions~openSSLVersion == .nil then return
+  was = value("OOSOCKETS_TLS", "schannel", "ENVIRONMENT")
+  do
+    do v over .array~of(61, 62, 63)            -- Windows 7, 8 and 8.1
+      call windowsVersion v
+      self~assertSame("over TLS", echoed(oo:TLSServerSocket, oo:TLSSocket, "over TLS"), v)
+      self~assertSame("over DTLS", echoed(oo:DTLSServerSocket, oo:DTLSSocket, "over DTLS"), v)
+      -- a server that is not trusted: the error has OpenSSL's name
+      self~refused("selfsigned.pem", "certificate is not trusted", "X509_V_ERR_DEPTH_ZERO_SELF_SIGNED_CERT")
     end
+  finally
+    call windowsVersion .nil
+    call value "OOSOCKETS_TLS", was, "ENVIRONMENT"
   end
-  call windowsVersion 100                      -- Windows 10
-  made = tlsMade("TLSServerSocket", srv, options)
-  call windowsVersion .nil
-  self~assertSame("made", made)
+
+-- And where OpenSSL is not there, every way into TLS and DTLS says so, and
+-- the rest works. In a program of its own: OpenSSL is looked for once.
+::method test_an_old_windows_without_openssl
+  if \testSwitches() then return
+  srv = oo:TCPServerSocket~new(0, "127.0.0.1", 10)
+  do v over .array~of(61, 62, 63)
+    said = withoutOpenSSL(v, srv~localPort)
+    why = "TLS and DTLS need OpenSSL before Windows 10 (this is Windows version" (v / 10)"): OpenSSL 3 or later not found in"
+    self~assertSame(6, said~items, said~makeString("L", " | "))
+    do line over said~section(1, 5)            -- a server cannot have its certificate
+      self~assertTrue(line~startsWith("48.4 TLS error:"), line)
+      self~assertTrue(line~pos(why) > 0, line)
+    end
+    self~assertSame("plain: READY", said[6])
+  end
   srv~close
 
 /* ---- helpers ------------------------------------------------------------ */
 
 ::class Reader
+-- One line or datagram of the first client, sent back.
+::method echoOne
+  use arg srv
+  c = srv~accept
+  if c == .nil then return ""
+  if c~isA(oo:DTLSSocket) then do
+    c~receiveTimeout = 20
+    c~send(c~receive)
+  end
+  else do
+    c~readTimeout = 20
+    c~lineOut(c~lineIn)
+  end
+  c~close
+  return "OK"
+
 ::method readLine
   use arg s
   return s~lineIn
@@ -929,36 +944,80 @@ return testResult
   use strict arg version
   call value "OOSOCKETS_TEST_WINDOWS_VERSION", version, "ENVIRONMENT"
 
--- One of the ways into TLS and DTLS: "made", or what it says. Where a
--- connection had been made, it must be closed, and nothing sent on it.
-::routine tlsMade
-  use strict arg way, srv, options
-  s = .nil
+-- A line to a server with a certificate from a PKCS#12 file, and back.
+::routine echoed
+  use strict arg serverClass, clientClass, line
+  srv = serverClass~new(0, serverOptions("server.p12"), "127.0.0.1")
+  srv~acceptTimeout = 20
+  serve = .Reader~new~start("echoOne", srv)
+  s = clientClass~new("127.0.0.1", srv~localPort, trustCA(), 20)
+  if s~isA(oo:TLSSocket) then do
+    s~readTimeout = 20
+    s~lineOut(line)
+    back = s~lineIn
+  end
+  else do
+    s~receiveTimeout = 20
+    s~send(line)
+    back = s~receive
+  end
+  x = serve~result
+  s~close; srv~close
+  return back
+
+-- What a program says to each way into TLS and DTLS where Windows says it is
+-- version / 10 and OpenSSL is not there: an array of its lines.
+::routine withoutOpenSSL
+  use strict arg version, port
+  dir = value("TMPDIR", , "ENVIRONMENT")
+  if dir == "" then dir = value("TEMP", , "ENVIRONMENT")
+  if dir == "" then dir = "/tmp"
+  if dir~right(1) == .file~separator then dir = dir~left(dir~length - 1)
+  none = dir || .file~separator"oosockets-no-openssl-"SysQueryProcess("PID")
+  script = none".rex"
+  call sysFileDelete script
+  do line over .resources~withoutOpenSSL
+    call lineOut script, line
+  end
+  call lineOut script
+  call sysMkDir none
+  was = value("OOSOCKETS_OPENSSL", none, "ENVIRONMENT")
+  out = .array~new; err = .array~new
   do
-    select case way
-      when "certificate"      then made = oo:TLSOptions~new~~certificate(certFile("server.p12"), "test")
-      when "trust"            then made = oo:TLSOptions~new~~trust(certFile("server.p12"), "test")
-      when "TLSServerSocket"  then made = oo:TLSServerSocket~new(0, options, "127.0.0.1")~~close
-      when "DTLSServerSocket" then made = oo:DTLSServerSocket~new(0, options, "127.0.0.1")~~close
-      when "TLSSocket"        then made = oo:TLSSocket~new("127.0.0.1", srv~localPort)
-      when "DTLSSocket"       then made = oo:DTLSSocket~new("127.0.0.1", srv~localPort)
-      otherwise
-        s = oo:TCPSocket~new("127.0.0.1", srv~localPort)
-        if way == "startTLS" then s~startTLS("127.0.0.1")
-        else s~startTLSServer(options)
-    end
-    return "made"
+    call windowsVersion version
+    address system 'rexx "'script'"' port '"'certFile("server.p12")'"' with output using (out) error using (err)
+  finally
+    call windowsVersion .nil
+    call value "OOSOCKETS_OPENSSL", was, "ENVIRONMENT"
+    call sysFileDelete script
+    call sysRmDir none
+  end
+  out~appendAll(err)
+  return out
+
+::resource withoutOpenSSL
+parse arg port file
+file = file~strip~strip(, '"')                 -- Windows leaves the quotes
+say said(.TLSOptions~new, "trust", file, "test")
+say said(.TLSOptions~new, "certificate", file, "test")
+say said(.TLSSocket, "new", "127.0.0.1", port)
+say said(.DTLSSocket, "new", "127.0.0.1", port)
+say said(.TCPSocket~new("127.0.0.1", port), "startTLS")
+s = .TCPSocket~new("127.0.0.1", port)
+say "plain:" s~state
+s~close
+
+::routine said
+  use arg object, method
+  do
+    object~sendWith(method, arg(3, "A"))
   catch c = syntax
-    said = c~code c~message
+    return c~code c~message
   end
-  if way == "TLSSocket" | s \== .nil then do
-    peer = srv~accept
-    peer~readTimeout = 10
-    if peer~charIn(, 1) \== "" then said ||= " (something was sent)"
-    if peer~state \== "NOTREADY" then said ||= " (not closed:" peer~description")"
-    peer~close
-  end
-  return said
+  return method "worked"
+
+::requires "oosockets.cls"
+::END
 
 ::routine trustCA
   return .TLSOptions~new~~trust(certFile("ca.pem"))

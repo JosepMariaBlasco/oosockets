@@ -83,8 +83,7 @@ and the native library it requires, <literal>oosockets</literal>
 <filename>liboosockets.so</filename> on Linux and other Unix-like systems).
 TLS and DTLS are made by the system&apos;s own TLS or by OpenSSL, which
 some systems need installed: see <xref linkend="socketsTLSLibrary"
-xrefstyle="select:title"/>.  On Windows they need Windows 10, Windows Server
-2016 or later.  Everything else works without them.</para>
+xrefstyle="select:title"/>.  Everything else works without it.</para>
 
 <para>Strings are sequences of bytes, and so is what travels over a
 network: <literal>oosockets.cls</literal> sends and receives the bytes of the
@@ -2676,11 +2675,6 @@ has none that fits either: the library uses the OpenSSL of Homebrew
 <para><emphasis role="bold">Windows.</emphasis>  TLS uses Schannel, Windows&apos;
 own TLS, and DTLS uses OpenSSL (Schannel&apos;s DTLS server cannot be made
 to work, and its DTLS client cannot send DTLS&apos;s closing message).
-Both need Windows 10, Windows Server 2016 or later.  On an older Windows,
-whatever starts TLS or DTLS, or reads a certificate for them, raises a
-<literal>SYNTAX</literal> condition with code <literal>48.4</literal>
-(<literal>TLS and DTLS need Windows 10, Windows Server 2016 or later</literal>,
-and the version found), and the rest of the package can be used.
 To use DTLS on Windows, put the DLLs of
 OpenSSL 3 or later (for OpenSSL 3, <filename>libssl-3-x64.dll</filename> and
 <filename>libcrypto-3-x64.dll</filename>; on 32-bit Windows,
@@ -2701,6 +2695,13 @@ environment variable <envar>OOSOCKETS_TLS</envar> to
 <literal>openssl</literal> makes Windows use OpenSSL for everything, and
 setting it to <literal>schannel</literal>, Schannel for everything it can,
 the DTLS client included.</para>
+
+<para>Before Windows 10 and Windows Server 2016, Schannel does not do what is
+needed: there OpenSSL does TLS and DTLS and reads the certificate files,
+whatever <envar>OOSOCKETS_TLS</envar> says.  Put its DLLs in place as for DTLS.
+Without them the TLS and DTLS classes raise a <literal>SYNTAX</literal>
+condition with code <literal>48.4</literal>, saying what is missing, and
+everything else works.</para>
 
 <para>Over TLS 1.2,
 Schannel shows the server&apos;s certificate only once the handshake is over,
