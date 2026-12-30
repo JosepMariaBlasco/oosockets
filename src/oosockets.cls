@@ -9982,22 +9982,32 @@ halted:
   numeric digits 20
   if \scripts~hasIndex(address) then scripts~empty
   path = scriptPath(address)
-  if path \== .nil then return scriptFile(path)
+  if path \== .nil then return scriptFile(path, address)
   left = timeLeft(seconds, started)
   kept = scripts[address]
   if kept \== .nil then do
     age = (.DateTime~new~fullDate - kept[2]) / 1000000
-    if kept[1] \== .nil then do
+    if kept[4] \== "" then do                    -- it is there, but of no use
+      if age >= 0, age < 60 then call scriptUnusable address, kept[4]
+    end
+    else if kept[1] \== .nil then do
       if age >= 0, age < 300 then return kept[1]
     end
     else if age >= 0, age < 60, left <= kept[3] then return .nil
   end
   r = httpFetch(address, "", left, "PAC")
-  text = .nil
-  -- (a page that is no script at all, as a hotel's network gives for any
-  -- address until one logs on, counts as not found)
-  if r[1] == "OK", r[2]~pos("FindProxyForURL") > 0 then text = r[2]
-  scripts[address] = .array~of(text, .DateTime~new~fullDate, seconds)
+  text = .nil; why = ""
+  if r[1] == "OK" then do
+    text = scriptText(r[2])
+    -- (a page of HTML, or an empty one, as a hotel's network gives for any
+    -- address until one logs on, counts as not found; anything else that is
+    -- there, but of no use, is an error: Rony, 29/12/2026)
+    begin = text~strip("L", "EFBBBF090A0D20"x)
+    if begin == "" | begin~startsWith("<") then text = .nil
+  end
+  else if r[2]~startsWith("the answer is larger than") then why = r[2]
+  scripts[address] = .array~of(text, .DateTime~new~fullDate, seconds, why)
+  if why \== "" then call scriptUnusable address, why
   return text
 halted:
   raise propagate
@@ -10938,6 +10948,7 @@ halted:
 
 -- Whether host is this machine: localhost, its name, or one of its addresses.
 ::routine thisMachine
+  signal on halt name halted
   use arg host
   b = addressBytes(host)
   if b == .nil then do
@@ -10945,7 +10956,8 @@ halted:
     if name == "localhost" | name~endsWith(".localhost") then return .true
     do
       return name == .Network~localHostName~lower
-    catch syntax
+    catch c = syntax
+      if c~code == 4.1 then raise halt
       return .false
     end
   end
@@ -10955,10 +10967,12 @@ halted:
     do a over .Network~localAddresses
       if addressBytes(a) == b then return .true
     end
-  catch syntax
-    nop
+  catch c = syntax
+    if c~code == 4.1 then raise halt
   end
   return .false
+halted:
+  raise propagate
 
 -- A proxy's URL as proxyFor gives it: a URL; "", .nil.
 ::routine proxyMade
@@ -11087,7 +11101,8 @@ halted:
     do a over .Network~resolve(name, left)
       if a~pos("%") == 0 then out~append(a)    -- a link's, of no use to a script
     end
-  catch syntax
+  catch c = syntax
+    if c~code == 4.1 then raise halt
     if timeLeft(seconds, started) <= 0 then late = .true
   end
   return out
@@ -11110,6 +11125,7 @@ halted:
 -- The path of a script that is a file's: "/a/b" or "file:///a/b"; "", a file of
 -- another machine's; .nil, it is no file.
 ::routine scriptPath
+  signal on halt name halted
   use arg address
   if address~left(1) == "/" then return address
   if address~left(7)~lower \== "file://" then return .nil
@@ -11119,32 +11135,80 @@ halted:
   path = urlDecoded(path)
   if path == .nil then return ""
   return "/"path
+halted:
+  raise propagate
 
--- A file's script; .nil, it cannot be read, or is too large. Not what is no
--- file: a pipe would wait for ever.
+-- A file's script; .nil, there is none. One that is there, but cannot be read
+-- or is too large, is an error. Not what is no file: a pipe would wait for ever.
 ::routine scriptFile
-  use arg path
+  signal on halt name halted
+  use arg path, address
   if path == "" | path~pos("00"x) > 0 then return .nil
   f = .File~new(path)
-  if \f~isFile then return .nil
+  if \f~exists then return .nil
+  if \f~isFile then call scriptUnusable address, "it is no file"
   size = f~length
-  if size > 1048576 then return .nil
+  if size > 1048576 then call scriptUnusable address, "it is larger than 1048576 bytes"
   if size == 0 then return ""
   text = .nil
   s = .Stream~new(path)
   do
-    if s~open("READ SHARED") \== "READY:" then return .nil
-    text = s~charIn(1, size)
-  catch any
+    if s~open("READ SHARED") == "READY:" then text = s~charIn(1, size)
+  catch c = syntax
+    if c~code == 4.1 then raise halt           -- (a HALT inside a Stream's method)
     text = .nil
+  catch notready
+    text = .nil
+  finally
+    s~close
   end
-  s~close
-  return text
+  if text == .nil then call scriptUnusable address, "it cannot be read"
+  return scriptText(text)
+halted:
+  raise propagate
+
+-- A script that is there, but cannot be used: 48.3 with the reason.
+::routine scriptUnusable
+  signal on halt name halted
+  use arg address, why
+  raise syntax 48.3 additional (failureItems("the proxy script" urlShown(address) "cannot be used:" why, "EINVAL", 0, "", "PROXY"))
+halted:
+  raise propagate
+
+-- A script's text: one in UTF-16 (its first two bytes, the byte order mark,
+-- say so) in UTF-8, as Chromium reads it; any other as it is.
+::routine scriptText
+  signal on halt name halted
+  use arg data
+  if wordPos(data~left(2)~c2x, "FFFE FEFF") == 0 then return data
+  low = 0; high = 1                            -- the least significant byte first
+  if data~left(2) == "FEFF"x then do; low = 1; high = 0; end
+  out = .mutableBuffer~new(, data~length)
+  first = 0                                    -- of a pair of surrogates
+  do i = 3 to data~length - 1 by 2
+    if data~subchar(i + high) == "00"x, data~subchar(i + low) < "80"x then do
+      out~append(data~subchar(i + low))
+      iterate
+    end
+    u = (data~subchar(i + high) || data~subchar(i + low))~c2d
+    if u >= 55296, u < 56320 then do; first = u; iterate; end
+    if u >= 56320, u < 57344, first > 0 then u = 65536 + (first - 55296) * 1024 + u - 56320
+    first = 0
+    select
+      when u < 2048 then out~append(d2c(192 + u % 64), d2c(128 + u // 64))
+      when u < 65536 then out~append(d2c(224 + u % 4096), d2c(128 + u % 64 // 64), d2c(128 + u // 64))
+      otherwise out~append(d2c(240 + u % 262144), d2c(128 + u % 4096 // 64), d2c(128 + u % 64 // 64), d2c(128 + u // 64))
+    end
+  end
+  return out~string
+halted:
+  raise propagate
 
 -- This machine's addresses towards the outside, IPv4 first: those that a
 -- datagram to a far address would leave from (none is sent: connect only
 -- chooses the way), or, without a way out, those that it has.
 ::routine outsideAddresses
+  signal on halt name halted
   out = .array~new
   do to over .array~of("8.8.8.8", "2001:4860:4860::8888")
     s = .nil
@@ -11153,7 +11217,8 @@ halted:
       s~connect(to, 53)
       a = s~localAddress
       if a~pos("%") == 0, \outsideNone(a) then out~append(a)
-    catch syntax
+    catch c = syntax
+      if c~code == 4.1 then raise halt
       nop                                      -- no way there
     finally
       if s \== .nil then s~close
@@ -11162,7 +11227,8 @@ halted:
   if out~items > 0 then return out
   do
     all = .Network~localAddresses
-  catch syntax
+  catch c = syntax
+    if c~code == 4.1 then raise halt
     return out
   end
   do six over .array~of(.false, .true)
@@ -11171,14 +11237,20 @@ halted:
     end
   end
   return out
+halted:
+  raise propagate
 
 ::routine outsideNone
+  signal on halt name halted
   use arg a
   return a == "" | a == "0.0.0.0" | a == "::" | a == "::1" | a~left(4) == "127."
+halted:
+  raise propagate
 
 -- What a script returned, "PROXY a:1; SOCKS b:2; DIRECT": as systemProxiesFrom.
 -- What is none of these, or no address, is passed over, as the browsers do.
 ::routine scriptProxiesFrom
+  signal on halt name halted
   use arg text
   list = .array~new
   do entry over text~translate(" ", "09"x)~makeArray(";")
@@ -11199,6 +11271,8 @@ halted:
     if urlParts(scheme"://"name)[1] == "OK" then list~append(scheme"://"name)
   end
   return list
+halted:
+  raise propagate
 
 -- A desktop's proxy, "[SCHEME://][USER@]HOST[:PORT]" or with a blank before the
 -- port (KDE), as a URL, a string: only checked later. scheme is the one it has
@@ -13314,6 +13388,8 @@ halted:
     else s = .TCPSocket~new(u~host, u~port, left)
     request = method u~target "HTTP/1.1" || crlf || "Host:" u~authority || crlf || "User-Agent: ooSockets" || crlf -
               || "Connection: close" || crlf
+    -- (without it a server may send any coding: RFC 9110, 12.5.3)
+    if kind == "PAC" then request = request || "Accept-Encoding: identity" || crlf
     if method == "POST" then
       request = request || "Content-Type: application/ocsp-request" || crlf || "Content-Length:" body~length || crlf
     request = request || crlf
@@ -13377,6 +13453,7 @@ halted:
     if s \== .nil then s~close
   end
   if c \== .nil then do
+    if c~code == 4.1 then raise halt           -- (it is no fault of the server's)
     if c~code == 48.3 then return .array~of("ERROR", c~additional[1])
     return .array~of("ERROR", c~message)
   end

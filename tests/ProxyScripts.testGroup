@@ -176,7 +176,12 @@ return testResult
     "sortIpAddressList('x;1.1.1.1')",                    "false", -
     "shExpMatch('http://a.b/x', '*.b/*')",               "true", -
     "shExpMatch('abc', 'a?')",                           "false", -
-    "shExpMatch('a+b', 'a+b')",                          "true", -
+    "shExpMatch('a+b', 'a+b')",                          "false", -
+    "shExpMatch('aab', 'a+b')",                          "true", -
+    "shExpMatch('www.b.example', '(*.b.example|b.example)')", "true", -
+    "shExpMatch('b.example', '(*.b.example|b.example)')", "true", -
+    "shExpMatch('b.example.org', '(*.b.example|b.example)')", "false", -
+    "shExpMatch('h7', 'h[0-9]')",                        "true", -
     "alert('x')",                                        "undefined")
   self~checked(checks)
 
@@ -330,6 +335,39 @@ return testResult
   m~halt
   self~assertSame("HALT", m~result)
 
+-- A HALT at any moment, also while the script's file is read or fetched, is
+-- the program's, and is never "no proxy" (Rony, 29/12/2026: it was).
+::method test_a_halt_at_any_moment
+  if \self~scripts then return
+  text = "function FindProxyForURL() { return 'PROXY a:1'; }"
+  waiter = .ScriptWaiter~new
+  self~script(text || " "~copies(1048576 - text~length))
+  do 40
+    m = waiter~start("answers", "http://a:1/")
+    call SysSleep random(1, 40) / 1000
+    m~halt
+    -- (ooRexx itself loses one that comes while an UNINIT method runs: again)
+    do 50 while \m~completed
+      call SysSleep 0.1
+    end
+    if \m~completed then m~halt
+    self~assertSame("HALT", m~result)
+  end
+
+-- UTF-16, as some editors of Windows write it: read as Chromium does.
+::method test_a_script_in_utf16
+  if \self~scripts then return
+  text = "function FindProxyForURL() { return 'PROXY a:1'; } // "
+  big = ""; little = ""
+  do c over text~makeArray("")
+    big ||= "00"x || c; little ||= c || "00"x
+  end
+  -- (u umlaut, the euro sign, and a character of two units)
+  self~script("FEFF"x || big || "00FC20ACD83DDE00"x)
+  self~assertSame("http://a:1/", self~proxies)
+  self~script("FFFE"x || little || "FC00AC203DD800DE"x)
+  self~assertSame("http://a:1/", self~proxies)
+
 ::method test_several_at_once
   if \self~scripts then return
   self~returns("'PROXY ' + host + ':1'")
@@ -355,14 +393,19 @@ return testResult
   self~settings(dir~absolutePath"/large.pac")
   self~assertSame("http://a:1/", self~proxies)
   x = self~write("large.pac", text || " "~copies(1048577 - text~length))
-  self~assertSame("-", self~proxies)
+  self~assertSame("ERROR it is larger than 1048576 bytes.", self~proxies)
   -- (a path of Windows' has no / at the beginning)
-  others = .array~new
+  others = .array~of(dir~absolutePath)
   if \systems() then do
     "mkfifo '"dir~absolutePath"/pipe'"
     others~append(dir~absolutePath"/pipe")
   end
-  do address over others~~appendAll(.array~of(dir~absolutePath, dir~absolutePath"/none", "file://elsewhere.example"path, "file:///%zz", "ftp://a.example/x", "nothing"))
+  do address over others
+    self~settings(address)
+    self~assertSame("ERROR it is no file.", self~proxies("a.example", 5), address)
+  end
+  -- (nothing there, or not to be had)
+  do address over .array~of(dir~absolutePath"/none", "file://elsewhere.example"path, "file:///%zz", "ftp://a.example/x", "nothing")
     self~settings(address)
     self~assertSame("-", self~proxies("a.example", 5), address)
   end
@@ -385,10 +428,20 @@ return testResult
     self~assertSame(1, web~asked["/a"], "it is kept")
     self~settings(base"/moved")
     self~assertSame("http://a:1/", self~proxies)
-    do path over .array~of("/none", "/away", "/round", "/large", "/portal")
+    web~pages["/empty"] = web~page("")
+    do path over .array~of("/none", "/away", "/round", "/portal", "/empty")
       self~settings(base || path)
       self~assertSame("-", self~proxies, path)
     end
+    -- one that is there, but of no use, is an error, and that is kept too
+    -- (Rony, 29/12/2026)
+    self~settings(base"/large")
+    self~assertSame("ERROR the answer is larger than 1048576 bytes.", self~proxies)
+    self~assertSame("ERROR the answer is larger than 1048576 bytes.", self~proxies)
+    self~assertSame(1, web~asked["/large"])
+    web~pages["/other"] = web~page("Service is not available")
+    self~settings(base"/other")
+    self~assertTrue(self~proxies~abbrev("ERROR line 1:"), self~proxies)
     -- that it was not there is kept too
     n = web~asked["/none"]
     self~settings(base"/none")
@@ -476,6 +529,21 @@ return testResult
     return "HALT"
   end
   return "ENDED"
+
+::method answers unguarded
+  use arg want
+  do
+    do forever
+      got = oo:Network~proxyFor("a.example", 20)
+      if got == .nil then return "none"
+      if got~string \== want then return got~string
+    end
+  catch halt
+    return "HALT"
+  catch c = syntax                              -- (in one of ooRexx's own classes, as File)
+    if c~code == "4.1" then return "HALT"
+    return c~message
+  end
 
 ::method ask unguarded
   use arg host

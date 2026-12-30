@@ -14773,8 +14773,10 @@ it:</para>
 <itemizedlist>
 <listitem><para>The script may be at an <literal>http://</literal>, an
 <literal>https://</literal> or a <literal>file://</literal> address, or be the
-path of a file; it has 1 MiB at most.  One that was fetched is kept for five
-minutes.  With discovery, it is <literal>http://wpad/wpad.dat</literal>, a name
+path of a file; it has 1 MiB at most, and may be in UTF-16, as some editors on
+Windows write it, if it begins with a byte order mark.  One that was fetched is kept
+for five minutes.  A page of HTML, or an empty one, counts as no script: many hotels
+and trains answer every address with their own logon page.  With discovery, it is <literal>http://wpad/wpad.dat</literal>, a name
 that is looked up with the domains that the system adds to any
 name.</para></listitem>
 <listitem><para>It is run by <literal>pac.cls</literal>, written in Rexx by Tom Dyer
@@ -14783,8 +14785,8 @@ knows the part of JavaScript that such scripts use, with the functions that they
 Microsoft&apos;s for IPv6 (<literal>dnsResolveEx</literal> and the others) included, and
 refuses the rest, <literal>while</literal> loops and recursion among it.  A script can
 open no file and connect to nothing.</para></listitem>
-<listitem><para>A script that is refused, that fails, or whose answer names no proxy that
-can be used raises a <literal>SYNTAX</literal> condition (<literal>48.3</literal>) with the
+<listitem><para>A script that is there, but cannot be read or is too large, that is
+refused, that fails, or whose answer names no proxy that can be used raises a <literal>SYNTAX</literal> condition (<literal>48.3</literal>) with the
 reason, and so does one that takes longer than the timeout.  It is not taken for
 <quote>no proxy</quote>: the program would go round the company&apos;s proxy without a
 word.</para>

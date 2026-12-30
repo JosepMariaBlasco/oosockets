@@ -111,6 +111,8 @@
   use strict arg source, resolver = .nil, maxSeconds = 10
   maxSteps = 2000000; maxLookups = 10; maxString = 65536; clock = .nil
   computedNames = .false; stepsUsed = 0; alerts = .array~new; skipped = .array~new
+  signal on syntax name failed
+  signal on halt name failed
   if source~length > 1048576 then call pacFail "PAC-LIMIT", "the file is larger than 1 MB"
   parser = .PacParser~new(source, maxSeconds)
   main = parser~parse
@@ -121,6 +123,10 @@
   run = .PacRun~new(self, "", .stringTable~new)
   main~body~ex(run)
   globals = run~globals
+  return
+failed:                                              -- not hidden: raised again at once
+  if isHalt(condition("O")) then raise halt
+  raise propagate
 
 -- guarded: one call at a time for one object, since a call may change the
 -- script's collections until it ends
@@ -143,6 +149,7 @@
   return checkedAnswer(answer, skipped)
 undo:                                                -- not hidden: raised again at once
   run~rollback
+  if isHalt(condition("O")) then raise halt
   raise propagate
 
 /*============================================================================*/
@@ -164,6 +171,18 @@ undo:                                                -- not hidden: raised again
   seconds = script~maxSeconds; started = time("F"); thrown = .nil
   next = 500
   if seconds == .nil then next = max + 1
+
+-- shExpMatch's pattern as a regular expression, kept for the next time
+::method pattern unguarded
+  expose patterns
+  use arg g
+  if \var("patterns") then patterns = .stringTable~new
+  if patterns~hasIndex(g) then return patterns[g]
+  self~tick(g~length)
+  r = .PacRegex~new("^" || g~changeStr(".", "\.")~changeStr("*", ".*")~changeStr("?", ".") || "$", "")
+  self~tick(r~states)
+  patterns[g] = r
+  return r
 
 ::method tick unguarded
   expose steps max next seconds started
@@ -407,10 +426,13 @@ undo:                                                -- not hidden: raised again
   self~scan
 
 -- now and then: has loading taken too long?
-::method pace private
+::method pace
   expose work seconds started
-  work += 1
-  if work // 1000 == 0 then self~onTime
+  use arg n = 1
+  work += n
+  if work < 1000 then return
+  work = 0
+  self~onTime
 
 -- (ooSockets, 26/12/2026: apart, for regex, which may take long)
 ::method onTime private
@@ -1286,7 +1308,7 @@ undo:                                                -- not hidden: raised again
   use arg text, flags
   self~onTime
   signal on syntax name wrong
-  return .PacRegex~new(text, flags)
+  return .PacRegex~new(text, flags, self)
 wrong:
   -- (ooSockets, 29/12/2026: a HALT meanwhile, not to be taken for a wrong one)
   if condition("O")~code == 4.1 then raise propagate
@@ -2136,6 +2158,8 @@ caught:                                              -- not hidden: raised again
     when "shExpMatch" then do
       s = textOf(given(a, 1)); g = textOf(given(a, 2))
       run~tick((s~length + 1) * (g~length + 1) % 8)
+      -- the browsers make a regular expression of it, so ( | ) [ ] and + count
+      if g~verify("\^$+()[]{}|", "M") > 0 then return .PacBool~of(run~pattern(g)~test(s, run))
       return .PacBool~of(globMatch(s, g))
     end
     when "dnsResolve" then return run~resolve(textOf(given(a, 1)))
@@ -2265,10 +2289,13 @@ caught:                                              -- not hidden: raised again
 ::attribute owner get
 ::attribute global get
 ::attribute lastIndex get
+::method states
+  expose program
+  return program~items
 
 ::method init
-  expose text p fold program depth emitted global owner lastIndex groups unsure
-  use strict arg text, flags
+  expose text p fold program depth emitted global owner lastIndex groups unsure parser
+  use strict arg text, flags, parser = .nil
   owner = .nil; lastIndex = 0; groups = 0; unsure = .false
   global = flags~pos("g") > 0
   flags = flags~changeStr("g", "", 1)
@@ -2280,6 +2307,7 @@ caught:                                              -- not hidden: raised again
   program = .array~new; emitted = 0
   self~emit(tree)
   self~put("match", 0, 0)
+  parser = .nil
 
 -- a new object for a literal with g: its own lastIndex, the same program
 ::method fresh unguarded
@@ -2356,7 +2384,11 @@ caught:                                              -- not hidden: raised again
   return .array~of("rep", atom, low, high, lazy, firstGroup, groups)
 
 ::method atom private
-  expose text p groups
+  expose text p groups parser atoms
+  if parser \== .nil then parser~pace(100)
+  if \var("atoms") then atoms = 0
+  atoms += 1
+  if atoms > self~maxProgram then call pacFail "PAC-LIMIT", "a regular expression that is too large"
   c = text~substr(p, 1)
   p += 1
   select case c
@@ -2449,8 +2481,9 @@ caught:                                              -- not hidden: raised again
   return program~items
 
 ::method emit private
-  expose program fold emitted
+  expose program fold emitted parser
   use arg t
+  if parser \== .nil then parser~pace(10)
   -- ((){255}){255} makes no states, so the limit on states would not end it
   emitted += 1
   if emitted > 10 * self~maxProgram then call pacFail "PAC-LIMIT", "a regular expression that is too large"
@@ -2752,6 +2785,11 @@ caught:                                              -- not hidden: raised again
   return best
 
 /*============================================================================*/
+-- a HALT that came in a method without a trap of its own is error 4 here
+::routine isHalt
+  use strict arg c
+  return c~condition == "HALT" | c~code == 4.1
+
 ::routine pacFail
   use strict arg kind, text
   raise syntax 93.900 array(kind":" text)
