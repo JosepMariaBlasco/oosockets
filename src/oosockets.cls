@@ -2523,6 +2523,12 @@ halted:
   return name
 
 -- select: ready without asking the system?
+::method closedHere unguarded
+  expose closed
+  return closed
+::method overNow unguarded            -- the end, or a failure, and nothing left to read
+  expose buffer atEnd closed st inputShut
+  return buffer == "" & (atEnd | closed | inputShut | st == "ERROR")
 ::method readyNow package unguarded
   expose buffer atEnd closed st inputShut late
   use arg mode
@@ -3255,6 +3261,24 @@ halted:
   if r~items > 1, r[2]~dataType("W") then r[2] = r[2] + total
   return r
 halted:
+  raise propagate
+
+::method pushNow unguarded           -- SocketLoop~send: keeps text, sends what goes; what is left
+  expose kept
+  signal on halt name halted
+  use arg text
+  self~enterWrite(.context)
+  do
+    if var("kept") == 0 then kept = .mutableBuffer~new
+    kept~append(text)
+    r = self~sendAllKept(0)
+  finally
+    self~leaveWrite(.context)
+  end
+  if r[1] \== "OK", r[1] \== "TIMEOUT" then self~failed(r)
+  return self~keptLength
+halted:
+  self~leaveWrite(.context)
   raise propagate
 
 -- Forgets what is kept (TCPSocket~abort). Not while a write is under way:
@@ -10274,19 +10298,20 @@ halted:
   mode = given~left(1)~upper
   if \.array~of("R", "L", "W", "U")~hasItem(mode) then
     raise syntax 88.916 array("mode", '"Read", "Line", "Write", "Urgent"', given)
-  kinds = ""
-  do i = 1 to list~items
-    o = list[i]
-    select
-      when o~isA(.TCPSocket) | o~isA(.TCPServerSocket) | o~isA(.UDPSocket) then kinds ||= "S"
-      when o~isA(.DTLSSocket) | o~isA(.DTLSServerSocket) then kinds ||= "D"
-      otherwise
-        raise syntax 88.917 array("sockets", "item" i "must be a socket; found" o)
-    end
-  end
-  reading = mode == "R" | mode == "L"
-  nativeMode = mode
-  if mode == "L" then nativeMode = "R"
+  ready = self~waitOn(list, .array~new(list~items)~~fill(mode), kindsOf(list), timeout, who)
+  answer = .array~new
+  do i over ready; answer~append(list[i]); end
+  return answer
+halted:
+  raise propagate
+
+-- The wait itself, for select and SocketLoop: the indexes of the sockets
+-- that are ready. modes: a letter for each; called: .nil, or an object whose
+-- wakeNow says that the wait is to end (asked at every slice).
+::method waitOn class package unguarded
+  signal on halt name halted
+  use arg list, modes, kinds, timeout, who, called = .nil
+  nativeModes = modes~toString("C")~translate("R", "L")
   left = timeout
   if left == .nil then left = -1
   -- A TCPSocket is ready by what its own buffer has. First, without
@@ -10295,8 +10320,9 @@ halted:
   -- A socket that a read in another activity is waiting on (an accept, a
   -- receive) is left to that read: it is not ready, and select does not
   -- wait for it (ReadGate).
-  if reading then
-    do o over list
+  do i = 1 to list~items
+      if pos(modes[i], "RL") == 0 then iterate
+      o = list[i]
       if o~isA(.TCPSocket) then if \o~readBusy then o~fillNow(.true)
       if o~isA(.TCPServerSocket) then o~hearNow
     end
@@ -10305,29 +10331,33 @@ halted:
     -- system's word on all of them: without waiting if some are ready
     -- already, so that the answer has every socket that is ready now.
     some = .false
-    do o over list while \some
-      some = o~readyNow(mode)
+    do i = 1 to list~items while \some
+      some = list[i]~readyNow(modes[i])
     end
     wait = left
     if some then wait = 0
     -- (nor a server socket behind a proxy, but for reading: it is its
     -- connection to the proxy that is asked about)
-    asked = .array~new; askedKinds = ""; at = .array~new
+    asked = .array~new; askedKinds = ""; askedModes = ""; at = .array~new
     do i = 1 to list~items
       o = list[i]
+      reading = pos(modes[i], "RL") > 0
       if reading, o~readBusy then iterate
       if o~isA(.TCPServerSocket) then do
         w = o~waitedOn
         if w \== o, w == .nil | \reading then iterate
         o = w
       end
-      asked~append(o); askedKinds ||= kinds~subchar(i); at~append(i)
+      asked~append(o); askedKinds ||= kinds~subchar(i); askedModes ||= nativeModes~subchar(i); at~append(i)
     end
-    r = self~nPoll(asked, askedKinds, nativeMode, wait)
+    r = self~nPoll(asked, askedKinds, askedModes~left(max(1, askedModes~length), "R"), wait)
     flagged = .array~new(list~items)
     select
       when r[1] == "TIMEOUT" then if \some then return .array~new
-      when r[1] == "AGAIN" then left = r[2]
+      when r[1] == "AGAIN" then do
+        left = r[2]
+        if called \== .nil then if called~wakeNow then return .array~new
+      end
       when r[1] == "OK" then do
         if \some then left = r[3]
         -- Ready at the system. A TCPSocket that is read takes it in, and
@@ -10335,6 +10365,7 @@ halted:
         -- or of a TLS record, does not); the others are ready.
         do i over r[2]
           o = list[at[i]]
+          reading = pos(modes[at[i]], "RL") > 0
           if reading, o~isA(.TCPSocket) then do
             if \o~readBusy then o~fillNow(.false)
           end
@@ -10347,8 +10378,8 @@ halted:
     end
     ready = .array~new
     do i = 1 to list~items
-      if flagged[i] == .true then ready~append(list[i])
-      else if list[i]~readyNow(mode) then ready~append(list[i])
+      if flagged[i] == .true then ready~append(i)
+      else if list[i]~readyNow(modes[i]) then ready~append(i)
     end
     if ready~items > 0 then return ready
   end
@@ -10356,6 +10387,159 @@ halted:
 halted:
   raise propagate
 
+
+
+/*============================================================================*/
+/* SocketLoop (P23): PROTOTYPE                                                */
+/*============================================================================*/
+::class SocketLoop public
+::method init
+  expose watches timers stopping list modes kinds out waker
+  use strict arg
+  watches = .array~new; timers = .array~new; stopping = .false; list = .nil; out = .identityTable~new; waker = .nil
+::method add
+  expose watches list
+  use strict arg socket, handler, message, mode = "Read"
+  letter = mode~string~left(1)~upper
+  if pos(letter, "RLWU") == 0 then raise syntax 88.916 array("mode", '"Read", "Line", "Write", "Urgent"', mode)
+  call kindsOf .array~of(socket)
+  self~remove(socket, letter)
+  watches~append(.LoopWatch~new(socket, handler, message~string, letter))
+  list = .nil
+  self~wake
+::method remove
+  expose watches list timers
+  use strict arg what, mode = ""
+  letter = mode~left(1)~upper
+  kept = .array~new
+  do w over watches
+    if w~socket == what, mode == "" | w~mode == letter then w~live = .false
+    else kept~append(w)
+  end
+  if kept~items \== watches~items then do; watches = kept; list = .nil; end
+  if timers~hasItem(what) then do; what~live = .false; timers~removeItem(what); end
+::method after
+  expose timers
+  use strict arg seconds, handler, message
+  t = .LoopTimer~new(.dateTime~new~addMicroseconds(trunc(seconds * 1000000)), handler, message~string)
+  do i = timers~items to 1 by -1 while timers[i]~at > t~at; end
+  if i == 0 then timers~insert(t, .nil); else timers~insert(t, i)
+  self~wake
+  return t
+::method stop
+  expose stopping
+  use strict arg
+  stopping = .true
+  self~wake
+::method wake private
+  expose waker woken
+  woken = .true
+  if waker \== .nil then waker[2]~pushNow("x")
+::method wakeNow package
+  expose woken
+  return woken
+::attribute useWaker
+::method taken private                          -- what this turn waits for
+  expose watches list modes kinds timers woken waker useWaker
+  woken = .false
+  if list == .nil then do
+    list = .array~new; modes = .array~new
+    do w over watches; list~append(w~socket); modes~append(w~mode); end
+    if var("useWaker") then if useWaker == .true then do
+      if waker == .nil then waker = .UnixSocket~pair
+      list~append(waker[1]); modes~append("R")
+    end
+    kinds = kindsOf(list)
+  end
+  return .array~of(watches, list, modes, kinds)
+::method nextDue private
+  expose timers
+  if timers~isEmpty then return .nil
+  t = timers[1]
+  if t~at > .dateTime~new then return (t~at - .dateTime~new)~totalSeconds
+  timers~delete(1)
+  return t
+::method run unguarded
+  expose stopping watches timers waker turns
+  signal on halt name halted
+  use strict arg timeout = .nil
+  turns = 0
+  if timeout \== .nil then end = .dateTime~new~addMicroseconds(trunc(timeout * 1000000))
+  loop
+    loop
+      if stopping then do; stopping = .false; return .true; end
+      wait = self~nextDue
+      if \wait~isA(.LoopTimer) then leave
+      if wait~live then wait~handler~sendWith(wait~message, .array~of(self))
+    end
+    if watches~isEmpty, wait == .nil then return .false
+    if timeout \== .nil then do
+      left = (end - .dateTime~new)~totalSeconds
+      if left <= 0 then return .false
+      if wait == .nil then wait = left; else wait = min(wait, left)
+    end
+    t = self~taken
+    ready = .Network~waitOn(t[2], t[3], t[4], wait, "SocketLoop~run", self)
+    turns += 1
+    do i over ready
+      if i > t[1]~items then do; waker[1]~charIn(, waker[1]~available); iterate; end
+      if stopping then leave
+      w = t[1][i]
+      if w~live then self~dispatch(w)
+    end
+  end
+halted:
+  raise propagate
+::attribute turns get unguarded
+::method dispatch private unguarded
+  expose out
+  signal on halt name halted
+  use arg w
+  s = w~socket
+  if w~mode == "W", w~message == "" then do      -- send's
+    if s~pushNow("") == 0 | s~closedHere then self~remove(s, "W")
+    return
+  end
+  if s~isA(.TCPSocket) then do
+    if s~closedHere then do; self~remove(s); return; end
+    if w~mode \== "W", s~overNow, .SocketLoop~raw \== .true then do
+      self~remove(s)
+      if w~handler~hasMethod("connectionEnded") then w~handler~connectionEnded(s, self)
+      else s~close
+      return
+    end
+  end
+  w~handler~sendWith(w~message, .array~of(s, self))
+  return
+halted:
+  raise propagate
+::method send unguarded
+  signal on halt name halted
+  use strict arg socket, text
+  if socket~pushNow(text) > 0 then self~add(socket, .nil, "", "W")
+  return
+halted:
+  raise propagate
+::attribute raw class
+::class LoopWatch private
+::method init
+  expose socket handler message mode live
+  use arg socket, handler, message, mode
+  live = .true
+::attribute socket unguarded
+::attribute handler unguarded
+::attribute message unguarded
+::attribute mode unguarded
+::attribute live unguarded
+::class LoopTimer private
+::method init
+  expose at handler message live
+  use arg at, handler, message
+  live = .true
+::attribute at unguarded
+::attribute handler unguarded
+::attribute message unguarded
+::attribute live unguarded
 
 -- The echoes of one isReachable (see "Is a host reachable?" in
 -- oosockets.cpp): their sockets, and the children that run ping.
@@ -13934,6 +14118,21 @@ halted:
 
 -- The items of a collection, in its order: those of a Directory, a Stem or
 -- any other with indexes of its own are its items, not its indexes.
+-- A letter for each socket: how the native layer holds it.
+::routine kindsOf
+  use arg list
+  kinds = .mutableBuffer~new
+  do i = 1 to list~items
+    o = list[i]
+    select
+      when o~isA(.TCPSocket) | o~isA(.TCPServerSocket) | o~isA(.UDPSocket) then kinds~append("S")
+      when o~isA(.DTLSSocket) | o~isA(.DTLSServerSocket) then kinds~append("D")
+      otherwise
+        raise syntax 88.917 array("sockets", "item" i "must be a socket; found" o)
+    end
+  end
+  return kinds~string
+
 ::routine itemsOf
   use arg collection
   if collection~isA(.OrderedCollection) then return collection~makeArray

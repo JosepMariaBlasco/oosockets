@@ -25634,21 +25634,28 @@ RexxMethod4(RexxArrayObject, sockets_poll, RexxArrayObject, objects, CSTRING, ki
     }
     bool hasDeadline = timeout >= 0;
     Clock::time_point deadline = deadlineFrom(hasDeadline ? timeout : 0);
-    bool writing = mode[0] == 'W';
+    // One mode for all, or a letter for each object (SocketLoop's).
+    bool each = strlen(mode) == count && count > 1;
+    if (!each && strlen(mode) != 1)
+    {
+        return errorArray(context, "invalid argument", "EINVAL", 0, "", "SOCKET");
+    }
     // "U" (P5): a TCPSocket has urgent data to read. Windows' WSAPoll takes
     // POLLRDBAND for it, and refuses POLLPRI.
-    bool urgent = mode[0] == 'U';
 #ifdef _WIN32
-    short events = writing ? POLLOUT : urgent ? POLLRDBAND : POLLIN;
+    const short urgentEvents = POLLRDBAND;
 #else
-    short events = writing ? POLLOUT : urgent ? (short)(POLLPRI | POLLRDBAND) : POLLIN;
+    const short urgentEvents = (short)(POLLPRI | POLLRDBAND);
 #endif
+    bool anyUrgent = strchr(mode, 'U') != nullptr;
 
     struct Item
     {
         Sock *s = nullptr;
         DtlsHandle *h = nullptr;
         bool ready = false;
+        bool writing = false, urgent = false;
+        short events = POLLIN;
         int p1 = -1, p2 = -1;                    // its sockets in the poll
         std::vector<int> pl;                     // a TCPServerSocket's, or a UDPSocket's, other addresses (P15)
         std::shared_ptr<RawCapture> capture;     // a RawSocket's, read instead of its socket: pl too
@@ -25660,6 +25667,10 @@ RexxMethod4(RexxArrayObject, sockets_poll, RexxArrayObject, objects, CSTRING, ki
         RexxObjectPtr o = context->ArrayAt(objects, i + 1);
         void *cself = o != NULLOBJECT ? context->ObjectToCSelf(o) : nullptr;
         Item &it = items[i];
+        char m = mode[each ? i : 0];
+        it.writing = m == 'W';
+        it.urgent = m == 'U';
+        it.events = it.writing ? POLLOUT : it.urgent ? urgentEvents : POLLIN;
         if (kinds[i] == 'D')
         {
             it.h = (DtlsHandle *)cself;
@@ -25679,12 +25690,12 @@ RexxMethod4(RexxArrayObject, sockets_poll, RexxArrayObject, objects, CSTRING, ki
             {
                 it.ready = true;
             }
-            else if (it.s->relay != nullptr && !writing && !urgent)
+            else if (it.s->relay != nullptr && !it.writing && !it.urgent)
             {
                 it.ready = relayReady(it.s);
             }
 #ifdef RAW_NO_TCP_UDP
-            else if (!writing && !urgent && it.s->rawProtocol >= 0)
+            else if (!it.writing && !it.urgent && it.s->rawProtocol >= 0)
             {
                 it.capture = rawCaptureOf(it.s);
                 it.ready = it.capture && rawKeepsNext(it.s);   // also if it cannot: receive says why
@@ -25700,15 +25711,15 @@ RexxMethod4(RexxArrayObject, sockets_poll, RexxArrayObject, objects, CSTRING, ki
         {
             return true;
         }
-        if (urgent)
+        if (it.urgent)
         {
             return false;                        // DTLS has no urgent data
         }
         if (it.h->conn != nullptr)
         {
-            return writing || !it.h->conn->app.empty() || it.h->conn->state > DtlsConn::OPEN;
+            return it.writing || !it.h->conn->app.empty() || it.h->conn->state > DtlsConn::OPEN;
         }
-        return !writing && !ep->ready.empty();
+        return !it.writing && !ep->ready.empty();
     };
     auto result = [&]() -> RexxArrayObject
     {
@@ -25776,22 +25787,22 @@ RexxMethod4(RexxArrayObject, sockets_poll, RexxArrayObject, objects, CSTRING, ki
         {
             for (sock_t fd : it.capture->handles())
             {
-                it.pl.push_back(add(fd, events));
+                it.pl.push_back(add(fd, it.events));
             }
             continue;
         }
 #endif
         if (it.s != nullptr)
         {
-            it.p1 = add(peerSocket(it.s), events);
+            it.p1 = add(peerSocket(it.s), it.events);
             sock_t helper = it.s->helper;
-            if (helper != BAD_SOCKET && it.s->only == 0 && !writing)
+            if (helper != BAD_SOCKET && it.s->only == 0 && !it.writing)
             {
-                it.p2 = add(helper, events);
+                it.p2 = add(helper, it.events);
             }
-            if (it.s->relay != nullptr && events == POLLIN)
+            if (it.s->relay != nullptr && it.events == POLLIN)
             {
-                it.p2 = add(it.s->relay->control->fd, events);
+                it.p2 = add(it.s->relay->control->fd, it.events);
             }
             // the other addresses' sockets (a UDPSocket's: unless it is
             // connected, when only the peer's, p1, is read)
@@ -25799,7 +25810,7 @@ RexxMethod4(RexxArrayObject, sockets_poll, RexxArrayObject, objects, CSTRING, ki
             {
                 if (l != BAD_SOCKET && !it.s->connected)
                 {
-                    it.pl.push_back(add(l, events));
+                    it.pl.push_back(add(l, it.events));
                 }
             }
         }
@@ -25847,7 +25858,7 @@ RexxMethod4(RexxArrayObject, sockets_poll, RexxArrayObject, objects, CSTRING, ki
     else
     {
 #if defined(__APPLE__) || defined(OOSOCKETS_SELECT_URGENT)
-        if (urgent)
+        if (anyUrgent)
         {
             rc = pollBySelect(p, ms);  // macOS's poll does not report urgent data
         }
@@ -25885,9 +25896,9 @@ RexxMethod4(RexxArrayObject, sockets_poll, RexxArrayObject, objects, CSTRING, ki
     {
         return errorResult(context, e);
     }
-    short any = (short)(events | POLLERR | POLLHUP | POLLNVAL);
     for (Item &it : items)
     {
+        short any = (short)(it.events | POLLERR | POLLHUP | POLLNVAL);
         if (it.s != nullptr)
         {
             if (it.s->closing)
@@ -25902,16 +25913,16 @@ RexxMethod4(RexxArrayObject, sockets_poll, RexxArrayObject, objects, CSTRING, ki
                     {
                         continue;
                     }
-                    if (it.s->relay != nullptr && events == POLLIN && !relayReady(it.s))
+                    if (it.s->relay != nullptr && it.events == POLLIN && !relayReady(it.s))
                     {
                         continue;                // another's, or none of the proxy's
                     }
-                    if (it.s->rawProtocol >= 0 && !writing && (p[index].revents & POLLIN) != 0 && !rawKeepsNext(it.s))
+                    if (it.s->rawProtocol >= 0 && !it.writing && (p[index].revents & POLLIN) != 0 && !rawKeepsNext(it.s))
                     {
                         continue;                // a RawSocket's: not from its peer
                     }
 #ifdef MCAST_FILTER
-                    if (it.s->filter && !writing && (p[index].revents & POLLIN) != 0 && !keepsNext(it.s, p[index].fd))
+                    if (it.s->filter && !it.writing && (p[index].revents & POLLIN) != 0 && !keepsNext(it.s, p[index].fd))
                     {
                         continue;
                     }
@@ -25929,7 +25940,7 @@ RexxMethod4(RexxArrayObject, sockets_poll, RexxArrayObject, objects, CSTRING, ki
                         continue;
                     }
 #ifdef MCAST_FILTER
-                    if (it.s->filter && !writing && (p[index].revents & POLLIN) != 0 && !keepsNext(it.s, p[index].fd))
+                    if (it.s->filter && !it.writing && (p[index].revents & POLLIN) != 0 && !keepsNext(it.s, p[index].fd))
                     {
                         continue;
                     }
