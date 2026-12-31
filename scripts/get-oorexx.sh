@@ -96,7 +96,7 @@ from_svn() {
   extra+=(${OOREXX_CMAKE_FLAGS:-})
   # Rony's check of bug #2207: a patch for ooRexx itself
   if [ -n "${OOREXX_PATCH:-}" ]; then
-    for f in $(sed -n 's#^+++ b/##p' "$OOREXX_PATCH"); do tr -d '\r' < "$src/$f" > "$src/$f.lf" && mv "$src/$f.lf" "$src/$f"; done
+    for f in $(sed -n 's#^+++ b/\([^[:space:]]*\).*#\1#p' "$OOREXX_PATCH"); do tr -d '\r' < "$src/$f" > "$src/$f.lf" && mv "$src/$f.lf" "$src/$f"; done
     patch -p1 -d "$src" < "$OOREXX_PATCH" >&2 || exit 1
   fi
   cmake -S "$src" -B "$bld" -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$prefix" "${extra[@]}" > "$dest/cmake-r$rev.log" 2>&1 \

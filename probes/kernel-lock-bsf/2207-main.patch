@@ -1,5 +1,7 @@
---- a/common/platform/unix/SysSemaphore.hpp
-+++ b/common/platform/unix/SysSemaphore.hpp
+Index: common/platform/unix/SysSemaphore.hpp
+===================================================================
+--- a/common/platform/unix/SysSemaphore.hpp	(revision 14493)
++++ b/common/platform/unix/SysSemaphore.hpp	(working copy)
 @@ -64,6 +64,10 @@
       void reset();
       inline bool posted() { return postedCount != 0; }
@@ -11,8 +13,10 @@
  
  protected:
       pthread_cond_t  semCond;
---- a/common/platform/windows/SysSemaphore.hpp
-+++ b/common/platform/windows/SysSemaphore.hpp
+Index: common/platform/windows/SysSemaphore.hpp
+===================================================================
+--- a/common/platform/windows/SysSemaphore.hpp	(revision 14493)
++++ b/common/platform/windows/SysSemaphore.hpp	(working copy)
 @@ -73,6 +73,37 @@
           return waitHandle(sem, timeout, SysSemaphore::noMessageLoop());
       }
@@ -51,9 +55,11 @@
       inline void reset() { ResetEvent(sem); }
       inline bool posted() { return WaitForSingleObject(sem, 0) == WAIT_OBJECT_0; }
  
---- a/interpreter/concurrency/Activity.cpp
-+++ b/interpreter/concurrency/Activity.cpp
-@@ -227,7 +227,7 @@
+Index: interpreter/concurrency/Activity.cpp
+===================================================================
+--- a/interpreter/concurrency/Activity.cpp	(revision 14493)
++++ b/interpreter/concurrency/Activity.cpp	(working copy)
+@@ -226,7 +226,7 @@
              }
  
              // we need to have the kernel lock before we can really start working
@@ -62,7 +68,7 @@
              activityLevel = getActivationLevel();
  
              // if we have a dispatch message set, send it send message to kick everything off
-@@ -327,7 +327,7 @@
+@@ -326,7 +326,7 @@
   * We're leaving the current thread.  So we need to deactivate
   * this.
   */
@@ -71,7 +77,7 @@
  {
      // deactivate the nesting level
      deactivate();
-@@ -338,7 +338,7 @@
+@@ -337,7 +337,7 @@
      }
      // this activity owned the kernel semaphore before entering here...release it
      // now.
@@ -80,7 +86,7 @@
  }
  
  
-@@ -349,7 +349,7 @@
+@@ -348,7 +348,7 @@
  {
      // the activity already existed for this thread, we're reentering,
      // so get the interpreter lock.
@@ -89,7 +95,7 @@
      activate();        // let the activity know it's in use, potentially nested
  }
  
-@@ -2170,12 +2170,10 @@
+@@ -2169,12 +2169,10 @@
  void Activity::run()
  {
      // post all of the semaphores.  The activity will be waiting
@@ -103,7 +109,7 @@
  }
  
  
-@@ -2828,16 +2826,6 @@
+@@ -2781,16 +2779,6 @@
  
  
  /**
@@ -120,7 +126,7 @@
   * Kill a running activity,
   *
   * @param conditionObj
-@@ -2860,24 +2848,6 @@
+@@ -2813,24 +2801,6 @@
  }
  
  /**
@@ -145,7 +151,7 @@
   * Tap the current running activation on this activity to halt
   * as soon as possible.
   *
-@@ -2949,64 +2919,44 @@
+@@ -2902,7 +2872,7 @@
  /**
   * Release exclusive access to the kernel
   */
@@ -154,6 +160,7 @@
  {
      // make sure we're really the holder on this
      if (ActivityManager::currentActivity == this)
+@@ -2909,7 +2879,7 @@
      {
          // reset the numeric settings
          Numerics::setDefaultSettings();
@@ -162,6 +169,7 @@
      }
  }
  
+@@ -2916,50 +2886,30 @@
  
  /**
   * Acquire exclusive access to the kernel
@@ -170,7 +178,8 @@
 + *               true if this activity has just been started (see KernelLock).
   */
 -void Activity::requestAccess()
--{
++void Activity::requestAccess(bool newActivity)
+ {
 -    // try the fast version first
 -    if (ActivityManager::lockKernelImmediate())
 -    {
@@ -179,15 +188,16 @@
 -    }
 -    // can't get it, go stand in line
 -    ActivityManager::addWaitingActivity(this, false);
--}
--
--
--/**
++    waitForKernel(newActivity);
++    setupCurrentActivity();
+ }
+ 
+ 
+ /**
 - * Acquire priority API exclusive access to the kernel
 - */
 -void Activity::requestApiAccess()
-+void Activity::requestAccess(bool newActivity)
- {
+-{
 -    // try the fast version first
 -    if (ActivityManager::lockKernelImmediate())
 -    {
@@ -200,12 +210,10 @@
 -    ActivityManager::addWaitingApiActivity(this);
 -    // and clear that waiting state
 -    clearWaitingForApiAccess();
-+    waitForKernel(newActivity);
-+    setupCurrentActivity();
- }
- 
- 
- /**
+-}
+-
+-
+-/**
   * Perform the actual wait for kernel access for this activity;
 + *
 + * @param newActivity
@@ -223,7 +231,7 @@
      waitingOnSemaphore = false;
  }
  
-@@ -3017,8 +2967,6 @@
+@@ -2970,8 +2920,6 @@
   */
  void Activity::setupCurrentActivity()
  {
@@ -232,17 +240,19 @@
      // update the current activity pointer and the global numeric settings.
      ActivityManager::currentActivity = this;
      Numerics::setCurrentSettings(numericSettings);
---- a/interpreter/concurrency/Activity.hpp
-+++ b/interpreter/concurrency/Activity.hpp
-@@ -196,7 +196,6 @@
+Index: interpreter/concurrency/Activity.hpp
+===================================================================
+--- a/interpreter/concurrency/Activity.hpp	(revision 14493)
++++ b/interpreter/concurrency/Activity.hpp	(working copy)
+@@ -194,7 +194,6 @@
+     void        guardSet();
+     void        reservePost();
      void        checkDeadLock(Activity *);
-     Activity   *getWaitedActivity();
-     bool        isWaitingFor(Activity *);
 -    void        postDispatch();
      void        kill(DirectoryClass *);
      void        joinKernelQueue();
      void        relinquish();
-@@ -238,13 +237,8 @@
+@@ -236,13 +235,8 @@
      }
      bool        setTrace(bool);
      inline void yieldControl() { releaseAccess(); requestAccess(); }
@@ -258,7 +268,7 @@
      void        setupCurrentActivity();
      void        checkStackSpace();
  #if defined(ORX_WASM)
-@@ -312,14 +306,8 @@
+@@ -310,14 +304,8 @@
      inline size_t getActivationLevel() { return nestedCount.load(std::memory_order_relaxed); }
      inline void restoreActivationLevel(size_t l) { nestedCount.store(l, std::memory_order_relaxed); }
      inline bool isSuspended() { return suspended; }
@@ -274,7 +284,7 @@
      inline void setSuspended(bool s) { suspended = s; }
      inline bool isRaisingResources() { return raisingResources; }
      inline bool isInterpreterRoot() { return interpreterRoot; }
-@@ -335,33 +323,15 @@
+@@ -333,33 +321,15 @@
      void inheritSettings(Activity *parent);
      void setupExits();
      void enterCurrentThread();
@@ -310,7 +320,7 @@
  
      inline RexxActivation *getCurrentRexxFrame() {return currentRexxFrame;}
      inline void setCallbackParent(RexxActivation *a) {callbackParent = a;}
-@@ -384,7 +354,6 @@
+@@ -382,7 +352,6 @@
      inline void        addRunningRequires(RexxString *program) { requiresTable->put(program, program);}
      inline void        removeRunningRequires(RexxInternalObject *program) { requiresTable->remove(program);}
             void        checkRequires(RexxString *n);
@@ -318,16 +328,17 @@
      inline void        clearGuardWait()  { guardSem.reset(); }
      inline void        clearReserveWait() { reserveSem.reset(); }
             uint64_t    getRandomSeed();
-@@ -436,8 +405,6 @@
+@@ -434,9 +403,6 @@
  
   protected:
  
 -    // the maximum time we'll wait while waiting for dispatch permission, in milliseconds.
 -    static const uint32_t MaxDispatchWait = 50;
-     // how many activities, each waiting for the next one, isWaitingFor() follows
-     static const size_t MaxWaitChain = 1000;
- 
-@@ -498,19 +465,7 @@
+-
+     ExitHandler &getExitHandler(int exitNum) {  return instance->getExitHandler(exitNum); }
+     inline bool isExitEnabled(int exitNum) { return getExitHandler(exitNum).isEnabled(); }
+     inline void disableExit(int exitNum) { getExitHandler(exitNum).disable(); }
+@@ -494,19 +460,7 @@
      size_t   runningTraceCode;          // > 0 while a trace line runs Rexx code (TraceObject, its collector...)
      bool     suspended;                 // the suspension flag
      bool     interpreterRoot;           // This is the root activity for an interpreter instance
@@ -347,8 +358,10 @@
      std::atomic<size_t> nestedCount;    // extent of the nesting, read by other threads
      size_t   attachCount;               // extent of nested attaches
      bool     newThreadAttached;         // Indicates this thread was a "side door" attach.
---- a/interpreter/concurrency/ActivityManager.cpp
-+++ b/interpreter/concurrency/ActivityManager.cpp
+Index: interpreter/concurrency/ActivityManager.cpp
+===================================================================
+--- a/interpreter/concurrency/ActivityManager.cpp	(revision 14493)
++++ b/interpreter/concurrency/ActivityManager.cpp	(working copy)
 @@ -48,13 +48,12 @@
  #include "SysActivity.hpp"
  #include "QueueClass.hpp"
@@ -416,7 +429,7 @@
  }
  
 -std::atomic<size_t> ActivityManager::waitingAttaches(0);                // count of waiting external attaches
--
+ 
 -std::atomic<size_t> ActivityManager::waitingAccess(0);                  // count of activities currently awaiting access
 -
 -std::atomic<size_t> ActivityManager::waitingApiAccess(0);               // count of activities currently awaiting API access
@@ -429,7 +442,7 @@
 -// number of active interpreter instances in this process
 -size_t ActivityManager::interpreterInstances = 0;
 -
- 
+-
  /**
 - * Initialize the activity manager when the interpreter starts up.
 + * Get in line.
@@ -547,7 +560,7 @@
 -                acts[i] = (Activity *)entry;
 -            }
 +            continue;
-+        }
+         }
 +        // the first one that we see is the one that has waited longest
 +        if (first && time - w->since >= tooLong)
 +        {
@@ -558,7 +571,7 @@
 +        if (w->used <= enough)
 +        {
 +            return w;
-         }
++        }
      }
 +    return NULL;
  }
@@ -689,10 +702,13 @@
 +    w->next = pool;
 +    pool = w;
 +}
-+
  
 -    // if there is something in the queue, remove it and give it permission to run before
 -    // we do our stuff.
+ 
+-    // if we are the current kernel semaphore owner, time to release this
+-    // so other waiters can get this while we're setting up
+-    if (release)
 +/**
 + * Request the lock, and wait until we have it.
 + *
@@ -705,32 +721,37 @@
 +    // like any other lock, this does nothing if it has not been created
 +    // yet, or if it has been closed already
 +    if (!created || !guard.request())
-+    {
-+        return;
-+    }
- 
--    // if we are the current kernel semaphore owner, time to release this
--    // so other waiters can get this while we're setting up
--    if (release)
--    {
+     {
 -        // release the kernel semaphore and poke the next activity
 -        releaseAccess();
 -        // we are going to queue up unconditionally and wait in line
 -        inWaitQueue = true;
--
++        return;
++    }
+ 
 -        // add to the end
 -        lock.add(waitingAct);
--    }
++    if (held && owned && owner == SysActivity::queryThreadID())
++    {
++        depth++;
++        guard.release();
++        return;
+     }
 -    // if there is a current activity, then wait until dispatched.
 -    else if (currentActivity != OREF_NULL)
--    {
++
++    int64_t time = now();
++    if (held)
+     {
 -        // we are going to queue up unconditionally and wait in line
 -        inWaitQueue = true;
 -
 -        // add to the end
 -        lock.add(waitingAct);
--    }
--
++        level = std::max(level, holderUsed + (time - heldSince) - TimeSlice);
+     }
++    int64_t used = std::max(threadUsed, newActivity ? level : level - TimeSlice);
+ 
 -    // we're going to wait until posted, so make sure the run semaphore is cleared
 -    // while we still have the dispatch lock.
 -    waitingAct->clearRunWait();
@@ -753,43 +774,16 @@
 -    // if we're in line behind another activity, then wait to get permission to
 -    // request the kernel lock.
 -    if (inWaitQueue)
--    {
++    // the lock is free, and there is nobody else, or the first one in line has not
++    // taken it yet and there is something left of the turn
++    if (!held && (!hasWaiters() || (time - turnStart < TimeSlice && used - leastUsed < TimeSlice)))
+     {
 -        // this willl wait until we are explicitly dispatched or we time out. In either
 -        // case, the real work is done by obtaining the kernel lock. The wait is
 -        // primarily so that the different threads operate in more of a round-robin fashion.
 -        // The timeout ensures we don't get a stall condition as can happen sometimes on Windows
 -        // because of how the semaphores are handled.
 -        timedOut = waitingAct->waitForDispatch();   // wait for this thread to get dispatched again
-+    if (held && owned && owner == SysActivity::queryThreadID())
-+    {
-+        depth++;
-+        guard.release();
-+        return;
-     }
--    else
-+
-+    int64_t time = now();
-+    if (held)
-     {
--        // try to yield control so we don't get into a race condition on
--        // the kernel semaphore where the same thread keeps getting it over and over
--        // creating the appearance of a hang.
--        waitingAct->yield();
-+        level = std::max(level, holderUsed + (time - heldSince) - TimeSlice);
-     }
-+    int64_t used = std::max(threadUsed, newActivity ? level : level - TimeSlice);
- 
--    sentinel = true;
--    // depending on situation, it is now a race for the lock, but things have been mixed up
--    // enough that we should be sharing access
--    waitingAct->waitForKernel();         // perform the kernel lock
--    sentinel = false;
--    lock.reacquire();                    // get the resource lock back
--    sentinel = false;                    // another memory barrier
-+    // the lock is free, and there is nobody else, or the first one in line has not
-+    // taken it yet and there is something left of the turn
-+    if (!held && (!hasWaiters() || (time - turnStart < TimeSlice && used - leastUsed < TimeSlice)))
-+    {
 +        if (!hasWaiters())
 +        {
 +            turnStart = time;
@@ -798,9 +792,13 @@
 +        heldSince = time;
 +        holderUsed = used;
 +        own();
-+    }
-+    else
-+    {
+     }
+     else
+     {
+-        // try to yield control so we don't get into a race condition on
+-        // the kernel semaphore where the same thread keeps getting it over and over
+-        // creating the appearance of a hang.
+-        waitingAct->yield();
 +        Waiter *w = enqueue(used, time);
 +        // the first one in line is on its way, but the lock is not for whoever comes first
 +        if (!held)
@@ -808,15 +806,20 @@
 +            grant(time)->sem.post();
 +        }
 +        wait(w);
-+    }
+     }
 +    guard.release();
 +}
  
+-    sentinel = true;
+-    // depending on situation, it is now a race for the lock, but things have been mixed up
+-    // enough that we should be sharing access
+-    waitingAct->waitForKernel();         // perform the kernel lock
+-    sentinel = false;
+-    lock.reacquire();                    // get the resource lock back
+-    sentinel = false;                    // another memory barrier
+ 
 -    // we are no longer waiting to be dispatched.
 -    waitingAct->clearWaitingForDispatch();
- 
--    // and remove the waiting counter
--    waitingAccess--;
 +/**
 + * Release the lock.
 + */
@@ -827,15 +830,12 @@
 +        return;
 +    }
  
--    // ok, we have the kernel lock and the resource lock. If we did not have a timeout while
--    // waiting for dispatch, then we should still be in the queue and we need to remove our entry.
--    // if we were posted, then the posting thread already removed our entry.
--    if (timedOut)
+-    // and remove the waiting counter
+-    waitingAccess--;
 +    Waiter *w = NULL;
 +    // only the owner can release it, and only the last time counts
 +    if (held && owned && owner == SysActivity::queryThreadID() && --depth == 0)
-     {
--        lock.remove(waitingAct);
++    {
 +        int64_t time = now();
 +        charge(time);
 +        threadUsed = holderUsed;
@@ -862,17 +862,23 @@
 +                }
 +            }
 +        }
-     }
++    }
 +    guard.release();
  
+-    // ok, we have the kernel lock and the resource lock. If we did not have a timeout while
+-    // waiting for dispatch, then we should still be in the queue and we need to remove our entry.
+-    // if we were posted, then the posting thread already removed our entry.
+-    if (timedOut)
++    if (w != NULL)
+     {
+-        lock.remove(waitingAct);
++        w->sem.post();
+     }
+-
 -    // the setting of the sentinel variables acts as a memory barrier to
 -    // ensure that the assignment of currentActivitiy occurs precisely at this point.
 -    sentinel = true;
 -    waitingAct->setupCurrentActivity();
-+    if (w != NULL)
-+    {
-+        w->sem.post();
-+    }
  }
  
  
@@ -997,11 +1003,11 @@
 - * queue can be in different places in the dispatch process and we
 - * don't want to get things held up because an activity might not
 - * be able to obtain the lock immediately.
-- *
-- * @param lock   The dispatch section held by the caller.  Passing this proves
-- *               the queue lock is held for the duration of the scan.
 + * Live marking of the objects owned by the activity manager.
   *
+- * @param lock   The dispatch section held by the caller.  Passing this proves
+- *               the queue lock is held for the duration of the scan.
+- *
 - * @return true if an item was dispatched, false if nothing was dispatched.
 + * @param liveMark The current live mark value.
   */
@@ -1153,7 +1159,7 @@
      // this needs to be created and set
      terminationLock().create();
      terminationLock().reset();
-@@ -822,33 +937,12 @@
+@@ -822,7 +937,6 @@
   */
  void ActivityManager::closeLocks()
  {
@@ -1161,6 +1167,7 @@
      kernelLock().close();
      terminationLock().close();
  }
+@@ -829,26 +943,6 @@
  
  
  /**
@@ -1248,7 +1255,7 @@
          // this pushes this down the stack.
          newActivity->setNestedActivity(oldActivity);
      }
-@@ -1023,30 +1089,12 @@
+@@ -1023,31 +1089,13 @@
      // we have an activity created for this thread already.  The interpreter instance
      // should already have handled the case of an attach for an already attached thread.
      // so we're going to have a new activity to create, and potentially an existing one to
@@ -1259,7 +1266,8 @@
      // we need to lock the kernel to have access to the memory manager to
      // create this activity. This is an "unowned" lock, since there will not be
      // an activity connected with it.
--
++    lockKernel();
+ 
 -    // try the fast version first
 -    if (!lockKernelImmediate())
 -    {
@@ -1277,10 +1285,10 @@
 -        sentinel = false;
 -        waitingAttaches--;                   // remove our request to the lock
 -    }
-+    lockKernel();
- 
+-
      // now that we have the lock, we can allocate an activity object
      // from the heap.
+     Activity *activityObject = createCurrentActivity();
 @@ -1055,10 +1103,6 @@
      // mark the old activity as suspended, and chain this to the new activity.
      handleNestedActivity(activityObject, oldActivity);
@@ -1292,11 +1300,10 @@
      // We own the kernel lock, but there is no current activity set. While still
      // locked, make this the current activity and return. We don't want to release
      // the lock yet because the garbage collector could get triggered on another
-@@ -1068,52 +1112,6 @@
- }
+@@ -1069,52 +1113,6 @@
  
  
--/**
+ /**
 - * Remove an activity from the dispatch queue when a
 - * an attach is superceding an activity that is in the
 - * dispatch queue.
@@ -1342,27 +1349,26 @@
 -}
 -
 -
- /**
+-/**
   * Get an already existing activity for the current thread and
   * give it kernel access before returning.  This will fail if
---- a/interpreter/concurrency/ActivityManager.hpp
-+++ b/interpreter/concurrency/ActivityManager.hpp
+  * the thread has not been properly attached.
+Index: interpreter/concurrency/ActivityManager.hpp
+===================================================================
+--- a/interpreter/concurrency/ActivityManager.hpp	(revision 14493)
++++ b/interpreter/concurrency/ActivityManager.hpp	(working copy)
 @@ -56,175 +56,98 @@
  class RoutineClass;
  class NativeActivation;
  class QueueClass;
 -class DispatchSection;
--
  
+-
  /**
 - * The queue of activities that are waiting to be given kernel access,
 - * bundled together with the lock that protects it.
 + * The kernel lock: the one that a thread must hold to run Rexx code or to
 + * touch a Rexx object.
-+ *
-+ * It is not a system mutex, because those let any thread take the lock when it
-+ * is released, no matter who has waited longest (bug #2207).  Here, those that
-+ * wait stand in line, and the lock is given to one of them:
   *
 - * The container is private and can only be reached through a DispatchSection,
 - * which is the object that holds the lock, so there is no way to touch the
@@ -1371,6 +1377,10 @@
 - * lock by convention.  At least one caller did not (see bug #2072), and
 - * ThreadSanitizer reported this queue as the most-raced object in the
 - * interpreter.
++ * It is not a system mutex, because those let any thread take the lock when it
++ * is released, no matter who has waited longest (bug #2207).  Here, those that
++ * wait stand in line, and the lock is given to one of them:
++ *
 + * - The lock goes to the thread that has used it for the least time.  So
 + *   threads that only compute take turns, of TimeSlice each, and a thread that
 + *   needs the lock often, but only for a moment (it calls native methods, or it
@@ -1404,23 +1414,22 @@
 +    void request(bool newActivity);
 +    void release();
 +    void yield();
-+
+ 
 +    // the next two are for the holder of the lock, and are read without the guard
 +    inline bool hasWaiters() { return waiting.load(std::memory_order_relaxed) != 0; }
 +    inline bool turnIsOver() { return isOver(now()); }
- 
++
  protected:
 -    // IMPORTANT NOTE: To avoid deadlocks, never request the kernel lock while holding
 -    // the dispatch lock. It is permissible to request the dispatch lock while holding
 -    // the kernel lock, but this ordering must be strictly observed.
 -    struct Data
--    {
--        SysMutex dispatchLock;                   // guards the queue below
--        std::deque<Activity *> queue;            // the activities awaiting dispatch
 +    // Somebody who waits. These are never deleted, only reused, so a semaphore
 +    // that is posted late is harmless: whoever waits on it looks again.
 +    class Waiter
-+    {
+     {
+-        SysMutex dispatchLock;                   // guards the queue below
+-        std::deque<Activity *> queue;            // the activities awaiting dispatch
 +    public:
 +        SysSemaphore sem;       // posted when it is worth looking at the lock
 +        bool granted;           // the lock has been given to this one
@@ -1443,15 +1452,33 @@
 +    // All times are in microseconds.
 +    static const int64_t TimeSlice = 24000;   // how long a turn is
 +    static const int64_t SwitchCost = 20;     // what a turn costs, however short it is
-+
+ 
+-    static inline bool lock() { return instance().dispatchLock.request(); }
+-    static inline void unlock() { instance().dispatchLock.release(); }
+-};
+-
+-
+-/**
+- * Block control for access to the dispatch queue.  Holding one of these is
+- * the only way to reach the queue itself.
+- */
+-class DispatchSection
+-{
+-public:
+-    inline DispatchSection()
 +    static int64_t now();
 +    // read by the holder without the guard: nobody else changes these while it has the lock
 +    // (except leastUsed, which is atomic)
 +    inline bool isOver(int64_t time)
-+    {
+     {
+-        // if the acquire fails we must NOT unlock in the destructor. An unbalanced
+-        // unlock on a recursive mutex decrements the count and can drop a lock an
+-        // outer scope still believes it holds, destroying mutual exclusion for
+-        // everyone. See bug #2071.
+-        locked = WaitingActivityQueue::lock();
 +        int64_t ahead = holderUsed + (time - heldSince) - leastUsed.load(std::memory_order_relaxed);
 +        return time - turnStart >= TimeSlice ? (protectedTurn || ahead >= 0) : (!protectedTurn && ahead >= TimeSlice);
-+    }
+     }
 +    Waiter *enqueue(int64_t used, int64_t time);
 +    void lineChanged();
 +    Waiter *choose(int64_t time, bool &overdue);
@@ -1460,7 +1487,11 @@
 +    void charge(int64_t time);
 +    void own();
 +    void wait(Waiter *w);
-+
+ 
+-    inline ~DispatchSection()
+-    {
+-        release();
+-    }
 +    SysMutex guard;                          // guards all the rest; held only for a moment
 +    bool created = false;
 +    bool held = false;                       // somebody has the lock (perhaps not awake yet)
@@ -1477,32 +1508,6 @@
 +    int64_t holderUsed = 0;                  // the time that the holder had used the lock then
 +    int64_t level = 0;                       // the time used by those who take turns; it never goes back
  
--    static inline bool lock() { return instance().dispatchLock.request(); }
--    static inline void unlock() { instance().dispatchLock.release(); }
--};
--
--
--/**
-- * Block control for access to the dispatch queue.  Holding one of these is
-- * the only way to reach the queue itself.
-- */
--class DispatchSection
--{
--public:
--    inline DispatchSection()
--    {
--        // if the acquire fails we must NOT unlock in the destructor. An unbalanced
--        // unlock on a recursive mutex decrements the count and can drop a lock an
--        // outer scope still believes it holds, destroying mutual exclusion for
--        // everyone. See bug #2071.
--        locked = WaitingActivityQueue::lock();
--    }
--
--    inline ~DispatchSection()
--    {
--        release();
--    }
--
 -    // a copy would release the lock twice
 -    DispatchSection(const DispatchSection &) = delete;
 -    DispatchSection &operator=(const DispatchSection &) = delete;
@@ -1731,8 +1736,10 @@
  };
  
  
---- a/interpreter/execution/RexxActivation.cpp
-+++ b/interpreter/execution/RexxActivation.cpp
+Index: interpreter/execution/RexxActivation.cpp
+===================================================================
+--- a/interpreter/execution/RexxActivation.cpp	(revision 14493)
++++ b/interpreter/execution/RexxActivation.cpp	(working copy)
 @@ -680,26 +680,7 @@
                  if (++instructionCount > yieldInstructions)
                  {
@@ -1761,18 +1768,20 @@
                  }
                  // set the current instruction and prefetch the next one.  Control
                  // instructions may change next on us.
---- a/interpreter/runtime/Interpreter.hpp
-+++ b/interpreter/runtime/Interpreter.hpp
-@@ -180,8 +180,6 @@
-     static bool        unloadingLibraries;     // a thread is unloading the libraries...
-     static thread_id_t unloadingThread;        // ...and this is the thread
-     static size_t      startingInstances;      // the number of threads that are creating an instance
+Index: interpreter/runtime/Interpreter.hpp
+===================================================================
+--- a/interpreter/runtime/Interpreter.hpp	(revision 14493)
++++ b/interpreter/runtime/Interpreter.hpp	(working copy)
+@@ -149,8 +149,6 @@
+     // NOTE: this is a function returning a reference to a function-local static, not
+     // a namespace-scope object.  See the definition in Interpreter.cpp for why (bug #2078).
+     static SysMutex &resourceLock();  // use to lock resources accessed outside of kernel global lock
 -    // NOTE: the lock for the activity dispatch queue is owned by WaitingActivityQueue,
 -    // which is the only thing that can reach the queue it protects.
      static int    initializations;   // indicates whether we're terminated or not
      static QueueClass *interpreterInstances;  // the set of interpreter instances
      static std::atomic<bool> active; // indicates whether the interpreter is initialized
-@@ -264,10 +262,6 @@
+@@ -233,10 +231,6 @@
  };
  
  
@@ -1783,8 +1792,10 @@
  class InstanceBlock
  {
  public:
---- a/interpreter/runtime/InterpreterInstance.cpp
-+++ b/interpreter/runtime/InterpreterInstance.cpp
+Index: interpreter/runtime/InterpreterInstance.cpp
+===================================================================
+--- a/interpreter/runtime/InterpreterInstance.cpp	(revision 14493)
++++ b/interpreter/runtime/InterpreterInstance.cpp	(working copy)
 @@ -286,8 +286,6 @@
      }
  

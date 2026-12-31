@@ -50,8 +50,9 @@ jobs:
         with: { arch: x64 }
       - name: ooRexx without and with the patch
         run: |
+          curl -fsSI --retry 3 https://svn.code.sf.net/p/oorexx/code-0/main/trunk/ | tr -d '\r' | grep -i '^etag' || true   # the newest revision
           a="$(scripts/get-oorexx.sh trunk "${{ matrix.build }}" "$RUNNER_TEMP/without")"
-          b="$(OOREXX_PATCH="$PWD/probes/kernel-lock-bsf/2207-main-r14503.patch" scripts/get-oorexx.sh trunk "${{ matrix.build }}" "$RUNNER_TEMP/with")"
+          b="$(OOREXX_PATCH="$PWD/probes/kernel-lock-bsf/2207-main.patch" scripts/get-oorexx.sh trunk "${{ matrix.build }}" "$RUNNER_TEMP/with")"
           echo "WITHOUT=$a" >> "$GITHUB_ENV"; echo "WITH=$b" >> "$GITHUB_ENV"
       - name: BSF4ooRexx850
         run: probes/kernel-lock-bsf/run.sh
