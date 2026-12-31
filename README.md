@@ -126,6 +126,11 @@ client~close; srv~close
   [, timeout [, mode]])` returns those that are ready (data to read, or
   with mode `"Line"` a whole line; a client to accept; a datagram), of any
   of the classes, and `socket~readable([timeout [, mode]])` asks one.
+- `.SocketLoop` does that waiting for a whole server: `loop~add(socket,
+  handler, message [, mode])`, and `loop~run` sends the message to the handler
+  whenever the socket is ready. `loop~send` never waits for a client that does
+  not read, `loop~close` closes when all has gone, `loop~after(seconds, handler,
+  message)` is a timer; a handler may have `connectionEnded` and `errorRaised`.
 - The system's socket of any object is `handle` (a whole number: a file
   descriptor, a Windows `SOCKET`; `handles`, an Array, for one on several
   sockets), for another library or program. `adopt(handle)`, a class

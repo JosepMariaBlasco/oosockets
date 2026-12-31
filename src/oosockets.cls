@@ -64,6 +64,8 @@
 
    .Network has the lookups (resolve, hostName...), this machine's
    interfaces, and select, which waits on sockets of any of the classes.
+   .SocketLoop serves many sockets in one activity, with a message for each
+   that has something to do.
    .URL takes a URL apart: scheme, host, port, path...
 
    s = .TLSSocket~viaProxy(.Network~proxyFor(host), host, 443)
