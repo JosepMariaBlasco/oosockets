@@ -676,8 +676,8 @@ if \sysFileExists("server.pem") then
 <link linkend="mthCertificatePem">pem</link>.</para>
 
 <para>(OpenSSL&apos;s <command>openssl</command> command and Java&apos;s
-<command>keytool</command> do as well: see <xref
-linkend="exaSocketsKeytool"/>.)  What an end uses and accepts is said with a
+<command>keytool</command> do as well, and make keystores too: see <xref
+linkend="socketsMakingCertificates" xrefstyle="select:title"/>.)  What an end uses and accepts is said with a
 <link linkend="clsTLSOptions">TLSOptions</link> object: the server gives it
 its <link linkend="mthTLSOptionsCertificate">certificate</link>, and a client
 says which certificate it <link linkend="mthTLSOptionsTrust">trusts</link>,
@@ -1873,6 +1873,144 @@ not needed by <literal>oosockets.cls</literal>, but macOS&apos;s own clients
 refuse a certificate without them.  The rules for certificates keep
 tightening: a command that worked at one date may need changes at a later
 one.</para>
+
+<section id="socketsMakingCertificates"><title>Making Certificates and Keystores with openssl and keytool</title>
+<indexterm><primary>certificate</primary><secondary>made with openssl</secondary></indexterm>
+<indexterm><primary>certificate</primary><secondary>made with keytool</secondary></indexterm>
+<indexterm><primary>keystore</primary></indexterm>
+<indexterm><primary>PKCS#12</primary></indexterm>
+<indexterm><primary>keytool</primary></indexterm>
+<indexterm><primary>openssl command</primary></indexterm>
+
+<para>To try things out, <xref linkend="mthCertificateSelfSigned"
+xrefstyle="select:title"/> is enough.  Two commands that many systems have can
+do more: <command>openssl</command>, which comes with OpenSSL, and
+<command>keytool</command>, which comes with Java (OpenJDK) and is the same on
+every system.  A certificate and its private key are kept in one of two
+forms, and <literal>oosockets.cls</literal> reads both:</para>
+
+<itemizedlist>
+<listitem><para>A <emphasis>PEM</emphasis> file is text.  It holds a
+certificate, a private key, or both, one after the other.  Most servers and
+the <command>openssl</command> command use it.</para></listitem>
+<listitem><para>A <emphasis>PKCS#12</emphasis> keystore is one binary file,
+protected by a password, with the certificate and its private key.  Its name
+usually ends with <filename>.p12</filename> or <filename>.pfx</filename>.
+Java and Windows use it.  With certificates only, and no private key, it says
+whom to trust, and Java calls it a truststore.</para></listitem>
+</itemizedlist>
+
+<para>Each command below is to be typed on one line.  The password
+<literal>123456</literal> is only for the examples.  Without
+<literal>-passout</literal>, <literal>-passin</literal> or
+<literal>-storepass</literal>, the commands ask for the password, so that
+nobody else can read it on the screen or in the list of the commands
+typed.</para>
+
+<para>With <command>openssl</command>, the first command makes
+<filename>server.pem</filename>, a certificate signed by itself and its
+private key, for the server; the second one,
+<filename>server-cert.pem</filename>, the certificate alone, for the clients;
+and the third one shows what is in it:</para>
+
+<example id="exaSocketsOpenssl"><title>Making a certificate with openssl</title>
+<programlisting>
+openssl req -x509 -newkey rsa:3072 -nodes -days 365 -subj "/CN=localhost"
+        -addext "subjectAltName=DNS:localhost,IP:127.0.0.1,IP:::1"
+        -addext "basicConstraints=critical,CA:FALSE"
+        -keyout server.pem -out server.pem
+
+openssl x509 -in server.pem -out server-cert.pem
+
+openssl x509 -in server-cert.pem -noout -text
+</programlisting>
+</example>
+
+<para>The next command puts the certificate and the key of a PEM file into a
+PKCS#12 keystore, as a Java program wants them; <filename>server.pem</filename>
+may also be a file that <methodname>selfSigned</methodname> made.  The second
+one goes the other way, from a keystore to a PEM file; the key in that file is
+not encrypted, so nobody else should be able to read it:</para>
+
+<example id="exaSocketsOpensslKeystore"><title>From a PEM file to a keystore, and back</title>
+<programlisting>
+openssl pkcs12 -export -in server.pem -name mysrv
+        -out server.p12 -passout pass:123456
+
+openssl pkcs12 -in server.p12 -passin pass:123456 -nodes -out server.pem
+</programlisting>
+</example>
+
+<para><xref linkend="exaSocketsKeytool"/> has made a keystore with
+<command>keytool</command>, <filename>mySrvKeystore.p12</filename>.  These
+commands show what is in it; write its certificate alone to a PEM file, for
+the clients; and put that certificate into a truststore, for clients that are
+Java programs:</para>
+
+<example id="exaSocketsKeytoolExport"><title>A keystore&apos;s certificate for the clients, with keytool</title>
+<programlisting>
+keytool -list -v -keystore mySrvKeystore.p12 -storepass 123456
+
+keytool -exportcert -rfc -alias mysrv -keystore mySrvKeystore.p12
+        -storepass 123456 -file mysrv-cert.pem
+
+keytool -importcert -noprompt -alias mysrv -file mysrv-cert.pem
+        -keystore myTruststore.p12 -storepass 123456
+</programlisting>
+</example>
+
+<para>Java 8 and older made keystores in a form of Java&apos;s own, JKS
+(often <filename>.jks</filename>), which only Java reads.  This makes a
+PKCS#12 keystore of one:</para>
+
+<example id="exaSocketsKeytoolConvert"><title>From an old Java keystore to PKCS#12</title>
+<programlisting>
+keytool -importkeystore -srckeystore old.jks -srcstorepass 123456
+        -destkeystore new.p12 -deststoretype PKCS12 -deststorepass 123456
+</programlisting>
+</example>
+
+<para>With many servers or clients, it is easier to trust one authority than
+each of their certificates.  The first command makes an authority of one&apos;s
+own.  The second one makes a certificate for a server, signed by it, and the
+third one, a certificate for a client (see <xref
+linkend="socketsClientCertificates" xrefstyle="select:title"/>).  Everybody
+only needs to trust <filename>ca.pem</filename>.  Whoever has
+<filename>ca-key.pem</filename> can make certificates that all of them trust,
+so it must be kept safe:</para>
+
+<example id="exaSocketsOpensslAuthority"><title>An authority of one&apos;s own (OpenSSL 3.0 or later)</title>
+<programlisting>
+openssl req -x509 -newkey rsa:3072 -nodes -days 3650 -subj "/CN=My Test CA"
+        -addext "basicConstraints=critical,CA:TRUE"
+        -addext "keyUsage=critical,keyCertSign,cRLSign"
+        -keyout ca-key.pem -out ca.pem
+
+openssl req -x509 -newkey rsa:3072 -nodes -days 365 -subj "/CN=localhost"
+        -CA ca.pem -CAkey ca-key.pem
+        -addext "subjectAltName=DNS:localhost,IP:127.0.0.1,IP:::1"
+        -addext "basicConstraints=critical,CA:FALSE"
+        -keyout server.pem -out server.pem
+
+openssl req -x509 -newkey rsa:3072 -nodes -days 365 -subj "/C=AT/O=Example/CN=Ada"
+        -CA ca.pem -CAkey ca-key.pem
+        -addext "extendedKeyUsage=clientAuth"
+        -addext "basicConstraints=critical,CA:FALSE"
+        -keyout ada.pem -out ada.pem
+</programlisting>
+</example>
+
+<para>These commands were run on 31 December 2026: on Linux with OpenSSL
+3.0.13, on Windows with OpenSSL 4.1.0, and everywhere with the
+<command>keytool</command> of OpenJDK 21.  On macOS, the
+<command>openssl</command> command is another program, Apple&apos;s LibreSSL:
+it encrypts a keystore in the old way, which <literal>oosockets.cls</literal>
+does not read, and cannot make the last two certificates.  Use Homebrew&apos;s
+OpenSSL there: <command>$(brew --prefix openssl@3)/bin/openssl</command>.  In
+Git Bash on Windows, type <command>export MSYS_NO_PATHCONV=1</command> first;
+it takes <literal>/CN=localhost</literal> for the name of a file
+otherwise.</para>
+</section>
 
 <section id="socketsClientCertificates"><title>Client Certificates (Mutual TLS)</title>
 <indexterm><primary>oosockets.cls</primary><secondary>client certificates</secondary></indexterm>
