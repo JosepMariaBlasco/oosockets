@@ -1,0 +1,31 @@
+name: Unix datagrams on Windows, probe
+
+# R6: what a UnixDatagramSocket made over Windows' AF_UNIX streams would get.
+on:
+  push:
+    branches: [unix-dgram-windows-probe]
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+        arch: [x64, Win32]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          cd probes/unix-dgram-windows
+          printf 'cmake_minimum_required(VERSION 3.15)\nproject(p CXX)\nadd_executable(probe probe.cpp)\ntarget_compile_definitions(probe PRIVATE _CRT_SECURE_NO_WARNINGS)\ntarget_link_libraries(probe ws2_32)\n' > CMakeLists.txt
+          cmake -S . -B b -A ${{ matrix.arch }} > cm.log || { cat cm.log; exit 1; }
+          cmake --build b --config Release > build.log || { cat build.log; exit 1; }
+          cmd //c ver
+          timeout 600 b/Release/probe.exe
