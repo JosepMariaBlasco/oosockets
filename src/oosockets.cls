@@ -10500,7 +10500,8 @@ halted:
   expose timers
   if timers~isEmpty then return .nil
   t = timers[1]
-  if t~at > .dateTime~new then return (t~at - .dateTime~new)~totalSeconds
+  left = (t~at - .dateTime~new)~totalSeconds
+  if left > 0 then return left
   timers~delete(1)
   return t
 ::method run unguarded
@@ -10544,7 +10545,10 @@ halted:
   use arg w
   s = w~socket
   if w~mode == "W", w~message == "" then do      -- send's
-    if s~pushNow("") == 0 | s~closedHere then self~remove(s, "W")
+    if s~pushNow("") == 0 | s~closedHere then do
+      self~remove(s, "W")
+      if out~hasIndex(s) then do; out~remove(s); s~close; end
+    end
     return
   end
   if s~isA(.TCPSocket) then do
@@ -10552,11 +10556,20 @@ halted:
     if w~mode \== "W", s~overNow, .SocketLoop~raw \== .true then do
       self~remove(s)
       if w~handler~hasMethod("connectionEnded") then w~handler~connectionEnded(s, self)
-      else s~close
+      else self~close(s)
       return
     end
   end
+  if w~handler~hasMethod("errorRaised") then signal on syntax   -- it wants to know: the loop goes on
   w~handler~sendWith(w~message, .array~of(s, self))
+  return
+syntax:
+  c = condition("O")
+  if s~isA(.TCPServerSocket), w~live then do     -- an accept that failed (too many open files): the socket stays
+    self~remove(s, w~mode)                       -- ready, so it is left alone for a second
+    self~after(1, .LoopAgain~new(w), "again")
+  end
+  w~handler~errorRaised(s, self, c)
   return
 halted:
   raise propagate
@@ -10567,8 +10580,22 @@ halted:
   return
 halted:
   raise propagate
+::method close unguarded          -- closes the socket when what send keeps has gone, without waiting for it
+  expose out
+  use strict arg socket
+  self~remove(socket)
+  if socket~pushNow("") == 0 then socket~close
+  else do; out[socket] = .true; self~add(socket, .nil, "", "W"); end
 ::attribute raw class
 ::attribute plain class
+::class LoopAgain private
+::method init
+  expose watch
+  use arg watch
+::method again
+  expose watch
+  use arg loop
+  loop~add(watch~socket, watch~handler, watch~message, watch~mode)
 ::class LoopWatch private
 ::method init
   expose socket handler message mode live
