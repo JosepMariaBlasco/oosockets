@@ -10312,7 +10312,7 @@ halted:
 -- given to a handler since) and at those the system reports.
 ::method waitFresh class package unguarded
   signal on halt name halted
-  use arg list, modes, kinds, native, timeout, fresh, called
+  use arg list, modes, kinds, native, timeout, fresh, proxied, idle, called
   left = timeout
   if left == .nil then left = -1
   ready = .array~new
@@ -10322,17 +10322,35 @@ halted:
     if o~readyNow(modes[i]) then ready~append(i)
   end
   seen = .set~new~~putAll(ready)
+  busy = .array~new                          -- another activity reads them: left to it
   loop
     wait = left
     if ready~items > 0 then wait = 0
-    r = self~nPoll(list, kinds, native, wait)
+    asked = list; askedKinds = kinds
+    if busy~items > 0 | proxied~items > 0 then do
+      asked = list~copy
+      do i over busy; asked[i] = idle; askedKinds = askedKinds~overlay("S", i); end
+      do i over proxied
+        list[i]~hearNow
+        w = list[i]~waitedOn
+        if w == .nil then asked[i] = idle; else asked[i] = w
+        if list[i]~readyNow("R"), \seen~hasIndex(i) then do; ready~append(i); seen~put(i); wait = 0; end
+      end
+    end
+    r = self~nPoll(asked, askedKinds, native, wait)
+    busy~empty
     select
       when r[1] == "OK" then do
         left = r[3]
         do i over r[2]
           if seen~hasIndex(i) then iterate
           o = list[i]
-          if o~isA(.TCPSocket), pos(modes[i], "RL") > 0 then do
+          if pos(modes[i], "RL") > 0, o~readBusy then do; busy~append(i); iterate; end
+          if o~isA(.TCPServerSocket), o~waitedOn \== o then do
+            o~hearNow
+            if o~readyNow("R") then ready~append(i)
+          end
+          else if o~isA(.TCPSocket), pos(modes[i], "RL") > 0 then do
             o~fillNow(.false)
             if o~readyNow(modes[i]) then ready~append(i)
           end
@@ -10480,7 +10498,7 @@ halted:
   return woken
 ::attribute useWaker
 ::method taken private                          -- what this turn waits for
-  expose watches list modes kinds timers woken waker useWaker native fresh
+  expose watches list modes kinds timers woken waker useWaker native fresh proxied
   woken = .false
   if list == .nil then do
     list = .array~new; modes = .array~new
@@ -10492,10 +10510,13 @@ halted:
     kinds = kindsOf(list)
     native = modes~toString("C")~translate("R", "L")
     if native~length == 0 then native = "R"
-    fresh = .array~new
-    do i = 1 to list~items; fresh~append(i); end
+    fresh = .array~new; proxied = .array~new
+    do i = 1 to list~items
+      fresh~append(i)
+      if list[i]~isA(.TCPServerSocket) then if list[i]~waitedOn \== list[i] then proxied~append(i)
+    end
   end
-  return .array~of(watches, list, modes, kinds, native, fresh)
+  return .array~of(watches, list, modes, kinds, native, fresh, proxied, waker)
 ::method nextDue private
   expose timers
   if timers~isEmpty then return .nil
@@ -10523,8 +10544,11 @@ halted:
       if wait == .nil then wait = left; else wait = min(wait, left)
     end
     t = self~taken
+    if wait \== .nil then wait = trunc(wait * 1000 + 1.999) / 1000   -- the system waits whole ms
+    idle = .nil
+    if t[8] \== .nil then idle = t[8][2]      -- in the place of a socket left alone: its end has nothing to read
     if .SocketLoop~plain == .true then ready = .Network~waitOn(t[2], t[3], t[4], wait, "SocketLoop~run", self)
-    else ready = .Network~waitFresh(t[2], t[3], t[4], t[5], wait, t[6], self)
+    else ready = .Network~waitFresh(t[2], t[3], t[4], t[5], wait, t[6], t[7], idle, self)
     t[6]~empty
     t[6]~appendAll(ready)
     turns += 1
@@ -10556,7 +10580,18 @@ halted:
       return
     end
   end
+  if s~isA(.DTLSSocket), w~mode \== "W" then do   -- its end: receive would raise it
+    over = .false
+    do; x = s~peek; catch syntax; over = .true; end
+    if over then do
+      self~remove(s)
+      if w~handler~hasMethod("connectionEnded") then w~handler~connectionEnded(s, self)
+      else s~close
+      return
+    end
+  end
   w~handler~sendWith(w~message, .array~of(s, self))
+  if s~isA(.TCPServerSocket) then if s~waitedOn == .nil then self~remove(s)   -- a proxy gives one connection
   return
 halted:
   raise propagate

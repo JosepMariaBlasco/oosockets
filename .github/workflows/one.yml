@@ -124,9 +124,7 @@ jobs:
           else export REXX_PATH="$PWD/build" DYLD_LIBRARY_PATH="$PWD/build:$OOREXX_HOME/lib"; fi
           cd probes/socket-loop
           T() { echo "== $*"; perl -e 'alarm 90; exec @ARGV' rexx "$@" 2>&1 | head -30; }
-          for n in 0 100 500 1000; do T m1.rex $n w 200; done
-          T m3.rex; T m4.rex; T m6.rex
-          for h in loop act; do T m5.rex $h 50; done
+          T m8.rex; T m8.rex; T m7.rex; T m3.rex; T m6.rex; T m1.rex 1000 w 200
       - name: Select
         timeout-minutes: 10
         run: |
