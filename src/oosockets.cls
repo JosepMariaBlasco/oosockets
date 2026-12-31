@@ -2560,9 +2560,9 @@ halted:
 -- goes without waiting (the rest, before the next read). Neither is done
 -- while another activity reads, or writes: that read or write does it.
 ::method fillNow package unguarded
-  expose atEnd closed st
+  expose atEnd closed st byLoop
   signal on halt name halted
-  use arg first
+  use arg first, mine = .false                 -- mine: a SocketLoop's own look
   self~drainInput
   if atEnd | closed | st == "ERROR" then return
   if first, self~keptLength > 0 then do
@@ -2575,17 +2575,29 @@ halted:
   end
   if \self~tryEnterRead(.context) then return
   do
+    byLoop = mine
     -- again while TLS has more that has arrived: the system does not know of it
     do until r \== "OK" | \self~nHeld
       r = self~fill(0, .true)
     end
   finally
+    byLoop = .false
     self~leaveRead(.context)
   end
   return
 halted:
+  byLoop = .false
   self~leaveRead(.context)
   raise propagate
+
+-- The SocketLoop that has this socket, or .nil: told of what others read here.
+::method "loop=" package unguarded
+  expose loop
+  use arg loop
+::method loop package unguarded
+  expose loop
+  if var("loop") then return loop
+  return .nil
 
 /* ---- private ------------------------------------------------------------ */
 
@@ -2716,7 +2728,7 @@ halted:
 -- description, as with any other timeout. Called only by who holds the
 -- read gate (ReadGate), so the buffer is its own.
 ::method fill private unguarded
-  expose buffer atEnd closed st desc inputShut late
+  expose buffer atEnd closed st desc inputShut late loop byLoop
   signal on halt name halted
   use arg timeout, poll = .false
   if closed then do
@@ -2750,6 +2762,9 @@ halted:
   select
     when r[1] == "OK" then do
       buffer = buffer || r[2]
+      -- what the reader leaves there, the system does not report again
+      if var("loop") then if loop \== .nil then
+        if \(var("byLoop") & byLoop == .true) then loop~readElsewhere(self)
       return "OK"
     end
     when r[1] == "EOF" then do
@@ -10506,16 +10521,25 @@ halted:
   -- A watch stays fresh until it has been looked at: what comes into a
   -- socket's own buffer the system does not report again (a HALT may come
   -- after any clause).
+  busyNow = .array~new
   do i over turn~fresh
     o = list[i]
     mode = modes~subchar(i)
-    if o~isA(.TCPSocket), pos(mode, "RL") > 0 then o~fillNow(.true)
+    if pos(mode, "RL") > 0, o~readBusy then do
+      busyNow~append(i)                        -- another activity reads it: looked at again soon
+      iterate
+    end
+    if o~isA(.TCPSocket), pos(mode, "RL") > 0 then o~fillNow(.true, .true)
     if o~loopReady(mode) then do
       ready~append(i); seen~put(i)
     end
     else watches[i]~fresh = .false
   end
   turn~fresh = ready
+  if busyNow~items > 0 then do
+    turn~fresh = busyNow~union(ready)
+    if left < 0 | left > 0.05 then left = 0.05
+  end
   -- Sockets that another activity reads are left to it: for one wait, the
   -- waker's other end, which never has anything to read, takes their place.
   busy = .array~new
@@ -10557,7 +10581,7 @@ halted:
               if o~waitedOn \== o then isReady = .false     -- hearNow's, above
             when reading, o~isA(.TCPSocket) then do
               watches[i]~fresh = .true
-              o~fillNow(.false)
+              o~fillNow(.false, .true)
               isReady = o~readyNow(mode)
               if \isReady then watches[i]~fresh = .false
             end
@@ -10566,6 +10590,7 @@ halted:
           if isReady then do
             watches[i]~fresh = .true
             ready~append(i); seen~put(i)
+            if busyNow~items > 0 then turn~fresh~append(i)
           end
         end
       end
@@ -10617,10 +10642,10 @@ halted:
 ::method nClock private unguarded external "LIBRARY oosockets loop_clock"
 
 ::method init
-  expose watches watched alive changed turn timers stopping awake waiting waker wakerWatch
+  expose watches watched alive changed turn timers touched stopping awake waiting waker wakerWatch
   use strict arg
   watches = .array~new; watched = .identityTable~new; alive = 0
-  changed = .true; turn = .nil; timers = .array~new
+  changed = .true; turn = .nil; timers = .array~new; touched = .identityTable~new
   stopping = .false; awake = .false; waiting = .false; waker = .nil; wakerWatch = .nil
 
 /** add(socket, handler, message [, mode]): from now on, whenever socket is
@@ -10650,6 +10675,7 @@ halted:
   self~drop(watched[w~socket][w~mode])
   if \watched~hasIndex(w~socket) then watched[w~socket] = .stringTable~new
   watched[w~socket][w~mode] = w
+  if w~socket~isA(.TCPSocket) then w~socket~loop = self
   watches~append(w)
   alive += 1
   changed = .true
@@ -10665,7 +10691,10 @@ halted:
   changed = .true
   of = watched[w~socket]
   of~remove(w~mode)
-  if of~isEmpty then watched~remove(w~socket)
+  if of~isEmpty then do
+    watched~remove(w~socket)
+    if w~socket~isA(.TCPSocket) then if w~socket~loop == self then w~socket~loop = .nil
+  end
   if w~pause \== .nil then self~cancel(w~pause)
 
 -- A timer that is not to come (an Array's removeItem would leave a hole).
@@ -10861,6 +10890,19 @@ halted:
 halted:
   raise propagate
 
+-- Data for a socket were read by who is not the loop (a handler, another
+-- activity): what stays in the socket's own buffer, no wait would report, so
+-- the next turn looks at it.
+::method readElsewhere package
+  expose touched waiting
+  signal on halt name halted
+  use arg socket
+  touched[socket] = socket
+  if waiting then self~wake
+  return
+halted:
+  raise propagate
+
 -- waitForLoop: is the wait to end?
 ::method wakeNow package unguarded
   expose awake
@@ -10899,6 +10941,7 @@ halted:
 ::method begin private
   expose watches changed timers
   do w over watches
+    w~fresh = .true
     if w~pause \== .nil then
       if timers~index(w~pause) == .nil then w~pause = .nil
   end
@@ -10948,9 +10991,18 @@ halted:
 
 -- What the next wait is on; .nil if nothing is left to wait for.
 ::method next private
-  expose watches alive changed turn timers awake waiting waker wakerWatch
+  expose watches watched alive changed turn timers touched awake waiting waker wakerWatch
   signal on halt name halted
   if alive == 0, timers~isEmpty then return .nil
+  do s over touched~allItems
+    if \watched~hasIndex(s) then iterate
+    do w over watched[s]~allItems
+      if w~fresh then iterate
+      w~fresh = .true
+      if \changed, w~pause == .nil then turn~fresh~append(w~place)
+    end
+  end
+  touched~empty
   if changed then do
     old = watches
     watches = .array~new(old~items)
@@ -11107,19 +11159,20 @@ halted:
   return letter
 
 -- One socket in one mode. fresh: to be looked at without the system's word;
--- pause: the timer that ends its being left alone; left, closing: "S"'s, the
+-- place: where it is in the LoopTurn; pause: the timer that ends its being left alone; left, closing: "S"'s, the
 -- bytes still kept, and whether the socket is closed when they have gone.
 ::class LoopWatch private
 ::method init
-  expose socket mode handler message live fresh pause left closing
+  expose socket mode handler message live fresh place pause left closing
   use strict arg socket, mode, handler, message
-  live = .true; fresh = .true; pause = .nil; left = -1; closing = .false
+  live = .true; fresh = .true; place = 0; pause = .nil; left = -1; closing = .false
 ::attribute socket get unguarded
 ::attribute mode get unguarded
 ::attribute handler get unguarded
 ::attribute message get unguarded
 ::attribute live unguarded
 ::attribute fresh unguarded
+::attribute place unguarded
 ::attribute pause unguarded
 ::attribute left unguarded
 ::attribute closing unguarded
@@ -11140,7 +11193,8 @@ halted:
     s = w~socket
     watches~append(w); sockets~append(s)
     modes~append(w~mode); kinds~append(kindOf(s))
-    if w~fresh then fresh~append(watches~items)
+    w~place = watches~items
+    if w~fresh then fresh~append(w~place)
     if s~isA(.TCPServerSocket) then if s~waitedOn \== s then proxied~append(watches~items)
   end
   modes = modes~string; kinds = kinds~string

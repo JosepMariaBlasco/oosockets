@@ -1243,6 +1243,28 @@ return testResult
     proxy~close
   end
 
+-- In a SocketLoop: the proxy gives one connection, and then the loop takes the
+-- server socket out.
+::method test_bind_in_a_SocketLoop
+  proxy = .BindProxy~new
+  do
+    done = proxy~start("bind", .false, "early" || "0D0A"x)
+    srv = oo:TCPServerSocket~viaProxy("socks5://127.0.0.1:"proxy~port, , 20)
+    loop = oo:SocketLoop~new
+    loop~add(srv, .LoopEcho~new, "accepted")
+    client = oo:TCPSocket~new("127.0.0.1", srv~localPort, 20)
+    client~readTimeout = 20
+    msg = loop~start("run", 30)
+    client~lineOut("over BIND")
+    self~assertSame("EARLY", client~lineIn)
+    self~assertSame("OVER BIND", client~lineIn)
+    client~close
+    self~assertSame(.false, msg~result)        -- the client gone, nothing is left
+    srv~close
+  finally
+    proxy~close
+  end
+
 ::method test_bind_halt
   proxy = .BindProxy~new
   do
@@ -2867,6 +2889,14 @@ return testResult
     catch notready
     end
   end
+
+::class LoopEcho
+::method accepted
+  use arg server, loop
+  loop~add(server~accept, self, "lineArrived", "Line")
+::method lineArrived
+  use arg client, loop
+  client~lineOut(client~lineIn~upper)
 
 -- A SOCKS proxy that does BIND: listens, on 127.0.0.1, for who is to connect.
 -- bind: four, SOCKS4; early, what the peer is made to say at once, in the same

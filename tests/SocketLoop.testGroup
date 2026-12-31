@@ -1,0 +1,779 @@
+#!/usr/bin/env rexx
+/* SocketLoop: many sockets in one activity (P23). The TLS and DTLS tests need
+   OpenSSL 3 (peer.cls) and check nothing where it is missing.            */
+
+  parse source . . fileSpec
+  group = .TestGroup~new(fileSpec)
+  group~add(.SocketLoop.testGroup)
+  if group~isAutomatedTest then return group
+  testResult = group~suite~execute~~print
+return testResult
+
+::requires 'ooTest.frm'
+::requires 'oosockets.cls' namespace oo
+::requires 'peer.cls'
+
+::class "SocketLoop.testGroup" subclass ooTestCase public
+
+/* ---- sockets --------------------------------------------------------------- */
+
+-- The chapter's server: many clients, lines that come in pieces and together.
+::method test_an_echo_server
+  self~echoServer(oo:TCPServerSocket~new(0, "127.0.0.1"), .nil)
+
+::method test_an_echo_server_over_tls
+  if \tlsAvailable() then return
+  self~echoServer(oo:TLSServerSocket~new(0, serverOptions("server.p12"), "127.0.0.1"), -
+                  oo:TLSOptions~new~~trust(certFile("ca.pem")))
+
+::method echoServer private
+  use arg srv, options
+  loop = oo:SocketLoop~new; h = .Echo~new
+  loop~add(srv, h, "accepted")
+  msg = loop~start("run", 60)
+  clients = .array~new; quiet = .nil
+  do
+    quiet = oo:TCPSocket~new("127.0.0.1", srv~localPort)    -- says nothing at all
+    do 10
+      if options == .nil then c = oo:TCPSocket~new("127.0.0.1", srv~localPort)
+      else c = oo:TLSSocket~new("localhost", srv~localPort, options, 20)
+      c~readTimeout = 20
+      clients~append(c)
+    end
+    do c over clients; c~charOut("one" || "0D0A"x || "two" || "0D0A"x || "thr"); end
+    do c over clients
+      self~assertSame("ONE", c~lineIn)
+      self~assertSame("TWO", c~lineIn)
+    end
+    do c over clients; c~charOut("ee" || "0D0A"x); end
+    do c over clients; self~assertSame("THREE", c~lineIn); end
+    -- one leaves: the others do not notice
+    clients[1]~close
+    clients[2]~lineOut("four")
+    self~assertSame("FOUR", clients[2]~lineIn)
+    loop~stop
+    self~assertSame(.true, msg~result)
+  finally
+    loop~stop
+    do c over clients; c~abort; end
+    if quiet \== .nil then quiet~abort
+    srv~close
+  end
+
+-- Other kinds of sockets, and other modes than reading.
+::method test_udp
+  a = oo:UDPSocket~new(0, "127.0.0.1"); b = oo:UDPSocket~new(0, "127.0.0.1")
+  do
+    loop = oo:SocketLoop~new; h = .Echo~new
+    loop~add(a, h, "datagram")
+    b~receiveTimeout = 10
+    b~send("one", "127.0.0.1", a~localPort); b~send("two", "127.0.0.1", a~localPort)
+    self~assertSame(.false, loop~run(0.5))
+    self~assertSame("ONE", b~receive~data)
+    self~assertSame("TWO", b~receive~data)
+  finally
+    a~close; b~close
+  end
+
+::method test_dtls_and_its_end
+  if \dtlsAvailable() then return
+  srv = oo:DTLSServerSocket~new(0, serverOptions("server.pem"), "127.0.0.1")
+  loop = oo:SocketLoop~new; h = .Echo~new; c = .nil
+  loop~add(srv, h, "dtlsAccepted")
+  msg = loop~start("run", 60)
+  do
+    c = oo:DTLSSocket~new("localhost", srv~localPort, oo:TLSOptions~new~~trust(certFile("ca.pem")), 20)
+    c~receiveTimeout = 20
+    c~send("hello")
+    self~assertSame("HELLO", c~receive~data)
+    self~assertSame(0, h~ends~items)
+    c~close                                    -- receive would raise 48.4: the loop goes on
+    self~assertTrue(h~waitFor("ends", 1))
+    self~assertSame(oo:DTLSSocket, h~ends[1]~class)
+    loop~stop
+    self~assertSame(.true, msg~result)
+  finally
+    loop~stop
+    if c \== .nil then c~close
+    srv~close
+  end
+
+::method test_write_and_read_at_once
+  p = .Pair~new
+  do
+    loop = oo:SocketLoop~new; h = .Counter~new
+    loop~add(p~mine, h, "onceWrite", "Write")
+    loop~add(p~mine, h, "readIt")
+    p~theirs~charOut("x")
+    self~assertSame(.false, loop~run(0.5))
+    self~assertSame(1, h~counted("onceWrite"))   -- it takes itself out, in that mode
+    self~assertSame(1, h~counted("readIt"))
+  finally
+    p~close
+  end
+
+::method test_urgent
+  p = .Pair~new
+  do
+    loop = oo:SocketLoop~new; h = .Counter~new
+    loop~add(p~mine, h, "urgentIt", "urgent")
+    p~theirs~charOut("abc")
+    self~assertSame(.false, loop~run(0.3))
+    self~assertSame(0, h~counted("urgentIt"))
+    p~theirs~sendUrgent("!")
+    self~assertSame(.true, loop~run(20))
+    self~assertSame("!", h~last)
+  finally
+    p~close
+  end
+
+-- A socket that a read in another activity waits on is left to that read.
+::method test_a_socket_that_another_activity_reads
+  p = .Pair~new
+  loop = oo:SocketLoop~new; h = .Echo~new
+  do
+    reader = .Other~new~start("line", p~mine)
+    call sysSleep 0.3
+    loop~add(p~mine, h, "lineArrived", "Line")
+    msg = loop~start("run", 60)
+    p~theirs~charOut("ha"); call sysSleep 0.2; p~theirs~lineOut("lf")
+    self~assertSame("half", reader~result)
+    p~theirs~readTimeout = 20
+    p~theirs~lineOut("mine")
+    self~assertSame("MINE", p~theirs~lineIn)
+    loop~stop; msg~result
+  finally
+    loop~stop; p~close
+  end
+
+-- What another part of the program reads of a socket, and leaves in the socket's
+-- own buffer, is seen: a handler of another socket, another activity.
+::method test_what_others_leave_of_a_read
+  p = .Pair~new; q = .Pair~new
+  loop = oo:SocketLoop~new; h = .Echo~new; g = .Counter~new
+  do
+    q~theirs~readTimeout = 20
+    loop~add(q~mine, h, "lineArrived", "Line")
+    g~others = .array~of(q~mine)
+    loop~add(p~mine, g, "readOther")
+    do 5
+      p~theirs~charOut("x")
+      q~theirs~charOut("one" || "0D0A"x || "two" || "0D0A"x)
+      self~assertTrue(p~mine~readable(10)); self~assertTrue(q~mine~readable(10, "L"))
+      self~assertSame(.false, loop~run(0.2))
+      q~theirs~lineIn; self~assertSame("TWO", q~theirs~lineIn)
+    end
+    msg = loop~start("run", 60)
+    do 10
+      reader = .Other~new~start("line", q~mine)
+      call sysSleep 0.05
+      q~theirs~charOut("one" || "0D0A"x || "two" || "0D0A"x || "three" || "0D0A"x)
+      reader~result                            -- one of them; the loop has the others
+      do 2; x = q~theirs~lineIn; end
+    end
+    loop~stop; msg~result
+  finally
+    loop~stop; p~close; q~close
+  end
+
+/* ---- add and remove ------------------------------------------------------- */
+
+::method test_a_second_add_takes_the_place
+  p = .Pair~new
+  do
+    loop = oo:SocketLoop~new; h = .Counter~new
+    loop~add(p~mine, h, "never")
+    loop~add(p~mine, h, "readIt")
+    p~theirs~charOut("x")
+    self~assertSame(.false, loop~run(0.3))
+    self~assertSame(0, h~counted("never"))
+    self~assertSame(1, h~counted("readIt"))
+    loop~remove(p~mine)
+    loop~remove(p~mine)                        -- not there any more: nothing
+    p~theirs~charOut("y")
+    self~assertSame(.false, loop~run)          -- nothing left: at once
+    self~assertSame(1, h~counted("readIt"))
+    self~assertSame("y", p~mine~charIn)        -- it was not closed
+  finally
+    p~close
+  end
+
+-- A handler takes another ready socket out: its message does not come.
+::method test_remove_in_a_handler
+  p = .Pair~new; q = .Pair~new
+  do
+    loop = oo:SocketLoop~new; h = .Counter~new
+    h~others = .array~of(p~mine, q~mine)
+    loop~add(p~mine, h, "removeOther"); loop~add(q~mine, h, "removeOther")
+    p~theirs~charOut("x"); q~theirs~charOut("x")
+    self~assertTrue(p~mine~readable(10)); self~assertTrue(q~mine~readable(10))
+    self~assertSame(.false, loop~run)
+    self~assertSame(1, h~counted("removeOther"))
+  finally
+    p~close; q~close
+  end
+
+::method test_a_socket_the_program_closes
+  p = .Pair~new; u = oo:UDPSocket~new(0, "127.0.0.1"); srv = oo:TCPServerSocket~new(0, "127.0.0.1")
+  do
+    loop = oo:SocketLoop~new; h = .Echo~new
+    loop~add(p~mine, h, "lineArrived", "Line"); loop~add(u, h, "datagram"); loop~add(srv, h, "accepted")
+    p~mine~close; u~close; srv~close
+    self~assertSame(.false, loop~run)
+    self~assertSame(0, h~ends~items)
+  finally
+    p~close; u~close; srv~close
+  end
+
+/* ---- the end of a connection ----------------------------------------------- */
+
+::method test_the_end_closes_the_socket
+  p = .Pair~new
+  do
+    loop = oo:SocketLoop~new; h = .Counter~new
+    loop~add(p~mine, h, "readLine", "Line")
+    p~theirs~charOut("one" || "0D0A"x || "half")
+    p~theirs~close
+    self~assertSame(.false, loop~run)          -- the socket is out, nothing is left
+    self~assertSame(2, h~counted("readLine"))  -- what came before the end is read
+    self~assertSame("half", h~last)
+    self~assertSame(.nil, p~mine~handle)
+  finally
+    p~close
+  end
+
+::method test_connectionEnded
+  p = .Pair~new; q = .Pair~new
+  do
+    loop = oo:SocketLoop~new; h = .Echo~new
+    loop~add(p~mine, h, "lineArrived", "Line"); loop~add(p~mine, h, "never", "Urgent")
+    loop~add(q~mine, h, "lineArrived", "Line")
+    p~theirs~close; q~theirs~abort             -- one says good-bye, one does not
+    self~assertSame(.false, loop~run)
+    self~assertSame(2, h~ends~items)
+    self~assertTrue(h~ends~hasItem(p~mine)); self~assertTrue(h~ends~hasItem(q~mine))
+    self~assertNotSame(.nil, p~mine~handle)    -- left to the handler
+  finally
+    p~close; q~close
+  end
+
+/* ---- send and close -------------------------------------------------------- */
+
+-- A client that takes nothing holds up nobody; when it takes, it gets all, in
+-- order. half: it has closed its sending side.
+::method test_send_to_a_client_that_does_not_read
+  self~lazy(.false, .false)
+::method test_send_and_close
+  self~lazy(.false, .true)
+::method test_send_to_a_half_closed_client
+  self~lazy(.true, .false)
+
+::method lazy private
+  use arg half, closes
+  p = .Pair~new; q = .Pair~new
+  loop = oo:SocketLoop~new; h = .Big~new(closes)
+  loop~add(p~mine, h, "lineArrived", "Line"); loop~add(q~mine, h, "lineArrived", "Line")
+  msg = loop~start("run", 100)
+  do
+    p~theirs~lineOut("big")
+    if half then p~theirs~shutdownOutput
+    q~theirs~readTimeout = 60; p~theirs~readTimeout = 60
+    do i = 1 to 3
+      q~theirs~lineOut("small")
+      self~assertSame("small", q~theirs~lineIn)
+    end
+    got = .mutableBuffer~new
+    do while got~length < h~big~length
+      got~append(p~theirs~charIn(, min(1000000, h~big~length - got~length)))
+    end
+    self~assertTrue(got~string == h~big, "what came is not what was sent")
+    if half | closes then do
+      ended = .false
+      do
+        x = p~theirs~charIn
+      catch notready
+        ended = .true
+      end
+      self~assertTrue(ended)
+      do 200 while p~mine~handle \== .nil; call sysSleep 0.05; end
+      self~assertSame(.nil, p~mine~handle)
+    end
+    loop~stop; self~assertSame(.true, msg~result)
+  finally
+    loop~stop; p~theirs~abort; q~theirs~abort; p~mine~abort; q~mine~abort
+  end
+
+-- What send returns: what is kept, until the client takes it.
+::method test_what_send_returns
+  p = .Pair~new
+  do
+    loop = oo:SocketLoop~new
+    self~assertSame(0, loop~send(p~mine, "hello"))
+    data = copies("x", 30000000)
+    kept = 0
+    do i = 1 to 10 while kept == 0; kept = loop~send(p~mine, data); end
+    self~assertTrue(kept > 0)
+    self~assertEquals(kept + 3, loop~send(p~mine, "end"))
+    loop~remove(p~mine)                        -- what is kept is sent all the same
+    self~assertSame(.false, loop~run(0.2))
+    msg = loop~start("run", 100)
+    p~theirs~readTimeout = 60
+    tail = ""
+    do until tail~right(3) == "end"
+      tail = tail~right(2) || p~theirs~charIn(, max(1, p~theirs~available))
+    end
+    self~assertSame(.false, msg~result)        -- all sent: nothing left to wait for
+    self~assertSame(0, loop~send(p~mine, "more"))
+  finally
+    p~theirs~abort; p~mine~abort
+  end
+
+::method test_send_when_the_connection_is_gone
+  p = .Pair~new
+  do
+    loop = oo:SocketLoop~new; h = .Echo~new
+    loop~add(p~mine, h, "lineArrived", "Line")
+    p~theirs~abort
+    call sysSleep 0.2
+    raised = .false
+    do 5 until raised
+      loop~send(p~mine, "x")
+    catch notready
+      raised = .true
+    end
+    self~assertTrue(raised)
+    self~assertSame(.false, loop~run(20))
+    self~assertSame(1, h~ends~items)
+    -- a socket that the program has closed, and one that the loop is closing
+    p~mine~close
+    raised = .false
+    do; loop~send(p~mine, "x"); catch notready; raised = .true; end
+    self~assertTrue(raised)
+  finally
+    p~close
+  end
+
+::method test_close
+  p = .Pair~new; u = oo:UDPSocket~new(0, "127.0.0.1")
+  do
+    loop = oo:SocketLoop~new; h = .Echo~new
+    loop~add(p~mine, h, "lineArrived", "Line"); loop~add(u, h, "datagram")
+    loop~close(p~mine); loop~close(u)          -- nothing kept: at once
+    self~assertSame(.nil, p~mine~handle); self~assertSame(.nil, u~handle)
+    loop~close(p~mine)                         -- twice: harmless
+    self~assertSame(.false, loop~run)
+  finally
+    p~close; u~close
+  end
+
+-- A client that closes, while much is kept for it, and then goes.
+::method test_close_when_the_client_goes
+  p = .Pair~new
+  do
+    loop = oo:SocketLoop~new
+    loop~send(p~mine, copies("x", 40000000))
+    loop~close(p~mine)
+    if p~mine~handle \== .nil then do          -- (Windows may take it whole)
+      raised = .false
+      do; loop~send(p~mine, "x"); catch notready; raised = .true; end
+      self~assertTrue(raised)
+    end
+    p~theirs~abort
+    self~assertSame(.false, loop~run(30))
+    self~assertSame(.nil, p~mine~handle)
+  finally
+    p~theirs~abort; p~mine~abort
+  end
+
+/* ---- errors ---------------------------------------------------------------- */
+
+::method test_an_error_comes_out_of_run
+  p = .Pair~new; q = .Pair~new
+  do
+    loop = oo:SocketLoop~new; h = .Counter~new
+    loop~add(p~mine, h, "fails", "Line"); loop~add(q~mine, h, "readLine", "Line")
+    p~theirs~lineOut("bad"); q~theirs~lineOut("good")
+    self~assertTrue(p~mine~readable(10, "L")); self~assertTrue(q~mine~readable(10, "L"))
+    c = .nil
+    do; loop~run(20); catch c = syntax; end
+    self~assertNotSame(.nil, c)
+    self~assertEquals("42.3", c~code)
+    self~assertSame(0, h~counted("readLine"))
+    self~assertSame(.false, loop~run(0.3))     -- and run again: nobody was forgotten
+    self~assertSame(1, h~counted("readLine"))
+  finally
+    p~close; q~close
+  end
+
+::method test_errorRaised
+  p = .Pair~new; q = .Pair~new
+  do
+    loop = oo:SocketLoop~new; h = .Careful~new
+    loop~add(p~mine, h, "fails", "Line"); loop~add(q~mine, h, "readLine", "Line")
+    loop~after(0, h, "timerFails")
+    p~theirs~lineOut("bad"); q~theirs~lineOut("good")
+    self~assertSame(.false, loop~run(0.5))
+    self~assertSame(1, h~counted("readLine"))
+    self~assertSame(2, h~raised~items)
+    self~assertSame(.nil, h~raised[1][1]); self~assertEquals("42.3", h~raised[1][2]~code)
+    self~assertSame(p~mine, h~raised[2][1]); self~assertSame(loop, h~raised[2][3])
+  finally
+    p~close; q~close
+  end
+
+-- Too many open files: the server socket stays ready, and is left alone for a
+-- second each time.
+::method test_too_many_open_files
+  srv = oo:TCPServerSocket~new(0, "127.0.0.1"); c = .nil
+  do
+    loop = oo:SocketLoop~new; h = .Careful~new
+    loop~add(srv, h, "tooMany")
+    c = oo:TCPSocket~new("127.0.0.1", srv~localPort)
+    self~assertSame(.false, loop~run(1.5))
+    self~assertSame(2, h~raised~items)
+    loop~remove(srv)                           -- also while it is left alone
+    self~assertSame(.false, loop~run)
+  finally
+    if c \== .nil then c~abort
+    srv~close
+  end
+
+::method test_wrong_arguments
+  p = .Pair~new
+  do
+    loop = oo:SocketLoop~new; h = .Counter~new; s = p~mine
+    self~raises("88.917", loop, "add", .array~of("x", h, "readIt"))
+    self~raises("88.916", loop, "add", .array~of(s, h, "readIt", "Quick"))
+    self~raises("88.908", loop, "add", .array~of(s, h, ""))
+    self~raises("93.901", loop, "add", .array~of(s, h))
+    self~raises("88.917", loop, "remove", .array~of("x"))
+    self~raises("88.917", loop, "after", .array~of("x", h, "tick"))
+    self~raises("88.925", loop, "after", .array~of(-1, h, "tick"))
+    self~raises("88.917", loop, "after", .array~of(.nil, h, "tick"))
+    self~raises("88.917", loop, "send", .array~of(h, "text"))
+    self~raises("88.917", loop, "close", .array~of("x"))
+    self~raises("88.917", loop, "run", .array~of("x"))
+    self~raises("88.938", loop, "remove", .array~of(loop~after(0, h, "tick"), "Line"))
+  finally
+    p~close
+  end
+
+::method raises private
+  use arg code, object, message, arguments
+  c = .nil
+  do
+    object~sendWith(message, arguments)
+  catch c = syntax
+  end
+  self~assertNotSame(.nil, c, message": no error")
+  self~assertEquals(code, c~code, message)
+
+/* ---- timers, run and stop --------------------------------------------------- */
+
+::method test_nothing_to_wait_for
+  loop = oo:SocketLoop~new
+  self~assertSame(.false, loop~run)
+  self~assertSame(.false, loop~run(10))
+
+::method test_timers
+  loop = oo:SocketLoop~new; h = .Counter~new
+  gone = loop~after(0.1, h, "never")
+  loop~after(0.3, h, "third"); loop~after(0.1, h, "first"); loop~after(0.1, h, "second")
+  loop~remove(gone); loop~remove(gone)
+  call time "R"
+  self~assertSame(.false, loop~run)            -- the last has come: nothing left
+  took = time("E")
+  self~assertTrue(took >= 0.25 & took < 20, "took" took)
+  self~assertSame("first second third", h~order)
+
+-- Many times: a rest just below 0 is not "for ever" (Rony, 31/12/2026).
+::method test_many_timers_and_no_socket
+  h = .Counter~new
+  do 20
+    loop = oo:SocketLoop~new
+    do i = 1 to 5; loop~after(i / 200, h, "tick"); end
+    self~assertSame(.false, loop~run(30))
+  end
+  self~assertSame(100, h~counted("tick"))
+
+-- A timer that starts the next one, at once, leaves the sockets their turn.
+::method test_a_timer_that_comes_again_and_again
+  p = .Pair~new
+  do
+    loop = oo:SocketLoop~new; h = .Counter~new
+    loop~add(p~mine, h, "stopIt")
+    loop~after(0, h, "again")
+    p~theirs~charOut("x")
+    self~assertSame(.true, loop~run(30))
+    self~assertTrue(h~counted("again") > 0)
+  finally
+    p~close
+  end
+
+::method test_run_with_a_timeout
+  p = .Pair~new
+  do
+    loop = oo:SocketLoop~new; h = .Counter~new
+    loop~add(p~mine, h, "readIt")
+    call time "R"
+    self~assertSame(.false, loop~run(0.3))
+    took = time("E")
+    self~assertTrue(took >= 0.25 & took < 20, "took" took)
+    p~theirs~charOut("x")
+    self~assertTrue(p~mine~readable(10))
+    self~assertSame(.false, loop~run(0))       -- one look, without waiting
+    self~assertSame(1, h~counted("readIt"))
+  finally
+    p~close
+  end
+
+-- From another activity: seen at once, not at the end of a wait.
+::method test_changes_from_another_activity
+  p = .Pair~new; u = oo:UDPSocket~new(0, "127.0.0.1")
+  loop = oo:SocketLoop~new; h = .Counter~new
+  do
+    loop~add(u, h, "never")
+    msg = loop~start("run", 60)
+    call sysSleep 0.2
+    p~theirs~charOut("x")
+    loop~add(p~mine, h, "readIt")
+    self~assertTrue(h~waitFor("readIt", 1))
+    loop~after(0, h, "tick")
+    self~assertTrue(h~waitFor("tick", 1))
+    loop~stop
+    self~assertSame(.true, msg~result)
+  finally
+    loop~stop; p~close; u~close
+  end
+
+::method test_stop
+  loop = oo:SocketLoop~new; h = .Counter~new
+  loop~stop                                    -- before run: the next one ends
+  loop~after(0, h, "stopIt"); loop~after(0, h, "tick")
+  self~assertSame(.true, loop~run)
+  self~assertSame(.true, loop~run)             -- the first timer's
+  self~assertSame(0, h~counted("tick"))
+  self~assertSame(.false, loop~run)
+  self~assertSame(1, h~counted("tick"))
+
+::method test_only_one_run
+  u = oo:UDPSocket~new(0, "127.0.0.1")
+  loop = oo:SocketLoop~new; h = .Counter~new
+  do
+    loop~add(u, h, "never")
+    msg = loop~start("run", 60)
+    call sysSleep 0.3
+    self~raises("88.938", loop, "run", .array~of(0))
+    loop~after(0, h, "runs")                   -- nor from a handler
+    self~assertTrue(h~waitFor("runs", 1))
+    self~assertEquals("88.938", h~last)
+    loop~stop
+    self~assertSame(.true, msg~result)
+  finally
+    loop~stop; u~close
+  end
+
+::method test_a_HALT
+  p = .Pair~new
+  loop = oo:SocketLoop~new; h = .Echo~new
+  do
+    loop~add(p~mine, h, "lineArrived", "Line")
+    p~theirs~readTimeout = 20
+    do 20
+      msg = .Other~new~start("halted", loop)
+      p~theirs~lineOut("hello")
+      self~assertSame("HELLO", p~theirs~lineIn)
+      call sysSleep random(0, 20) / 1000
+      msg~halt
+      do 100 while \msg~completed; call sysSleep 0.05; end
+      if \msg~completed then do                -- ooRexx loses one now and then
+        msg~halt
+        do 100 while \msg~completed; call sysSleep 0.05; end
+      end
+      self~assertTrue(msg~completed, "the HALT did not stop it")
+      self~assertSame("HALT", msg~result)
+    end
+    msg = loop~start("run", 60)                -- and it can go on
+    p~theirs~lineOut("again")
+    self~assertSame("AGAIN", p~theirs~lineIn)
+    loop~stop; self~assertSame(.true, msg~result)
+  finally
+    loop~stop; p~close
+  end
+
+/* ---- helpers ----------------------------------------------------------------- */
+
+-- Two connected TCPSockets: mine, theirs.
+::class Pair
+::method init
+  expose mine theirs
+  srv = oo:TCPServerSocket~new(0, "127.0.0.1")
+  do
+    mine = oo:TCPSocket~new("127.0.0.1", srv~localPort)
+    theirs = srv~accept
+  finally
+    srv~close
+  end
+::attribute mine get
+::attribute theirs get
+::method close
+  expose mine theirs
+  mine~close; theirs~close
+
+::class Waited
+::method waitFor unguarded
+  use arg what, n
+  do 400
+    if what == "ends" then have = self~ends~items
+    else have = self~counted(what)
+    if have >= n then return .true
+    call sysSleep 0.05
+  end
+  return .false
+
+::class Echo subclass Waited
+::method init
+  expose ends
+  ends = .array~new
+::attribute ends get unguarded
+::method accepted
+  use arg server, loop
+  loop~add(server~accept, self, "lineArrived", "Line")
+::method lineArrived
+  use arg client, loop
+  client~lineOut(client~lineIn~upper)
+::method datagram
+  use arg socket, loop
+  d = socket~receive
+  socket~send(d~data~upper, d~address, d~port)
+::method dtlsAccepted
+  use arg server, loop
+  loop~add(server~accept, self, "dtlsArrived")
+::method dtlsArrived
+  use arg client, loop
+  client~send(client~receive~data~upper)
+::method connectionEnded
+  expose ends
+  use arg socket, loop
+  ends~append(socket)
+
+-- Counts its messages.
+::class Counter subclass Waited
+::method init
+  expose counts last others order
+  counts = .stringTable~new; last = ""; others = .array~new; order = ""
+::attribute last get unguarded
+::attribute others
+::attribute order get
+::method counted unguarded
+  expose counts
+  use arg name
+  n = counts[name~upper]
+  if n == .nil then return 0
+  return n
+::method count unguarded
+  expose counts
+  use arg name
+  counts[name~upper] = self~counted(name) + 1
+::method never;   self~count("never")
+::method tick;    self~count("tick")
+::method first;   expose order; order = strip(order "first")
+::method second;  expose order; order = strip(order "second")
+::method third;   expose order; order = strip(order "third")
+::method again
+  use arg loop
+  self~count("again")
+  loop~after(0, self, "again")
+::method stopIt
+  loop = arg(arg())
+  loop~stop
+::method readIt
+  use arg socket, loop
+  x = socket~charIn
+  self~count("readIt")
+::method readLine
+  expose last
+  use arg socket, loop
+  last = socket~lineIn
+  self~count("readLine")
+::method onceWrite
+  use arg socket, loop
+  self~count("onceWrite")
+  loop~remove(socket, "Write")
+::method urgentIt
+  expose last
+  use arg socket, loop
+  last = socket~readUrgent
+  self~count("urgentIt")
+  loop~stop
+::method removeOther
+  expose others
+  use arg socket, loop
+  self~count("removeOther")
+  do s over others; loop~remove(s); end
+-- Reads its own byte, and a line of another socket.
+::method readOther
+  expose others
+  use arg socket, loop
+  x = socket~charIn
+  others[1]~lineOut(others[1]~lineIn~upper)
+::method fails
+  use arg socket, loop
+  x = socket~lineIn
+  x = 1 / 0
+::method runs
+  expose last
+  use arg loop
+  last = "no error"
+  do
+    loop~run(0)
+  catch c = syntax
+    last = c~code
+  end
+  self~count("runs")
+
+::class Careful subclass Counter
+::method init
+  expose raised
+  raised = .array~new
+  self~init:super
+::attribute raised get
+::method timerFails
+  x = 1 / 0
+::method tooMany
+  raise syntax 48.3 additional (.array~of("Socket error: too many open files", "EMFILE", 24, "", "SOCKET", "OTHER"))
+::method errorRaised
+  expose raised
+  use arg socket, loop, condition
+  raised~append(.array~of(socket, condition, loop))
+
+-- "big": much more than a system keeps, to a client that may not take it.
+::class Big
+::method init
+  expose closes big
+  use arg closes
+  big = xrange("a", "z")~copies(1000000)
+::attribute big get unguarded
+::method lineArrived
+  expose closes big
+  use arg socket, loop
+  line = socket~lineIn
+  if line \== "big" then do
+    socket~lineOut(line)
+    return
+  end
+  do i = 1 to 26                               -- in pieces: they stay in order
+    loop~send(socket, big~substr((i - 1) * 1000000 + 1, 1000000))
+  end
+  if closes then loop~close(socket)
+
+::class Other
+::method line
+  use arg socket
+  return socket~lineIn
+::method halted
+  use arg loop
+  signal on halt
+  return loop~run
+halt:
+  return "HALT"
