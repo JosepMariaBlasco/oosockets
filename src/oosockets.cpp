@@ -87,8 +87,8 @@
 
 #ifdef _WIN32
   // Schannel's SCH_CREDENTIALS and TLS 1.3 are declared for Windows 10 and
-  // later only; ooRexx's own build asks for Vista's API (_WIN32_WINNT
-  // 0x0600).
+  // later only, and whoever builds may ask for less (ooRexx's own build asked
+  // for Vista's API, _WIN32_WINNT 0x0600, until 5.4.0).
   #if !defined(_WIN32_WINNT) || _WIN32_WINNT < 0x0A00
     #undef _WIN32_WINNT
     #define _WIN32_WINNT 0x0A00

@@ -36,18 +36,7 @@ return testResult
     call sysSleep 0.05
   end
   took = time("E") - started
-  if \msg~completed then do
-    -- ooRexx loses a HALT that comes during an UNINIT (one in some hundreds or
-    -- thousands): a second one tells that from a wait that no HALT stops
-    msg~halt
-    started = time("E")
-    do 100 while \msg~completed
-      call sysSleep 0.05
-    end
-    took = time("E") - started
-    if msg~completed then say "  ("method": the first HALT was lost, by ooRexx; the second one stopped the wait)"
-  end
-  self~assertTrue(msg~completed, "two HALTs did not stop the wait")
+  self~assertTrue(msg~completed, "the HALT did not stop the wait")
   if \msg~completed then return .array~of("still waiting", took)
   self~assertTrue(took < 2, "the HALT took" took "s")
   return .array~of(msg~result, took)
@@ -290,13 +279,11 @@ return testResult
 -- caller's CATCH HALT sees it, and the socket can still be used, since its
 -- gate is not left taken (Error 4, and a socket blocked for ever, 25/12/2026).
 ::method test_a_HALT_at_any_moment
-  kept = .array~new                            -- not collected here: ooRexx loses a HALT in an uninit
   do what over .array~of("writing", "reading", "readingLines")
     do i = 1 to 15
       srv = .TCPServerSocket~new(0, "127.0.0.1")
       c = oo:TCPSocket~new("127.0.0.1", srv~localPort)
       peer = srv~accept
-      kept~appendAll(.array~of(srv, c, peer))
       do
         w = .Waiter~new
         other = .Reader~new
@@ -306,10 +293,6 @@ return testResult
         call sysSleep 0.02 + random(0, 30) / 1000
         msg~halt
         do 100 while \msg~completed; call sysSleep 0.05; end
-        if \msg~completed then do             -- lost by ooRexx, then: a second one
-          msg~halt
-          do 100 while \msg~completed; call sysSleep 0.05; end
-        end
         self~assertTrue(msg~completed, what": the HALT did not stop it")
         self~assertFalse(msg~hasError, what": the HALT did not reach CATCH HALT")
         self~assertSame("HALT", msg~result, what)
@@ -336,10 +319,6 @@ return testResult
         call sysSleep 0.01 + random(0, 20) / 1000
         msg~halt
         do 100 while \msg~completed; call sysSleep 0.05; end
-        if \msg~completed then do               -- lost by ooRexx, then: a second one
-          msg~halt
-          do 100 while \msg~completed; call sysSleep 0.05; end
-        end
         self~assertTrue(msg~completed, s~class~id": the HALT did not stop it")
         self~assertSame("HALT", msg~result, s~class~id)
       end
