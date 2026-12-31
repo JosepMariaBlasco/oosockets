@@ -4,11 +4,11 @@ name: Kernel lock with BSF4ooRexx850
 # on Rony's behalf. ooRexx's trunk is built twice, without and with the patch.
 on:
   push:
-    branches: [rony/kernel-lock-bsf]
+    branches: [rony/kernel-lock-bsf-2]
 permissions:
   contents: read
 concurrency:
-  group: kernel-lock-bsf
+  group: kernel-lock-bsf-2
   cancel-in-progress: true
 jobs:
   run:
@@ -19,16 +19,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: windows-2022,     build: windows.x86_64 }
-          - { os: macos-15,         build: macos.arm64.x86_64 }
-          - { os: ubuntu-24.04-arm, build: ubuntu2404.aarch64 }
-          - { os: ubuntu-24.04,     build: ubuntu2404.x86_64 }
+          - { os: macos-15-intel, build: macos.arm64.x86_64, main: 14503, patch: 2207-main.patch }
+          - { os: ubuntu-24.04,   build: ubuntu2404.x86_64,  main: 14517, patch: 2207-main-newest.patch }
     defaults:
       run:
         shell: bash
     env:
-      OOREXX_REV: 14503
-      OOREXX_TEST_REV: 14502
+      OOREXX_REV: ${{ matrix.main }}
+      OOREXX_TEST_REV: 14517
     steps:
       - uses: actions/checkout@v4
       - name: Java with JavaFX
@@ -52,10 +50,11 @@ jobs:
         run: |
           curl -fsSI --retry 3 https://svn.code.sf.net/p/oorexx/code-0/main/trunk/ | tr -d '\r' | grep -i '^etag' || true   # the newest revision
           a="$(scripts/get-oorexx.sh trunk "${{ matrix.build }}" "$RUNNER_TEMP/without")"
-          b="$(OOREXX_PATCH="$PWD/probes/kernel-lock-bsf/2207-main.patch" scripts/get-oorexx.sh trunk "${{ matrix.build }}" "$RUNNER_TEMP/with")"
+          b="$(OOREXX_PATCH="$PWD/probes/kernel-lock-bsf/${{ matrix.patch }}" scripts/get-oorexx.sh trunk "${{ matrix.build }}" "$RUNNER_TEMP/with")"
           echo "WITHOUT=$a" >> "$GITHUB_ENV"; echo "WITH=$b" >> "$GITHUB_ENV"
       - name: BSF4ooRexx850
+        if: runner.os == 'macOS'
         run: probes/kernel-lock-bsf/run.sh
       - name: ooRexx's own tests of the lock and of concurrency, with the patch
-        if: always()
+        if: always() && runner.os == 'Linux'
         run: probes/kernel-lock-bsf/tests.sh

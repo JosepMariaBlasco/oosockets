@@ -12,9 +12,12 @@ fi
 patch -p1 -d "$t" < "$here/2207-test.patch"; cd "$t"
 case "$(uname -s)" in
   Darwin) export DYLD_LIBRARY_PATH="$WITH/lib" PATH="$WITH/bin:$PWD:$PWD/framework:$PATH" ;;
-  Linux)  export LD_LIBRARY_PATH="$WITH/lib" PATH="$WITH/bin:$PWD:$PWD/framework:$PATH" ;;
+  Linux)  export LD_LIBRARY_PATH="$WITH/lib" PATH="$PWD:$PWD/framework:$PATH" ;;
   *)      export PATH="$(cygpath -u "$WITH")/bin:$PWD:$PWD/framework:$PATH" REXX_PATH="$(cygpath -w "$PWD");$(cygpath -w "$PWD/framework")" ;;
 esac
-rexx testOORexx.rex -R ooRexx/base/concurrency | tail -25
-rexx testOORexx.rex -R ooRexx/base > "$RUNNER_TEMP/base.log" 2>&1; echo "exit $?"
-grep -A12 -E '^\[(failure|error)\]' "$RUNNER_TEMP/base.log" | cut -c1-220 | head -120; tail -18 "$RUNNER_TEMP/base.log"
+P0="$PATH"
+for k in WITHOUT WITH; do
+  export LD_LIBRARY_PATH="${!k}/lib" PATH="${!k}/bin:$P0"; echo "################ $k: $(rexx -v | head -1)"
+  rexx testOORexx.rex -R ooRexx/base > "$RUNNER_TEMP/$k.log" 2>&1; echo "exit $?"
+  grep -A6 -E '^\[(failure|error)\]' "$RUNNER_TEMP/$k.log" | cut -c1-220 | head -150; grep -E '^(Tests ran|Assertions|Failures|Errors|Total time)' "$RUNNER_TEMP/$k.log"
+done
