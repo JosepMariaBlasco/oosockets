@@ -38,15 +38,22 @@ one() { # seconds program arguments...
 for k in without with; do use $k; rexx -v > "$RUNNER_TEMP/one.txt" 2>&1 < /dev/null; echo "$k: $(head -1 "$RUNNER_TEMP/one.txt" | tr -d '\r')"; done
 nproc 2>/dev/null || sysctl -n hw.ncpu
 X=
+: "${ROUNDS:=1 2}"
+echo "=== the simplest programs first"
+cat > v.rex <<'EOR'
+parse version v; say v; say .bsf4rexx~version bsf.import("java.lang.System")~getProperty("java.version") "calls"
+::requires "BSF.CLS"
+EOR
+for k in without with; do use $k; one 40 v.rex; type -p rexx timeout; done
 echo "=== Java threads call without a pause: javathreads.rex threads spinners seconds"
-for a in "1 4" "8 4" "8 0" "4 16" "32 16"; do for r in 1 2 3; do for k in without with; do use $k; one 150 javathreads.rex $a 2; done; done; done
+for a in "1 4" "8 4" "8 0" "4 16" "32 16"; do for r in $ROUNDS; do for k in without with; do use $k; one 40 javathreads.rex $a 2; done; done; done
 echo "=== Java threads call every 20 ms: calltimes.rex threads spinners seconds pause"
-for a in "1 1" "1 4" "1 16"; do for r in 1 2 3; do for k in without with; do use $k; one 60 calltimes.rex $a 3 20; done; done; done
+for a in "1 1" "1 4" "1 16"; do for r in $ROUNDS; do for k in without with; do use $k; one 40 calltimes.rex $a 3 20; done; done; done
 echo "=== Rexx calls Java: rexx2java.rex spinners calls"
-for a in 0 1 4 16; do for r in 1 2 3; do for k in without with; do use $k; one 60 rexx2java.rex $a 1000; done; done; done
+for a in 0 1 4 16; do for r in $ROUNDS; do for k in without with; do use $k; one 40 rexx2java.rex $a 1000; done; done; done
 echo "=== short-lived Java threads, nested calls: nested.rex threads rounds depth spinners"
-for a in "16 40 5 0" "16 20 5 4"; do for r in 1 2; do for k in without with; do use $k; one 100 nested.rex $a; done; done; done
+for a in "16 40 5 0" "16 20 5 4"; do for r in $ROUNDS; do for k in without with; do use $k; one 40 nested.rex $a; done; done; done
 echo "=== a JavaFX window: fxtimes.rex spinners seconds"
 [ $sys = linux ] && X="xvfb-run -a"
-for a in 0 1 4 16; do for r in 1 2 3; do for k in without with; do use $k; one 45 fxtimes.rex $a 4; done; done; [ $sys = mac ] && [ $a = 0 ] && break; done
+for a in 0 1 4 16; do for r in $ROUNDS; do for k in without with; do use $k; one 40 fxtimes.rex $a 4; done; done; [ $sys = mac ] && [ $a = 0 ] && break; done
 exit 0
