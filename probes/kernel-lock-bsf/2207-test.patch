@@ -1,0 +1,153 @@
+Index: ooRexx/base/concurrency/KernelLock.testGroup
+===================================================================
+--- a/ooRexx/base/concurrency/KernelLock.testGroup	(nonexistent)
++++ b/ooRexx/base/concurrency/KernelLock.testGroup	(working copy)
+@@ -0,0 +1,137 @@
++#!/usr/bin/env rexx
++/*----------------------------------------------------------------------------*/
++/*                                                                            */
++/* Copyright (c) 2026 Rexx Language Association. All rights reserved.         */
++/*                                                                            */
++/* This program and the accompanying materials are made available under       */
++/* the terms of the Common Public License v1.0 which accompanies this         */
++/* distribution. A copy is also available at the following address:           */
++/* https://www.oorexx.org/license.html                                        */
++/*                                                                            */
++/* Redistribution and use in source and binary forms, with or                 */
++/* without modification, are permitted provided that the following            */
++/* conditions are met:                                                        */
++/*                                                                            */
++/* Redistributions of source code must retain the above copyright             */
++/* notice, this list of conditions and the following disclaimer.              */
++/* Redistributions in binary form must reproduce the above copyright          */
++/* notice, this list of conditions and the following disclaimer in            */
++/* the documentation and/or other materials provided with the distribution.   */
++/*                                                                            */
++/* Neither the name of Rexx Language Association nor the names                */
++/* of its contributors may be used to endorse or promote products             */
++/* derived from this software without specific prior written permission.      */
++/*                                                                            */
++/* THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS        */
++/* "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT          */
++/* LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS          */
++/* FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT   */
++/* OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,      */
++/* SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED   */
++/* TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA,        */
++/* OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY     */
++/* OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING    */
++/* NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS         */
++/* SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.               */
++/*                                                                            */
++/*----------------------------------------------------------------------------*/
++parse source . . s
++
++group = .TestGroup~new(s)
++group~add(.KernelLock.testGroup)
++if group~isAutomatedTest then
++  return group
++else
++  return group~suite~execute~~print
++
++
++::requires 'ooTest.frm'
++
++-- How the kernel lock goes from one activity to another (bug #2207).
++-- These tests measure times, and a busy machine can only make them longer:
++-- so each one is run up to five times, and once within the limit is enough.
++::class KernelLock.testGroup subclass ooTestCase public
++
++::constant attempts 5
++
++-- When an activity gives up the lock, the next one runs at once. It used to
++-- wait for a timeout of 50 ms, so the usual wait of the other one was 50 ms and not
++-- the length of a time slice, 24 ms.
++::method test_yield_wakes_the_next_one
++  best = 1e9
++  do self~attempts until best < 40
++    best = min(best, self~usualWait)
++  end
++  self~assertTrue(best < 40, "the usual wait is" best "ms")
++
++-- An activity that needs the lock often, but only for a moment, must not wait for a whole
++-- round of those that only compute: four of them made it wait for up to 150 ms.
++::method test_native_calls_do_not_wait_for_a_round
++  best = 1e9
++  do self~attempts until best < 60
++    best = min(best, self~longestNativeWait(4))
++  end
++  self~assertTrue(best < 60, "the longest wait is" best "ms")
++
++-- the median of the times that this activity waits, in ms, while another one computes
++::method usualWait private
++  numeric digits 20
++  worker = .KernelLockWorker~new
++  message = worker~start("compute")
++  call SysSleep 0.1
++  waits = .array~new
++  t = time("F")
++  end = t + 1000000
++  do while t < end
++    n = time("F")
++    if n - t > 2000 then waits~append((n - t) / 1000)
++    t = n
++  end
++  worker~stop
++  message~result
++  if waits~isEmpty then return 0
++  waits = waits~sortWith(.NumericComparator~new)
++  return waits[(waits~items + 1) % 2]
++
++-- the longest time, in ms, between two short native calls, while others compute
++::method longestNativeWait private
++  use strict arg others
++  numeric digits 20
++  worker = .KernelLockWorker~new
++  messages = .array~new
++  do others
++    messages~append(worker~start("compute"))
++  end
++  call SysSleep 0.1
++  file = .File~new(".")
++  longest = 0
++  t = time("F")
++  end = t + 500000
++  do while t < end
++    exists = file~exists
++    n = time("F")
++    longest = max(longest, n - t)
++    t = n
++  end
++  worker~stop
++  do message over messages
++    message~result
++  end
++  return longest / 1000
++
++
++::class KernelLockWorker
++::method init
++  expose stopped
++  stopped = .false
++
++::method compute unguarded
++  expose stopped
++  do until stopped
++    nop
++  end
++  return 0
++
++::method stop unguarded
++  expose stopped
++  stopped = .true
+
+Property changes on: ooRexx/base/concurrency/KernelLock.testGroup
+___________________________________________________________________
+Added: svn:eol-style
+## -0,0 +1 ##
++native
+\ No newline at end of property
+Added: svn:executable
+## -0,0 +1 ##
++*
+\ No newline at end of property
