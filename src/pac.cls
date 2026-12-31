@@ -76,8 +76,9 @@
 /*   - fractions are decimal: 0.1 + 0.2 is 0.3                                */
 /*   - an answer in which nothing is known is an error, not DIRECT            */
 /*                                                                            */
-/* Errors: syntax 93.900, whose text starts PAC-SYNTAX, PAC-UNSUPPORTED,      */
-/* PAC-LOOP, PAC-LIMIT, PAC-DNS or PAC-RUN.                                   */
+/* Errors: syntax 48.7, "Proxy script error: ...". additional[1] is the text, */
+/* which starts PAC-SYNTAX, PAC-UNSUPPORTED, PAC-LOOP, PAC-LIMIT, PAC-DNS or  */
+/* PAC-RUN; additional[2] is that word alone.                                 */
 /*----------------------------------------------------------------------------*/
 ::options digits 16
 
@@ -1313,7 +1314,8 @@ wrong:
   -- (ooSockets, 29/12/2026: a HALT meanwhile, not to be taken for a wrong one)
   if condition("O")~code == 4.1 then raise propagate
   -- not hidden: raised again below with its line number
-  text = condition("O")~message
+  text = pacText(condition("O"))
+  if text == .nil then raise propagate
   parse var text kind ":" text
   self~fail(kind, text~strip)
 
@@ -1416,7 +1418,7 @@ wrong:
   signal on syntax name caught
   return body~ex(run)
 caught:                                              -- not hidden: raised again unless the script may see it
-  text = condition("O")~message
+  text = pacText(condition("O"))
   if text == .nil then raise propagate
   if \text~abbrev("PAC-RUN:") then raise propagate
   signal off syntax
@@ -2792,7 +2794,13 @@ caught:                                              -- not hidden: raised again
 
 ::routine pacFail
   use strict arg kind, text
-  raise syntax 93.900 array(kind":" text)
+  raise syntax 48.7 array(kind":" text, kind)
+
+-- the text of an error that pacFail raised, "PAC-...: ..."; .nil: another's
+::routine pacText
+  use strict arg c
+  if c~code \== 48.7 then return .nil
+  return c~additional[1]
 
 -- text from a script, safe to show
 ::routine shown

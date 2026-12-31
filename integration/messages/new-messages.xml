@@ -2,51 +2,16 @@
 <!-- The messages ooSockets adds to main/trunk/interpreter/messages/rexxmsg.xml
      (bug #2203: no .900 subcodes in what ships with ooRexx). Subcodes and
      MessageNumbers are the next free ones in SVN when a delivery is prepared;
-     scripts/add-messages.py inserts these into a rexxmsg.xml. -->
+     scripts/add-messages.py inserts these into a rexxmsg.xml. The first five
+     (48.3, 48.4, 88.936 to 88.938) are in SVN since main r13722. -->
 <NewMessages>
       <SubMessage>
         <Code>48</Code>
-        <Subcode>003</Subcode>
-        <MessageNumber>891</MessageNumber>
+        <Subcode>007</Subcode>
+        <MessageNumber>905</MessageNumber>
         <Component>Rexx</Component>
         <Severity>Warning</Severity>
-        <SymbolicName>Error_System_service_socket</SymbolicName>
-        <Text>Socket error: <Sub position="1" name="description"/>.</Text>
-      </SubMessage>
-      <SubMessage>
-        <Code>48</Code>
-        <Subcode>004</Subcode>
-        <MessageNumber>892</MessageNumber>
-        <Component>Rexx</Component>
-        <Severity>Warning</Severity>
-        <SymbolicName>Error_System_service_tls</SymbolicName>
-        <Text>TLS error: <Sub position="1" name="description"/>.</Text>
-      </SubMessage>
-      <SubMessage>
-        <Code>88</Code>
-        <Subcode>936</Subcode>
-        <MessageNumber>893</MessageNumber>
-        <Component>Rexx</Component>
-        <Severity>Warning</Severity>
-        <SymbolicName>Error_Invalid_argument_read_only</SymbolicName>
-        <Text><Sub position="1" name="item"/> cannot be set.</Text>
-      </SubMessage>
-      <SubMessage>
-        <Code>88</Code>
-        <Subcode>937</Subcode>
-        <MessageNumber>894</MessageNumber>
-        <Component>Rexx</Component>
-        <Severity>Warning</Severity>
-        <SymbolicName>Error_Invalid_argument_set_instead</SymbolicName>
-        <Text><Sub position="1" name="item"/> cannot be set; use <Sub position="2" name="alternative"/>.</Text>
-      </SubMessage>
-      <SubMessage>
-        <Code>88</Code>
-        <Subcode>938</Subcode>
-        <MessageNumber>895</MessageNumber>
-        <Component>Rexx</Component>
-        <Severity>Warning</Severity>
-        <SymbolicName>Error_Invalid_argument_use_instead</SymbolicName>
-        <Text><Sub position="1" name="item"/> cannot be used with <Sub position="2" name="target"/>; use <Sub position="3" name="alternative"/>.</Text>
+        <SymbolicName>Error_System_service_proxy_script</SymbolicName>
+        <Text>Proxy script error: <Sub position="1" name="description"/>.</Text>
       </SubMessage>
 </NewMessages>

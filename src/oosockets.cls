@@ -9956,9 +9956,9 @@ halted:
     else do
       why = c~message
       if why == .nil then why = c~errorText
-      if why~right(1) == "." then why = why~left(why~length - 1)       -- 93.900's own
-      parse var why kind ": " rest
-      if kind~left(4) == "PAC-" then why = rest
+      kind = ""
+      if c~code == "48.7" then parse value c~additional[1] with kind ": " why    -- pac.cls's own
+      else if why~right(1) == "." then why = why~left(why~length - 1)
       if kind == "PAC-LIMIT", why~pos("seconds") > 0 then do
         what = "SLOW"
         if resolver~late then what = "LATE"

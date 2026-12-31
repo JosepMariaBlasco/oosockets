@@ -14,8 +14,8 @@
 #            for this platform, or trunk if that build is older than trunk's
 #            revision; or "5.2.0" (these two: the workflow "Stress")
 #   While integration/messages/r<revision> exists (the messages ooSockets
-#   adds to rexxmsg.xml, not in SVN yet), that revision is built with those
-#   files copied over it.
+#   adds to rexxmsg.xml, not in SVN yet), any revision whose messages are
+#   still that one's is built with those files copied over it.
 #   build:   SourceForge's platform name, e.g. ubuntu2204.x86_64,
 #            macos.arm64.x86_64, windows.x86_64 (for trunk, only a name)
 # Prints the ooRexx home directory (with bin/, lib/, include/), and nothing
@@ -38,6 +38,25 @@ own_only() {
   # CentOS Stream 10 loaded ooRexx's own library, 6/12/2026.)
   rm -f "$1"/bin/oosockets.cls "$1"/bin/pac.cls "$1"/bin/oosockets.dll "$1"/lib/oosockets.lib \
         "$1"/lib/liboosockets.* "$1"/lib64/liboosockets.* "$1"/bin/liboosockets.* 2>/dev/null || true
+}
+
+# ooSockets' own messages, while SVN does not have them: the files that
+# scripts/add-messages.py made are copied over a tree whose rexxmsg.xml only
+# lacks ours. One that has them is left as it is; one whose messages have
+# changed otherwise needs the files made again (31/12/2026: trunk moves on
+# while a branch waits).
+own_messages() {
+  local src="$1" ours="" name mine theirs
+  for name in "$here"/../integration/messages/r*/; do [ -d "$name" ] && ours="$name"; done
+  [ -n "$ours" ] || return 0
+  mine="${ours}interpreter/messages/rexxmsg.xml"; theirs="$src/interpreter/messages/rexxmsg.xml"
+  name="$(sed -n 's|.*<SymbolicName>\(.*\)</SymbolicName>.*|\1|p' "$here/../integration/messages/new-messages.xml" | head -1)"
+  grep -q "<SymbolicName>$name</SymbolicName>" "$theirs" && return 0
+  if [ -n "$(comm -23 <(tr -d '\r' < "$theirs" | sort) <(tr -d '\r' < "$mine" | sort))" ]; then
+    echo "ooRexx's messages have changed since $ours: run scripts/add-messages.py again" >&2; exit 1
+  fi
+  echo "ooRexx: with ooSockets' new messages ($(basename "$ours"))" >&2
+  cp -R "$ours." "$src/"
 }
 
 # trunk: checked out (not exported, so that the build knows its revision
@@ -64,10 +83,7 @@ from_svn() {
   [ -z "$intree" ] || "$here/../integration/apply.sh" "$src"
   # The messages ooSockets adds to rexxmsg.xml, while SVN does not have them
   # (scripts/add-messages.py made these files for this revision).
-  if [ -d "$here/../integration/messages/r$rev" ]; then
-    echo "ooRexx: with ooSockets' new messages (integration/messages/r$rev)" >&2
-    cp -R "$here/../integration/messages/r$rev/." "$src/"
-  fi
+  own_messages "$src"
   case "$(uname -s)" in
     Darwin) extra+=(-DBUILD_OSX_UNIVERSAL_BINARIES=ON) ;;
     # OpenIndiana's make (dmake) takes no "-j 4": GNU make's
