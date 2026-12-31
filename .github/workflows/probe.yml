@@ -1,0 +1,14 @@
+name: Certificates probe
+on: {push: {branches: [certificates-probe]}}
+permissions: {contents: read}
+jobs:
+  p:
+    strategy: {fail-fast: false, matrix: {os: [macos-latest, windows-latest]}}
+    runs-on: "${{ matrix.os }}"
+    timeout-minutes: 15
+    defaults: {run: {shell: bash}}
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          if [ "$(uname)" = Darwin ]; then O=$(brew --prefix openssl@3)/bin/openssl; sw_vers; else O=$(command -v openssl); fi
+          export O; mkdir t; cd t; bash ../probe/run.sh
