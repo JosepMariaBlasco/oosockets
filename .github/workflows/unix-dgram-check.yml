@@ -1,0 +1,32 @@
+name: Unix datagrams on Windows, Rony's check
+on:
+  push:
+    branches: [rony/unix-dgram-check]
+permissions:
+  contents: read
+jobs:
+  run:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy: { fail-fast: false, matrix: { os: [windows-2022, windows-2025] } }
+    defaults: { run: { shell: pwsh, working-directory: probes/unix-dgram-windows/rony } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with: { arch: x64 }
+      - name: The user of the sender
+        run: |
+          cl /nologo /EHsc /O2 /std:c++17 /D_CRT_SECURE_NO_WARNINGS user.cpp ws2_32.lib advapi32.lib
+          .\user.exe
+      - name: Other languages
+        run: |
+          $p = "$env:RUNNER_TEMP\r6.sock"
+          Start-Process -NoNewWindow -FilePath .\user.exe -ArgumentList "listen",$p -RedirectStandardOutput out.txt
+          Start-Sleep 1
+          java -version 2>&1 | Select-Object -First 1; javac Send.java; java Send $p "from Java"
+          python send.py $p "from Python"
+          go version; go run send.go $p "from Go"
+          $PSVersionTable.PSVersion.ToString(); .\send.ps1 $p "from .NET"
+          .\send.ps1 $p "END"
+          Start-Sleep 1; Get-Content out.txt
