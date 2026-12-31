@@ -1025,6 +1025,34 @@ networkInterface_up
          ::= 'up'
 
 /* ======================================================================== */
+/* SocketLoop class                                                         */
+/* ======================================================================== */
+
+socketLoop_add
+         ::= 'add(' socket ',' handler ',' message ( ',' mode )? ')'
+
+socketLoop_after
+         ::= 'after(' seconds ',' handler ',' message ')'
+
+socketLoop_close
+         ::= 'close(' socket ')'
+
+socketLoop_new
+         ::= 'new'
+
+socketLoop_remove
+         ::= 'remove(' ( socket ( ',' mode )? | timer ) ')'
+
+socketLoop_run
+         ::= 'run' ( '(' timeout ')' )?
+
+socketLoop_send
+         ::= 'send(' socket ',' text ')'
+
+socketLoop_stop
+         ::= 'stop'
+
+/* ======================================================================== */
 /* URL class                                                                */
 /* ======================================================================== */
 

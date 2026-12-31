@@ -77,6 +77,8 @@ u~send("a","127.0.0.1",5000); call SysSleep .3; u~send("b","127.0.0.2",5001); sa
 'Network':dict(pre=DNS+'server = .TCPServerSocket~new(0); udp = .UDPSocket~new; udp~send("x","localhost",udp~localPort)\n',post='say ready[1]\n'),
 'NetworkLookup':dict(pre=DNS),'NetworkNameServerTimeout':dict(pre=DNS),
 'NetworkNameServers':dict(sub=[('"1.1.1.1", "2606:4700:4700::1111"','"127.0.0.1 5353"')]),
+'SocketsLoopServer':dict(peer=tc(18888,SAY),sub=[('8888','18888')]),
+'SocketLoopChat':dict(sub=[('8888','18890')],peer='call SysSleep .7\na = .TCPSocket~new("localhost", 18890); b = .TCPSocket~new("localhost", 18890)\ncall SysSleep .3; a~lineOut("hello"); say "PEER:" b~lineIn; a~close; b~close\n::requires "oosockets.cls"\n'),
 'NetworkSelect':dict(sub=[('8888','18889')],peer=tc(18889,SAY)),
 }
 E=dict((k,(t,a,html.unescape(c))) for k,t,a,c in ex)

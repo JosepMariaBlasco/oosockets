@@ -849,6 +849,40 @@ end
 <link linkend="mthDNSRecordPreference">preference</link>,
 <link linkend="mthDNSRecordHost">host</link>.</para>
 </section>
+
+<section id="socketsOverviewLoop"><title>Many Clients in One Activity: SocketLoop</title>
+
+<para>The servers above serve one client after the other, or start an activity
+for each.  A <link linkend="clsSocketLoop">SocketLoop</link> serves them all
+in one activity: it waits on all the sockets at once, and sends a message to
+an object of the program when there is something to do.  The clients share
+what the object knows, without a thought for activities that run at the same
+time.  This server sends each line, in upper case, to who sent it:</para>
+
+<example id="exaSocketsLoopServer"><title>A server of many clients in one activity</title>
+<programlisting language="rexx">
+loop = .SocketLoop~new
+loop~add(.TCPServerSocket~new(8888), .Upper~new, "accepted")
+loop~run
+
+::class Upper
+::method accepted                       -- a client has come
+  use arg server, loop
+  loop~add(server~accept, self, "lineArrived", "Line")
+
+::method lineArrived                    -- a client has sent a line
+  use arg client, loop
+  client~lineOut(client~lineIn~upper)
+
+::requires "oosockets.cls"
+</programlisting>
+</example>
+<para>The client is that of <xref linkend="exaSocketsTCPClient" xrefstyle="select:label"/>;
+start several.  In the reference:
+<link linkend="mthSocketLoopAdd">add</link>,
+<link linkend="mthSocketLoopRun">run</link>,
+<link linkend="mthTCPServerSocketAccept">accept</link>.</para>
+</section>
 </section>
 
 <!-- ================================================================== -->
@@ -1771,7 +1805,9 @@ the sockets that can be read without waiting (or, with its mode
 classes; every class has a <methodname>readable</methodname> method that
 asks the same of one socket.  Their
 <emphasis role="italic">timeout</emphasis> argument works as the timeouts
-above, and <literal>0</literal> asks without waiting.</para>
+above, and <literal>0</literal> asks without waiting.  A
+<xref linkend="clsSocketLoop" xrefstyle="select:title"/> does the waiting
+itself, and sends a message for each socket that is ready.</para>
 
 <para><emphasis role="bold">HALT.</emphasis>  A <literal>HALT</literal>
 condition (Ctrl-C) interrupts any wait: a <methodname>lineIn</methodname>,
@@ -15614,6 +15650,370 @@ end
 
 </section>
 <!-- End of NetworkInterface class -->
+
+<!-- ================================================================== -->
+<!--  SocketLoop Class                                                -->
+<!-- ================================================================== -->
+<section id="clsSocketLoop"><title>&added54; SocketLoop Class</title>
+<indexterm><primary>SocketLoop class</primary></indexterm>
+<indexterm><primary>SocketLoop class</primary>
+<secondary>add method</secondary></indexterm>
+<indexterm><primary>SocketLoop class</primary>
+<secondary>after method</secondary></indexterm>
+<indexterm><primary>SocketLoop class</primary>
+<secondary>close method</secondary></indexterm>
+<indexterm><primary>SocketLoop class</primary>
+<secondary>new method</secondary></indexterm>
+<indexterm><primary>SocketLoop class</primary>
+<secondary>remove method</secondary></indexterm>
+<indexterm><primary>SocketLoop class</primary>
+<secondary>run method</secondary></indexterm>
+<indexterm><primary>SocketLoop class</primary>
+<secondary>send method</secondary></indexterm>
+<indexterm><primary>SocketLoop class</primary>
+<secondary>stop method</secondary></indexterm>
+
+<para>Serves many sockets in one activity.  The program
+<link linkend="mthSocketLoopAdd">adds</link> its sockets, each with an object,
+its <emphasis role="italic">handler</emphasis>, and the name of a message.
+<link linkend="mthSocketLoopRun">run</link> then waits, and whenever a socket is
+ready sends its message to its handler, with the socket and the loop as
+arguments.  The sockets may be of any of the classes of
+<literal>oosockets.cls</literal>, mixed, also those with TLS and DTLS.</para>
+
+<table id="ooRexxSocketLoopClass" frame="all" pgwide="1">
+<title>SocketLoop Class</title>
+<tgroup cols="1">
+<tbody>
+ <row><entry align="center"><emphasis role="bold">Object</emphasis></entry>
+ </row>
+ <row><entry>Methods inherited from the Object class</entry>
+ </row>
+ <row><entry align="center"><emphasis role="bold">SocketLoop</emphasis></entry>
+ </row>
+ <row><entry>
+  <simplelist columns="3">
+   <member><xref linkend="mthSocketLoopAdd" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthSocketLoopAfter" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthSocketLoopClose" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthSocketLoopNew" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthSocketLoopRemove" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthSocketLoopRun" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthSocketLoopSend" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthSocketLoopStop" xrefstyle="select:title"/></member>
+  </simplelist>
+ </entry></row>
+</tbody>
+</tgroup>
+</table>
+
+<para><emphasis role="bold">One message at a time.</emphasis>  The messages are
+sent one after the other, so the methods of a handler need no protection from
+each other; but while one runs, all the other clients wait.  A handler reads
+what is there and returns.  It does not sleep, and it does not wait for
+another line: with the mode <literal>"Line"</literal> it is called when a
+whole line has come.  Long work goes to another activity, which may call any
+method of the loop; the loop takes notice at once.</para>
+
+<para><emphasis role="bold">Writing.</emphasis>  <methodname>charOut</methodname>
+and <methodname>lineOut</methodname> are right for short answers: the system
+takes them, and they return at once.  With a long answer to a client that
+does not read, they wait, and everybody with them.
+<link linkend="mthSocketLoopSend">send</link> does not wait: what the client
+does not take now, the loop sends when it does.  To send an answer and then
+close, use the loop&apos;s own <link linkend="mthSocketLoopClose">close</link>,
+which waits for the rest without stopping the loop.</para>
+
+<para><emphasis role="bold">The end of a connection.</emphasis>  When a
+connection has ended, or failed, and nothing is left to read, the loop takes
+the socket out and closes it.  If the handler has a method
+<methodname>connectionEnded</methodname>, the loop calls that instead, with the
+socket and the loop as arguments, and the handler closes the socket.  What
+<methodname>send</methodname> still keeps goes out first, also to a client that
+has only closed its sending side.  A socket that the program closes itself
+leaves the loop without a message.</para>
+
+<para><emphasis role="bold">Errors in a handler.</emphasis>  A
+<literal>SYNTAX</literal> condition that a handler does not trap comes out of
+<methodname>run</methodname>, as from any method; the sockets stay in the loop,
+and <methodname>run</methodname> may be called again.  If the handler has a
+method <methodname>errorRaised</methodname>, the loop calls that instead, with
+the socket (<literal>.nil</literal> for a timer), the loop, and the condition
+object, and goes on with the others.  What the handler had not read when the
+error came is still there, and its message is sent again: if the client is not
+to be served any more, <methodname>errorRaised</methodname> closes it.  When
+the system has no more sockets to give (<literal>Socket error: too many open
+files</literal>), the client waits in the queue of the server socket, which the
+loop leaves alone for a second before it tries again.</para>
+
+<para>In this chat, a client that has a million bytes waiting is given up: it does
+not read.</para>
+
+<example id="exaSocketLoopChat"><title>A chat: each line goes to all the others</title>
+<programlisting language="rexx">
+loop = .SocketLoop~new
+loop~add(.TCPServerSocket~new(8888), .Chat~new, "accepted")
+loop~run
+
+::class Chat
+::method init
+  expose clients
+  clients = .set~new
+
+::method accepted
+  expose clients
+  use arg server, loop
+  client = server~accept
+  clients~put(client)
+  loop~add(client, self, "lineArrived", "Line")
+
+::method lineArrived
+  expose clients
+  use arg client, loop
+  line = client~lineIn
+  do other over clients
+    if other == client then iterate
+    waiting = loop~send(other, line || "0D0A"x)
+    if waiting &gt; 1000000 then self~connectionEnded(other, loop)
+  end
+
+::method connectionEnded
+  expose clients
+  use arg client, loop
+  clients~remove(client)
+  client~abort                          -- what it did not take is lost
+
+::requires "oosockets.cls"
+</programlisting>
+</example>
+
+
+<!-- add method -->
+<section id="mthSocketLoopAdd"><title>&added54; add</title>
+<indexterm><primary>add method</primary>
+<secondary>of SocketLoop class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/socketLoop_add.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>From now on, whenever <emphasis role="italic">socket</emphasis> is ready,
+<methodname>run</methodname> sends the message <emphasis
+role="italic">message</emphasis> to <emphasis role="italic">handler</emphasis>,
+with the socket and the loop as arguments.  <emphasis
+role="italic">mode</emphasis> is a word, of which the first letter counts, as in
+<xref linkend="mthNetworkSelect" xrefstyle="select:title"/>:</para>
+
+<variablelist>
+<varlistentry><term><literal>"Read"</literal></term>
+<listitem><para>the default: there is something to read, a client to accept, or
+a datagram to receive.</para></listitem></varlistentry>
+<varlistentry><term><literal>"Line"</literal></term>
+<listitem><para>a <classname>TCPSocket</classname> has a whole line, or the last
+piece of one, when the connection has ended.</para></listitem></varlistentry>
+<varlistentry><term><literal>"Write"</literal></term>
+<listitem><para>the socket takes more data without waiting.  This is so most of
+the time: <link linkend="mthSocketLoopRemove">remove</link> it, in this mode, when
+there is nothing more to write.</para></listitem></varlistentry>
+<varlistentry><term><literal>"Urgent"</literal></term>
+<listitem><para>a <classname>TCPSocket</classname> has urgent data
+(<xref linkend="mthTCPSocketReadUrgent" xrefstyle="select:title"/>).</para></listitem></varlistentry>
+</variablelist>
+
+<para>A socket may be in the loop in several modes, with one handler for each:
+adding it again in the same mode replaces the handler.  A socket that another
+activity is reading is left to that read.</para>
+
+<para>A client that sends without ever ending its line is not noticed in the mode
+<literal>"Line"</literal>, and what it sends is kept.  A server open to anybody
+reads such data in the mode <literal>"Read"</literal>, and says itself how long a
+line may be.</para>
+</section>
+
+
+<!-- after method -->
+<section id="mthSocketLoopAfter"><title>&added54; after</title>
+<indexterm><primary>after method</primary>
+<secondary>of SocketLoop class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/socketLoop_after.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>A timer: once, when <emphasis role="italic">seconds</emphasis> (which may have
+decimals) have passed, <methodname>run</methodname> sends the message
+<emphasis role="italic">message</emphasis> to <emphasis
+role="italic">handler</emphasis>, with the loop as argument.  Returns the timer,
+which <link linkend="mthSocketLoopRemove">remove</link> takes.  For something that
+is to happen again and again, the method calls <methodname>after</methodname>
+itself.  The time does not depend on the time of day: setting the clock does not
+change it.</para>
+
+<example id="exaSocketLoopAfter"><title>Once a second, three times</title>
+<programlisting language="rexx">
+loop = .SocketLoop~new
+loop~after(1, .Clock~new, "tick")
+loop~run                                -- returns when no timer is left
+
+::class Clock
+::method init
+  expose count
+  count = 0
+
+::method tick
+  expose count
+  use arg loop
+  count += 1
+  say time()
+  if count &lt; 3 then loop~after(1, self, "tick")
+
+::requires "oosockets.cls"
+</programlisting>
+</example>
+</section>
+
+
+<!-- close method -->
+<section id="mthSocketLoopClose"><title>&added54; close</title>
+<indexterm><primary>close method</primary>
+<secondary>of SocketLoop class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/socketLoop_close.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Takes <emphasis role="italic">socket</emphasis> out of the loop and closes
+it.  If <link linkend="mthSocketLoopSend">send</link> still keeps something for it,
+that is sent first, while the loop goes on, and the socket is closed when all has
+gone.  A client that never takes it keeps its socket open: a program that will not
+wait for ever sets a timer, and calls the socket&apos;s
+<xref linkend="mthTCPSocketAbort" xrefstyle="select:title"/>.</para>
+</section>
+
+
+<!-- new method -->
+<section id="mthSocketLoopNew"><title>&added54; new (Class Method)</title>
+<indexterm><primary>new method</primary>
+<secondary>of SocketLoop class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/socketLoop_new.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Returns a new <classname>SocketLoop</classname>, without sockets.</para>
+</section>
+
+
+<!-- remove method -->
+<section id="mthSocketLoopRemove"><title>&added54; remove</title>
+<indexterm><primary>remove method</primary>
+<secondary>of SocketLoop class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/socketLoop_remove.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Takes a socket out of the loop, in all its modes or only in <emphasis
+role="italic">mode</emphasis>, or a timer that <link
+linkend="mthSocketLoopAfter">after</link> returned: its message is not sent any
+more.  The socket is not closed, and what <link
+linkend="mthSocketLoopSend">send</link> keeps for it is still sent.  What is not in
+the loop is no error.</para>
+</section>
+
+
+<!-- run method -->
+<section id="mthSocketLoopRun"><title>&added54; run</title>
+<indexterm><primary>run method</primary>
+<secondary>of SocketLoop class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/socketLoop_run.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Waits, and sends the messages, until one of these happens:</para>
+
+<itemizedlist>
+<listitem><para><link linkend="mthSocketLoopStop">stop</link> is called: returns
+<literal>.true</literal>.</para></listitem>
+<listitem><para><emphasis role="italic">timeout</emphasis> seconds have passed
+(<literal>.nil</literal>, the default: no limit): returns
+<literal>.false</literal>.  With <literal>0</literal>, it sends the messages of what
+is ready now, and does not wait.</para></listitem>
+<listitem><para>nothing is left to wait for, no socket, no timer, and nothing that
+<methodname>send</methodname> keeps: returns
+<literal>.false</literal>.</para></listitem>
+</itemizedlist>
+
+<para>So the sockets are added first, and then the loop is run, also when it is
+started in another activity (<literal>loop~start("run")</literal>): a loop that is
+run while it is empty has ended before a socket is added.  When
+<methodname>run</methodname> has returned, it may be called again, with the sockets
+and timers that are left.  It can run only once at a time: a second
+<methodname>run</methodname> meanwhile, also from a handler, raises a
+<literal>SYNTAX</literal> condition.  A <literal>HALT</literal> ends the wait, and is
+raised at the line of the program that called <methodname>run</methodname>.</para>
+</section>
+
+
+<!-- send method -->
+<section id="mthSocketLoopSend"><title>&added54; send</title>
+<indexterm><primary>send method</primary>
+<secondary>of SocketLoop class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/socketLoop_send.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Sends <emphasis role="italic">text</emphasis> to <emphasis
+role="italic">socket</emphasis>, a <classname>TCPSocket</classname>, without waiting:
+what the client does not take now is kept, and the loop sends it when the client
+takes more.  Several texts arrive in the order in which they were sent.</para>
+
+<para>Returns how many bytes are still kept for this socket, <literal>0</literal> if
+all has gone.  A client that never reads makes this number, and the memory of the
+program, grow: a server gives such a client up at some size (see <xref
+linkend="exaSocketLoopChat" xrefstyle="select:label"/>).</para>
+
+<para>If the connection has failed, or the loop is closing the socket, the text is
+lost, and <literal>NOTREADY</literal> is raised, as by <xref
+linkend="mthTCPSocketCharOut" xrefstyle="select:title"/>; a program that does not
+trap it is told by <methodname>connectionEnded</methodname>.</para>
+</section>
+
+
+<!-- stop method -->
+<section id="mthSocketLoopStop"><title>&added54; stop</title>
+<indexterm><primary>stop method</primary>
+<secondary>of SocketLoop class</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/socketLoop_stop.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Ends <link linkend="mthSocketLoopRun">run</link>, which returns
+<literal>.true</literal>, after the message that it is sending now.  The sockets are
+not closed.  If the loop is not running, the next <methodname>run</methodname> ends at
+once.</para>
+</section>
+</section>
+<!-- End of SocketLoop class -->
 
 <!-- ================================================================== -->
 <!--  URL Class                                                       -->

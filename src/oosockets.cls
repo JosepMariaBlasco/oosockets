@@ -2525,23 +2525,32 @@ halted:
 -- SocketLoop: was it closed by this program?
 ::method closedHere package unguarded
   expose closed
+  signal on halt name halted
   return closed
+halted:
+  raise propagate
 
 -- SocketLoop: has the connection ended, or failed, with nothing left to read?
 -- For who writes ("W", "S"), only a failure: a peer that has said all it had
 -- to say may still read.
 ::method overNow package unguarded
   expose buffer atEnd inputShut st
+  signal on halt name halted
   use arg mode
   if pos(mode, "WS") > 0 then return st == "ERROR"
   return buffer == "" & (atEnd | inputShut | st == "ERROR")
+halted:
+  raise propagate
 
 -- SocketLoop: readyNow, but for who writes the end of what is read says nothing.
 ::method loopReady package unguarded
   expose closed st
+  signal on halt name halted
   use arg mode
   if pos(mode, "WS") > 0 then return closed | st == "ERROR"
   return self~readyNow(mode)
+halted:
+  raise propagate
 
 -- select: ready without asking the system?
 ::method readyNow package unguarded
@@ -2593,11 +2602,18 @@ halted:
 -- The SocketLoop that has this socket, or .nil: told of what others read here.
 ::method "loop=" package unguarded
   expose loop
+  signal on halt name halted
   use arg loop
+  return
+halted:
+  raise propagate
 ::method loop package unguarded
   expose loop
+  signal on halt name halted
   if var("loop") then return loop
   return .nil
+halted:
+  raise propagate
 
 /* ---- private ------------------------------------------------------------ */
 
@@ -3225,14 +3241,16 @@ halted:
 -- buffer is set; else adds it to what is kept, and sends all of it when
 -- the buffer is full.
 ::method keep private unguarded
-  expose kept keepSize
+  expose kept keepSize front
   signal on halt name halted
   use arg data, timeout
   if var("kept") == 0 then kept = .mutableBuffer~new
   if var("keepSize") == 0 then keepSize = 0
-  if keepSize == 0, self~keptLength == 0 then return self~sendAll(data, timeout)
+  size = kept~length                         -- of front too: see pushNow
+  if var("front") then if front \== .nil then size = self~keptLength
+  if keepSize == 0, size == 0 then return self~sendAll(data, timeout)
   kept~append(data)
-  if self~keptLength < keepSize then return .array~of("OK", 0)
+  if size + data~length < keepSize then return .array~of("OK", 0)
   return self~sendAllKept(timeout)
 halted:
   raise propagate
@@ -3251,7 +3269,8 @@ halted:
   signal on halt name halted
   if var("kept") == 0 then kept = .mutableBuffer~new
   -- what pushNow has in front of it goes first: one clause, see pushNow
-  if self~hasFront then kept = .mutableBuffer~new(front[1]~substr(front[2] + 1) || kept~string)
+  if var("front") then if front \== .nil then
+    if front[3] == kept then kept = .mutableBuffer~new(front[1]~substr(front[2] + 1) || kept~string)
   if kept~length == 0 then return .array~of("OK", 0)
   data = kept~string
   r = self~nSend(data, timeout, 0)
@@ -3359,13 +3378,19 @@ halted:
 
 ::method hasFront private unguarded
   expose kept front
+  signal on halt name halted
   if var("front") == 0 then return .false
   if front == .nil then return .false
   return front[3] == kept
+halted:
+  raise propagate
 
 -- SocketLoop: is anything kept?
 ::method keepsSome package unguarded
+  signal on halt name halted
   return self~keptLength > 0
+halted:
+  raise propagate
 
 -- Forgets what is kept (TCPSocket~abort). Not while a write is under way:
 -- that write fails, and drops it itself.
@@ -3383,9 +3408,13 @@ halted:
 -- Bytes kept, without the gate.
 ::method keptLength private unguarded
   expose kept front
+  signal on halt name halted
   if var("kept") == 0 then return 0
-  if self~hasFront then return front[1]~length - front[2] + kept~length
+  if var("front") then if front \== .nil then
+    if front[3] == kept then return front[1]~length - front[2] + kept~length
   return kept~length
+halted:
+  raise propagate
 
 ::attribute keepSize get private unguarded
   expose keepSize
@@ -6406,12 +6435,21 @@ halted:
 -- SocketLoop: see TCPSocket's.
 ::method closedHere package unguarded
   expose closed
+  signal on halt name halted
   return closed
+halted:
+  raise propagate
 ::method overNow package unguarded
+  signal on halt name halted
   return .false
+halted:
+  raise propagate
 ::method loopReady package unguarded
+  signal on halt name halted
   use arg mode
   return self~readyNow(mode)
+halted:
+  raise propagate
 
 ::method readyNow package unguarded
   expose closed through waiting
@@ -7588,12 +7626,21 @@ halted:
 -- SocketLoop: see TCPSocket's.
 ::method closedHere package unguarded
   expose closed
+  signal on halt name halted
   return closed
+halted:
+  raise propagate
 ::method overNow package unguarded
+  signal on halt name halted
   return .false
+halted:
+  raise propagate
 ::method loopReady package unguarded
+  signal on halt name halted
   use arg mode
   return self~readyNow(mode)
+halted:
+  raise propagate
 
 ::method readyNow package unguarded
   expose closed late
@@ -9144,11 +9191,17 @@ halted:
 -- SocketLoop: see TCPSocket's.
 ::method closedHere package unguarded
   expose closed
+  signal on halt name halted
   return closed
+halted:
+  raise propagate
 ::method overNow package unguarded external "LIBRARY oosockets dtls_over"
 ::method loopReady package unguarded
+  signal on halt name halted
   use arg mode
   return self~readyNow(mode)
+halted:
+  raise propagate
 
 ::method readyNow package unguarded
   expose closed
@@ -9439,12 +9492,21 @@ halted:
 -- SocketLoop: see TCPSocket's.
 ::method closedHere package unguarded
   expose closed
+  signal on halt name halted
   return closed
+halted:
+  raise propagate
 ::method overNow package unguarded
+  signal on halt name halted
   return .false
+halted:
+  raise propagate
 ::method loopReady package unguarded
+  signal on halt name halted
   use arg mode
   return self~readyNow(mode)
+halted:
+  raise propagate
 
 ::method readyNow package unguarded
   expose closed
@@ -10643,10 +10705,14 @@ halted:
 
 ::method init
   expose watches watched alive changed turn timers touched stopping awake waiting waker wakerWatch
+  signal on halt name halted
   use strict arg
   watches = .array~new; watched = .identityTable~new; alive = 0
   changed = .true; turn = .nil; timers = .array~new; touched = .identityTable~new
   stopping = .false; awake = .false; waiting = .false; waker = .nil; wakerWatch = .nil
+  return
+halted:
+  raise propagate
 
 /** add(socket, handler, message [, mode]): from now on, whenever socket is
     ready, message is sent to handler, with the socket and the loop as its
@@ -10670,6 +10736,7 @@ halted:
 -- A new watch, in the place of the one its socket had in that mode.
 ::method watch private
   expose watches watched alive changed
+  signal on halt name halted
   use arg w
   if \watched~hasIndex(w~socket) then watched[w~socket] = .stringTable~new
   self~drop(watched[w~socket][w~mode])
@@ -10679,10 +10746,14 @@ halted:
   watches~append(w)
   alive += 1
   changed = .true
+  return
+halted:
+  raise propagate
 
 -- A watch (or .nil) out of the loop.
 ::method drop private
   expose watched alive changed
+  signal on halt name halted
   use arg w
   if w == .nil then return
   if \w~live then return
@@ -10696,13 +10767,20 @@ halted:
     if w~socket~isA(.TCPSocket) then if w~socket~loop == self then w~socket~loop = .nil
   end
   if w~pause \== .nil then self~cancel(w~pause)
+  return
+halted:
+  raise propagate
 
 -- A timer that is not to come (an Array's removeItem would leave a hole).
 ::method cancel private
   expose timers
+  signal on halt name halted
   use arg t
   i = timers~index(t)
   if i \== .nil then timers~delete(i)
+  return
+halted:
+  raise propagate
 
 /** remove(socket [, mode]): the loop leaves the socket alone (in that mode),
     and does not close it. What send still keeps for it is sent.
@@ -10817,9 +10895,12 @@ halted:
 -- The watch of what send keeps for a socket; .nil, none.
 ::method sending private
   expose watched
+  signal on halt name halted
   use arg socket
   if \watched~hasIndex(socket) then return .nil
   return watched[socket]["S"]
+halted:
+  raise propagate
 
 -- The rest of what send keeps goes when the socket takes it; closing: and
 -- then the socket is closed.
@@ -10840,10 +10921,13 @@ halted:
 -- Whether nothing is left of what send kept: then its watch goes. Guarded, and
 -- asked of the socket again: another activity may have sent more meanwhile.
 ::method allSent private
+  signal on halt name halted
   use arg w
   if w~socket~keepsSome then return .false
   self~drop(w)
   return .true
+halted:
+  raise propagate
 
 -- A socket that failed as it was written to: looked at in the next turn.
 ::method lookAgain private
@@ -10875,9 +10959,12 @@ halted:
 -- Has stop come? Asked once for each stop.
 ::method stopped private
   expose stopping
+  signal on halt name halted
   if \stopping then return .false
   stopping = .false
   return .true
+halted:
+  raise propagate
 
 -- What the loop waits on has changed: ends the wait, if there is one.
 ::method wake private
@@ -10906,7 +10993,10 @@ halted:
 -- waitForLoop: is the wait to end?
 ::method wakeNow package unguarded
   expose awake
+  signal on halt name halted
   return awake
+halted:
+  raise propagate
 
 /** run([timeout]): waits, and sends the messages, until stop (returns .true),
     or until timeout seconds have passed or nothing is left to wait for: no
@@ -10936,16 +11026,23 @@ halted:
   self~leaveRead(.context)
   raise propagate
 
--- run begins: nothing is taken from a run that a HALT ended, which may also have
--- taken the timer that ends a watch's being left alone.
+-- run begins: everything is looked at again, since a HALT may have ended the last
+-- run, or an add, anywhere (also after the timer that ends a watch's being left
+-- alone was taken).
 ::method begin private
-  expose watches changed timers
+  expose watches changed timers alive
+  signal on halt name halted
+  alive = 0
   do w over watches
+    if w~live then alive += 1
     w~fresh = .true
     if w~pause \== .nil then
       if timers~index(w~pause) == .nil then w~pause = .nil
   end
   changed = .true
+  return
+halted:
+  raise propagate
 
 -- One turn. .nil: go on; else run's answer. ends: when run's time is over.
 ::method turn private unguarded
@@ -10983,11 +11080,14 @@ halted:
 -- The first timer, taken out, if it was due at now; .nil if not.
 ::method dueTimer private
   expose timers
+  signal on halt name halted
   use arg now
   numeric digits 20
   if timers~isEmpty then return .nil
   if timers[1]~at > now then return .nil
   return timers~delete(1)
+halted:
+  raise propagate
 
 -- What the next wait is on; .nil if nothing is left to wait for.
 ::method next private
@@ -11022,7 +11122,11 @@ halted:
 
 ::method waited private
   expose waiting
+  signal on halt name halted
   waiting = .false
+  return
+halted:
+  raise propagate
 
 -- The waker: two sockets connected to each other. What is written to the
 -- second ends a wait on the first. Where the system has no Unix domain sockets
@@ -11136,10 +11240,14 @@ halted:
 
 ::method goOn private
   expose changed
+  signal on halt name halted
   use arg w
   w~pause = .nil
   w~fresh = .true
   changed = .true
+  return
+halted:
+  raise propagate
 
 -- What send keeps, when the socket takes more.
 ::method sendMore private unguarded
