@@ -1917,6 +1917,7 @@ and the third one shows what is in it:</para>
 <programlisting>
 openssl req -x509 -newkey rsa:3072 -nodes -days 365 -subj "/CN=localhost"
         -addext "subjectAltName=DNS:localhost,IP:127.0.0.1,IP:::1"
+        -addext "extendedKeyUsage=serverAuth"
         -addext "basicConstraints=critical,CA:FALSE"
         -keyout server.pem -out server.pem
 
@@ -1989,11 +1990,12 @@ openssl req -x509 -newkey rsa:3072 -nodes -days 3650 -subj "/CN=My Test CA"
 openssl req -x509 -newkey rsa:3072 -nodes -days 365 -subj "/CN=localhost"
         -CA ca.pem -CAkey ca-key.pem
         -addext "subjectAltName=DNS:localhost,IP:127.0.0.1,IP:::1"
+        -addext "extendedKeyUsage=serverAuth"
         -addext "basicConstraints=critical,CA:FALSE"
         -keyout server.pem -out server.pem
 
-openssl req -x509 -newkey rsa:3072 -nodes -days 365 -subj "/C=AT/O=Example/CN=Ada"
-        -CA ca.pem -CAkey ca-key.pem
+openssl req -x509 -newkey rsa:3072 -nodes -days 365
+        -subj "/C=AT/O=Example/CN=Ada" -CA ca.pem -CAkey ca-key.pem
         -addext "extendedKeyUsage=clientAuth"
         -addext "basicConstraints=critical,CA:FALSE"
         -keyout ada.pem -out ada.pem
