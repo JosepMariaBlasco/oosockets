@@ -2,8 +2,9 @@
 <!-- The messages ooSockets adds to main/trunk/interpreter/messages/rexxmsg.xml
      (bug #2203: no .900 subcodes in what ships with ooRexx). Subcodes and
      MessageNumbers are the next free ones in SVN when a delivery is prepared;
-     scripts/add-messages.py inserts these into a rexxmsg.xml. The first five
-     (48.3, 48.4, 88.936 to 88.938) are in SVN since main r13722. -->
+     scripts/add-messages.py inserts these into a rexxmsg.xml. All of them are
+     in SVN: 48.3, 48.4, 88.936 to 88.938 since main r13722, and 48.7, below,
+     the last one and an example, since r14501. -->
 <NewMessages>
       <SubMessage>
         <Code>48</Code>

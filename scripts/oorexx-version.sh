@@ -9,8 +9,8 @@
 #
 # The minimum (README, "Building"): the newest trunk revision ooSockets has
 # been verified on, raised whenever the install or the docs are touched.
-# (r14471: a HALT is not lost any more, bugs #2345 and #2355.)
-OOREXX_MIN_REV=14471
+# (r14501: pac.cls raises ooRexx's 48.7; r14471: a HALT is not lost any more.)
+OOREXX_MIN_REV=14501
 
 # The newest revision of a tree of ooRexx's SVN: SourceForge's server gives it
 # in the ETag of the tree's directory (W/"13857//main/trunk"), so no svn
