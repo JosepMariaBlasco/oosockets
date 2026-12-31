@@ -133,7 +133,7 @@ return testResult
   loop = oo:SocketLoop~new; h = .Echo~new
   do
     reader = .Other~new~start("line", p~mine)
-    call sysSleep 0.3
+    self~assertTrue(p~mine~isRead)
     loop~add(p~mine, h, "lineArrived", "Line")
     msg = loop~start("run", 60)
     p~theirs~charOut("ha"); call sysSleep 0.2; p~theirs~lineOut("lf")
@@ -166,7 +166,7 @@ return testResult
     msg = loop~start("run", 60)
     do 10
       reader = .Other~new~start("line", q~mine)
-      call sysSleep 0.05
+      self~assertTrue(q~mine~isRead)
       q~theirs~charOut("one" || "0D0A"x || "two" || "0D0A"x || "three" || "0D0A"x)
       reader~result                            -- one of them; the loop has the others
       do 2; x = q~theirs~lineIn; end
@@ -174,6 +174,26 @@ return testResult
     loop~stop; msg~result
   finally
     loop~stop; p~close; q~close
+  end
+
+-- Two sockets are ready, and the handler of the first reads the second too:
+-- nothing is left there, and its own handler is not called to wait for it.
+::method test_a_handler_that_reads_another_socket
+  a = oo:UDPSocket~new(0, "127.0.0.1"); b = oo:UDPSocket~new(0, "127.0.0.1")
+  p = .Pair~new; q = .Pair~new
+  do
+    loop = oo:SocketLoop~new; h = .Counter~new
+    h~others = .array~of(p~mine, q~mine, a, b)
+    do s over h~others; loop~add(s, h, "readAll"); end
+    p~theirs~charOut("x"); q~theirs~charOut("x")
+    b~send("x", "127.0.0.1", a~localPort); a~send("x", "127.0.0.1", b~localPort)
+    do s over h~others; self~assertTrue(s~readable(10)); end
+    msg = loop~start("run", 0.5)
+    do 200 while \msg~completed; call sysSleep 0.05; end
+    self~assertTrue(msg~completed, "a handler waits for what another one has read")
+    self~assertSame(1, h~counted("readAll"))
+  finally
+    a~close; b~close; p~close; q~close
   end
 
 /* ---- add and remove ------------------------------------------------------- */
@@ -556,6 +576,28 @@ return testResult
   self~assertSame(.false, loop~run)
   self~assertSame(1, h~counted("tick"))
 
+-- At any moment of a turn, a stop, an add or a timer from another activity is
+-- not lost.
+::method test_stop_at_any_moment
+  u = oo:UDPSocket~new(0, "127.0.0.1"); loop = oo:SocketLoop~new; h = .Counter~new
+  busy = .Pair~new
+  do
+    loop~add(u, h, "never")
+    do i = 1 to 300
+      loop~add(busy~mine, h, "sendBack")
+      busy~theirs~charOut("x")                 -- so that it turns all the time
+      msg = loop~start("run", 60)
+      do random(0, 300); end
+      if i // 2 == 0 then loop~after(0, h, "stopIt")
+      else loop~stop
+      self~assertSame(.true, msg~result)
+      loop~remove(busy~mine)
+      busy~mine~charIn(, max(1, busy~mine~available))
+    end
+  finally
+    loop~stop; u~close; busy~close
+  end
+
 ::method test_only_one_run
   u = oo:UDPSocket~new(0, "127.0.0.1")
   loop = oo:SocketLoop~new; h = .Counter~new
@@ -609,7 +651,7 @@ return testResult
   expose mine theirs
   srv = oo:TCPServerSocket~new(0, "127.0.0.1")
   do
-    mine = oo:TCPSocket~new("127.0.0.1", srv~localPort)
+    mine = .SeenSocket~new("127.0.0.1", srv~localPort)
     theirs = srv~accept
   finally
     srv~close
@@ -619,6 +661,16 @@ return testResult
 ::method close
   expose mine theirs
   mine~close; theirs~close
+
+-- Tells (after waiting for it) that a read in another activity is under way.
+::class SeenSocket subclass oo:TCPSocket
+::method isRead unguarded
+  do 400
+    if \self~tryEnterRead(self) then return .true
+    self~leaveRead(self)
+    call sysSleep 0.02
+  end
+  return .false
 
 ::class Waited
 ::method waitFor unguarded
@@ -711,6 +763,17 @@ return testResult
   use arg socket, loop
   self~count("removeOther")
   do s over others; loop~remove(s); end
+::method readAll
+  expose others
+  self~count("readAll")
+  do s over others
+    if s~isA(oo:TCPSocket) then x = s~charIn
+    else x = s~receive
+  end
+-- Leaves what came where it is: the socket is ready again.
+::method sendBack
+  use arg socket, loop
+  x = socket~available
 -- Reads its own byte, and a line of another socket.
 ::method readOther
   expose others

@@ -10590,7 +10590,7 @@ halted:
           if isReady then do
             watches[i]~fresh = .true
             ready~append(i); seen~put(i)
-            if busyNow~items > 0 then turn~fresh~append(i)
+            if busyNow~items > 0, \turn~fresh~hasItem(i) then turn~fresh~append(i)
           end
         end
       end
@@ -10991,7 +10991,7 @@ halted:
 
 -- What the next wait is on; .nil if nothing is left to wait for.
 ::method next private
-  expose watches watched alive changed turn timers touched awake waiting waker wakerWatch
+  expose watches watched alive changed turn timers touched stopping awake waiting waker wakerWatch
   signal on halt name halted
   if alive == 0, timers~isEmpty then return .nil
   do s over touched~allItems
@@ -11012,7 +11012,8 @@ halted:
     turn = .LoopTurn~new(watches, wakerWatch, waker[2])
     changed = .false
   end
-  if timers~isEmpty then turn~due = .nil
+  if stopping then turn~due = 0                -- since the turn asked: no wait
+  else if timers~isEmpty then turn~due = .nil
   else turn~due = timers[1]~at
   awake = .false; waiting = .true
   return turn
@@ -11068,12 +11069,26 @@ halted:
       if w~handler~hasMethod("connectionEnded") then self~tell(w~handler, "connectionEnded", w)
       else self~close(s)
     end
+    -- read meanwhile by the handler of another socket, or another activity: its
+    -- own would wait, and the loop with it
+    when \self~stillReady(w) then nop
     otherwise
       self~tell(w~handler, w~message, w)
       -- a proxy gives a server socket one connection
       if s~isA(.TCPServerSocket) then if s~waitedOn == .nil then self~remove(s)
   end
   return
+halted:
+  raise propagate
+
+-- Is there still something to read? (Who writes, or wants urgent data, does not
+-- wait for it.)
+::method stillReady private unguarded
+  signal on halt name halted
+  use arg w
+  if pos(w~mode, "RL") == 0 then return .true
+  if w~socket~isA(.TCPSocket) then return w~socket~loopReady(w~mode)
+  return w~socket~readable(0)
 halted:
   raise propagate
 
