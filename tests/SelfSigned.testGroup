@@ -1,0 +1,258 @@
+#!/usr/bin/env rexx
+/* Certificate~selfSigned: a certificate to try things out with, put
+   together in Rexx; the key and the signature are OpenSSL's, on Windows
+   CNG's.                                                                 */
+
+  parse source . . fileSpec
+  group = .TestGroup~new(fileSpec)
+  if tlsAvailable() then group~add(.SelfSigned.testGroup)
+  if group~isAutomatedTest then return group
+  testResult = group~suite~execute~~print
+return testResult
+
+::requires 'ooTest.frm'
+::requires 'oosockets.cls' namespace oo
+::requires 'peer.cls'
+
+::class "SelfSigned.testGroup" subclass ooTestCase public
+
+::method setUp
+  expose files
+  files = .array~new
+
+::method tearDown
+  expose files
+  do f over files
+    call sysFileDelete f
+  end
+
+-- The name of a file that is not there, deleted at the end.
+::method newFile private
+  expose files
+  f = sysTempFileName(.File~new("oosockets-????.pem", .File~temporaryPath)~absolutePath)
+  files~append(f)
+  return f
+
+-- What raises, and its condition's code, or "none".
+::method failure private
+  use arg args
+  do
+    (oo:Certificate)~sendWith("selfSigned", args)
+  catch c = syntax
+    self~message = c~message
+    return c~code
+  end
+  return "none"
+::attribute message private
+
+::method content private
+  use arg f
+  s = .stream~new(f)
+  s~open("read")
+  text = s~charIn(1, s~chars)
+  s~close
+  return text
+
+/* ---- what it makes -------------------------------------------------------- */
+
+::method test_what_it_is
+  f = self~newFile
+  before = .DateTime~new~toUtcTime
+  c = oo:Certificate~selfSigned(f)
+  self~assertTrue(c~isA(oo:Certificate))
+  self~assertSame("CN=ooSockets test certificate", c~subject)
+  self~assertSame(c~subject, c~issuer)
+  self~assertSame("localhost 127.0.0.1 ::1", c~names~makeString("L", " "))
+  ago = (before - c~notBefore)~totalSeconds
+  self~assertTrue(ago > 3500 & ago <= 3601, ago)
+  self~assertEquals(365 * 86400 - 1, (c~notAfter - c~notBefore)~totalSeconds)
+  text = self~content(f)
+  self~assertSame(c~pem, text~left(c~pem~length))
+  self~assertTrue(text~contains("-----BEGIN PRIVATE KEY-----"))
+  self~assertFalse(c~pem~contains("PRIVATE"))
+  self~assertSame(c~fingerprint, oo:Certificate~new(text)~fingerprint)
+
+::method test_each_is_another
+  a = oo:Certificate~selfSigned(self~newFile)
+  b = oo:Certificate~selfSigned(self~newFile)
+  self~assertNotSame(a~serial, b~serial)
+  self~assertNotSame(a~fingerprint, b~fingerprint)
+
+::method test_days
+  do days over .array~of(1, 825)
+    c = oo:Certificate~selfSigned(self~newFile, , days)
+    self~assertEquals(days * 86400 - 1, (c~notAfter - c~notBefore)~totalSeconds)
+  end
+
+::method test_names
+  -- given -> what the certificate says
+  cases = .array~of( -
+    "WWW.Example.ORG",                                "www.example.org", -
+    "example.org.",                                   "example.org", -
+    "*.example.org",                                  "*.example.org", -
+    "my_host",                                        "my_host", -
+    "M" || "C39C"x || "LLER.example",                 "xn--mller-kva.example", -
+    "192.0.2.1",                                      "192.0.2.1", -
+    "2001:DB8:0:0::1",                                "2001:db8::1", -
+    .array~of("a.example", "10.0.0.1", "A.example"),  "a.example 10.0.0.1")
+  do i = 1 to cases~items by 2
+    c = oo:Certificate~selfSigned(self~newFile, cases[i])
+    self~assertSame(cases[i + 1], c~names~makeString("L", " "))
+  end
+
+::method test_many_names
+  names = .array~new
+  do i = 1 to 300
+    names~append("host"i".example")
+  end
+  c = oo:Certificate~selfSigned(self~newFile, names)
+  self~assertSame(names~makeString("L", " "), c~names~makeString("L", " "))
+
+-- One key in 256 has a number that begins with a zero byte, and one
+-- signature in 128 (Rony, 31/12/2026): TLSOptions~certificate reads the key
+-- and compares it with the certificate's.
+::method test_leading_zeros
+  f = self~newFile
+  do 400
+    call sysFileDelete f
+    (oo:Certificate)~selfSigned(f, "localhost")
+    (oo:TLSOptions)~new~certificate(f)
+  end
+
+/* ---- in use --------------------------------------------------------------- */
+
+::method test_tls
+  do key over .array~of("P-256", "rsa")
+    f = self~newFile
+    c = oo:Certificate~selfSigned(f, , , key)
+    clear = self~newFile
+    .stream~new(clear)~~open("write replace")~~charOut(c~pem)~close
+    do version over .array~of("1.2", "1.3")
+      do host over .array~of("localhost", "127.0.0.1")
+        o = oo:TLSOptions~new~~trust(clear)
+        o~maxVersion = version
+        self~assertSame("hello", self~talk(host, oo:TLSOptions~new~~certificate(f), o), key version host)
+      end
+    end
+  end
+
+::method test_mutual_tls
+  s = self~newFile; (oo:Certificate)~selfSigned(s)
+  c = self~newFile; (oo:Certificate)~selfSigned(c)
+  server = oo:TLSOptions~new~~certificate(s)~~trust(c)
+  server~clientCertificate = "require"
+  self~assertSame("hello", self~talk("localhost", server, oo:TLSOptions~new~~trust(s)~~certificate(c)))
+  -- the server's own is not one of its clients'
+  self~assertNotSame("hello", self~talk("localhost", server, oo:TLSOptions~new~~trust(s)~~certificate(s)))
+
+-- All have the same name; the keys' marks tell them apart.
+::method test_several_trusted
+  a = self~newFile; (oo:Certificate)~selfSigned(a)
+  b = self~newFile; (oo:Certificate)~selfSigned(b)
+  do pair over .array~of(.array~of(a, b), .array~of(b, a))
+    do mine over pair
+      o = oo:TLSOptions~new~~trust(pair[1])~~trust(pair[2])
+      self~assertSame("hello", self~talk("localhost", oo:TLSOptions~new~~certificate(mine), o))
+    end
+  end
+
+::method test_refused
+  a = self~newFile; (oo:Certificate)~selfSigned(a, "www.example.org")
+  b = self~newFile; (oo:Certificate)~selfSigned(b)
+  server = oo:TLSOptions~new~~certificate(a)
+  answer = self~talk("localhost", server, oo:TLSOptions~new~~trust(a))      -- for another name
+  self~assertTrue(answer~contains("does not match the host name"), answer)
+  answer = self~talk("localhost", oo:TLSOptions~new~~certificate(b), oo:TLSOptions~new~~trust(a))
+  self~assertTrue(answer~contains("not trusted"), answer)
+
+-- A line there and back: the line, or why not.
+::method talk private
+  use arg host, serverOptions, clientOptions
+  server = oo:TLSServerSocket~new(0, serverOptions, "127.0.0.1")
+  m = .message~new(self, "serve", "I", server)
+  m~start
+  s = .nil
+  do
+    s = oo:TLSSocket~new(host, server~localPort, clientOptions, 20)
+    s~lineOut("hello")
+    answer = s~lineIn
+  catch c = any
+    answer = c~condition
+    if c~condition == "SYNTAX" then answer = c~message
+  finally
+    if s \== .nil then s~close
+    server~close
+  end
+  m~wait
+  return answer
+
+::method serve unguarded
+  use arg server
+  s = .nil
+  do
+    s = server~accept
+    s~lineOut(s~lineIn)
+  catch any
+    nop
+  finally
+    if s \== .nil then s~close
+  end
+
+/* ---- what it does not make ------------------------------------------------ */
+
+::method test_arguments
+  f = self~newFile
+  self~assertSame("93.901", self~failure(.array~new))
+  self~assertSame("88.908", self~failure(.array~of("")))
+  self~assertSame("88.917", self~failure(.array~of("a" || "00"x || "b")))
+  self~assertSame("88.903", self~failure(.array~of(f, "localhost", "x")))
+  self~assertSame("88.903", self~failure(.array~of(f, "localhost", 1.5)))
+  self~assertSame("88.907", self~failure(.array~of(f, "localhost", 0)))
+  self~assertSame("88.907", self~failure(.array~of(f, "localhost", 826)))
+  self~assertSame("88.916", self~failure(.array~of(f, "localhost", 1, "RSA 2048")))
+  self~assertFalse(sysFileExists(f))
+
+::method test_names_that_are_none
+  f = self~newFile
+  bad = .array~of("", " ", "a b", "a..b", ".a", "*", "*.", "a.*.b", "1.2.3", "256.1.1.1", "1.2.3.4.5", "::1%eth0", -
+                  "[::1]", ":::", "http://a.example", "a.example:443", "me@a.example", copies("a", 64)".example", -
+                  copies("abcdefg.", 32)"example", "a" || "00"x || "b", "a" || "FF"x)
+  do n over bad
+    self~assertSame("88.917", self~failure(.array~of(f, .array~of("localhost", n))), n)
+    self~assertFalse(sysFileExists(f), n)
+  end
+  self~assertSame("88.917", self~failure(.array~of(f, .array~new)))
+
+::method test_the_file_exists
+  f = self~newFile
+  (oo:Certificate)~selfSigned(f)
+  before = self~content(f)
+  self~assertSame("48.4", self~failure(.array~of(f)))
+  self~assertTrue(self~message~contains("exists already"), self~message)
+  self~assertSame(before, self~content(f))
+
+::method test_no_such_directory
+  f = .File~new("oosockets-no-such-directory/x.pem", .File~temporaryPath)~absolutePath
+  self~assertSame("48.4", self~failure(.array~of(f)))
+  self~assertTrue(self~message~contains(f), self~message)
+
+-- Nobody but its owner may read it, whatever the directory allows.
+::method test_only_its_owner
+  f = self~newFile
+  (oo:Certificate)~selfSigned(f)
+  lines = .array~new
+  if .RexxInfo~platform~upper~startsWith("WIN") then do
+    address system 'icacls "'f'"' with output using (lines)
+    -- one line for each right given, then an empty one and a summary
+    rights = 0
+    do l over lines
+      if l~contains(":(") then rights += 1
+      self~assertFalse(l~contains("(I)"), l)              -- none inherited
+    end
+    self~assertSame(1, rights, lines~toString)
+    self~assertTrue(lines[1]~contains(":(F)"), lines[1])
+  end
+  else do
+    address system "ls -l '"f"'" with output using (lines)
+    self~assertSame("-rw-------", lines[1]~left(10))
+  end
