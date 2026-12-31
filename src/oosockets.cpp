@@ -2739,6 +2739,17 @@ static TrustError opensslTrustError(long v)
             t.name = "X509_V_ERR_UNABLE_TO_VERIFY_LEAF_SIGNATURE"; t.text = CERT_UNTRUSTED; break;
         case X509_V_ERR_CERT_UNTRUSTED:
             t.name = "X509_V_ERR_CERT_UNTRUSTED"; t.text = CERT_UNTRUSTED; break;
+        // OpenSSL 3.0's first releases (3.0.2: Ubuntu 22.04) say why a trusted
+        // certificate with the issuer's name is not the issuer: another of
+        // selfSigned's, which all have the same name
+        case X509_V_ERR_SUBJECT_ISSUER_MISMATCH:
+            t.name = "X509_V_ERR_SUBJECT_ISSUER_MISMATCH"; t.text = CERT_UNTRUSTED; break;
+        case X509_V_ERR_AKID_SKID_MISMATCH:
+            t.name = "X509_V_ERR_AKID_SKID_MISMATCH"; t.text = CERT_UNTRUSTED; break;
+        case X509_V_ERR_AKID_ISSUER_SERIAL_MISMATCH:
+            t.name = "X509_V_ERR_AKID_ISSUER_SERIAL_MISMATCH"; t.text = CERT_UNTRUSTED; break;
+        case X509_V_ERR_KEYUSAGE_NO_CERTSIGN:
+            t.name = "X509_V_ERR_KEYUSAGE_NO_CERTSIGN"; t.text = CERT_UNTRUSTED; break;
         case X509_V_ERR_CERT_REVOKED:
             t.name = "X509_V_ERR_CERT_REVOKED"; t.text = CERT_REVOKED; break;
         case X509_V_ERR_INVALID_PURPOSE:
