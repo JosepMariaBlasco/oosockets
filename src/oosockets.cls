@@ -10308,6 +10308,46 @@ halted:
 -- The wait itself, for select and SocketLoop: the indexes of the sockets
 -- that are ready. modes: a letter for each; called: .nil, or an object whose
 -- wakeNow says that the wait is to end (asked at every slice).
+-- As waitOn, for SocketLoop: Rexx looks only at the sockets in fresh (new, or
+-- given to a handler since) and at those the system reports.
+::method waitFresh class package unguarded
+  signal on halt name halted
+  use arg list, modes, kinds, native, timeout, fresh, called
+  left = timeout
+  if left == .nil then left = -1
+  ready = .array~new
+  do i over fresh
+    o = list[i]
+    if o~isA(.TCPSocket), pos(modes[i], "RL") > 0 then o~fillNow(.true)
+    if o~readyNow(modes[i]) then ready~append(i)
+  end
+  seen = .set~new~~putAll(ready)
+  loop
+    wait = left
+    if ready~items > 0 then wait = 0
+    r = self~nPoll(list, kinds, native, wait)
+    select
+      when r[1] == "OK" then do
+        left = r[3]
+        do i over r[2]
+          if seen~hasIndex(i) then iterate
+          o = list[i]
+          if o~isA(.TCPSocket), pos(modes[i], "RL") > 0 then do
+            o~fillNow(.false)
+            if o~readyNow(modes[i]) then ready~append(i)
+          end
+          else ready~append(i)
+        end
+      end
+      when r[1] == "AGAIN" then left = r[2]
+      when r[1] == "TIMEOUT" then return ready
+      otherwise raise syntax 48.3 additional (failureItems(r[2], r[3], r[4], r[5], r[6]))
+    end
+    if ready~items > 0 | called~wakeNow then return ready
+  end
+halted:
+  raise propagate
+
 ::method waitOn class package unguarded
   signal on halt name halted
   use arg list, modes, kinds, timeout, who, called = .nil
@@ -10440,7 +10480,7 @@ halted:
   return woken
 ::attribute useWaker
 ::method taken private                          -- what this turn waits for
-  expose watches list modes kinds timers woken waker useWaker
+  expose watches list modes kinds timers woken waker useWaker native fresh
   woken = .false
   if list == .nil then do
     list = .array~new; modes = .array~new
@@ -10450,8 +10490,12 @@ halted:
       list~append(waker[1]); modes~append("R")
     end
     kinds = kindsOf(list)
+    native = modes~toString("C")~translate("R", "L")
+    if native~length == 0 then native = "R"
+    fresh = .array~new
+    do i = 1 to list~items; fresh~append(i); end
   end
-  return .array~of(watches, list, modes, kinds)
+  return .array~of(watches, list, modes, kinds, native, fresh)
 ::method nextDue private
   expose timers
   if timers~isEmpty then return .nil
@@ -10479,7 +10523,10 @@ halted:
       if wait == .nil then wait = left; else wait = min(wait, left)
     end
     t = self~taken
-    ready = .Network~waitOn(t[2], t[3], t[4], wait, "SocketLoop~run", self)
+    if .SocketLoop~plain == .true then ready = .Network~waitOn(t[2], t[3], t[4], wait, "SocketLoop~run", self)
+    else ready = .Network~waitFresh(t[2], t[3], t[4], t[5], wait, t[6], self)
+    t[6]~empty
+    t[6]~appendAll(ready)
     turns += 1
     do i over ready
       if i > t[1]~items then do; waker[1]~charIn(, waker[1]~available); iterate; end
@@ -10521,6 +10568,7 @@ halted:
 halted:
   raise propagate
 ::attribute raw class
+::attribute plain class
 ::class LoopWatch private
 ::method init
   expose socket handler message mode live

@@ -1,0 +1,134 @@
+name: SocketLoop probe
+
+on:
+  push:
+    branches: [socket-loop-probe]
+  workflow_dispatch:
+    inputs:
+      main:
+        description: main/trunk revision (empty, the newest)
+        required: false
+        default: ""
+      test:
+        description: test/trunk revision (empty, the newest)
+        required: false
+        default: ""
+
+jobs:
+  # ooRexx: the newest main/trunk and test/trunk revisions, asked once, so
+  # that every job of the run builds and tests the same two (the family's
+  # rule, 7/12/2026: nothing pinned); by hand, the revisions given.
+  revisions:
+    name: ooRexx revisions
+    runs-on: ubuntu-24.04
+    outputs:
+      main: ${{ steps.r.outputs.main }}
+      test: ${{ steps.r.outputs.test }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: r
+        env:
+          OOREXX_REV: ${{ inputs.main }}
+          OOREXX_TEST_REV: ${{ inputs.test }}
+        run: |
+          . scripts/oorexx-version.sh
+          echo "main=$OOREXX_REV" >> "$GITHUB_OUTPUT"
+          echo "test=$OOREXX_TEST_REV" >> "$GITHUB_OUTPUT"
+          echo "ooRexx: main/trunk r$OOREXX_REV, test/trunk r$OOREXX_TEST_REV" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  test:
+    name: ${{ matrix.os }}${{ matrix.arch == 'x86' && ' 32 bit' || '' }}
+    needs: revisions
+    env:
+      OOREXX_REV: ${{ needs.revisions.outputs.main }}
+      OOREXX_TEST_REV: ${{ needs.revisions.outputs.test }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: macos-15, build: macos.arm64.x86_64}
+          - {os: windows-2022, build: windows.x86_64}
+          - {os: windows-2025, build: windows.x86_64}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      # ooRexx: main/trunk at the run's revision (the job "revisions"),
+      # built from SVN, cached per revision.
+      - name: Install ooRexx
+        uses: ./.github/actions/oorexx
+        with:
+          build: ${{ matrix.build }}
+
+      - name: ooRexx version
+        run: rexx -v
+
+      # OpenSSL: Linux, the system's; macOS, Homebrew's; Windows, vcpkg's
+      # x64-windows (DLLs), cached: building it takes ~7 minutes. Not needed
+      # to build (src/ossl_decl.h), only to run the TLS tests: the library
+      # loads OpenSSL when it is first needed (src/ossl.h); on Windows from
+      # next to oosockets.dll, where the DLLs are copied (as the release zip
+      # has them). Linux: its headers too, to check ossl_decl.h against them.
+      - name: OpenSSL (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          dpkg -s libssl-dev > /dev/null 2>&1 || sudo apt-get install -y libssl-dev
+          openssl version
+          scripts/check-ossl-decl.sh
+
+      - name: OpenSSL (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          p="$(brew --prefix openssl@3)"
+          ls "$p/lib/"*.dylib
+          "$p/bin/openssl" version
+          scripts/check-ossl-decl.sh -I"$p/include"
+
+      - name: vcpkg cache (Windows)
+        if: runner.os == 'Windows'
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/vcpkg-cache
+          key: vcpkg-openssl-${{ matrix.arch == 'x86' && 'x86' || 'x64' }}-windows-v1
+
+      - name: OpenSSL (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          mkdir -p "$RUNNER_TEMP/vcpkg-cache"
+          export VCPKG_BINARY_SOURCES="clear;files,$(cygpath -w "$RUNNER_TEMP/vcpkg-cache"),readwrite"
+          t="${{ matrix.arch == 'x86' && 'x86' || 'x64' }}-windows"
+          "$VCPKG_INSTALLATION_ROOT/vcpkg" install "openssl:$t" > vcpkg.log 2>&1 \
+            || { tail -40 vcpkg.log; exit 1; }
+          grep -i -m3 -E "openssl:$t|restored" vcpkg.log || true
+          echo "OPENSSL_BIN=$(cygpath -u "$VCPKG_INSTALLATION_ROOT")/installed/$t/bin" >> "$GITHUB_ENV"
+
+      - name: Build
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DOOREXX_HOME="$OOREXX_HOME" ${{ matrix.arch == 'x86' && '-A Win32' || '' }}
+          cmake --build build --config Release
+          if [ "$RUNNER_OS" = Windows ]; then
+            # OpenSSL's own names: libssl-3-x64.dll, and libssl-3.dll for 32 bit
+            cp "$OPENSSL_BIN"/libssl-3*.dll "$OPENSSL_BIN"/libcrypto-3*.dll build/Release/
+          fi
+
+      - name: ooRexxUnit
+        run: scripts/get-oorexxunit.sh
+      - name: Measure
+        timeout-minutes: 12
+        run: |
+          ulimit -n 4000 || true
+          if [ "$RUNNER_OS" = Windows ]; then export PATH="$PATH:$PWD/build/Release"; export REXX_PATH="$(cygpath -w "$PWD/build/Release")"
+          else export REXX_PATH="$PWD/build" DYLD_LIBRARY_PATH="$PWD/build:$OOREXX_HOME/lib"; fi
+          cd probes/socket-loop
+          T() { echo "== $*"; perl -e 'alarm 90; exec @ARGV' rexx "$@" 2>&1 | head -30; }
+          for n in 0 100 500 1000; do T m1.rex $n w 200; done
+          T m3.rex; T m4.rex; T m6.rex
+          for h in loop act; do T m5.rex $h 50; done
+      - name: Select
+        timeout-minutes: 10
+        run: |
+          b="$PWD/build"; [ "$RUNNER_OS" = Windows ] && b="$PWD/build/Release"
+          scripts/test.sh "$b" Select 2>&1 | tail -30
