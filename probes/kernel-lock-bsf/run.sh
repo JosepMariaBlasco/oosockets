@@ -13,6 +13,7 @@ for i in 1 2 3; do curl -fsSL --retry 3 -o "$T/bsf.zip" "$u" && break; sleep 5; 
 (cd "$T" && if [ $sys = win ]; then 7z x -y bsf.zip > /dev/null; else unzip -q -o bsf.zip; fi)
 B="$T/bsf4oorexx"; L="$B/install/lib"; ls "$L"
 [ $sys = win ] && export JAVA_HOME="$(cygpath -m "$JAVA_HOME")"
+[ $sys = win ] && here="$(cygpath -m "$here")"   # Java wants D:/..., not /d/...
 export CLASSPATH="$(ls "$B"/lib/bsf4ooRexx-v850-*-bin.jar | head -1)$S$here" REXX_PATH="$B"
 javac CallLoop.java CallTimes.java Nested.java
 P0="$PATH"

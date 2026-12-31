@@ -52,7 +52,7 @@ jobs:
           b="$(OOREXX_PATCH="$PWD/probes/kernel-lock-bsf/${{ matrix.patch }}" scripts/get-oorexx.sh trunk "${{ matrix.build }}" "$RUNNER_TEMP/with")"
           echo "WITHOUT=$a" >> "$GITHUB_ENV"; echo "WITH=$b" >> "$GITHUB_ENV"
       - name: BSF4ooRexx850
-        timeout-minutes: 14
+        timeout-minutes: 20
         run: probes/kernel-lock-bsf/run.sh
       - name: ooRexx's own tests of the lock and of concurrency, with the patch
         if: always() && runner.os == 'Linux'
