@@ -14,7 +14,7 @@ for i in 1 2 3; do curl -fsSL --retry 3 -o "$T/bsf.zip" "$u" && break; sleep 5; 
 B="$T/bsf4oorexx"; L="$B/install/lib"; ls "$L"
 [ $sys = win ] && export JAVA_HOME="$(cygpath -m "$JAVA_HOME")"
 export CLASSPATH="$(ls "$B"/lib/bsf4ooRexx-v850-*-bin.jar | head -1)$S$here" REXX_PATH="$B"
-javac CallLoop.java CallTimes.java
+javac CallLoop.java CallTimes.java Nested.java
 P0="$PATH"
 if command -v timeout > /dev/null; then lim() { timeout -k 3 "$@"; }; else
   # (macOS takes DYLD_LIBRARY_PATH away from its own programs, such as perl)
@@ -31,16 +31,21 @@ use() { # without|with
   esac
 }
 one() { # seconds program arguments...
-  local s=$1 t=$SECONDS o e; shift; o="$(lim "$s" $X rexx "$@" 2>&1)"; e=$?
-  echo "$(printf '%-8s' $k) $* | $(echo "$o" | tr -d '\r' | grep -E ' calls| pictures' | cut -c1-330)$( [ $e = 0 ] || echo " [exit $e after $((SECONDS - t)) s: $(echo "$o" | tr -d '\r' | grep -v '^$' | tail -2 | tr '\n' ' ' | cut -c1-300)]")"
+  # (into a file: on Windows rxapi, which the first rexx starts, would keep a pipe open)
+  local s=$1 t=$SECONDS o e; shift; lim "$s" $X rexx "$@" > "$RUNNER_TEMP/one.txt" 2>&1 < /dev/null; e=$?; o="$(cat "$RUNNER_TEMP/one.txt")"
+  echo "$(printf '%-8s' $k) $* | $(echo "$o" | tr -d '\r' | grep -E ' calls| pictures| good' | cut -c1-330)$( [ $e = 0 ] || echo " [exit $e after $((SECONDS - t)) s: $(echo "$o" | tr -d '\r' | grep -v '^$' | tail -2 | tr '\n' ' ' | cut -c1-300)]")"
 }
-for k in without with; do use $k; echo "$k: $(rexx -v | head -1 | tr -d '\r')"; done
+for k in without with; do use $k; rexx -v > "$RUNNER_TEMP/one.txt" 2>&1 < /dev/null; echo "$k: $(head -1 "$RUNNER_TEMP/one.txt" | tr -d '\r')"; done
 nproc 2>/dev/null || sysctl -n hw.ncpu
 X=
 echo "=== Java threads call without a pause: javathreads.rex threads spinners seconds"
 for a in "1 4" "8 4" "8 0" "4 16" "32 16"; do for r in 1 2 3; do for k in without with; do use $k; one 150 javathreads.rex $a 2; done; done; done
 echo "=== Java threads call every 20 ms: calltimes.rex threads spinners seconds pause"
 for a in "1 1" "1 4" "1 16"; do for r in 1 2 3; do for k in without with; do use $k; one 60 calltimes.rex $a 3 20; done; done; done
+echo "=== Rexx calls Java: rexx2java.rex spinners calls"
+for a in 0 1 4 16; do for r in 1 2 3; do for k in without with; do use $k; one 60 rexx2java.rex $a 1000; done; done; done
+echo "=== short-lived Java threads, nested calls: nested.rex threads rounds depth spinners"
+for a in "16 40 5 0" "16 20 5 4"; do for r in 1 2; do for k in without with; do use $k; one 100 nested.rex $a; done; done; done
 echo "=== a JavaFX window: fxtimes.rex spinners seconds"
 [ $sys = linux ] && X="xvfb-run -a"
 for a in 0 1 4 16; do for r in 1 2 3; do for k in without with; do use $k; one 45 fxtimes.rex $a 4; done; done; [ $sys = mac ] && [ $a = 0 ] && break; done
