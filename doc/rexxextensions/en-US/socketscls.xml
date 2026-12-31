@@ -2001,8 +2001,8 @@ openssl req -x509 -newkey rsa:3072 -nodes -days 365 -subj "/C=AT/O=Example/CN=Ad
 </example>
 
 <para>These commands were run on 31 December 2026: on Linux with OpenSSL
-3.0.13, on Windows with OpenSSL 4.1.0, and everywhere with the
-<command>keytool</command> of OpenJDK 21.  On macOS, the
+3.0.13, on Windows with OpenSSL 4.1.0, on macOS with Homebrew&apos;s OpenSSL
+3.6.3, and everywhere with the <command>keytool</command> of OpenJDK 21.  On macOS, the
 <command>openssl</command> command is another program, Apple&apos;s LibreSSL:
 it encrypts a keystore in the old way, which <literal>oosockets.cls</literal>
 does not read, and cannot make the last two certificates.  Use Homebrew&apos;s
