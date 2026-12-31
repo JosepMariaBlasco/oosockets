@@ -491,7 +491,25 @@ say s~applicationProtocol                    -- h2
   hello itself, picks the certificate and the protocol, and gives Schannel
   only those.
 
-### A certificate for a test server, with Java's keytool
+### A certificate for a test server
+
+`Certificate~selfSigned` makes one, for `localhost`, `127.0.0.1` and
+`::1` unless told other names, and writes it with its private key to a
+file. The certificate alone is what the clients trust:
+
+```rexx
+.file~writeChars("server-cert.pem", .Certificate~selfSigned("server.pem")~pem)
+
+::requires "oosockets.cls"
+```
+
+It is for trying things out. For anything more, the chapter in ooRexx's
+*Extensions Library Reference* has a section, *Making Certificates and
+Keystores with openssl and keytool* (its source:
+`doc/rexxextensions/en-US/socketscls.xml`): certificates, keystores, the
+conversions between them, and an authority of one's own.
+
+### The same, with Java's keytool
 
 Rules for certificates keep tightening, so this says what worked and
 when. **On 26/10/2026** this line, with keytool from OpenJDK 21.0.12,
