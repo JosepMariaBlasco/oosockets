@@ -657,23 +657,26 @@ s~close
 <link linkend="mthTCPSocketClose">close</link>.</para>
 
 <para>A server needs a certificate of its own.  For a public server an
-authority issues it; to try things out, OpenSSL&apos;s
-<command>openssl</command> command makes one that is signed by itself.  The
-first command (on one line) writes <filename>server.pem</filename>, the
-certificate and its private key, for the server; the second,
-<filename>server-cert.pem</filename>, the certificate alone, for the
-clients:</para>
+authority issues it; to try things out, <link
+linkend="mthCertificateSelfSigned">selfSigned</link> makes one that is signed
+by itself.  This program writes <filename>server.pem</filename>, the
+certificate and its private key, for the server; and
+<filename>server-cert.pem</filename>, the certificate alone, for the clients.
+Run again, it leaves them as they are:</para>
 
 <example id="exaSocketsMakeCertificate"><title>Making a certificate for the examples</title>
-<programlisting>
-openssl req -x509 -newkey rsa:2048 -nodes -days 365 -subj "/CN=localhost"
-        -addext "subjectAltName=DNS:localhost,IP:127.0.0.1,IP:::1"
-        -keyout server.pem -out server.pem
+<programlisting language="rexx">
+if \sysFileExists("server.pem") then
+  .file~writeChars("server-cert.pem", .Certificate~selfSigned("server.pem")~pem)
 
-openssl x509 -in server.pem -out server-cert.pem
+::requires "oosockets.cls"
 </programlisting>
 </example>
-<para>(Java&apos;s <command>keytool</command> does as well: see <xref
+<para>In the reference: <link linkend="mthCertificateSelfSigned">selfSigned</link>,
+<link linkend="mthCertificatePem">pem</link>.</para>
+
+<para>(OpenSSL&apos;s <command>openssl</command> command and Java&apos;s
+<command>keytool</command> do as well: see <xref
 linkend="exaSocketsKeytool"/>.)  What an end uses and accepts is said with a
 <link linkend="clsTLSOptions">TLSOptions</link> object: the server gives it
 its <link linkend="mthTLSOptionsCertificate">certificate</link>, and a client
@@ -733,7 +736,9 @@ s~close
   <listitem><para>A certificate that can be looked at: whom it is for, who
    issued it, until when it is valid.  <link
    linkend="mthTCPSocketPeerCertificate">peerCertificate</link> returns the
-   other end&apos;s.</para></listitem>
+   other end&apos;s, and <link
+   linkend="mthCertificateSelfSigned">selfSigned</link> makes one to try
+   things out.</para></listitem>
  </varlistentry>
  <varlistentry>
   <term><link linkend="clsRevocationList">RevocationList</link></term>
@@ -1844,9 +1849,10 @@ s = .TLSSocket~new("localhost", 9999, opts)
 </programlisting>
 </example>
 
-<para>Such a certificate can be made with Java&apos;s
-<command>keytool</command>, or with OpenSSL (see <xref
-linkend="exaSocketsMakeCertificate"/>).  On 26 October 2026, with the
+<para>Such a certificate can be made with <xref
+linkend="mthCertificateSelfSigned" xrefstyle="select:title"/> (see <xref
+linkend="exaSocketsMakeCertificate"/>), or with Java&apos;s
+<command>keytool</command>.  On 26 October 2026, with the
 <command>keytool</command> of OpenJDK 21, the command</para>
 
 <example id="exaSocketsKeytool"><title>Making a certificate with keytool</title>
@@ -8744,6 +8750,8 @@ The array is empty when the system decides.</para>
 <indexterm><primary>Certificate class</primary>
 <secondary>pem method</secondary></indexterm>
 <indexterm><primary>Certificate class</primary>
+<secondary>selfSigned method</secondary></indexterm>
+<indexterm><primary>Certificate class</primary>
 <secondary>serial attribute</secondary></indexterm>
 <indexterm><primary>Certificate class</primary>
 <secondary>string method</secondary></indexterm>
@@ -8756,7 +8764,8 @@ The array is empty when the system decides.</para>
 return them (see <xref linkend="socketsPeerCertificate"
 xrefstyle="select:title"/>); a program can also make one from a
 certificate&apos;s bytes, to see what a file holds or to get the
-fingerprint to pin.  Its string value is its subject, so that
+fingerprint to pin, or have a new certificate made, to try things out (<xref
+linkend="mthCertificateSelfSigned" xrefstyle="select:title"/>).  Its string value is its subject, so that
 <literal>say c</literal> shows whom the certificate is for.</para>
 
 <para>The fields are read from the certificate&apos;s bytes by
@@ -8798,6 +8807,7 @@ say c~fingerprint                     -- for TLSOptions~pin
    <member><xref linkend="mthCertificateNotAfter" xrefstyle="select:title"/></member>
    <member><xref linkend="mthCertificateNotBefore" xrefstyle="select:title"/></member>
    <member><xref linkend="mthCertificatePem" xrefstyle="select:title"/></member>
+   <member><xref linkend="mthCertificateSelfSigned" xrefstyle="select:title"/></member>
    <member><xref linkend="mthCertificateSerial" xrefstyle="select:title"/></member>
    <member><xref linkend="mthCertificateString" xrefstyle="select:title"/></member>
    <member><xref linkend="mthCertificateSubject" xrefstyle="select:title"/></member>
@@ -9014,6 +9024,80 @@ of 64 characters, between a <literal>-----BEGIN CERTIFICATE-----</literal>
 and an <literal>-----END CERTIFICATE-----</literal> line.  Written to a
 file, it is a certificate file that <xref linkend="mthTLSOptionsTrust"
 xrefstyle="select:title"/> takes.</para>
+</section>
+
+
+<!-- selfSigned method -->
+<section id="mthCertificateSelfSigned"><title>&added54; selfSigned (Class Method)</title>
+<indexterm><primary>selfSigned method</primary>
+<secondary>of Certificate class</secondary></indexterm>
+<indexterm><primary>certificate</primary><secondary>making one</secondary></indexterm>
+
+<mediaobject>
+<imageobject>
+<imagedata fileref="images/sockets/certificate_selfSigned.svg" scale="55" />
+</imageobject>
+</mediaobject>
+
+<para>Makes a certificate to try things out with, signed by itself, and its
+private key, and writes both to <emphasis role="italic">file</emphasis>, as
+<xref linkend="mthTLSOptionsCertificate" xrefstyle="select:title"/> takes
+them.  Returns the <classname>Certificate</classname>, without the key: its
+<xref linkend="mthCertificatePem" xrefstyle="select:title"/> is what the other
+end is given to trust.</para>
+
+<example id="exaCertificateSelfSigned"><title>Certificates for a server and for a client</title>
+<programlisting language="rexx">
+names = .array~of("www.example.org", "192.0.2.1")
+server = .Certificate~selfSigned("www.pem", names, 90)
+client = .Certificate~selfSigned("client.pem")
+.file~writeChars("www-cert.pem", server~pem)      -- the clients trust this
+.file~writeChars("client-cert.pem", client~pem)   -- and the server, this
+say server                       -- CN=ooSockets test certificate
+
+::requires "oosockets.cls"
+</programlisting>
+</example>
+
+<para>The certificate serves a server and a client (<xref
+linkend="socketsClientCertificates" xrefstyle="select:title"/>).  It is no
+authority: its key cannot sign other certificates, wherever it is trusted.
+Its subject is always <literal>CN=ooSockets test certificate</literal>.  A
+public server needs a certificate issued by an authority instead, because
+nobody else trusts this one.</para>
+
+<para>Only the file&apos;s owner can read it, on every system.  A file that
+exists already is left as it is, and raises a <literal>SYNTAX</literal>
+condition (<literal>48.4</literal>), as one that cannot be written does; when
+anything fails, no new file stays.</para>
+
+<para>To give the certificate to another program, tell it to trust the
+certificate as a server&apos;s, not as an authority&apos;s, if it makes the
+difference (Firefox and Chrome on Linux do: <command>certutil -t
+"P,,"</command>).</para>
+
+<para><emphasis role="bold">Arguments:</emphasis></para>
+<variablelist>
+ <varlistentry><term><emphasis role="italic">file</emphasis></term>
+ <listitem><para>The file to write, in PEM form.</para></listitem></varlistentry>
+ <varlistentry><term><emphasis role="italic">names</emphasis></term>
+ <listitem><para>Whom the certificate is for: a host name or an IP address, or
+ an <classname>Array</classname> of them.  A name may have letters that are not
+ ASCII, as for <xref linkend="mthTCPSocketNew" xrefstyle="select:title"/>, and
+ may begin with <literal>*.</literal> for any one label.  The default is
+ <literal>localhost</literal>, <literal>127.0.0.1</literal> and
+ <literal>::1</literal>.</para></listitem></varlistentry>
+ <varlistentry><term><emphasis role="italic">days</emphasis></term>
+ <listitem><para>How many days it is valid, from 1 to 825; the default is 365.
+ macOS refuses a server&apos;s certificate that is valid for longer.  The time
+ starts an hour ago, so that a client whose clock is a little behind accepts it
+ too.</para></listitem></varlistentry>
+ <varlistentry><term><emphasis role="italic">key</emphasis></term>
+ <listitem><para><literal>"P-256"</literal>, the default, an elliptic curve&apos;s
+ key; or <literal>"RSA"</literal>, one of 3,072 bits, for a program that takes
+ no other: as strong, but larger, and it takes about a second to
+ make.</para></listitem></varlistentry>
+</variablelist>
 </section>
 
 

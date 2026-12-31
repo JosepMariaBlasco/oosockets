@@ -568,6 +568,9 @@ ocspResponse_string
 certificate_new
          ::= 'new(' data ')'
 
+certificate_selfSigned
+         ::= 'selfSigned(' file ( ',' names? ( ',' days? ( ',' key )? )? )? ')'
+
 certificate_der
          ::= 'der'
 

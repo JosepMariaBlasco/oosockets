@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="753" height="197">
+         <defs>
+            <style type="text/css">
+               @namespace "http://www.w3.org/2000/svg";
+               .line                 {fill: none; stroke: #1F1F1F;}
+               .bold-line            {stroke: #0A0A0A; shape-rendering: crispEdges; stroke-width:
+               2; }
+               .thin-line            {stroke: #0F0F0F; shape-rendering: crispEdges}
+               .filled               {fill: #1F1F1F; stroke: none;}
+               text.terminal         {font-family: Verdana, Sans-serif;
+               font-size: 12px;
+               fill: #0A0A0A;
+               font-weight: bold;
+               }
+               text.nonterminal      {font-family: Verdana, Sans-serif; font-style: italic;
+               font-size: 12px;
+               fill: #0D0D0D;
+               }
+               text.regexp           {font-family: Verdana, Sans-serif;
+               font-size: 12px;
+               fill: #0F0F0F;
+               }
+               rect, circle, polygon {fill: #1F1F1F; stroke: #1F1F1F;}
+               rect.terminal         {fill: #CCCCCC; stroke: #1F1F1F;}
+               rect.nonterminal      {fill: #E3E3E3; stroke: #1F1F1F;}
+               rect.text             {fill: none; stroke: none;}
+               polygon.regexp        {fill: #EFEFEF; stroke: #1F1F1F;}
+
+            </style>
+         </defs>
+         <polygon points="9 17 1 13 1 21"/>
+         <polygon points="17 17 9 13 9 21"/>
+         <rect x="31" y="3" width="98" height="32" rx="10"/>
+         <rect x="29" y="1" width="98" height="32" class="terminal" rx="10"/>
+         <text class="terminal" x="39" y="21">selfSigned(</text>
+         <a xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#file" xlink:title="file">
+            <rect x="149" y="3" width="38" height="32"/>
+            <rect x="147" y="1" width="38" height="32" class="nonterminal"/>
+            <text class="nonterminal" x="157" y="21">file</text></a>
+         <rect x="227" y="35" width="24" height="32" rx="10"/>
+         <rect x="225" y="33" width="24" height="32" class="terminal" rx="10"/>
+         <text class="terminal" x="235" y="53">,</text>
+         <a xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#names" xlink:title="names">
+            <rect x="291" y="67" width="62" height="32"/>
+            <rect x="289" y="65" width="62" height="32" class="nonterminal"/>
+            <text class="nonterminal" x="299" y="85">names</text></a>
+         <rect x="413" y="67" width="24" height="32" rx="10"/>
+         <rect x="411" y="65" width="24" height="32" class="terminal" rx="10"/>
+         <text class="terminal" x="421" y="85">,</text>
+         <a xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#days" xlink:title="days">
+            <rect x="477" y="99" width="50" height="32"/>
+            <rect x="475" y="97" width="50" height="32" class="nonterminal"/>
+            <text class="nonterminal" x="485" y="117">days</text></a>
+         <rect x="587" y="99" width="24" height="32" rx="10"/>
+         <rect x="585" y="97" width="24" height="32" class="terminal" rx="10"/>
+         <text class="terminal" x="595" y="117">,</text>
+         <a xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#key" xlink:title="key">
+            <rect x="631" y="99" width="42" height="32"/>
+            <rect x="629" y="97" width="42" height="32" class="nonterminal"/>
+            <text class="nonterminal" x="639" y="117">key</text></a>
+         <rect x="31" y="163" width="26" height="32" rx="10"/>
+         <rect x="29" y="161" width="26" height="32" class="terminal" rx="10"/>
+         <text class="terminal" x="39" y="181">)</text>
+         <polygon points="75 177 83 173 83 181"/>
+         <polygon points="75 177 67 173 67 181"/>
+         <path class="line" d="M17 17 h2 M19 17 h10 M127 17 h10 M137 17 h10 M185 17 h10 M195 17 h20
+            M215 17 h526 M195 17 q10 0 10 10 v12 q0 10 10 10 M215 49 h10 M249 49 h10 M259 49 h20
+            M279 49 h102 M259 49 q10 0 10 10 v12 q0 10 10 10 M279 81 h10 M351 81 h10
+            M361 81 q10 0 10 -10 v-12 q0 -10 10 -10 M381 49 h20 M401 49 h320
+            M381 49 q10 0 10 10 v12 q0 10 10 10 M401 81 h10 M435 81 h10 M445 81 h20 M465 81 h90
+            M445 81 q10 0 10 10 v12 q0 10 10 10 M465 113 h10 M525 113 h10
+            M535 113 q10 0 10 -10 v-12 q0 -10 10 -10 M555 81 h20 M575 81 h126
+            M555 81 q10 0 10 10 v12 q0 10 10 10 M575 113 h10 M609 113 h10 M619 113 h10 M671 113 h10
+            M681 113 q10 0 10 -10 v-12 q0 -10 10 -10 M701 81 q10 0 10 -10 v-12 q0 -10 10 -10
+            M721 49 q10 0 10 -10 v-12 q0 -10 10 -10 M741 17 h2 m2 0 h2 m2 0 h2
+            M7 177 h2 m2 0 h2 m2 0 h2 m2 0 h2 M19 177 h10 M55 177 h10 M65 177 h3"/>
+</svg>
