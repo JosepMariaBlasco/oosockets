@@ -75,9 +75,14 @@ int main(int argc, char **argv)
 {
     setvbuf(stdout, 0, _IONBF, 0);
     WSADATA w; WSAStartup(MAKEWORD(2, 2), &w);
-    if (argc > 3 && !strcmp(argv[1], "send")) {        // child: connect, send N bytes, end (without closesocket)
-        SOCKET s = dial(argv[2]); std::vector<char> b(atoi(argv[3]), 'c'); nonblock(s, true);
-        int r = send(s, b.data(), (int)b.size(), 0); return r == (int)b.size() ? 0 : 1;
+    if (argc > 4) {        // child: PATH BYTES HOW: connect, send, end in one of the ways of 11
+        std::string how = argv[4]; SOCKET s = dial(argv[2]); std::vector<char> b(atoi(argv[3]), 'c'); nonblock(s, true);
+        int r = send(s, b.data(), (int)b.size(), 0); if (r != (int)b.size()) return 1;
+        if (how.find("shutdown") != std::string::npos) shutdown(s, SD_SEND);
+        if (how.find("close") != std::string::npos) closesocket(s);
+        if (how.find("cleanup") != std::string::npos) WSACleanup();
+        if (how.find("kill") != std::string::npos) TerminateProcess(GetCurrentProcess(), 0);
+        return 0;
     }
     char tmp[MAX_PATH + 1]; dir.assign(tmp, GetTempPathA(sizeof tmp, tmp));
 
@@ -143,7 +148,7 @@ int main(int argc, char **argv)
         std::string p = newPath(); SOCKET l = listenOn(p, SOMAXCONN); ULONG want = GetCurrentProcessId(); DWORD code = 0;
         SOCKET c = INVALID_SOCKET;
         if (how < 2) { c = dial(p); send(c, "abcd", 4, 0); if (how) { closesocket(c); c = INVALID_SOCKET; } }
-        else { PROCESS_INFORMATION pi = child(argv[0], "send \"" + p + "\" 100000"); want = pi.dwProcessId; WaitForSingleObject(pi.hProcess, 20000); GetExitCodeProcess(pi.hProcess, &code); CloseHandle(pi.hProcess); CloseHandle(pi.hThread); }
+        else { PROCESS_INFORMATION pi = child(argv[0], "send \"" + p + "\" 100000 leave"); want = pi.dwProcessId; WaitForSingleObject(pi.hProcess, 20000); GetExitCodeProcess(pi.hProcess, &code); CloseHandle(pi.hProcess); CloseHandle(pi.hThread); }
         SOCKET a = accept(l, 0, 0); int e; ULONG pid = peerPid(a, &e); int de; if (c != INVALID_SOCKET) shutdown(c, SD_SEND); long long got = drain(a, &de);
         printf("  %s: %s (error %d), %lld bytes, end %d%s\n", how == 0 ? "client open" : how == 1 ? "client closed" : "process ended (100000 bytes)", pid == want ? "right" : "WRONG", e, got, de, code ? ", child's send was partial" : "");
         if (c != INVALID_SOCKET) closesocket(c);
@@ -192,6 +197,48 @@ int main(int argc, char **argv)
         std::string p = newPath(); SOCKET l = listenOn(p, 5); SOCKET c = dial(p); send(c, "abcd", 4, 0); closesocket(l);
         char x[4]; int r = readable(c, 1000) ? recv(c, x, 4, 0) : -2; printf("  listener closed, one waiting: recv %d error %d\n", r, r < 0 ? WSAGetLastError() : 0);
         dial(p, &e); printf("  a closed listener's file: %d\n", e); closesocket(c); DeleteFileA(p.c_str());
+    }
+
+    printf("== 11. the sender's process ends before the accept: what arrives, by how it ended\n");
+    const char *ways[] = {"leave", "cleanup", "shutdown", "close", "shutdown+close", "close+kill", "kill"};
+    for (int n : {100, 100000, 4000000}) for (const char *how : ways) {
+        std::string p = newPath(); SOCKET l = listenOn(p, SOMAXCONN); DWORD code = 9;
+        PROCESS_INFORMATION pi = child(argv[0], "send \"" + p + "\" " + std::to_string(n) + " " + how); WaitForSingleObject(pi.hProcess, 20000); GetExitCodeProcess(pi.hProcess, &code); CloseHandle(pi.hProcess); CloseHandle(pi.hThread);
+        SOCKET a = accept(l, 0, 0); int e, de; ULONG pid = peerPid(a, &e); long long got = drain(a, &de);
+        printf("  %7d bytes, %-14s: arrived %lld, end %d, pid %s (exit %lu)\n", n, how, got, de, pid == pi.dwProcessId ? "right" : "WRONG", code);
+        closesocket(a); closesocket(l); DeleteFileA(p.c_str());
+    }
+    printf("== 12. the same, but accepted before the process ends (a connection kept)\n");
+    for (const char *how : ways) {
+        std::string p = newPath(); SOCKET l = listenOn(p, SOMAXCONN); PROCESS_INFORMATION pi = child(argv[0], "send \"" + p + "\" 100000 " + how);
+        SOCKET a = accept(l, 0, 0); WaitForSingleObject(pi.hProcess, 20000); CloseHandle(pi.hProcess); CloseHandle(pi.hThread);
+        int de; long long got = drain(a, &de); printf("  %-14s: arrived %lld, end %d\n", how, got, de); closesocket(a); closesocket(l); DeleteFileA(p.c_str());
+    }
+
+    printf("== 13. whose listener is at a path: the process id seen by who connects, and its cost\n");
+    {
+        std::string p = newPath(); SOCKET l = listenOn(p, SOMAXCONN); int e, N = 500, right = 0; Clock::time_point t = Clock::now();
+        for (int i = 0; i < N; i++) { SOCKET c = dial(p); right += peerPid(c, &e) == GetCurrentProcessId(); closesocket(c); }
+        printf("  before any accept: right %d of %d, error %d, %.1f us each; each leaves an empty connection there\n", right, N, e, since(t) / N * 1e6);
+        closesocket(l); DeleteFileA(p.c_str());
+    }
+
+    printf("== 14. four threads that send 100000 bytes at once on one connection: are the pieces mixed?\n");
+    {
+        std::string p = newPath(); SOCKET l = listenOn(p, SOMAXCONN), c = dial(p), a = accept(l, 0, 0); nonblock(c, true); std::vector<std::thread> v; std::atomic<int> partial{0};
+        for (int k = 0; k < 4; k++) v.emplace_back([&, k] { std::vector<char> b(100000, (char)('a' + k)); for (int i = 0; i < 500; i++) { for (;;) { int r = send(c, b.data(), 100000, 0); if (r == 100000) break; if (r > 0) { partial++; break; } Sleep(0); } } });
+        std::vector<char> b(100000); int mixed = 0; for (int i = 0; i < 2000; i++) { if (!readAll(a, b.data(), 100000)) { printf("  ended early\n"); break; } for (char x : b) if (x != b[0]) { mixed++; break; } }
+        for (auto &t : v) t.join(); printf("  2000 pieces: %d mixed, %d partial sends\n", mixed, partial.load());
+        closesocket(c); closesocket(a); closesocket(l); DeleteFileA(p.c_str());
+    }
+
+    printf("== 15. eight senders, a queue of 5, a connection each: each sender's order, and the refusals\n");
+    {
+        std::string p = newPath(); SOCKET l = listenOn(p, 1); std::vector<std::thread> v; std::atomic<int> refused{0}, other{0}; Clock::time_point t = Clock::now();
+        for (int k = 0; k < 8; k++) v.emplace_back([&, k] { for (int i = 0; i < 1000; i++) { int m[2] = {k, i}, e; SOCKET c; while ((c = dial(p, &e)) == INVALID_SOCKET) { if (e == WSAENOBUFS) refused++; else other++; Sleep(1); } send(c, (char *)m, 8, 0); closesocket(c); } });
+        int next[8] = {0}, bad = 0; for (int i = 0; i < 8000; i++) { SOCKET a = accept(l, 0, 0); int m[2] = {0, -1}; if (!readAll(a, (char *)m, 8) || m[1] != next[m[0]]) bad++; else next[m[0]]++; closesocket(a); }
+        for (auto &x : v) x.join(); printf("  8000 datagrams, %d wrong, refused %d (10055), other errors %d, %.2f s\n", bad, refused.load(), other.load(), since(t));
+        closesocket(l); DeleteFileA(p.c_str());
     }
     return 0;
 }
