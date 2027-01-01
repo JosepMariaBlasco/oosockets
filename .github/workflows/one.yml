@@ -1,0 +1,56 @@
+name: Schannel both ways, main and fixed
+on: [push]
+permissions:
+  contents: read
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+        rev: [14559]
+    runs-on: ${{ matrix.os }}
+    env:
+      OOREXX_REV: ${{ matrix.rev }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - id: r
+        run: |
+          . scripts/oorexx-version.sh
+          echo "OOREXX_REV=$OOREXX_REV" >> "$GITHUB_ENV"; echo "OOREXX_TEST_REV=$OOREXX_TEST_REV" >> "$GITHUB_ENV"
+      - uses: ./.github/actions/oorexx
+        with:
+          build: windows.x86_64
+      - uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/vcpkg-cache
+          key: vcpkg-openssl-x64-windows-v1
+      - run: |
+          mkdir -p "$RUNNER_TEMP/vcpkg-cache"
+          export VCPKG_BINARY_SOURCES="clear;files,$(cygpath -w "$RUNNER_TEMP/vcpkg-cache"),readwrite"
+          "$VCPKG_INSTALLATION_ROOT/vcpkg" install openssl:x64-windows > vcpkg.log 2>&1 || { tail -40 vcpkg.log; exit 1; }
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DOOREXX_HOME="$OOREXX_HOME"
+          cmake --build build --config Release | tail -3
+          cp "$(cygpath -u "$VCPKG_INSTALLATION_ROOT")"/installed/x64-windows/bin/lib{ssl,crypto}-3*.dll build/Release/
+      - timeout-minutes: 50
+        run: |
+          git fetch -q --depth 1 origin main
+          git worktree add -q --detach ../main FETCH_HEAD
+          cmake -S ../main -B old -DCMAKE_BUILD_TYPE=Release -DOOREXX_HOME="$OOREXX_HOME" > /dev/null
+          cmake --build old --config Release | tail -2
+          cp build/Release/lib*.dll old/Release/
+          scripts/get-oorexxunit.sh | tail -1
+          set +e
+          P="$PATH"
+          duplex() { b="$PWD/$1/Release"; for a in "2000 8000" "2000 8000 1.2" "100 300000" "20000 100"; do
+              ( export PATH="$b:$P" REXX_PATH="$(cygpath -w "$b");$(cygpath -w "$PWD/tests")"; cd tests
+                timeout -k 5 90 rexx ../probes/both-ways/duplex.rex $a; echo "exit $?" ); done; }
+          export LIMIT=240
+          { for b in old build; do echo "########## $b"; duplex $b; done
+            for g in Proxies TLSSocket; do for b in old build; do echo "########## tests, library $b, $g"
+              OOSOCKETS_TEST_TIMES=5 timeout -k 5 500 scripts/test.sh $b/Release $g; echo "exit $?"; done; done
+            for i in 1 2; do for g in Proxies TLSSocket SocketLoop; do echo "########## again $g"; timeout -k 5 500 scripts/test.sh build/Release $g; echo "exit $?"; done; done
+          } 2>&1 | tee all.txt
