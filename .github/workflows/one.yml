@@ -1,0 +1,51 @@
+name: Half closed, the test many times
+on: [push]
+permissions:
+  contents: read
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+        rev: [14586]
+    runs-on: ${{ matrix.os }}
+    env:
+      OOREXX_REV: ${{ matrix.rev }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - id: r
+        run: |
+          . scripts/oorexx-version.sh
+          echo "OOREXX_REV=$OOREXX_REV" >> "$GITHUB_ENV"; echo "OOREXX_TEST_REV=$OOREXX_TEST_REV" >> "$GITHUB_ENV"
+      - uses: ./.github/actions/oorexx
+        with:
+          build: windows.x86_64
+      - uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/vcpkg-cache
+          key: vcpkg-openssl-x64-windows-v1
+      - run: |
+          mkdir -p "$RUNNER_TEMP/vcpkg-cache"
+          export VCPKG_BINARY_SOURCES="clear;files,$(cygpath -w "$RUNNER_TEMP/vcpkg-cache"),readwrite"
+          "$VCPKG_INSTALLATION_ROOT/vcpkg" install openssl:x64-windows > vcpkg.log 2>&1 || { tail -40 vcpkg.log; exit 1; }
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DOOREXX_HOME="$OOREXX_HOME"
+          cmake --build build --config Release | tail -3
+          cp "$(cygpath -u "$VCPKG_INSTALLATION_ROOT")"/installed/x64-windows/bin/lib{ssl,crypto}-3*.dll build/Release/
+      - timeout-minutes: 50
+        run: |
+          set +e
+          scripts/get-oorexxunit.sh | tail -1
+          cp tests/Select.testGroup new.txt
+          for v in old new; do
+            f=new.txt; [ $v = old ] && f=probes/Select-old.txt
+            python probes/only.py $f tests/Half.testGroup test_mode_w_and_a_half
+            bad=0
+            for i in $(seq 100); do
+              timeout -k 5 120 scripts/test.sh build/Release Half > out.txt 2>&1 < /dev/null || { bad=$((bad+1)); grep -E 'Line:|Failed:|Expected|Actual' out.txt; }
+            done
+            echo "RESULT $v: $bad of 100 failed; $(grep '===== Total' out.txt)"
+          done

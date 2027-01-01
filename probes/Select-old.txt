@@ -1,0 +1,957 @@
+#!/usr/bin/env rexx
+/* Network~select and readable: waiting on several sockets at once, of any
+   of the classes. The TLS and DTLS tests need OpenSSL 3 (peer.cls) and
+   check nothing where it is missing.                                    */
+
+  parse source . . fileSpec
+  group = .TestGroup~new(fileSpec)
+  group~add(.Select.testGroup)
+  if group~isAutomatedTest then return group
+  testResult = group~suite~execute~~print
+return testResult
+
+::requires 'ooTest.frm'
+::requires 'oosockets.cls' namespace oo
+::requires 'peer.cls'
+
+::class "Select.testGroup" subclass ooTestCase public
+
+/* ---- TCPSocket ------------------------------------------------------------- */
+
+::method test_the_one_with_data
+  p = .Pair~new; q = .Pair~new
+  do
+    all = .array~of(p~mine, q~mine)
+    q~theirs~charOut("x")
+    r = oo:Network~select(all, 5)
+    self~assertSame(1, r~items)
+    self~assertSame(q~mine, r[1])
+    self~assertSame(2, all~items, "the collection given is not changed")
+    self~assertSame("x", q~mine~charIn)
+  finally
+    p~close; q~close
+  end
+
+-- The items of a collection with indexes, not the indexes.
+::method test_a_directory_and_a_stem
+  srv = oo:TCPServerSocket~new(0, "127.0.0.1")
+  s = .nil
+  do
+    s = oo:TCPSocket~new("127.0.0.1", srv~localPort)
+    d = .directory~of(("client", s), ("server", srv))
+    r = oo:Network~select(d, 5, "R")
+    self~assertSame(1, r~items)
+    self~assertSame(srv, r[1])
+    st.client = s
+    r = oo:Network~select(st., 5, "W")
+    self~assertSame(1, r~items)
+    self~assertSame(s, r[1])
+    c = oo:TCPSocket~new(.directory~of(("here", "127.0.0.1")), srv~localPort)   -- a list of hosts
+    c~close
+  finally
+    if s \== .nil then s~close
+    srv~close
+  end
+
+-- A connection that failed: ready, and the read that follows says the
+-- error, whoever looked first.
+::method test_a_reset_is_still_said_by_the_read
+  srv = oo:TCPServerSocket~new(0, "127.0.0.1")
+  do
+    do how over .array~of("select", "chars", "available")
+      s = oo:TCPSocket~new("127.0.0.1", srv~localPort)
+      c = srv~accept
+      do
+        s~abort
+        call sysSleep 0.5
+        if how == "select" then self~assertSame(1, oo:Network~select(.array~of(c), 5)~items)
+        else x = c~sendWith(how, .array~new)
+        x = c~read
+        self~assertTrue(c~description~startsWith("ERROR:ECONN"), how c~description)
+      finally
+        c~close
+      end
+    end
+  finally
+    srv~close
+  end
+
+::method test_the_order_given
+  p = .Pair~new; q = .Pair~new
+  do
+    p~theirs~charOut("p"); q~theirs~charOut("q")
+    call sysSleep 0.2
+    r = oo:Network~select(.array~of(q~mine, p~mine), 5)
+    self~assertSame(2, r~items)
+    self~assertSame(q~mine, r[1])
+    self~assertSame(p~mine, r[2])
+  finally
+    p~close; q~close
+  end
+
+::method test_a_timeout_returns_an_empty_array
+  p = .Pair~new
+  do
+    started = time("E")
+    r = oo:Network~select(.array~of(p~mine), 0.4)
+    took = time("E") - started
+    self~assertTrue(r~isA(.Array))
+    self~assertSame(0, r~items)
+    self~assertTrue(took >= 0.3 & took < 3, "waited" took "s")
+  finally
+    p~close
+  end
+
+::method test_timeout_0_does_not_wait
+  p = .Pair~new
+  do
+    started = time("E")
+    self~assertSame(0, oo:Network~select(.array~of(p~mine), 0)~items)
+    self~assertTrue(time("E") - started < 0.5)
+    p~theirs~charOut("x")
+    call sysSleep 0.2
+    self~assertSame(1, oo:Network~select(.array~of(p~mine), 0)~items)
+  finally
+    p~close
+  end
+
+-- What was read ahead into the TCPSocket's buffer counts: nothing is at the
+-- system any more.
+::method test_what_is_in_the_buffer_is_ready
+  p = .Pair~new
+  do
+    p~theirs~charOut("one" || "0d0a"x || "two" || "0d0a"x)
+    self~assertSame("one", p~mine~lineIn)
+    self~assertSame(1, oo:Network~select(.array~of(p~mine), 0)~items)
+    self~assertSame(1, oo:Network~select(.array~of(p~mine), 0, "L")~items)
+    self~assertSame("two", p~mine~lineIn)
+    self~assertSame(0, oo:Network~select(.array~of(p~mine), 0)~items)
+  finally
+    p~close
+  end
+
+::method test_mode_L_waits_for_a_whole_line
+  p = .Pair~new
+  do
+    all = .array~of(p~mine)
+    p~theirs~charOut("half a")
+    self~assertSame(1, oo:Network~select(all, 5)~items)
+    self~assertSame(0, oo:Network~select(all, 0.3, "L")~items)
+    p~theirs~charOut(" line" || "0d0a"x)
+    self~assertSame(1, oo:Network~select(all, 5, "l")~items)
+    p~mine~readTimeout = 0
+    self~assertSame("half a line", p~mine~lineIn)
+  finally
+    p~close
+  end
+
+::method test_the_end_of_the_connection_is_ready
+  p = .Pair~new
+  do
+    p~theirs~close
+    self~assertSame(1, oo:Network~select(.array~of(p~mine), 5)~items)
+    self~assertSame(1, oo:Network~select(.array~of(p~mine), 5, "L")~items)
+    self~assertSame(0, p~mine~lines)
+  finally
+    p~close
+  end
+
+::method test_a_closed_socket_is_ready
+  p = .Pair~new
+  do
+    p~mine~close
+    self~assertSame(1, oo:Network~select(.array~of(p~mine), 0)~items)
+    self~assertTrue(p~mine~readable(0))
+  finally
+    p~close
+  end
+
+::method test_close_from_another_activity
+  p = .Pair~new
+  do
+    msg = .Other~new~start("closeLater", p~mine, 0.3)
+    started = time("E")
+    r = oo:Network~select(.array~of(p~mine), 10)
+    self~assertSame(1, r~items)
+    self~assertTrue(time("E") - started < 5)
+    msg~result
+  finally
+    p~close
+  end
+
+-- What was kept to send goes out before the wait: it may be the request
+-- whose reply is waited for.
+::method test_what_was_kept_is_sent_first
+  p = .Pair~new
+  do
+    p~mine~bufferOutput = .true
+    p~mine~lineOut("request")
+    msg = .Other~new~start("answer", p~theirs)
+    self~assertTrue(p~mine~readable(5, "L"))
+    self~assertSame("REQUEST", p~mine~lineIn)
+    msg~result
+  finally
+    p~close
+  end
+
+-- select does not wait longer than its timeout: not for a TCPSocket that a
+-- read in another activity is waiting on. That socket is the read's, and
+-- is not ready; the others are answered as ever.
+::method test_a_socket_another_activity_reads
+  a = .Pair~new; b = .Pair~new
+  do
+    msg = .Other~new~start("answer", a~mine)       -- waits in lineIn, up to 10 s
+    call sysSleep 0.3
+    do timeout over .array~of(0, 0.3)
+      t = .DateTime~new
+      ready = oo:Network~select(.array~of(a~mine, b~mine), timeout)
+      took = (.DateTime~new - t)~microseconds / 1000000
+      self~assertSame(0, ready~items, "timeout" timeout)
+      self~assertTrue(took < timeout + 1, "select took" took "s with timeout" timeout)
+    end
+    t = .DateTime~new
+    self~assertFalse(a~mine~readable(0))
+    self~assertFalse(a~mine~readable(0.2, "L"))
+    self~assertTrue((.DateTime~new - t)~microseconds < 1500000, "readable waited")
+    b~theirs~lineOut("for b")
+    ready = oo:Network~select(.array~of(a~mine, b~mine), 5)
+    self~assertSame(1, ready~items)
+    self~assertSame(b~mine, ready[1])
+    -- what arrives for the socket that is read is the read's
+    a~theirs~lineOut("for the reader")
+    self~assertSame("FOR THE READER", a~theirs~lineIn)
+    self~assertSame(0, msg~result)
+    -- and once that read is over, the socket is select's again (b is
+    -- ready already: wait for a's line first, or select may answer b alone)
+    a~theirs~lineOut("again")
+    self~assertTrue(a~mine~readable(5, "L"), "the line for a")
+    ready = oo:Network~select(.array~of(a~mine, b~mine), 5, "L")
+    self~assertSame(2, ready~items)
+  finally
+    a~close; b~close
+  end
+
+-- Nor for what bufferOutput kept, when the peer does not read: before the
+-- wait, select sends of it what goes without waiting, and no more.
+::method test_what_was_kept_and_cannot_be_sent
+  p = .Pair~new
+  do
+    s = p~mine
+    s~bufferOutput = .true
+    s~writeTimeout = 0.2
+    line = copies("x", 1000)
+    loop 100000 while s~lineOut(line) == 0       -- until the peer's buffers are full
+    end
+    -- what did not go out is still kept, and a send of it would now
+    -- wait for ever
+    s~writeTimeout = .nil
+    do timeout over .array~of(0, 0.3)
+      t = .DateTime~new
+      ready = oo:Network~select(.array~of(s), timeout)
+      took = (.DateTime~new - t)~microseconds / 1000000
+      self~assertSame(0, ready~items, "timeout" timeout)
+      self~assertTrue(took < timeout + 1, "select took" took "s with timeout" timeout)
+    end
+    self~assertFalse(s~readable(0))
+  finally
+    p~mine~abort; p~theirs~close
+  end
+
+-- chars, lines and available never wait: not for a read that waits in
+-- another activity either. What arrives then is that read's.
+::method test_chars_and_lines_while_another_activity_reads
+  p = .Pair~new
+  do
+    s = p~mine
+    msg = .Other~new~start("answer", s)            -- waits in lineIn, up to 10 s
+    call sysSleep 0.3
+    t = .DateTime~new
+    self~assertSame(1, s~chars)
+    self~assertSame(1, s~lines)
+    self~assertSame(0, s~available)
+    self~assertTrue((.DateTime~new - t)~microseconds < 1500000, "chars, lines or available waited")
+    p~theirs~lineOut("now")
+    self~assertSame("NOW", p~theirs~lineIn)
+    self~assertSame(0, msg~result)
+  finally
+    p~close
+  end
+
+-- Closed while a read is under way: chars and lines answer 0, as select
+-- says the socket is ready (Rony, 4/12/2026). A real read ends as soon as
+-- close wakes it, so the test holds the read gate itself (HeldSocket), with
+-- part of a line in the buffer; released, the buffer is readable again.
+::method test_chars_and_lines_of_a_socket_closed_while_another_activity_reads
+  srv = oo:TCPServerSocket~new(0, "127.0.0.1")
+  s = .nil; c = .nil
+  do
+    s = .HeldSocket~new("127.0.0.1", srv~localPort)
+    c = srv~accept
+    c~charOut("abc")
+    loop 100 while s~available == 0                -- into the buffer
+      call sysSleep 0.05
+    end
+    self~assertSame(3, s~chars)
+    s~hold                                         -- as a read under way
+    self~assertSame(3, s~chars, "open, a read under way: what is in the buffer")
+    s~close
+    self~assertSame(0, s~chars)
+    self~assertSame(0, s~lines)
+    self~assertSame(0, s~available)
+    self~assertTrue(s~readable(0), "a closed socket is ready")
+    s~release
+    self~assertSame(3, s~chars, "what had arrived can still be read")
+    self~assertSame("abc", s~lineIn)
+    self~assertSame(0, s~chars)
+  finally
+    if s \== .nil then s~close
+    if c \== .nil then c~close
+    srv~close
+  end
+
+-- available: the bytes a read returns without waiting.
+::method test_available
+  p = .Pair~new
+  do
+    s = p~mine
+    self~assertSame(0, s~available)
+    p~theirs~charOut("12345")
+    self~assertTrue(s~readable(5))
+    self~assertSame(5, s~available)
+    self~assertSame(5, s~chars)
+    self~assertSame("123", s~charIn(, 3))
+    self~assertSame(2, s~available)
+    p~theirs~charOut("67")
+    do 50 while s~available < 4; call sysSleep 0.1; end
+    self~assertSame(4, s~available)                -- what is in the buffer and what has arrived since
+    self~assertSame("4567", s~read)
+    self~assertSame(0, s~available)
+    self~assertSame(1, s~chars)                    -- chars: more may come
+    p~theirs~close
+    self~assertTrue(s~readable(5))
+    self~assertSame(0, s~available)
+    self~assertSame(0, s~chars)
+    s~close
+    self~assertSame(0, s~available)
+  finally
+    p~close
+  end
+
+-- A UDPSocket's available: the size of the next datagram.
+::method test_available_of_a_udp_socket
+  a = .UDPSocket~new(0, "127.0.0.1"); b = .UDPSocket~new(0, "127.0.0.1")
+  do
+    self~assertSame(0, a~available)
+    b~send("12345", "127.0.0.1", a~localPort)
+    b~send("1234567", "127.0.0.1", a~localPort)
+    self~assertTrue(a~readable(5))
+    self~assertSame(5, a~available)
+    self~assertSame(5, a~available, "looked at, not taken")
+    self~assertSame("12345", a~receive~data)
+    self~assertTrue(a~readable(5))
+    self~assertSame(7, a~available)
+    self~assertSame("1234567", a~receive~data)
+    self~assertSame(0, a~available)
+    a~close
+    self~assertSame(0, a~available)
+  finally
+    a~close; b~close
+  end
+
+::method test_mode_W
+  p = .Pair~new
+  do
+    self~assertSame(1, oo:Network~select(.array~of(p~mine), 5, "W")~items)
+    self~assertTrue(p~mine~readable(0, "W"))
+    self~assertFalse(p~mine~readable(0))
+  finally
+    p~close
+  end
+
+-- A client that has shut its output and reads nothing: once it is full, it does
+-- not take more, though Windows' WSAPoll reports it at once (POLLHUP) for ever.
+::method test_mode_W_and_a_half_closed_client
+  p = .Pair~new
+  do
+    self~halfClosed(p~mine, p~theirs)
+  finally
+    p~mine~abort; p~theirs~abort
+  end
+  do
+    pair = oo:UnixSocket~pair
+  catch syntax
+    return                                     -- Windows before 10
+  end
+  do
+    self~halfClosed(pair[1], pair[2])
+  finally
+    pair[1]~abort; pair[2]~abort
+  end
+
+::method halfClosed private
+  use arg mine, theirs
+  q = .Pair~new
+  do
+    theirs~shutdownOutput
+    self~assertSame("", mine~charIn)
+    mine~writeTimeout = 0.5
+    text = copies("x", 1000000)
+    -- until it is full: the system's own buffers may grow for a while
+    do 40 until oo:Network~select(.array~of(mine), 0.5, "W")~isEmpty
+      mine~charOut(text)
+    end
+    call time "R"
+    self~assertSame(0, oo:Network~select(.array~of(mine), 0.5, "W")~items)
+    self~assertTrue(time("E") >= 0.45, "it did not wait")
+    -- the others are still seen, and it too, when its peer reads
+    r = oo:Network~select(.array~of(mine, q~mine), 5, "W")
+    self~assertSame(1, r~items); self~assertSame(q~mine, r[1])
+    msg = .Other~new~start("drain", theirs)
+    self~assertSame(1, oo:Network~select(.array~of(mine), 20, "W")~items)
+    mine~abort
+    msg~result
+  finally
+    q~close
+  end
+
+::method test_readable
+  p = .Pair~new
+  do
+    self~assertFalse(p~mine~readable(0))
+    started = time("E")
+    self~assertFalse(p~mine~readable(0.3))
+    self~assertTrue(time("E") - started >= 0.2)
+    p~theirs~charOut("x")
+    self~assertTrue(p~mine~readable(5))
+    self~assertTrue(p~mine~readable)
+    self~assertFalse(p~mine~readable(0, "L"))
+  finally
+    p~close
+  end
+
+/* ---- the other classes -------------------------------------------------- */
+
+::method test_a_server_socket_is_ready_when_a_client_waits
+  srv = .TCPServerSocket~new(0, "127.0.0.1")
+  c = .nil; a = .nil
+  do
+    self~assertFalse(srv~readable(0))
+    self~assertSame(0, oo:Network~select(.array~of(srv), 0.2)~items)
+    c = oo:TCPSocket~new("127.0.0.1", srv~localPort)
+    self~assertSame(srv, oo:Network~select(.array~of(srv), 5)[1])
+    self~assertTrue(srv~readable(5))
+    srv~acceptTimeout = 0
+    a = srv~accept
+    self~assertTrue(a~isA(oo:TCPSocket))
+    self~assertFalse(srv~readable(0))
+  finally
+    if a \== .nil then a~close
+    if c \== .nil then c~close
+    srv~close
+  end
+
+::method test_a_udp_socket_is_ready_when_a_datagram_waits
+  u = .UDPSocket~new(0, "127.0.0.1")
+  s = .nil
+  do
+    self~assertFalse(u~readable(0))
+    s = .UDPSocket~new(0, "127.0.0.1")
+    s~send("datagram", "127.0.0.1", u~localPort)
+    self~assertSame(u, oo:Network~select(.array~of(s, u), 5)[1])
+    self~assertTrue(u~readable(0))
+    u~receiveTimeout = 0
+    self~assertSame("datagram", u~receive~data)
+    self~assertFalse(u~readable(0))
+  finally
+    u~close
+    if s \== .nil then s~close
+  end
+
+-- A member is ready only for what receive would give it.
+::method test_a_multicast_socket
+  a = .MulticastSocket~new
+  b = .nil; s = .nil
+  do
+    a~receiveTimeout = 0.5
+    b = .MulticastSocket~new(a~localPort)
+    b~joinGroup("239.255.42.201", lo())
+    s = .MulticastSocket~new
+    s~networkInterface = lo()
+    s~send("for b", "239.255.42.201", a~localPort)
+    r = oo:Network~select(.array~of(a, b), 5)
+    self~assertSame(1, r~items)
+    self~assertSame(b, r[1])
+    self~assertFalse(a~readable(0.3))
+  finally
+    a~close
+    if b \== .nil then b~close
+    if s \== .nil then s~close
+  end
+
+::method test_any_collection_and_mixed_classes
+  srv = .TCPServerSocket~new(0, "127.0.0.1")
+  u = .UDPSocket~new(0, "127.0.0.1")
+  p = .Pair~new
+  do
+    all = .list~of(srv, u, p~mine)
+    self~assertSame(0, oo:Network~select(all, 0)~items)
+    u~send("to myself", "127.0.0.1", u~localPort)
+    p~theirs~charOut("x")
+    call sysSleep 0.2
+    r = oo:Network~select(all, 5)
+    self~assertSame(2, r~items)
+    self~assertSame(u, r[1])
+    self~assertSame(p~mine, r[2])
+    self~assertSame(1, oo:Network~select(.set~of(u), 5)~items)
+  finally
+    srv~close; u~close; p~close
+  end
+
+/* ---- TLS and DTLS ------------------------------------------------------- */
+
+-- Two lines in one TLS record: after the first lineIn nothing is at the
+-- system, and the second line is ready.
+::method test_tls_two_lines_in_one_record
+  if \tlsAvailable() then return
+  srv = .TLSServerSocket~new(0, serverOptions("server.p12"), "127.0.0.1")
+  c = .nil
+  do
+    msg = .Other~new~start("twoLines", srv)
+    c = .TLSSocket~new("localhost", srv~localPort, trustCA(), 10)
+    c~readTimeout = 10
+    self~assertSame(0, oo:Network~select(.array~of(c), 0.2)~items)
+    c~lineOut("go")
+    self~assertTrue(c~readable(10, "L"))
+    self~assertSame("one", c~lineIn)
+    self~assertSame(1, oo:Network~select(.array~of(c), 0)~items)
+    self~assertTrue(c~readable(0, "L"))
+    self~assertSame("two", c~lineIn)
+    self~assertFalse(c~readable(0.2))
+    c~lineOut("done")
+    msg~result
+  finally
+    if c \== .nil then c~close
+    srv~close
+  end
+
+::method test_a_tls_server_socket
+  if \tlsAvailable() then return
+  srv = .TLSServerSocket~new(0, serverOptions("server.p12"), "127.0.0.1")
+  c = .nil; a = .nil
+  do
+    self~assertFalse(srv~readable(0))
+    msg = .Other~new~start("tlsClient", srv~localPort)
+    self~assertTrue(srv~readable(10))
+    a = srv~accept
+    a~readTimeout = 10
+    self~assertTrue(a~readable(10, "L"))        -- the handshake, then the line
+    self~assertSame("hello", a~lineIn)
+    a~lineOut("HELLO")
+    self~assertSame("HELLO", msg~result)
+  finally
+    if a \== .nil then a~close
+    srv~close
+  end
+
+::method test_dtls
+  if \dtlsAvailable() then return
+  srv = .DTLSServerSocket~new(0, serverOptions("server.pem"), "127.0.0.1")
+  u = .UDPSocket~new(0, "127.0.0.1")
+  a = .nil
+  do
+    self~assertFalse(srv~readable(0))
+    self~assertSame(0, oo:Network~select(.array~of(srv, u), 0.2)~items)
+    msg = .Other~new~start("dtlsClient", srv~localPort)
+    r = oo:Network~select(.array~of(u, srv), 10)
+    self~assertSame(1, r~items)
+    self~assertSame(srv, r[1])
+    srv~acceptTimeout = 0
+    a = srv~accept
+    self~assertTrue(a~isA(.DTLSSocket))
+    -- the handshake ends while select waits, and then the datagram comes
+    r = oo:Network~select(.array~of(u, srv, a), 10)
+    self~assertSame(1, r~items)
+    self~assertSame(a, r[1])
+    a~receiveTimeout = 0
+    self~assertSame("hello", a~receive~data)
+    self~assertFalse(a~readable(0.2))
+    a~send("HELLO")
+    self~assertSame("HELLO", msg~result)
+    -- the client has closed: that is ready too
+    self~assertTrue(a~readable(10))
+  finally
+    if a \== .nil then a~close
+    srv~close; u~close
+  end
+
+/* ---- never behind a read or a write ------------------------------------ */
+
+-- A read that has just been started in another activity: at once, in a
+-- tight loop, select, readable, chars, lines and available. None may wait
+-- for the read (it waits up to 5 s for a line that comes only after them).
+-- Many times, so that the moment right after the read begins is hit: a
+-- window of a few clauses there was closed on 3/12/2026 (ReadGate).
+::method test_never_behind_a_read_that_has_just_begun
+  p = .Pair~new
+  do
+    s = p~mine
+    s~readTimeout = 5
+    worst = 0
+    loop i = 1 to 1000
+      msg = .Other~new~start("readLine", s)
+      t = .DateTime~new
+      self~assertSame(0, oo:Network~select(.array~of(s), 0)~items)
+      self~assertFalse(s~readable(0))
+      self~assertSame(1, s~chars)
+      self~assertSame(1, s~lines)
+      self~assertSame(0, s~available)
+      worst = max(worst, seconds(t))
+      p~theirs~lineOut("line" i)
+      self~assertSame("line" i, msg~result)
+    end
+    self~assertTrue(worst < 1, "a call waited" worst "s for a read")
+  finally
+    p~close
+  end
+
+-- A writer blocked by a peer that does not read, with what bufferOutput
+-- kept: select, readable, close and abort from another activity do not
+-- wait for it, and the write ends with the close.
+::method test_never_behind_a_blocked_writer
+  do how over .array~of("close", "abort")
+    p = .Pair~new
+    do
+      s = p~mine
+      s~bufferOutput = 1000
+      w = .Writer~new
+      msg = w~start("flood", s)
+      w~waitBlocked
+      t = .DateTime~new
+      self~assertSame(0, oo:Network~select(.array~of(s), 0)~items, how)
+      self~assertSame(0, oo:Network~select(.array~of(s), 0.2, "W")~items, how)
+      self~assertFalse(s~readable(0), how)
+      self~assertSame(1, s~chars, how)
+      self~assertSame(0, s~available, how)
+      if how == "close" then self~assertSame("READY:", s~close)
+      else self~assertSame("READY:", s~abort)
+      self~assertTrue(seconds(t) < 1.5, how "waited" seconds(t) "s for the writer")
+      t = .DateTime~new
+      self~assertSame(1, msg~result, how": the write ends with NOTREADY")
+      self~assertTrue(seconds(t) < 5, how": the write took" seconds(t) "s to end")
+    finally
+      p~mine~abort; p~theirs~close
+    end
+  end
+
+-- The same for accept: select and readable leave the server socket to it
+-- (fewer times: each needs a connection).
+::method test_never_behind_an_accept_that_has_just_begun
+  srv = .TCPServerSocket~new(0, "127.0.0.1")
+  do
+    srv~acceptTimeout = 5
+    worst = 0
+    loop 300
+      msg = .Other~new~start("acceptOne", srv)
+      t = .DateTime~new
+      self~assertSame(0, oo:Network~select(.array~of(srv), 0)~items)
+      self~assertFalse(srv~readable(0))
+      worst = max(worst, seconds(t))
+      c = oo:TCPSocket~new("127.0.0.1", srv~localPort)
+      self~assertSame(1, msg~result)
+      c~close
+    end
+    self~assertTrue(worst < 1, "a call waited" worst "s for an accept")
+  finally
+    srv~close
+  end
+
+-- And for receive: the datagram is the receive's, available is 0.
+::method test_never_behind_a_receive_that_has_just_begun
+  u = .UDPSocket~new(0, "127.0.0.1")
+  v = .UDPSocket~new(0, "127.0.0.1")
+  do
+    u~receiveTimeout = 5
+    worst = 0
+    loop i = 1 to 1000
+      msg = .Other~new~start("receiveOne", u)
+      t = .DateTime~new
+      self~assertSame(0, oo:Network~select(.array~of(u), 0)~items)
+      self~assertFalse(u~readable(0))
+      self~assertSame(0, u~available)
+      worst = max(worst, seconds(t))
+      v~send("datagram" i, "127.0.0.1", u~localPort)
+      self~assertSame("datagram" i, msg~result)
+    end
+    self~assertTrue(worst < 1, "a call waited" worst "s for a receive")
+  finally
+    u~close; v~close
+  end
+
+-- And for a DTLSSocket's receive, and a DTLSServerSocket's accept (fewer
+-- times: each needs a handshake).
+::method test_never_behind_a_dtls_read_that_has_just_begun
+  if \dtlsAvailable() then return
+  srv = .DTLSServerSocket~new(0, serverOptions("server.pem"), "127.0.0.1")
+  a = .nil; c = .nil
+  do
+    srv~acceptTimeout = 10
+    worst = 0
+    loop 50
+      msg = .Other~new~start("acceptDtls", srv)
+      t = .DateTime~new
+      self~assertSame(0, oo:Network~select(.array~of(srv), 0)~items)
+      self~assertFalse(srv~readable(0))
+      worst = max(worst, seconds(t))
+      x = .Other~new~start("dtlsHello", srv~localPort)
+      self~assertSame("hello", msg~result)
+      x~result
+    end
+    -- one connection, and a receive started on it 1000 times
+    msg = .Other~new~start("dtlsConnect", srv~localPort)
+    a = srv~accept
+    a~receiveTimeout = 10
+    self~assertSame("hello", a~receive~data)
+    c = msg~result
+    c~receiveTimeout = 5
+    loop i = 1 to 1000
+      msg = .Other~new~start("receiveOne", c)
+      t = .DateTime~new
+      self~assertSame(0, oo:Network~select(.array~of(c), 0)~items)
+      self~assertFalse(c~readable(0))
+      worst = max(worst, seconds(t))
+      a~send("datagram" i)
+      self~assertSame("datagram" i, msg~result)
+    end
+    self~assertTrue(worst < 1, "a call waited" worst "s for a read")
+  finally
+    if c \== .nil then c~close
+    if a \== .nil then a~close
+    srv~close
+  end
+
+/* ---- wrong arguments ---------------------------------------------------- */
+
+::method test_not_a_collection
+  self~expectSyntax(.array~of(88.917, "sockets", "must be an array or another collection; found a socket"))
+  x = oo:Network~select("a socket")
+
+::method test_not_a_socket
+  u = .UDPSocket~new(0, "127.0.0.1")
+  do
+    self~expectSyntax(.array~of(88.917, "sockets", "item 2 must be a socket; found 42"))
+    x = oo:Network~select(.array~of(u, 42))
+  finally
+    u~close
+  end
+
+::method test_a_bad_mode
+  u = .UDPSocket~new(0, "127.0.0.1")
+  do
+    self~expectSyntax(.array~of(88.916, "mode", '"Read", "Line", "Write", "Urgent"', "x"))
+    u~readable(0, "x")
+  finally
+    u~close
+  end
+
+-- A mode is a word, of which the first letter counts, in any case, as in
+-- Rexx's own functions (Rony's R1, 18/12/2026).
+::method test_modes_are_words
+  u = .UDPSocket~new(0, "127.0.0.1")
+  do
+    do mode over "R", "read", "Read", "READY"
+      self~assertFalse(u~readable(0, mode), mode)
+      self~assertSame(0, oo:Network~select(.array~of(u), 0, mode)~items, mode)
+    end
+    do mode over "W", "write", "Write"
+      self~assertSame(1, oo:Network~select(.array~of(u), 0, mode)~items, mode)
+    end
+    u~send("a", "127.0.0.1", u~localPort)
+    self~assertTrue(u~readable(5, "Read"))
+    self~assertTrue(u~readable(5, "line"))
+    self~expectSyntax(.array~of(88.916, "mode", '"Read", "Line", "Write", "Urgent"', ""))
+    u~readable(0, "")
+  finally
+    u~close
+  end
+
+::method test_a_bad_timeout
+  u = .UDPSocket~new(0, "127.0.0.1")
+  do
+    self~expectSyntax(.array~of(88.925, "timeout", -1))
+    x = oo:Network~select(.array~of(u), -1)
+  finally
+    u~close
+  end
+
+::method test_an_empty_collection
+  self~assertSame(0, oo:Network~select(.array~new, 0.2)~items)
+
+
+-- A connection on this machine: mine, the client's end, and theirs, the
+-- accepted one.
+::class Pair
+::method init
+  expose mine theirs
+  srv = .TCPServerSocket~new(0, "127.0.0.1")
+  do
+    mine = oo:TCPSocket~new("127.0.0.1", srv~localPort)
+    theirs = srv~accept
+  finally
+    srv~close
+  end
+::attribute mine get
+::attribute theirs get
+::method close
+  expose mine theirs
+  mine~close; theirs~close
+
+-- What happens in another activity.
+-- A TCPSocket whose read gate the test holds, as a read under way would.
+::class HeldSocket subclass oo:TCPSocket
+::method hold
+  self~enterRead(self)
+::method release
+  self~leaveRead(self)
+
+::class Other
+::method drain
+  use arg s
+  s~readTimeout = 20
+  do until s~charIn(, 1000000) == ""
+  end
+  return 1
+::method closeLater
+  use arg s, after
+  call sysSleep after
+  s~close
+  return 0
+
+::method answer
+  use arg s
+  s~readTimeout = 10
+  s~lineOut(s~lineIn~upper)
+  return 0
+
+-- Accepts, waits for "go", sends two lines in one write, waits for "done".
+::method twoLines
+  use arg srv
+  c = srv~accept
+  do
+    c~readTimeout = 10
+    c~lineIn
+    c~charOut("one" || "0d0a"x || "two" || "0d0a"x)
+    c~lineIn
+  catch notready
+  finally
+    c~close
+  end
+  return 0
+
+::method readLine
+  use arg s
+  return s~lineIn
+
+-- 1 when a client was accepted (and closed), 0 when none came.
+::method acceptOne
+  use arg srv
+  c = srv~accept
+  if c == .nil then return 0
+  c~close
+  return 1
+
+::method receiveOne
+  use arg u
+  d = u~receive
+  if d == .nil then return .nil
+  return d~data
+
+-- Accepts a DTLS client, and receives its first datagram (the handshake).
+::method acceptDtls
+  use arg srv
+  c = srv~accept
+  if c == .nil then return .nil
+  do
+    c~receiveTimeout = 10
+    return c~receive~data
+  finally
+    c~close
+  end
+
+-- A DTLS client that sends "hello" and goes.
+::method dtlsHello
+  use arg port
+  s = .DTLSSocket~new("localhost", port, trustCA(), 10)
+  do
+    s~send("hello")
+  finally
+    s~close
+  end
+  return 1
+
+-- A DTLSSocket whose handshake is made (the server receives "hello").
+::method dtlsConnect
+  use arg port
+  s = .DTLSSocket~new("localhost", port, trustCA(), 10)
+  s~send("hello")
+  return s
+
+::method tlsClient
+  use arg port
+  c = .TLSSocket~new("localhost", port, trustCA(), 10)
+  do
+    c~readTimeout = 10
+    c~lineOut("hello")
+    return c~lineIn
+  finally
+    c~close
+  end
+
+::method dtlsClient
+  use arg port
+  s = .DTLSSocket~new("localhost", port, trustCA(), 10)
+  do
+    s~receiveTimeout = 10
+    s~send("hello")
+    return s~receive~data
+  finally
+    s~close
+  end
+
+::routine trustCA
+  return .TLSOptions~new~~trust(certFile("ca.pem"))
+
+-- The loopback interface, by its address; on illumos, where it brings no
+-- multicast back, the system's choice (see MulticastSocket.testGroup).
+::routine lo
+  i = .local["OOSOCKETS.TEST.LO"]
+  if i \== .nil then return i
+  parse source os .
+  if os~upper == "SUNOS" then return ""
+  return "127.0.0.1"
+
+-- Writes lines until a write fails (NOTREADY: lineOut returns 1).
+::class Writer
+::method flood unguarded
+  expose count
+  use arg s
+  count = 0
+  line = copies("x", 1000)
+  loop while s~lineOut(line) == 0
+    count += 1
+  end
+  return 1
+
+-- Until the count stands still: the writer waits for the peer.
+::method waitBlocked unguarded
+  expose count
+  last = -1
+  loop 200
+    call sysSleep 0.3
+    if var("count"), count == last then return
+    if var("count") then last = count
+  end
+
+-- Seconds since t.
+::routine seconds
+  use arg t
+  return (.DateTime~new - t)~microseconds / 1000000
