@@ -55,16 +55,16 @@ client~close; srv~close
   `srv~localAddresses` is an Array of the addresses it listens on
   (`localAddress` is the first).
 - Strings are bytes, and so is the network: nothing is converted.
-- Failing to connect or to listen is a SYNTAX condition, **48.3**:
-  `Socket error: connection refused (localhost, port 8888).` The TLS
-  classes raise **48.4**, `TLS error:`, also when what failed was the
-  socket underneath (`TLS error: connection refused (localhost, port
-  4433).`), and add the system's own reason when it says more than ours
-  (`TLS error: certificate is not trusted: self-signed certificate
-  (localhost, port 4433).`). `condition("A")` holds what follows `TCPSocket
-  error:` or `TLS error:`, the system's name for the error
-  (`ECONNREFUSED`), its number, its own text (`Connection refused`), and
-  where it failed: `SOCKET`, `TLS`, or `DNS` (a name server's answer). A mistake of the program (a port
+- Failing to connect or to listen throws the condition **`USER
+  Sockets.Error`**, in every class: `catch c = user Sockets.Error`. Its
+  description says what and where: `connection refused (localhost, port
+  8888)`, with the system's own reason when it says more than ours
+  (`certificate is not trusted: self-signed certificate (localhost, port
+  4433)`). Its additional information is a `SocketFailure`, an Array with
+  names: `text`, `name`, the system's for the error (`ECONNREFUSED`),
+  `number`, `system`, its own text (`Connection refused`), `layer`, where
+  it failed (`SOCKET`, `TLS`, `PROXY`, or `DNS`, a name server's answer),
+  and `kind` (`REFUSED`, `TIMEOUT`, `CERTIFICATE`...). A mistake of the program (a port
   out of range, a value of the wrong kind) is one of ooRexx's 88.9xx
   conditions (`Argument port must be in the range 0 to 65535; found
   "70000".`). Once connected, the
@@ -82,7 +82,7 @@ client~close; srv~close
   the error's name. The names that are attributes go through them
   (`SO_LINGER` is `linger`, `"1 5"`; `SO_RCVTIMEO` the `readTimeout` in
   milliseconds). What the system refuses, or does not have, is SYNTAX
-  48.3 (48.4 for a TLS class) with the option's name and the system's error.
+  `Sockets.Error` with the option's name and the system's error.
 - A host with several addresses, IPv6 and IPv4, is tried as RFC 8305
   ("Happy Eyeballs") says: a name's IPv6 and IPv4 addresses are looked up
   at the same time, and IPv4's, if they come first, wait 50 ms for IPv6's
@@ -138,14 +138,14 @@ client~close; srv~close
   elsewhere: inetd's connection (`.TCPSocket~adopt(0)`), systemd's socket
   activation (`.TCPServerSocket~adopt(3)`), another library's;
   `TLSSocket~adopt` and `DTLSSocket~adopt` make the handshake too. It
-  checks the socket's kind (88.917 with what it is; 48.3 if it is no
+  checks the socket's kind (88.917 with what it is; `Sockets.Error` if it is no
   socket). `detach` gives the socket up without closing it (not with TLS
   on, nor with bytes read and not taken yet).
 - TCP's urgent data (RFC 9293 says new applications should not use it;
   Telnet and FTP do): `sendUrgent(byte)`, `readUrgent` (the byte, or "";
   no wait), `atUrgentMark` (SIOCATMARK; on Windows, whether urgent data
   waits), `urgentInline` (SO_OOBINLINE), and `Network~select`'s mode
-  `"U"`. Not over TLS (48.4, EOPNOTSUPP).
+  `"U"`. Not over TLS (`Sockets.Error`, EOPNOTSUPP).
 - **Ctrl-C (HALT) stops a wait**: a `lineIn`, `accept`, `receive`, a
   write to a peer that does not read, a connection or a TLS handshake
   that hangs. The HALT is raised at the program's own line, where `signal
@@ -161,8 +161,8 @@ client~close; srv~close
   the system's resolver ends when it will). `.Network~lookupTimeout = 5`
   limits every lookup that has no timeout of its own (a server's or a UDP
   socket's address, `send` to a name, a group, a connection made without
-  a `connectTimeout`): 48.3 `timed out`. At most 64 lookups are under way
-  at a time; one more is 48.3 `too many lookups under way (64)`
+  a `connectTimeout`): `Sockets.Error` `timed out`. At most 64 lookups are under way
+  at a time; one more is `Sockets.Error` `too many lookups under way (64)`
   (`EAI_AGAIN`).
 - URLs: `u = .URL~new("https://ana:p%40ss@example.com:8443/a?q=1#end")` has
   `scheme`, `user`, `password` (decoded), `host` and `port` (what a socket's
@@ -201,7 +201,7 @@ client~close; srv~close
   those instead (`.nil`: the system's again). `.Network~nameServerTimeout`
   (the seconds each server is waited for) and `nameServerAttempts` (the
   rounds) are resolv.conf's `timeout` and `attempts` unless set (`.nil`:
-  those again). A name that does not exist: 48.3 `name not found`.
+  those again). A name that does not exist: `Sockets.Error` `name not found`.
 - `rxsock`, `socket.cls` and `streamsocket.cls` are untouched, and have no
   class name in common with `oosockets.cls` (theirs are `Socket`,
   `InetAddress`, `HostInfo` and `StreamSocket`): a program can require both.
@@ -279,8 +279,8 @@ s~close
   that off. The operating system decides whether it is good: its trusted
   roots, its rules (macOS: `SecTrustEvaluateWithError`; Windows:
   `CertVerifyCertificateChainPolicy`; Linux: OpenSSL with the system's
-  certificate store). A certificate that does not verify is a SYNTAX
-  condition, 48.4: `TLS error: certificate has expired
+  certificate store). A certificate that does not verify is a `Sockets.Error`
+  condition: `certificate has expired
   (expired.badssl.com, port 443)`. The common reasons read the same on
   the three systems (*certificate has expired*, *certificate does not
   match the host name*, *certificate is not trusted*); the system's own
@@ -323,7 +323,7 @@ s~close
   (OpenSSL 4 too, and a later one without a new ooSockets); with several,
   the newest. `.TLSOptions~openSSLVersion` says which one it took. The
   library loads OpenSSL the first time TLS is used: without it the plain
-  sockets work, and TLS raises `TLS error: OpenSSL 3 or later not found;
+  sockets work, and TLS raises `OpenSSL 3 or later not found;
   install it with ...`. To use another OpenSSL, name its directory (the
   one with `libssl`) in the environment variable **`OOSOCKETS_OPENSSL`**;
   ooSockets then uses that one and no other.
@@ -337,7 +337,7 @@ s~close
   number, are taken too), loaded only when DTLS (or
   `OOSOCKETS_TLS`, below) needs them: keep them next to `oosockets.dll`.
   Without them everything else works, certificate files included (Windows
-  reads them itself), the DTLS server raises `TLS error: OpenSSL 3 or
+  reads them itself), the DTLS server raises `OpenSSL 3 or
   later not found; ...`, and the DTLS client is Schannel's: it works, but a server is
   not told when it closes, and it cannot present a certificate of the
   client's own (a `DTLSSocket` made with one raises the same error). `OOSOCKETS_OPENSSL` names another OpenSSL's
@@ -386,7 +386,7 @@ notready:
   `certificate(file [, password])`, a PKCS#12 keystore (as keytool makes
   them) or PEM with both. A file that cannot be used (no key, the wrong
   password, a key that is not the certificate's) is a SYNTAX condition,
-  48.4, at `certificate`.
+  `Sockets.Error`, at `certificate`.
 - `accept` returns a `TLSSocket` at once. **Its TLS handshake happens on
   its first read or write**, in the activity that serves it (as Java's
   `SSLServerSocket` does). So a client that fails the handshake — a
@@ -398,8 +398,8 @@ notready:
   `readTimeout` at most.
 - **STARTTLS, the server's side**: `s~startTLSServer(options)` on an
   accepted plain `TCPSocket`, after the protocol's own command (SMTP's
-  `STARTTLS`): the handshake is made then, and failing it is a SYNTAX
-  condition, 48.4, as for `startTLS`.
+  `STARTTLS`): the handshake is made then, and failing it is a `Sockets.Error`
+  condition, as for `startTLS`.
 
 ### Client certificates (mutual TLS), and whom a connection is with
 
@@ -490,7 +490,7 @@ say s~applicationProtocol                    -- h2
 - `protocols` (ALPN, RFC 7301): the server chooses the first of its own the
   client offers; `applicationProtocol` reads it on both ends, `""` when
   either end offered none. None in common fails the handshake on both ends:
-  `TLS error: handshake failed: no application protocol in common`. DTLS
+  `handshake failed: no application protocol in common`. DTLS
   takes them as TLS does (DTLSSocket, DTLSServerSocket: `webrtc`, ...).
 - Windows' own TLS chooses as OpenSSL does: ooSockets reads the client's
   hello itself, picks the certificate and the protocol, and gives Schannel
@@ -606,10 +606,10 @@ if d == .nil then say "No answer in 2 seconds"
   fail with `connection refused`; without `connect`, nothing is said, on
   the three systems (Windows would say it, and ooSockets asks it not to).
 - `broadcast = .true` allows sending to broadcast addresses.
-- Every error is a SYNTAX condition, **48.3**: `Socket error: unknown
+- Every error is a `Sockets.Error` condition: `unknown
   host (no-such-host.invalid, port 5000)`. There is no NOTREADY: there
   is no stream, and no connection to lose.
-- `close` from another activity ends a `receive` waiting there (48.3,
+- `close` from another activity ends a `receive` waiting there (`Sockets.Error`,
   `the UDP socket is closed`).
 
 ### Raw sockets
@@ -722,18 +722,17 @@ s~close
   returns it then (`.nil` after `acceptTimeout`), and **its handshake ends
   on its first `receive` or `send`**, in the activity that serves it, as
   with `TLSServerSocket`. A client that fails the handshake makes that
-  `receive` or `send` raise a SYNTAX condition, 48.4 (`TLS error:
-  handshake failed: tlsv1 alert unknown ca (127.0.0.1, port 50123)`), and
+  `receive` or `send` raise a `Sockets.Error` condition (`handshake failed: tlsv1 alert unknown ca (127.0.0.1, port 50123)`), and
   the server goes on. The server answers handshakes while something waits
   on it: `accept`, or a `receive` or `send` on one of its clients.
 - `peek`, as `receive`, but the datagram stays for the next `receive`.
 - `protocol` (`DTLSv1.2`, or `DTLSv1.3` where OpenSSL has it on both ends:
   4.1 and later), `cipher`. `minVersion "1.3"` where the OpenSSL taken has no
-  DTLS 1.3 is 48.4 (`DTLS 1.3 is not supported (OpenSSL 3.0.13)`), for a
+  DTLS 1.3 is `Sockets.Error` (`DTLS 1.3 is not supported (OpenSSL 3.0.13)`), for a
   client and a server. A server speaks either version, as each client can.
-- Every error is a SYNTAX condition, 48.4: `TLS error: certificate has
+- Every error is a `Sockets.Error` condition: `certificate has
   expired (localhost, port 4433)`; once the peer has closed, `receive`
-  raises `TLS error: the peer closed the connection (localhost, port
+  raises `the peer closed the connection (localhost, port
   4433)`.
 
 ## Building
