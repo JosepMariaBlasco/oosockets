@@ -1,0 +1,48 @@
+name: Half closed, main
+on: [push]
+permissions:
+  contents: read
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+        rev: [14574]
+    runs-on: ${{ matrix.os }}
+    env:
+      OOREXX_REV: ${{ matrix.rev }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+      - shell: cmd
+        run: |
+          ver
+          cl /nologo /W3 probes\half-closed\probe.c ws2_32.lib
+          probe.exe
+      - id: r
+        run: |
+          . scripts/oorexx-version.sh
+          echo "OOREXX_REV=$OOREXX_REV" >> "$GITHUB_ENV"; echo "OOREXX_TEST_REV=$OOREXX_TEST_REV" >> "$GITHUB_ENV"
+      - uses: ./.github/actions/oorexx
+        with:
+          build: windows.x86_64
+      - uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/vcpkg-cache
+          key: vcpkg-openssl-x64-windows-v1
+      - run: |
+          mkdir -p "$RUNNER_TEMP/vcpkg-cache"
+          export VCPKG_BINARY_SOURCES="clear;files,$(cygpath -w "$RUNNER_TEMP/vcpkg-cache"),readwrite"
+          "$VCPKG_INSTALLATION_ROOT/vcpkg" install openssl:x64-windows > vcpkg.log 2>&1 || { tail -40 vcpkg.log; exit 1; }
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DOOREXX_HOME="$OOREXX_HOME"
+          cmake --build build --config Release | tail -3
+          cp "$(cygpath -u "$VCPKG_INSTALLATION_ROOT")"/installed/x64-windows/bin/lib{ssl,crypto}-3*.dll build/Release/
+      - timeout-minutes: 10
+        run: |
+          set +e
+          b="$PWD/build/Release"; export PATH="$b:$PATH" REXX_PATH="$(cygpath -w "$b")"
+          timeout -k 5 120 rexx probes/half-closed/lib.rex; echo "exit $?"
