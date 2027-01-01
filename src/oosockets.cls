@@ -14991,7 +14991,7 @@ halted:
    2 name     the error's name ("ECONNREFUSED"), "" if it has none
    3 number   its number, 0 if it has none
    4 system   the system's own text, or OpenSSL's; "" if there is none
-   5 layer    where: "SOCKET", "NAME", "DNS", "PROXY" or "TLS"
+   5 layer    where: "SOCKET", "TLS", "PROXY" or "DNS"
    6 kind     what kind of failure: "REFUSED", "TIMEOUT", "CERTIFICATE"...
 
    and five more for a revoked certificate. Its string value is the text.   */

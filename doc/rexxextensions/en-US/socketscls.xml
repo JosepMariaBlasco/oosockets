@@ -1555,8 +1555,7 @@ value is the first of them.</para>
  <listitem><para>The system&apos;s own text for it.</para></listitem></varlistentry>
  <varlistentry><term>5, <methodname>layer</methodname></term>
  <listitem><para>Where it failed: <literal>SOCKET</literal>,
- <literal>TLS</literal>, <literal>NAME</literal> for the lookup of a host,
- <literal>DNS</literal> for an answer of a name server to
+ <literal>TLS</literal>, <literal>DNS</literal> for an answer of a name server to
  <link linkend="mthNetworkLookup">lookup</link>, or <literal>PROXY</literal> for
  what a proxy answered (see <xref linkend="socketsProxies"
  xrefstyle="select:title"/>).</para></listitem></varlistentry>
