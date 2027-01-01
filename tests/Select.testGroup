@@ -544,17 +544,14 @@ return testResult
 -- tight loop, select, readable, chars, lines and available. None may wait
 -- for the read (it waits up to 5 s for a line that comes only after them).
 -- Many times, so that the moment right after the read begins is hit: a
--- window of a few clauses there was closed on 3/12/2026 (ReadGate). 300
--- times, not 1000: on ooRexx r13704 select often loses 50 ms here to the
--- interpreter (an activity that yields its time slice does not wake the
--- one waiting in line, which waits for its 50 ms timeout).
+-- window of a few clauses there was closed on 3/12/2026 (ReadGate).
 ::method test_never_behind_a_read_that_has_just_begun
   p = .Pair~new
   do
     s = p~mine
     s~readTimeout = 5
     worst = 0
-    loop i = 1 to 300
+    loop i = 1 to 1000
       msg = .Other~new~start("readLine", s)
       t = .DateTime~new
       self~assertSame(0, oo:Network~select(.array~of(s), 0)~items)
