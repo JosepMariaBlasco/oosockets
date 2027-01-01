@@ -88,11 +88,11 @@ return testResult
   out = .array~new
   do
     all = oo:Network~proxiesFor(target, timeout)
-  catch c = syntax
-    self~assertSame("48.3", c~code, c~message)
+  catch c = syntax, user Sockets.Error
+    self~assertSame("Sockets.Error", errorOf(c), textOf(c))
     self~assertSame("PROXY", c~additional[5])
     if c~additional[2] == "ETIMEDOUT" then return "TIME"
-    parse value c~message with "cannot be used: " why
+    parse value textOf(c) with "cannot be used: " why
     return "ERROR" why
   end
   do p over all
@@ -116,8 +116,8 @@ return testResult
     "HTTPS t:1; PROXY a:1",                       "https://t:1/ http://a:1/", -
     "HTTPS t:1",                                  "https://t:1/", -
     "PROXY [2001:db8::1]:8",                      "http://[2001:db8::1]:8/", -
-    "PROXY",                                      "ERROR nothing in the script's answer is known: ""PROXY"".", -
-    "PROXY a:x",                                  "ERROR nothing in its answer is a proxy: PROXY a:x.", -
+    "PROXY",                                      "ERROR nothing in the script's answer is known: ""PROXY""", -
+    "PROXY a:x",                                  "ERROR nothing in its answer is a proxy: PROXY a:x", -
     "QUIC q:1; PROXY a:x; PROXY u:p@a:1; PROXY a:1/x; PROXY a:1 b; DIRECT x; PROXY c:3", "http://c:3/")
   do i = 1 to cases~items by 2
     self~returns("'"cases[i]"'")
@@ -247,10 +247,10 @@ return testResult
   c = .nil
   do
     s = oo:TCPSocket~viaProxy(oo:Network~proxiesFor("a.example"), "a.example", 80)
-  catch c = syntax
+  catch c = syntax, user Sockets.Error
   end
   self~assertTrue(c \== .nil)
-  self~assertTrue(c~message~pos("proxy.pac cannot be used: FindProxyForURL did not") > 0, c~message)
+  self~assertTrue(textOf(c)~pos("proxy.pac cannot be used: FindProxyForURL did not") > 0, textOf(c))
 
 -- The caller's time is kept to; and one that took it is not run again for a
 -- minute for who would wait no longer (Rony, 23/12/2026).
@@ -294,20 +294,20 @@ return testResult
   self~script(ask~changeStr("HOWMANY", 10))
   self~assertSame("http://a:1/", self~proxies("a.invalid", 60))
   self~script(ask~changeStr("HOWMANY", 11))
-  self~assertSame("ERROR more than 11 names looked up.", self~proxies("a.invalid", 60))
+  self~assertSame("ERROR more than 11 names looked up", self~proxies("a.invalid", 60))
   self~script("function FindProxyForURL(url, host) { dnsResolve('x.' + host); return 'PROXY a:1'; }")
   net = oo:Network
   self~assertSame(.false, net~proxyComputedNames)
-  self~assertSame("ERROR refused to look up a computed name: ""x.a.invalid"".", self~proxies("a.invalid"))
+  self~assertSame("ERROR refused to look up a computed name: ""x.a.invalid""", self~proxies("a.invalid"))
   do
     net~proxyComputedNames = .true
     self~assertSame("http://a:1/", self~proxies("a.invalid", 60))
     c = .nil
     do
       net~proxyComputedNames = "yes"
-    catch c = syntax
+    catch c = syntax, user Sockets.Error
     end
-    self~assertSame("88.927", c~code)
+    self~assertSame("88.927", errorOf(c))
   finally
     net~proxyComputedNames = .false
   end
@@ -392,7 +392,7 @@ return testResult
   self~settings(dir~absolutePath"/large.pac")
   self~assertSame("http://a:1/", self~proxies)
   x = self~write("large.pac", text || " "~copies(1048577 - text~length))
-  self~assertSame("ERROR it is larger than 1048576 bytes.", self~proxies)
+  self~assertSame("ERROR it is larger than 1048576 bytes", self~proxies)
   -- (a path of Windows' has no / at the beginning)
   others = .array~of(dir~absolutePath)
   if \systems() then do
@@ -401,7 +401,7 @@ return testResult
   end
   do address over others
     self~settings(address)
-    self~assertSame("ERROR it is no file.", self~proxies("a.example", 5), address)
+    self~assertSame("ERROR it is no file", self~proxies("a.example", 5), address)
   end
   -- (nothing there, or not to be had)
   do address over .array~of(dir~absolutePath"/none", "file://elsewhere.example"path, "file:///%zz", "ftp://a.example/x", "nothing")
@@ -435,8 +435,8 @@ return testResult
     -- one that is there, but of no use, is an error, and that is kept too
     -- (Rony, 29/12/2026)
     self~settings(base"/large")
-    self~assertSame("ERROR the answer is larger than 1048576 bytes.", self~proxies)
-    self~assertSame("ERROR the answer is larger than 1048576 bytes.", self~proxies)
+    self~assertSame("ERROR the answer is larger than 1048576 bytes", self~proxies)
+    self~assertSame("ERROR the answer is larger than 1048576 bytes", self~proxies)
     self~assertSame(1, web~asked["/large"])
     web~pages["/other"] = web~page("Service is not available")
     self~settings(base"/other")
@@ -539,9 +539,9 @@ return testResult
     end
   catch halt
     return "HALT"
-  catch c = syntax                              -- (in one of ooRexx's own classes, as File)
-    if c~code == "4.1" then return "HALT"
-    return c~message
+  catch c = syntax, user Sockets.Error                              -- (in one of ooRexx's own classes, as File)
+    if errorOf(c) == "4.1" then return "HALT"
+    return textOf(c)
   end
 
 ::method ask unguarded

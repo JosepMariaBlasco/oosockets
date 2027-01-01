@@ -87,8 +87,8 @@ exit .bad
     s~lineOut("Hello")
     if s~lineIn \== "Hello" then text = "not what was sent"
     s~close
-  catch c = syntax
-    text = c~message
+  catch c = syntax, user Sockets.Error
+    text = c~additional[1]
   end
   call told text == want | (want \== "OK" & text~pos(want) > 0), name, text
 
@@ -135,8 +135,8 @@ exit .bad
     got = s~charIn(, big~length)
     if got \== big then text = "not what was sent"
     s~close
-  catch c = syntax
-    text = c~message
+  catch c = syntax, user Sockets.Error
+    text = c~additional[1]
   end
   call told text == "OK", name, text
   srv~close
@@ -161,8 +161,8 @@ exit .bad
     u~send("a"); u~send("b"); u~send("c")
     if u~receive~data || u~receive~data || u~receive~data \== "abc" then text = "not the three"
     u~close
-  catch c = syntax
-    text = c~message
+  catch c = syntax, user Sockets.Error
+    text = c~additional[1]
   end
   call told text == "OK", name": datagrams", text
   srv~close
@@ -176,8 +176,8 @@ exit .bad
     if d == .nil then text = "nothing"
     else if d~data \== "Hello" then text = d~data
     s~close
-  catch c = syntax
-    text = c~message
+  catch c = syntax, user Sockets.Error
+    text = c~additional[1]
   end
   call told text == "OK", name": DTLS", text
   if ds \== .nil then ds~close
@@ -203,8 +203,8 @@ exit .bad
   text = "nothing"
   do
     s~sendUrgent("x")
-  catch c = syntax
-    text = c~message
+  catch c = syntax, user Sockets.Error
+    text = c~additional[1]
   end
   call told text~pos("urgent data would go past the proxy's Kerberos") > 0, "urgent data", text
   s~abort
@@ -231,8 +231,8 @@ exit .bad
       if s~failure[6] == "TIMEOUT" then text = "timed out:" got
     end
     s~abort
-  catch c = syntax
-    text = c~message; more = ""
+  catch c = syntax, user Sockets.Error
+    text = c~additional[1]; more = ""
   end
   relay~close
   if what == "" then what = "as it is"
@@ -248,6 +248,7 @@ exit .bad
 ::method run unguarded
   expose srv
   signal on syntax
+  signal on user Sockets.Error name syntax
   do forever
     a = srv~accept
     b = oo:TCPSocket~new("127.0.0.1", 19001, 10)
@@ -326,7 +327,7 @@ halt:
   do forever
     d = srv~receive
     srv~send(d~data, d~address, d~port)
-  catch syntax
+  catch syntax, user Sockets.Error
   end
 ::method dtls
   use arg srv
@@ -335,7 +336,7 @@ halt:
     do forever
       c~send(c~receive~data)
     end
-  catch syntax
+  catch syntax, user Sockets.Error
   end
 
 -- Sends back whatever comes, as many connections as there are.
@@ -348,6 +349,7 @@ halt:
 ::method run unguarded
   expose srv
   signal on syntax
+  signal on user Sockets.Error name syntax
   do forever
     s = srv~accept
     self~start("echo", s)

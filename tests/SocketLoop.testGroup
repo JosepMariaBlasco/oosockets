@@ -87,7 +87,7 @@ return testResult
     c~send("hello")
     self~assertSame("HELLO", c~receive~data)
     self~assertSame(0, h~ends~items)
-    c~close                                    -- receive would raise 48.4: the loop goes on
+    c~close                                    -- receive would raise Sockets.Error: the loop goes on
     self~assertTrue(h~waitFor("ends", 1))
     self~assertSame(oo:DTLSSocket, h~ends[1]~class)
     loop~stop
@@ -448,9 +448,9 @@ return testResult
     p~theirs~lineOut("bad"); q~theirs~lineOut("good")
     self~assertTrue(p~mine~readable(10, "L")); self~assertTrue(q~mine~readable(10, "L"))
     c = .nil
-    do; loop~run(20); catch c = syntax; end
+    do; loop~run(20); catch c = syntax, user Sockets.Error; end
     self~assertNotSame(.nil, c)
-    self~assertEquals("42.3", c~code)
+    self~assertEquals("42.3", errorOf(c))
     self~assertSame(0, h~counted("readLine"))
     self~assertSame(.false, loop~run(0.3))     -- and run again: nobody was forgotten
     self~assertSame(1, h~counted("readLine"))
@@ -516,10 +516,10 @@ return testResult
   c = .nil
   do
     object~sendWith(message, arguments)
-  catch c = syntax
+  catch c = syntax, user Sockets.Error
   end
   self~assertNotSame(.nil, c, message": no error")
-  self~assertEquals(code, c~code, message)
+  self~assertEquals(code, errorOf(c), message)
 
 /* ---- timers, run and stop --------------------------------------------------- */
 
@@ -823,8 +823,8 @@ return testResult
   last = "no error"
   do
     loop~run(0)
-  catch c = syntax
-    last = c~code
+  catch c = syntax, user Sockets.Error
+    last = errorOf(c)
   end
   self~count("runs")
 
@@ -837,7 +837,7 @@ return testResult
 ::method timerFails
   x = 1 / 0
 ::method tooMany
-  raise syntax 48.3 additional (.array~of("Socket error: too many open files", "EMFILE", 24, "", "SOCKET", "OTHER"))
+  throw user Sockets.Error description ("too many open files") additional (.array~of("too many open files", "EMFILE", 24, "", "SOCKET", "OTHER"))
 ::method errorRaised
   expose raised
   use arg socket, loop, condition

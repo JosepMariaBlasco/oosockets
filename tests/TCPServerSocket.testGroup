@@ -10,6 +10,7 @@ return testResult
 
 ::requires 'ooTest.frm'
 ::requires 'oosockets.cls' namespace oo
+::requires 'peer.cls'
 
 ::class "TCPServerSocket.testGroup" subclass ooTestCase public
 
@@ -81,7 +82,7 @@ return testResult
       c = .nil
       do
         other = .TCPServerSocket~new(port, a)
-      catch c = syntax
+      catch c = syntax, user Sockets.Error
       end
       if c == .nil then self~fail("the port was free for" a)
       self~assertTrue(c~additional[2] == "EADDRINUSE" | c~additional[2] == "EACCES", c~additional[2])   -- Windows: EACCES
@@ -99,8 +100,12 @@ return testResult
   other = .nil
   do
     port = srv~localPort
-    self~expectSyntax(.array~of(48.3, "address already in use (127.0.0.1, port" port")"))
-    other = .TCPServerSocket~new(port, "127.0.0.1")
+    do
+      other = .TCPServerSocket~new(port, "127.0.0.1")
+      self~fail("no condition")
+    catch failed = user Sockets.Error
+      self~assertSame("address already in use (127.0.0.1, port" port")", failed~description)
+    end
   finally
     if other \== .nil then other~close
     srv~close
@@ -207,10 +212,10 @@ return testResult
     c = .nil
     do
       srv = .TCPServerSocket~new(port, "localhost")
-    catch c = syntax
+    catch c = syntax, user Sockets.Error
     end
     self~assertNotSame(.nil, c)
-    self~assertSame(48.3, c~code)
+    self~assertSame("Sockets.Error", errorOf(c))
     self~assertSame("address already in use (localhost, port" port")", c~additional[1])
     if hasIpv6() then do                     -- ::1's port was given back
       v6 = .TCPServerSocket~new(port, "::1")
@@ -229,10 +234,10 @@ return testResult
     c = .nil
     do
       srv~accept
-    catch c = syntax
+    catch c = syntax, user Sockets.Error
     end
     self~assertNotSame(.nil, c)
-    self~assertSame(48.3, c~code)
+    self~assertSame("Sockets.Error", errorOf(c))
     closer~result
   finally
     srv~close
@@ -252,7 +257,7 @@ return testResult
   srv = .TCPServerSocket~new(0, "127.0.0.1")
   do
     srv~close
-    self~expectSyntax(48.3)
+    self~expectCondition("USER SOCKETS.ERROR")
     srv~accept
   finally
     srv~close
@@ -263,7 +268,7 @@ return testResult
   srv = .TCPServerSocket~new(-1)
 
 ::method test_bad_address
-  self~expectSyntax(48.3)
+  self~expectCondition("USER SOCKETS.ERROR")
   srv = .TCPServerSocket~new(0, "no-such-host.invalid")
 
 ::method test_many_clients_each_in_its_own_activity
@@ -312,7 +317,7 @@ return testResult
 ::routine hasIpv6
   do
     .TCPServerSocket~new(0, "::1")~close
-  catch syntax
+  catch syntax, user Sockets.Error
     return .false
   end
   return .true

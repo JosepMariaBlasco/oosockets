@@ -28,9 +28,9 @@ return testResult
   use arg protocol = (self~experiment), family = "IPv4"
   do
     s = oo:RawSocket~new(protocol, family)
-  catch c = syntax
-    self~assertEquals(48.3, c~code, c~message)
-    self~assertSame("PERMISSION", c~additional[6], c~message)
+  catch c = syntax, user Sockets.Error
+    self~assertEquals("Sockets.Error", errorOf(c), textOf(c))
+    self~assertSame("PERMISSION", c~additional[6], textOf(c))
     self~assertEquals("permission denied (raw sockets need administrator rights)", c~additional[1])
     if \.local~hasEntry("OOSOCKETS.TESTS.NORAW") then do
       .local["OOSOCKETS.TESTS.NORAW"] = .true
@@ -55,7 +55,7 @@ return testResult
   use arg receiver, message, arguments
   do
     receiver~sendWith(message, arguments)
-  catch c = syntax
+  catch c = syntax, user Sockets.Error
     return c
   end
   return .nil
@@ -98,14 +98,14 @@ return testResult
   do p over .array~of("", "PING", 0, 255, 1.5, -1, .nil, "ICMP ICMP")
     c = self~refusal(oo:RawSocket, "new", .array~of(p))
     self~assertTrue(c \== .nil)
-    self~assertEquals(88.917, c~code)
-    self~assertTrue(c~message~pos("a number from 1 to 254") > 0, c~message)
+    self~assertEquals(88.917, errorOf(c))
+    self~assertTrue(textOf(c)~pos("a number from 1 to 254") > 0, textOf(c))
   end
   c = self~refusal(oo:RawSocket, "new", .array~of(253, "IPX"))
-  self~assertEquals(88.916, c~code)
+  self~assertEquals(88.916, errorOf(c))
   do a over .array~of("ICMP IPv6", "ICMPV6 IPv4", "IGMP IPv6", "58 IPv4")
     c = self~refusal(oo:RawSocket, "new", a~makeArray(" "))
-    self~assertEquals(88.917, c~code, a)
+    self~assertEquals(88.917, errorOf(c), a)
   end
   c = self~refusal(oo:RawSocket, "new", .array~new)
   self~assertTrue(c \== .nil)
@@ -224,7 +224,7 @@ return testResult
       self~assertTrue(d~data == data, family)
       c = self~refusal(s, "send", .array~of(copies("x", 65536), here))
       self~assertTrue(c \== .nil, family)
-      self~assertEquals(48.3, c~code)
+      self~assertEquals("Sockets.Error", errorOf(c))
       self~assertEquals("message too long (" || here || ", protocol 253)", c~additional[1])
     finally
       s~close
@@ -261,7 +261,7 @@ return testResult
     self~assertEquals("127.0.0.1", s~remoteAddress)
     s~send("one")
     self~assertEquals("one", s~receive~data)
-    self~assertEquals(88.938, self~refusal(s, "send", .array~of("x", "127.0.0.1"))~code)
+    self~assertEquals(88.938, errorOf(self~refusal(s, "send", .array~of("x", "127.0.0.1"))))
     s~headerIncluded = .true
     s~send(self~header4(253, 5) || "two")
     d = s~receive
@@ -315,7 +315,7 @@ return testResult
     c = self~refusal(s, "send", .array~of("x", "::1"))
     self~assertEquals("no IPv4 address (::1, protocol 253)", c~additional[1])
     self~assertEquals("NAME", self~refusal(s, "send", .array~of("x", "nosuch.invalid"))~additional[6])
-    self~assertEquals(88.908, self~refusal(s, "send", .array~of("x", ""))~code)
+    self~assertEquals(88.908, errorOf(self~refusal(s, "send", .array~of("x", ""))))
   finally
     s~close
   end
@@ -347,7 +347,7 @@ return testResult
     s~headerIncluded = .false
     s~send("theirs", "127.0.0.1")
     self~assertEquals("theirs", r~receive~data)
-    self~assertEquals(88.927, self~refusal(s, "headerIncluded=", .array~of("yes"))~code)
+    self~assertEquals(88.927, errorOf(self~refusal(s, "headerIncluded=", .array~of("yes"))))
   finally
     s~close
     if r \== .nil then r~close
@@ -365,13 +365,13 @@ return testResult
       do data over .array~of("", "x", good~left(good~length - 1), "00"x || good~substr(2))
         c = self~refusal(s, "send", .array~of(data, here))
         self~assertTrue(c \== .nil, family data~c2x)
-        self~assertEquals(88.917, c~code, c~message)
-        self~assertTrue(c~message~pos("must begin with an" family "header") > 0, c~message)
+        self~assertEquals(88.917, errorOf(c), textOf(c))
+        self~assertTrue(textOf(c)~pos("must begin with an" family "header") > 0, textOf(c))
       end
       c = self~refusal(s, "send", .array~of(good~left(good~length - 1) || "09"x, here))
       self~assertTrue(c \== .nil, family)
-      self~assertEquals(88.917, c~code, c~message)
-      self~assertTrue(c~message~pos("as its header's destination") > 0, c~message)
+      self~assertEquals(88.917, errorOf(c), textOf(c))
+      self~assertTrue(textOf(c)~pos("as its header's destination") > 0, textOf(c))
     finally
       s~close
     end
@@ -387,7 +387,7 @@ return testResult
     s~headerIncluded = .true
     c = self~refusal(s, "send", .array~of(self~header4(253, 3, "C000024D"x) || "far", "127.0.0.1"))
     if c \== .nil then do
-      self~assertEquals("EADDRNOTAVAIL", c~additional[2], c~message)
+      self~assertEquals("EADDRNOTAVAIL", c~additional[2], textOf(c))
       self~assertEquals("this edition of Windows sends only from the machine's own addresses (127.0.0.1, protocol 253)", c~additional[1])
       say "  a source not the machine's: refused"
     end
@@ -405,8 +405,8 @@ return testResult
     s~headerIncluded = .true
     c = self~refusal(s, "send", .array~of(self~header4(253, 3, , , "2000"x) || "fragment", "127.0.0.1"))
     if c \== .nil then do
-      self~assertEquals("EOPNOTSUPP", c~additional[2], c~message)
-      self~assertTrue(c~message~pos("more fragments") > 0, c~message)
+      self~assertEquals("EOPNOTSUPP", c~additional[2], textOf(c))
+      self~assertTrue(textOf(c)~pos("more fragments") > 0, textOf(c))
     end
     self~assertSame(.nil, s~receive)
   finally
@@ -429,8 +429,8 @@ return testResult
                            .array~of("hop-by-hop", self~header6(0, 3) || "FD00010400000000"x))
       c = self~refusal(s, "send", .array~of(test[2] || "fields", "::1"))
       if c \== .nil then do
-        self~assertEquals("EOPNOTSUPP", c~additional[2], test[1] c~message)
-        self~assertTrue(c~message~pos(test[1]) > 0, c~message)
+        self~assertEquals("EOPNOTSUPP", c~additional[2], test[1] textOf(c))
+        self~assertTrue(textOf(c)~pos(test[1]) > 0, textOf(c))
         iterate
       end
       d = s~receive
@@ -600,7 +600,7 @@ return testResult
         packet = "45000000"x || number~d2c(2) || parts[i]~left(2) || "4011 0000"x || "7F0000017F000001"x || parts[i]~substr(3)
         c = self~refusal(o, "send", .array~of(packet, "127.0.0.1"))
         if c \== .nil then do                   -- Solaris sends none
-          self~assertTrue(c~message~pos("more fragments") > 0, c~message)
+          self~assertTrue(textOf(c)~pos("more fragments") > 0, textOf(c))
           return
         end
       end
@@ -830,8 +830,8 @@ return testResult
   do message over .array~of("peek", "available", "localAddress", "remoteAddress", "headerIncluded", "handle")
     if message \== "peek" then x = s~sendWith(message, .array~new)
   end
-  self~assertEquals(48.3, self~refusal(s, "send", .array~of("x", "127.0.0.1"))~code)
-  self~assertEquals(48.3, self~refusal(s, "headerIncluded=", .array~of(.true))~code)
+  self~assertEquals("Sockets.Error", errorOf(self~refusal(s, "send", .array~of("x", "127.0.0.1"))))
+  self~assertEquals("Sockets.Error", errorOf(self~refusal(s, "headerIncluded=", .array~of(.true))))
 
 ::method test_close_wakes_a_receive
   s = self~raw()
@@ -863,8 +863,8 @@ return testResult
   u = oo:UDPSocket~new
   do
     c = self~refusal(oo:RawSocket, "adopt", .array~of(u~handle, "ICMP"))
-    self~assertEquals(88.917, c~code)
-    self~assertTrue(c~message~pos("must be a raw socket of ICMP") > 0, c~message)
+    self~assertEquals(88.917, errorOf(c))
+    self~assertTrue(textOf(c)~pos("must be a raw socket of ICMP") > 0, textOf(c))
   finally
     u~close
   end
@@ -880,7 +880,7 @@ return testResult
     s~receiveBufferSize = 100000
     self~assertTrue(s~receiveBufferSize >= 100000)
     c = self~refusal(s, "option", .array~of("NOSUCH"))
-    self~assertTrue(c~message~pos(".RawSocket~options") > 0, c~message)
+    self~assertTrue(textOf(c)~pos(".RawSocket~options") > 0, textOf(c))
     s~sendTimeout = 2
     self~assertEquals(2, s~sendTimeout)
     self~assertEquals(2000, s~option("SO_SNDTIMEO"))

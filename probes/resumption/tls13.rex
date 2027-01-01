@@ -34,8 +34,8 @@ do versions over .array~of("1.3 1.3", "1.2 1.3", "1.2 1.2")
           call SysSleep wait
           out ||= " ["s~resumed || "," || said || "," || lines || "," || s~protocol"]"
           s~close
-        catch c = syntax
-          out ||= " ["c~message"]"
+        catch c = syntax, user Sockets.Error
+          out ||= " ["c~additional[1]"]"
         end
       end
       say kind "versions" versions "| wait" wait "| read to the" how "|" out
@@ -54,7 +54,7 @@ if kind == "own" then srv~close
       do while c~lineIn \== ""; end
       c~charOut("New, TLS? an answer" || "0d0a"x || "and its second line" || "0d0a"x)
       c~close
-    catch syntax
+    catch syntax, user Sockets.Error
       return
     end
   end

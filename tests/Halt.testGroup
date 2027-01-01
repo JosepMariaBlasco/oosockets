@@ -443,7 +443,7 @@ return testResult
     self~assertTrue(msg~hasError)
     c = msg~errorCondition
     self~assertSame("SYNTAX", c~condition)
-    self~assertSame(4.1, c~code)               -- "Program interrupted with HALT condition"
+    self~assertSame(4.1, errorOf(c))               -- "Program interrupted with HALT condition"
     -- raised from oosockets.cls (its "raise propagate"), with the caller's
     -- line next in the traceback
     tb = c~traceback~makeArray~makeString("L", "|")
@@ -655,8 +655,8 @@ return testResult
     s = oo:TCPSocket~new(host, port)
   catch halt
     return "HALT at" sigl
-  catch c = syntax
-    return c~message
+  catch c = syntax, user Sockets.Error
+    return textOf(c)
   end
   return "connected?!"
 
@@ -671,8 +671,8 @@ return testResult
     else s~broadcast = .true
   catch halt
     return "HALT"
-  catch c = syntax
-    return c~code c~message
+  catch c = syntax, user Sockets.Error
+    return errorOf(c) textOf(c)
   end
 
 -- As receive, with the trap that programs written before CATCH use.
@@ -714,10 +714,10 @@ halt: return "HALT at" sigl
   use arg s
   do
     s~startTLSServer(serverOptions("server.p12"))
-  catch c = syntax                             -- the client, which waits for an answer, is told
+  catch c = syntax, user Sockets.Error                             -- the client, which waits for an answer, is told
     s~close
-    say "  (no TLS server:" c~message")"
-    return c~message
+    say "  (no TLS server:" textOf(c)")"
+    return textOf(c)
   end
   return "secure"
 
@@ -725,7 +725,7 @@ halt: return "HALT at" sigl
   use arg s
   do 100
     s~charOut(copies("abc" || "0d0a"x, 10000))
-  catch syntax                                 -- closed by the test
+  catch syntax, user Sockets.Error                                 -- closed by the test
   end
 ::attribute count unguarded                    -- of the bytes that all has read
 ::method init
@@ -739,6 +739,6 @@ halt: return "HALT at" sigl
     if d == "" then leave
     if pause > 0 then call sysSleep pause
     else got~append(d)
-  catch syntax                                 -- closed by the test
+  catch syntax, user Sockets.Error                                 -- closed by the test
   end
   return got~string

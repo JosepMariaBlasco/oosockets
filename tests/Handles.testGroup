@@ -24,7 +24,7 @@ return testResult
   c = .nil
   do
     x = block~callWith(arg(2, "A"))
-  catch c = syntax
+  catch c = syntax, user Sockets.Error
   end
   return c
 
@@ -77,7 +77,7 @@ return testResult
       c = self~failing(.routines~detaching, srv)
       self~assertFalse(c == .nil, "detached one of" n)
       if c \== .nil then
-        self~assertTrue(c~message~pos("it is" n "sockets of the system") > 0, c~message)
+        self~assertTrue(textOf(c)~pos("it is" n "sockets of the system") > 0, textOf(c))
       self~assertFalse(srv~handle == .nil, "the server is still open")
     end
   finally
@@ -151,8 +151,8 @@ return testResult
     cond = self~failing(.routines~detaching, c)
     self~assertFalse(cond == .nil, "detached with a line not taken")
     if cond \== .nil then do
-      self~assertSame(48.3, cond~code)
-      self~assertTrue(cond~message~pos("has read 5 bytes not taken yet") > 0, cond~message)
+      self~assertSame("Sockets.Error", errorOf(cond))
+      self~assertTrue(textOf(cond)~pos("has read 5 bytes not taken yet") > 0, textOf(cond))
     end
     self~assertSame("two", c~lineIn)
   finally
@@ -278,7 +278,7 @@ return testResult
     self~assertSame("served", msg~result)
     cond = self~failing(.routines~detaching, c)
     self~assertFalse(cond == .nil, "detached a TLS connection")
-    if cond \== .nil then self~assertSame(48.3, cond~code)
+    if cond \== .nil then self~assertSame("Sockets.Error", errorOf(cond))
   finally
     if c \== .nil then c~close
     if srv \== .nil then srv~close
@@ -323,7 +323,7 @@ return testResult
     c = self~failing(.routines~adopting, "TCPSocket", bad)
     self~assertFalse(c == .nil, "adopted" bad)
     if c == .nil then iterate
-    self~assertSame(88.917, c~code, bad)
+    self~assertSame(88.917, errorOf(c), bad)
   end
 
 -- Not a socket's handle (99999: odd, so no SOCKET on Windows either).
@@ -332,8 +332,8 @@ return testResult
     c = self~failing(.routines~adopting, kind, 99999)
     self~assertFalse(c == .nil, kind "adopted 99999")
     if c == .nil then iterate
-    self~assertSame(48.3, c~code, kind)
-    self~assertSame("Socket error: not a socket (handle 99999).", c~message, kind)
+    self~assertSame("Sockets.Error", errorOf(c), kind)
+    self~assertSame("not a socket (handle 99999)", textOf(c), kind)
   end
 
 -- A socket of another kind: 88.917, with what it is.
@@ -345,16 +345,16 @@ return testResult
     c = oo:TCPSocket~new("127.0.0.1", srv~localPort, 5)
     s = srv~accept
     cond = self~failing(.routines~adopting, "TCPSocket", srv~handle)
-    self~assertSame(88.917, cond~code)
-    self~assertTrue(cond~message~pos("must be a connected TCP socket; found an IPv4 stream socket that listens") > 0, cond~message)
+    self~assertSame(88.917, errorOf(cond))
+    self~assertTrue(textOf(cond)~pos("must be a connected TCP socket; found an IPv4 stream socket that listens") > 0, textOf(cond))
     cond = self~failing(.routines~adopting, "TCPServerSocket", c~handle)
-    self~assertSame(88.917, cond~code)
-    self~assertTrue(cond~message~pos("must be a TCP socket that listens; found an IPv4 stream socket that is connected") > 0, cond~message)
+    self~assertSame(88.917, errorOf(cond))
+    self~assertTrue(textOf(cond)~pos("must be a TCP socket that listens; found an IPv4 stream socket that is connected") > 0, textOf(cond))
     cond = self~failing(.routines~adopting, "UDPSocket", c~handle)
-    self~assertSame(88.917, cond~code)
+    self~assertSame(88.917, errorOf(cond))
     cond = self~failing(.routines~adopting, "TCPSocket", u~handle)
-    self~assertSame(88.917, cond~code)
-    self~assertTrue(cond~message~pos("found an IPv4 datagram socket") > 0, cond~message)
+    self~assertSame(88.917, errorOf(cond))
+    self~assertTrue(textOf(cond)~pos("found an IPv4 datagram socket") > 0, textOf(cond))
     -- a refused handle stays as it was, its object's
     self~assertSame(u~handle, u~handles[1])
     u~send("still mine", "127.0.0.1", u~localPort)
@@ -415,7 +415,7 @@ return testResult
   do
     srv = oo:UnixServerSocket~new(p)
     srv~close
-  catch c = syntax
+  catch c = syntax, user Sockets.Error
     if c~additional[1]~pos("not supported on this system") > 0 then here = .false
   end
   .local["OOSOCKETS.UNIX"] = here

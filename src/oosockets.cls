@@ -45,8 +45,8 @@
    srv = .TCPServerSocket~new(8888)        -- every address, IPv6 and IPv4
    client = srv~accept                     -- waits; returns a .TCPSocket
 
-   Failing to connect (or to listen) is a SYNTAX condition, 48.3:
-     "Socket error: connection refused (localhost, port 8888)".
+   Failing to connect (or to listen) is a Sockets.Error condition:
+     "connection refused (localhost, port 8888)".
    Once connected, the end of the connection, a timeout or an error is
    NOTREADY, as for any stream.
 
@@ -171,7 +171,7 @@ halted:
     SOCKS4, which has a user but no password; .nil, no proxy: as new.
     Network~proxyFor says which. Or an Array of them, .nil a direct
     connection (Network~proxiesFor's): tried in turn, the next only when one
-    cannot be reached. connectTimeout is for it all. What fails is 48.3; when it was the
+    cannot be reached. connectTimeout is for it all. What fails is Sockets.Error; when it was the
     proxy that refused, additional[5] is "PROXY". remoteAddress is the
     proxy's. */
 ::method viaProxy class unguarded
@@ -180,7 +180,7 @@ halted:
   call checkProxyOptions proxyOptions
   if proxy == .nil then return self~new(host, port, connectTimeout)
   if proxy~isA(.Array) then return self~viaEach(proxy, host, port, connectTimeout, .nil, proxyOptions)
-  return self~new(.ProxyRoute~new(proxy, host, port, connectTimeout, 48.3, proxyOptions))
+  return self~new(.ProxyRoute~new(proxy, host, port, connectTimeout, proxyOptions))
 halted:
   raise propagate
 
@@ -208,20 +208,17 @@ halted:
     do
       x = .ProxyRoute~new(list[i], host, port, .nil)
       use~append(list[i])
-    catch c = syntax
+    catch c = syntax, user Sockets.Error
       if notProtected(c) then do
         open = c
         iterate
       end
       if c~code == 88.917, c~additional[1] == "proxy" then
         raise syntax 88.917 array("proxy", "item" i c~additional[2])
-      raise syntax (c~code) additional (c~additional)
+      throw propagate
     end
   end
-  if use~items == 0 then do
-    if tls then raise syntax 48.4 additional (open~additional)
-    raise syntax 48.3 additional (open~additional)
-  end
+  if use~items == 0 then call throwFailure open~additional
   list = use; last = use~items
   do i = 1 to last
     left = timeout
@@ -232,17 +229,17 @@ halted:
         if tls then return self~new(host, port, options, left)
         return self~new(host, port, left)
       end
-      if tls then return self~new(.ProxyRoute~new(p, host, port, left, 48.4, proxyOptions), options)
-      return self~new(.ProxyRoute~new(p, host, port, left, 48.3, proxyOptions))
-    catch c = syntax
-      goOn = i < last & c~code~left(3) == "48."
+      if tls then return self~new(.ProxyRoute~new(p, host, port, left, proxyOptions), options)
+      return self~new(.ProxyRoute~new(p, host, port, left, proxyOptions))
+    catch c = user Sockets.Error
+      goOn = i < last
       if goOn then do
         if p == .nil then goOn = wordPos(c~additional[5], "SOCKET NAME") > 0
         else goOn = c~additional[1]~startsWith("no connection to the proxy:") | -
                     c~additional[1]~startsWith("no TLS connection to the proxy:") | notProtected(c)
       end
       if timeout \== .nil, timeout - (.DateTime~new - started)~totalSeconds <= 0 then goOn = .false
-      if \goOn then raise syntax (c~code) additional (c~additional)
+      if \goOn then throw propagate
     end
   end
 halted:
@@ -337,15 +334,15 @@ halted:
         name = hostAndPort(peerHost, port)
       end
     when r[1] == "TIMEOUT" then
-      raise syntax (errorCode(self)) additional (failureItems(whom"timed out (" || host || ", port" port")", "ETIMEDOUT", 0, "", "SOCKET"))
+      call throwFailure failureItems(whom"timed out (" || host || ", port" port")", "ETIMEDOUT", 0, "", "SOCKET")
     otherwise
-      raise syntax (errorCode(self)) additional (failureItems(whom || r[2] "(" || host || ", port" port")", r[3], r[4], r[5], r[6]))
+      call throwFailure failureItems(whom || r[2] "(" || host || ", port" port")", r[3], r[4], r[5], r[6])
   end
   if route \== .nil then do
     why = self~tlsToProxy(route)
     if why \== .nil then do
       self~nClose; closed = .true; st = "UNKNOWN"; desc = "UNKNOWN:"
-      raise syntax (errorCode(self)) additional (failureItems(why[1] "(" || host || ", port" port")", why[2], why[3], why[4], "PROXY"))
+      call throwFailure failureItems(why[1] "(" || host || ", port" port")", why[2], why[3], why[4], "PROXY")
     end
     self~throughProxy(route)
   end
@@ -384,7 +381,7 @@ halted:
     when route~port == 0 then text = why[1] "(datagrams" through
     otherwise text = why[1] "(" || route~host || ", port" route~port"," through
   end
-  raise syntax (errorCode(self)) additional (failureItems(text, why[2], why[3], "", "PROXY"))
+  call throwFailure failureItems(text, why[2], why[3], "", "PROXY")
 halted:
   raise propagate
 
@@ -598,8 +595,8 @@ halted:
   logon = self~nLogonStart(kind, host, user, domain, route~password, certificate, service)
   if logon == .nil then do
     drop logon
-    raise syntax (errorCode(self)) additional (failureItems("the system gives no random numbers (" || -
-      route~host || ", port" route~port", through" hostAndPort(route~proxy~host, route~proxy~port)")", "EIO", 0, "", "SOCKET"))
+    call throwFailure failureItems("the system gives no random numbers (" || -
+      route~host || ", port" route~port", through" hostAndPort(route~proxy~host, route~proxy~port)")", "EIO", 0, "", "SOCKET")
   end
   return
 halted:
@@ -797,8 +794,8 @@ halted:
   else if wordPos("auth-int", qops) > 0 then qop = "auth-int"
   cnonce = self~nRandomHex(16)
   if cnonce == .nil then
-    raise syntax (errorCode(self)) additional (failureItems("the system gives no random numbers (" || -
-      route~host || ", port" route~port", through" hostAndPort(route~proxy~host, route~proxy~port)")", "EIO", 0, "", "SOCKET"))
+    call throwFailure failureItems("the system gives no random numbers (" || -
+      route~host || ", port" route~port", through" hostAndPort(route~proxy~host, route~proxy~port)")", "EIO", 0, "", "SOCKET")
   ha1 = self~nDigest(hash, user":"realm":"password)
   if algorithm~endsWith("-sess") then ha1 = self~nDigest(hash, ha1":"nonce":"cnonce)
   a2 = method":"where
@@ -1219,8 +1216,8 @@ halted:
 /** adopt(handle) (class method): a TCPSocket of a connected TCP socket that
     the program got from elsewhere (inetd's standard input, another
     library): its handle, a whole number (see handle). From then on the
-    TCPSocket has it, and closes it. A handle that is no socket is a SYNTAX
-    condition, 48.3; a socket of another kind, 88.917. */
+    TCPSocket has it, and closes it. A handle that is no socket is a Sockets.Error
+    condition; a socket of another kind, 88.917. */
 ::method adopt class
   signal on halt name halted
   use strict arg handle
@@ -1260,7 +1257,7 @@ halted:
     closing it: the TCPSocket is closed, the socket is not. What
     bufferOutput kept is sent first. A SYNTAX condition if the TCPSocket is
     closed, or has read bytes it has not given yet (they would be lost), or
-    has TLS on (its state cannot go with the handle): 48.3. */
+    has TLS on (its state cannot go with the handle): Sockets.Error. */
 ::method detach unguarded
   expose closed st desc buffer tls name
   use strict arg
@@ -1270,16 +1267,16 @@ halted:
     self~enterWrite(.context)
     do
       if closed then
-        raise syntax 48.3 additional (failureItems("the socket is closed (" || name || ")", "EBADF", 0, "", "SOCKET"))
+        call throwFailure failureItems("the socket is closed (" || name || ")", "EBADF", 0, "", "SOCKET")
       if tls then
-        raise syntax 48.3 additional (failureItems("cannot detach a connection that has TLS on (" || name || ")", "EINVAL", 0, "", "SOCKET"))
+        call throwFailure failureItems("cannot detach a connection that has TLS on (" || name || ")", "EINVAL", 0, "", "SOCKET")
       if buffer \== "" then
-        raise syntax 48.3 additional (failureItems("cannot detach: the socket has read" buffer~length "bytes not taken yet (" || name || ")", "EINVAL", 0, "", "SOCKET"))
+        call throwFailure failureItems("cannot detach: the socket has read" buffer~length "bytes not taken yet (" || name || ")", "EINVAL", 0, "", "SOCKET")
       if \self~sendKept("HELD") then
-        raise syntax 48.3 additional (failureItems("cannot detach: what bufferOutput kept could not be sent (" || name || ")", "EIO", 0, "", "SOCKET"))
+        call throwFailure failureItems("cannot detach: what bufferOutput kept could not be sent (" || name || ")", "EIO", 0, "", "SOCKET")
       r = self~nDetach
       if r[1] \== "OK" then
-        raise syntax 48.3 additional (failureItems(r[2] "(" || name || ")", r[3], r[4], r[5], r[6]))
+        call throwFailure failureItems(r[2] "(" || name || ")", r[3], r[4], r[5], r[6])
       closed = .true
       st = "UNKNOWN"; desc = "UNKNOWN:"
     finally
@@ -1301,7 +1298,7 @@ halted:
    9293 (3.8.5) says new applications should not use it: implementations
    differ (Windows points the urgent pointer past the byte, as RFC 793 did),
    and middleboxes may clear it. Not with TLS: the byte would go past it
-   (SYNTAX 48.4, EOPNOTSUPP). */
+   (Sockets.Error, EOPNOTSUPP). */
 
 /** sendUrgent(byte): sends one byte as urgent data, after what
     bufferOutput kept. Waits, at most writeTimeout, only if the system
@@ -1422,9 +1419,9 @@ halted:
   signal on halt name halted
   use arg who
   if \tls, var("proxySigned") then
-    raise syntax (errorCode(self)) additional (failureItems("urgent data would go past the proxy's Kerberos (" || name || ")", "EOPNOTSUPP", 0, "", "PROXY"))
+    call throwFailure failureItems("urgent data would go past the proxy's Kerberos (" || name || ")", "EOPNOTSUPP", 0, "", "PROXY")
   if tls | var("proxyTls") then
-    raise syntax 48.4 additional (failureItems("urgent data would go past TLS (" || name || ")", "EOPNOTSUPP", 0, "", "TLS"))
+    call throwFailure failureItems("urgent data would go past TLS (" || name || ")", "EOPNOTSUPP", 0, "", "TLS")
   return
 halted:
   raise propagate
@@ -2003,7 +2000,7 @@ halted:
     number, 1 or more. Reads back what was set, or .nil while it is the
     system's own (often two hours). It counts once keepAlive is .true, and
     does not turn the probes on itself. Where the system cannot set it for
-    one socket (OpenBSD), SYNTAX 48.3 (ENOPROTOOPT). */
+    one socket (OpenBSD), Sockets.Error (ENOPROTOOPT). */
 ::attribute keepAliveIdle get unguarded
   expose keepIdle
   signal on halt name halted
@@ -2030,7 +2027,7 @@ halted:
 /** The seconds between two keep-alive probes that get no answer
     (TCP_KEEPINTVL): a whole number, 1 or more. Reads back what was set, or
     .nil while it is the system's own (often 75 seconds). Where the system
-    cannot set it for one socket, SYNTAX 48.3 (ENOPROTOOPT). See
+    cannot set it for one socket, Sockets.Error (ENOPROTOOPT). See
     keepAlive, which turns the probes on. */
 ::attribute keepAliveInterval get unguarded
   expose keepInterval
@@ -2150,7 +2147,7 @@ halted:
     (a UnixSocket without a path has none, and must be given it).
     options: a TLSOptions (certificates trusted, the client's own
     certificate for a server that asks for one, pins). The handshake waits
-    at most readTimeout. Not making it is a SYNTAX condition, 48.4, and the
+    at most readTimeout. Not making it is a Sockets.Error condition, and the
     socket is closed. */
 ::method startTLS unguarded
   expose peerHost readTimeout
@@ -2447,7 +2444,7 @@ halted:
     from now on (an SMTP server after STARTTLS). options: a TLSOptions with
     the server's certificate (and clientCertificate, to ask the client for
     one). The handshake is made now, waiting at most readTimeout; not making
-    it is a SYNTAX condition, 48.4, and the socket is closed. */
+    it is a Sockets.Error condition, and the socket is closed. */
 ::method startTLSServer unguarded
   expose tls closed st desc peerHost peerPort readTimeout fetchLimit
   signal on halt name halted
@@ -2479,8 +2476,8 @@ halted:
   end
   self~nClose; closed = .true; st = "UNKNOWN"; desc = "UNKNOWN:"
   if r[1] == "TIMEOUT" then
-    raise syntax 48.4 additional (failureItems("timed out" where, "ETIMEDOUT", 0, "", "TLS"))
-  raise syntax 48.4 additional (withMore(failureItems(r[2] where, r[3], r[4], r[5], r[6]), r))
+    call throwFailure failureItems("timed out" where, "ETIMEDOUT", 0, "", "TLS")
+  call throwFailure withMore(failureItems(r[2] where, r[3], r[4], r[5], r[6]), r)
 halted:
   self~leaveWrite(.context)
   self~leaveRead(.context)
@@ -2655,12 +2652,12 @@ halted:
       return
     end
     self~nClose; closed = .true; st = "UNKNOWN"; desc = "UNKNOWN:"
-    raise syntax 48.4 additional (failureItems("certificate is not one of those pinned" where, "", 0, "", "TLS"))
+    call throwFailure failureItems("certificate is not one of those pinned" where, "", 0, "", "TLS")
   end
   self~nClose; closed = .true; st = "UNKNOWN"; desc = "UNKNOWN:"
   if r[1] == "TIMEOUT" then
-    raise syntax 48.4 additional (failureItems("timed out" where, "ETIMEDOUT", 0, "", "TLS"))
-  raise syntax 48.4 additional (withMore(failureItems(r[2] where, r[3], r[4], r[5], r[6]), r))
+    call throwFailure failureItems("timed out" where, "ETIMEDOUT", 0, "", "TLS")
+  call throwFailure withMore(failureItems(r[2] where, r[3], r[4], r[5], r[6]), r)
 halted:
   raise propagate
 
@@ -2693,18 +2690,18 @@ halted:
   signal on halt name halted
   use arg where
   if tls then
-    raise syntax 48.4 additional (failureItems("TLS has already started on this connection" where, "", 0, "", "TLS"))
+    call throwFailure failureItems("TLS has already started on this connection" where, "", 0, "", "TLS")
   if closed then
-    raise syntax 48.4 additional (failureItems("the socket is closed" where, "EBADF", 0, "", "SOCKET"))
+    call throwFailure failureItems("the socket is closed" where, "EBADF", 0, "", "SOCKET")
   if inputShut then
-    raise syntax 48.4 additional (failureItems("the input has been shut down" where, "", 0, "", "SOCKET"))
+    call throwFailure failureItems("the input has been shut down" where, "", 0, "", "SOCKET")
   if \self~sendKept("HELD") then
-    raise syntax 48.4 additional (failureItems("what was kept to send could not be sent" where, "", 0, "", "SOCKET"))
+    call throwFailure failureItems("what was kept to send could not be sent" where, "", 0, "", "SOCKET")
   if buffer \== "" then do
     -- Bytes that came before the handshake, in clear, would be taken as
     -- if they had come over TLS (the STARTTLS injection attacks).
     self~nClose; closed = .true; st = "UNKNOWN"; desc = "UNKNOWN:"
-    raise syntax 48.4 additional (failureItems("data arrived before the TLS handshake" where, "", 0, "", "TLS"))
+    call throwFailure failureItems("data arrived before the TLS handshake" where, "", 0, "", "TLS")
   end
   return
 halted:
@@ -3135,13 +3132,13 @@ halted:
   if peerPort == "" then return "(" || unixShown(peerHost) || ")"   -- a UnixSocket (P16)
   return "(" || peerHost || ", port" peerPort")"
 
--- An option could not be set: SYNTAX 48.3, 48.4 for a TLS
+-- An option could not be set: Sockets.Error, and for a TLS
 -- class (the stream's state is not
 -- touched: the connection is as good as it was).
 ::method optionFailed private unguarded
   signal on halt name halted
   use arg r
-  raise syntax (errorCode(self)) additional (failureItems(r[2] self~optionWhere, r[3], r[4], r[5], r[6]))
+  call throwFailure failureItems(r[2] self~optionWhere, r[3], r[4], r[5], r[6])
 halted:
   raise propagate
 
@@ -3534,7 +3531,7 @@ halted:
    are the timeout attributes in milliseconds (0: none), and cannot be set
    here. A name that is not in the list, a value of the wrong kind, and
    setting what can only be read are SYNTAX 88.9xx; what the system
-   refuses, and a closed socket, SYNTAX 48.3 (48.4 for a TLS class)
+   refuses, and a closed socket, Sockets.Error
    with the system's name for the error (ENOPROTOOPT, EINVAL, EACCES...).
 
    A class that inherits this has the methods nOption (the native one:
@@ -3576,8 +3573,8 @@ halted:
 
 /** option(name [, value]): the value of an option of the system's; with a
     value, sets it first. Read on a closed socket, a name that is an
-    attribute is what the attribute is then; the others, 48.3 (48.4
-    for a TLS class). */
+    attribute is what the attribute is then; the others,
+    Sockets.Error. */
 ::method option unguarded
   signal on halt name halted
   use strict arg name, value = .nil
@@ -3634,14 +3631,14 @@ halted:
 ::method optionsHere private unguarded
   return
 
--- 48.3 (48.4 for a TLS class): the system refuses the option, or has none of that name
+-- Sockets.Error: the system refuses the option, or has none of that name
 -- ("MISSING": the same condition, so that a program has one to catch).
 ::method optionRefused private unguarded
   signal on halt name halted
   use arg name, r
   if r[1] == "MISSING" then
-    raise syntax (errorCode(self)) additional (failureItems(name || ": not supported on this system" self~optionWhere, "ENOPROTOOPT", r[2], "", "SOCKET"))
-  raise syntax (errorCode(self)) additional (failureItems(name || ":" r[2] self~optionWhere, r[3], r[4], r[5], r[6]))
+    call throwFailure failureItems(name || ": not supported on this system" self~optionWhere, "ENOPROTOOPT", r[2], "", "SOCKET")
+  call throwFailure failureItems(name || ":" r[2] self~optionWhere, r[3], r[4], r[5], r[6])
 halted:
   raise propagate
 
@@ -3692,8 +3689,7 @@ halted:
    and localPort as for TCPSocket~new). The server's certificate must be good for host: the
    system decides (its trusted roots, its rules), unless options trust
    certificates explicitly; then only those count. There is no way to turn
-   verification off. Not making the connection is a SYNTAX condition,
-   48.4: "TLS error: certificate has expired (expired.badssl.com, port
+   verification off. Not making the connection is a Sockets.Error condition: "certificate has expired (expired.badssl.com, port
    443)". connectTimeout, in seconds, covers the connection and the
    handshake together.
 
@@ -3716,7 +3712,7 @@ halted:
     raise syntax 88.914 array("options", "TLSOptions")
   call clientStaples options, "(" || host~string || ", port" port~string || ")"
   if proxy~isA(.Array) then return self~viaEach(proxy, host, port, connectTimeout, options, proxyOptions)
-  return self~new(.ProxyRoute~new(proxy, host, port, connectTimeout, 48.4, proxyOptions), options)
+  return self~new(.ProxyRoute~new(proxy, host, port, connectTimeout, proxyOptions), options)
 halted:
   raise propagate
 
@@ -3758,7 +3754,7 @@ halted:
     it: host, the name the server's certificate must have (without it, the
     peer's address); options, a TLSOptions; connectTimeout, in seconds, the
     handshake's limit (without it, none). A handshake that fails is a
-    SYNTAX condition, 48.4, and the socket is closed. */
+    Sockets.Error condition, and the socket is closed. */
 ::method adopt class
   signal on halt name halted
   use strict arg handle, host = .nil, options = .nil, connectTimeout = .nil
@@ -3907,7 +3903,7 @@ halted:
     a PKCS#12 keystore with its password, as Java's keytool makes them),
     and from then on only the certificates trusted so: the system's roots
     no longer count. May be called more than once. A file that cannot be
-    used is a SYNTAX condition, 48.4. For a client, the certificates its
+    used is a Sockets.Error condition. For a client, the certificates its
     server's is checked with; for a server that asks its clients for a
     certificate (clientCertificate), those theirs are checked with. */
 ::method trust
@@ -3917,7 +3913,7 @@ halted:
   file = file~string; password = password~string
   r = self~nLoad(file, password)
   if r[1] \== "OK" then
-    raise syntax 48.4 additional (failureItems("cannot use" file":" r[2], r[3], r[4], r[5], r[6]))
+    call throwFailure failureItems("cannot use" file":" r[2], r[3], r[4], r[5], r[6])
   e = .directory~new
   e~file = file; e~password = password; e~ders = r[2]
   call fileRead e
@@ -3932,7 +3928,7 @@ halted:
     password (as keytool makes them), or PEM with both. What a TLSServerSocket presents
     to its clients; and what a client (TLSSocket, startTLS, DTLSSocket)
     presents to a server that asks for one (mutual TLS). A file
-    that cannot be used is a SYNTAX condition, 48.4.
+    that cannot be used is a Sockets.Error condition.
     A server may be given several, each for the names in names (a string,
     or an array of them; "*.example.org" is any one label before
     example.org); without names, the DNS names among the certificate's own
@@ -3951,7 +3947,7 @@ halted:
     1.3 with OpenSSL 3.6 or later (only the first otherwise). A file is
     read again when it changes, as the others (problems). A response that
     is not successful, is not for the certificate, or has expired, is a
-    SYNTAX condition, 48.4; so is, where ooSockets' OpenSSL is 3.6 or
+    Sockets.Error condition; so is, where ooSockets' OpenSSL is 3.6 or
     later, one whose CertID's name hash is over the issuer's subject while
     the certificate's issuer field is encoded otherwise: OpenSSL 3.6 and
     later staple only a response hashed over the field (RFC 6960 4.1.1). In
@@ -3970,9 +3966,9 @@ halted:
     no http:// OCSP responder is a SYNTAX condition, 88.938. The request
     needs the issuer's certificate: from file, from those trusted (trust),
     or else fetched from the certificate's caIssuers addresses (http://),
-    which must have signed it; with none of those, 48.4. Windows' own TLS
+    which must have signed it; with none of those, Sockets.Error. Windows' own TLS
     cannot staple: a server with a response, or "fetch", needs OpenSSL
-    there (OOSOCKETS_TLS=openssl), else making it is 48.4 "OCSP stapling
+    there (OOSOCKETS_TLS=openssl), else making it is Sockets.Error "OCSP stapling
     needs OpenSSL". */
 ::method certificate
   expose identities version ocspMaxAge
@@ -3984,7 +3980,7 @@ halted:
   if e~given then e~names = sniNames(names, "names")
   why = self~identityRead(e)
   if why \== "" then
-    raise syntax 48.4 additional (failureItems("cannot use" file":" why, "", 0, "", "TLS"))
+    call throwFailure failureItems("cannot use" file":" why, "", 0, "", "TLS")
   e~staples = .array~new
   if response \== .nil then do
     if response~isA(.Array) then list = response
@@ -4005,19 +4001,19 @@ halted:
         if r[1] == "NOSOURCE" then
           raise syntax 88.938 array('"fetch"', .Certificate~new(r[3])~subject", which" r[2]~substr(4), "a file or an OCSPResponse")
         if r[1] \== "OK" then
-          raise syntax 48.4 additional (failureItems("cannot use" file": cannot fetch its OCSP response:" r[2], "", 0, "", "TLS"))
+          call throwFailure failureItems("cannot use" file": cannot fetch its OCSP response:" r[2], "", 0, "", "TLS")
       end
       else if one~isA(.OCSPResponse) then do
         st~file = .nil; st~response = one
         why = stapleProblem(one, self~stapleFor(e, i), ocspMaxAge)
         if why \== "" then
-          raise syntax 48.4 additional (failureItems("cannot use" one":" why, "", 0, "", "TLS"))
+          call throwFailure failureItems("cannot use" one":" why, "", 0, "", "TLS")
       end
       else do
         st~file = one~string
         why = stapleRead(st, self~stapleFor(e, i), ocspMaxAge)
         if why \== "" then
-          raise syntax 48.4 additional (failureItems("cannot use" st~file":" why, "", 0, "", "TLS"))
+          call throwFailure failureItems("cannot use" st~file":" why, "", 0, "", "TLS")
       end
       e~staples~append(st)
     end
@@ -4319,7 +4315,7 @@ halted:
     a certificate and has expired, or whose signature does not verify. May
     be called more than once. A file that cannot be used, a list that has already expired, or a list whose issuer's
     certificate is already there (in the list's file, or trusted before)
-    and does not verify its signature, is a SYNTAX condition, 48.4. */
+    and does not verify its signature, is a Sockets.Error condition. */
 ::method revocationList
   expose lists version
   signal on halt name halted
@@ -4327,17 +4323,17 @@ halted:
   e = .directory~new
   if source~isA(.RevocationList) then do
     if source~expired then
-      raise syntax 48.4 additional (failureItems("cannot use the revocation list of" source~issuer": it expired on" utcText(source~nextUpdate), "", 0, "", "TLS"))
+      call throwFailure failureItems("cannot use the revocation list of" source~issuer": it expired on" utcText(source~nextUpdate), "", 0, "", "TLS")
     why = source~signerProblem(self~trusted)
     if why \== "" then
-      raise syntax 48.4 additional (failureItems("cannot use the revocation list of" source~issuer":" why, "", 0, "", "TLS"))
+      call throwFailure failureItems("cannot use the revocation list of" source~issuer":" why, "", 0, "", "TLS")
     e~file = .nil; e~lists = .array~of(source); e~certificates = .array~new
   end
   else do
     e~file = source~string
     why = listsRead(e, self~trusted)
     if why \== "" then
-      raise syntax 48.4 additional (failureItems("cannot use" e~file":" why, "", 0, "", "TLS"))
+      call throwFailure failureItems("cannot use" e~file":" why, "", 0, "", "TLS")
   end
   lists~append(e)
   version += 1
@@ -4856,7 +4852,7 @@ plain:
   use strict arg der
   r = self~nSha256(der~string)
   if r[1] \== "OK" then
-    raise syntax 48.4 additional (failureItems(r[2], r[3], r[4], r[5], r[6]))
+    call throwFailure failureItems(r[2], r[3], r[4], r[5], r[6])
   return r[2]~c2x
 halted:
   raise propagate
@@ -4874,7 +4870,7 @@ halted:
       key: "P-256" or "RSA" (3,072 bits), in any case.
     It is for servers and for clients, and is no authority: its key cannot
     sign other certificates. A file that exists already, or cannot be
-    written, is a SYNTAX condition, 48.4; whatever fails, no file is left.
+    written, is a Sockets.Error condition; whatever fails, no file is left.
     (Agreed with Rony, 31/12/2026.) */
 ::method selfSigned class unguarded
   signal on halt name halted
@@ -4895,11 +4891,11 @@ halted:
   rsa = rsa == "RSA"
   path = .File~new(file)~absolutePath
   if .File~new(path)~exists then                    -- before a key is made for nothing
-    raise syntax 48.4 additional (failureItems("cannot write" file": the file exists already", "EEXIST", 0, "", "TLS"))
+    call throwFailure failureItems("cannot write" file": the file exists already", "EEXIST", 0, "", "TLS")
 
   r = self~nMakeKey(rsa)
   if r[1] \== "OK" then
-    raise syntax 48.4 additional (failureItems(r[2], r[3], r[4], r[5], r[6]))
+    call throwFailure failureItems(r[2], r[3], r[4], r[5], r[6])
   k = certificateKey(r, rsa)
   spki = k[1]; private = k[2]
   serial = "01"x || r[3]~substr(2)                   -- 15 random bytes; positive, and never shorter
@@ -4914,7 +4910,7 @@ halted:
   bits = derItems(spki, derItem(spki, 1)~start, derItem(spki, 1)~length)[2]~value(spki)~substr(2)
   h = self~nSha256(bits)
   if h[1] \== "OK" then
-    raise syntax 48.4 additional (failureItems(h[2], h[3], h[4], h[5], h[6]))
+    call throwFailure failureItems(h[2], h[3], h[4], h[5], h[6])
   mark = h[2]~left(20)                               -- RFC 7093, 2, method 1
   usage = "03020780"x                                -- digitalSignature
   if rsa then usage = "030205A0"x                    -- and keyEncipherment: NSS wants it
@@ -4930,7 +4926,7 @@ halted:
     derMade("A3", derMade("30", extensions)))
   s = self~nSign(r[2], rsa, tbs)
   if s[1] \== "OK" then
-    raise syntax 48.4 additional (failureItems(s[2], s[3], s[4], s[5], s[6]))
+    call throwFailure failureItems(s[2], s[3], s[4], s[5], s[6])
   signature = s[2]
   if r[4] == "RAW", \rsa then                        -- Windows: the two numbers
     signature = derMade("30", derNumber(signature~left(32)) || derNumber(signature~substr(33)))
@@ -4938,7 +4934,7 @@ halted:
   text = certificate~pem || pemMade("PRIVATE KEY", private)
   written = self~nWritePrivate(path, text)
   if written[1] \== "OK" then
-    raise syntax 48.4 additional (failureItems("cannot write" file":" written[2], written[3], written[4], written[5], written[6]))
+    call throwFailure failureItems("cannot write" file":" written[2], written[3], written[4], written[5], written[6])
   return certificate
 halted:
   if written~isA(.Array) then                        -- a HALT before it could be returned
@@ -5129,7 +5125,7 @@ halted:
 
 /** read(file) (class method): the first revocation list in file (DER, or
     PEM: "X509 CRL"). A file that cannot be read, or has no list, is a
-    SYNTAX condition, 48.4. */
+    Sockets.Error condition. */
 ::method read class
   signal on halt name halted
   use strict arg file
@@ -5138,7 +5134,7 @@ halted:
   e~any = .true                              -- an expired one too
   why = listsRead(e)
   if why \== "" then
-    raise syntax 48.4 additional (failureItems("cannot use" e~file":" why, "", 0, "", "TLS"))
+    call throwFailure failureItems("cannot use" e~file":" why, "", 0, "", "TLS")
   return e~lists[1]
 halted:
   raise propagate
@@ -5351,18 +5347,18 @@ halted:
 
 /** read(file) (class method): the response in file (DER, as "openssl ocsp
     -respout" writes it). A file that cannot be read, or holds no response,
-    is a SYNTAX condition, 48.4. */
+    is a Sockets.Error condition. */
 ::method read class
   signal on halt name halted
   use strict arg file
   bytes = fileBytes(file~string)
   if bytes[1] \== "OK" then
-    raise syntax 48.4 additional (failureItems("cannot use" file":" bytes[2], "", 0, "", "TLS"))
+    call throwFailure failureItems("cannot use" file":" bytes[2], "", 0, "", "TLS")
   r = .nil
   do
     r = self~new(bytes[2])
   catch syntax
-    raise syntax 48.4 additional (failureItems("cannot use" file": not an OCSP response", "", 0, "", "TLS"))
+    call throwFailure failureItems("cannot use" file": not an OCSP response", "", 0, "", "TLS")
   end
   return r
 halted:
@@ -6090,7 +6086,7 @@ halted:
     told. peer, a host, is the only one that may connect; without it, or .nil,
     anyone. The proxy gives one connection for each request: accept returns
     it (its remoteAddress and remotePort are the peer's, as the proxy says)
-    and another accept is a SYNTAX condition, 48.3. proxy .nil: a server
+    and another accept is a Sockets.Error condition. proxy .nil: a server
     socket of this machine, on every address and a port that is free, which
     takes as many as come (from peer only). Or an Array of them
     (Network~proxiesFor's): those that are no SOCKS proxies are passed over,
@@ -6110,10 +6106,8 @@ halted:
   use arg proxy, peer, connectTimeout, options
   timeout = checkTimeout(connectTimeout, "viaProxy", "connectTimeout")
   started = .DateTime~new
-  if options~items == 0 then code = 48.3
-  else code = 48.4
   if peer \== .nil then call checkBindPeer peer
-  use = proxiesWith(proxy, "BIND", code)
+  use = proxiesWith(proxy, "BIND")
   last = use~items
   do i = 1 to last
     left = timeout
@@ -6126,21 +6120,21 @@ halted:
         if peer \== .nil then do
           do
             only = .Network~resolve(peer, left)
-          catch c = syntax
+          catch syntax, user Sockets.Error
             s~close
-            raise syntax (code) additional (c~additional)
+            throw propagate
           end
           s~onlyFrom(only)
         end
         return s
       end
-      route = .ProxyRoute~new(p, peer, 0, left, code, .nil, "BIND")
+      route = .ProxyRoute~new(p, peer, 0, left, .nil, "BIND")
       if options~items == 0 then return self~new(route)
       return self~new(route, options[1])
-    catch c = syntax
+    catch c = user Sockets.Error
       goOn = i < last & anotherProxyMay(p, c)
       if timeout \== .nil, timeout - (.DateTime~new - started)~totalSeconds <= 0 then goOn = .false
-      if \goOn then raise syntax (c~code) additional (c~additional)
+      if \goOn then throw propagate
     end
   end
 halted:
@@ -6194,8 +6188,8 @@ halted:
     where = "port" port
     if address \== "" then where = address || "," where
     if r[1] == "TIMEOUT" then               -- Network~lookupTimeout
-      raise syntax (errorCode(self)) additional (failureItems("timed out (" || where || ")", "ETIMEDOUT", 0, "", "SOCKET"))
-    raise syntax (errorCode(self)) additional (failureItems(r[2] "(" || where || ")", r[3], r[4], r[5], r[6]))
+      call throwFailure failureItems("timed out (" || where || ")", "ETIMEDOUT", 0, "", "SOCKET")
+    call throwFailure failureItems(r[2] "(" || where || ")", r[3], r[4], r[5], r[6])
   end
   if port == 0 then port = self~localPort
   where = "port" port
@@ -6250,7 +6244,7 @@ halted:
   signal on halt name halted
   use arg timeout
   if waiting == .nil then
-    raise syntax (errorCode(self)) additional (failureItems("the proxy gives a server socket one connection, and this one has had its own (accepting on" where || ")", "EINVAL", 0, "", "PROXY"))
+    call throwFailure failureItems("the proxy gives a server socket one connection, and this one has had its own (accepting on" where || ")", "EINVAL", 0, "", "PROXY")
   version = socksVersion(through)
   s = waiting
   r = s~peerStep(version, timeout)
@@ -6259,7 +6253,7 @@ halted:
     r = s~peerStep(version, r[2])
   end
   if closed then                             -- by another activity: the systems say it each in its way
-    raise syntax (errorCode(self)) additional (failureItems("the server socket is closed (" || where || ")", "EBADF", 0, "", "SOCKET"))
+    call throwFailure failureItems("the server socket is closed (" || where || ")", "EBADF", 0, "", "SOCKET")
   if r[1] == "TIMEOUT" then return .nil
   if r[1] == "OK" then do
     r = socksReply(r[2], version, "BIND")
@@ -6286,7 +6280,7 @@ halted:
   end
   waiting = .nil
   s~close
-  raise syntax (errorCode(self)) additional (failureItems(r[1] "(accepting on" where || ")", r[2], r[3], system, layer))
+  call throwFailure failureItems(r[1] "(accepting on" where || ")", r[2], r[3], system, layer)
 halted:
   raise propagate
 
@@ -6301,7 +6295,7 @@ halted:
     listens, that the program got from elsewhere (inetd, systemd's socket
     activation: LISTEN_FDS, the handles from 3 on): its handle, a whole
     number (see handle). From then on the TCPServerSocket has it, and
-    closes it. A handle that is no socket is a SYNTAX condition, 48.3; a
+    closes it. A handle that is no socket is a Sockets.Error condition; a
     socket of another kind, 88.917. */
 ::method adopt class
   signal on halt name halted
@@ -6343,7 +6337,7 @@ halted:
 
 /** detach: the handle, which the server gives up without closing it (see
     TCPSocket~detach): the server is closed, the socket is not. Of a server
-    on several sockets (see handles), a SYNTAX condition, 48.3. */
+    on several sockets (see handles), a Sockets.Error condition. */
 ::method detach unguarded
   expose closed where
   use strict arg
@@ -6351,12 +6345,12 @@ halted:
   self~enterRead(.context)                             -- not under an accept
   do
     if closed then
-      raise syntax 48.3 additional (failureItems("the server socket is closed (" || where || ")", "EBADF", 0, "", "SOCKET"))
+      call throwFailure failureItems("the server socket is closed (" || where || ")", "EBADF", 0, "", "SOCKET")
     if self~isThrough then
-      raise syntax 48.3 additional (failureItems("cannot detach: the server socket is the proxy's (" || where || ")", "EINVAL", 0, "", "PROXY"))
+      call throwFailure failureItems("cannot detach: the server socket is the proxy's (" || where || ")", "EINVAL", 0, "", "PROXY")
     r = self~nDetach
     if r[1] \== "OK" then
-      raise syntax 48.3 additional (failureItems("cannot detach:" r[2] "(" || where || ")", r[3], r[4], r[5], r[6]))
+      call throwFailure failureItems("cannot detach:" r[2] "(" || where || ")", r[3], r[4], r[5], r[6])
     closed = .true
   finally
     self~leaveRead(.context)
@@ -6379,7 +6373,7 @@ halted:
   use strict arg
   signal on halt name halted
   if closed then
-    raise syntax (errorCode(self)) additional (failureItems("the server socket is closed (" || where || ")", "EBADF", 0, "", "SOCKET"))
+    call throwFailure failureItems("the server socket is closed (" || where || ")", "EBADF", 0, "", "SOCKET")
   timeout = acceptTimeout
   if timeout == .nil then timeout = -1
   self~enterRead(.context)                             -- one accept at a time: see ReadGate
@@ -6405,7 +6399,7 @@ halted:
     when r[1] == "OK" then return self~accepted(r[2])
     when r[1] == "TIMEOUT" then return .nil
     otherwise
-      raise syntax (errorCode(self)) additional (failureItems(r[2] "(accepting on" where || ")", r[3], r[4], r[5], r[6]))
+      call throwFailure failureItems(r[2] "(accepting on" where || ")", r[3], r[4], r[5], r[6])
   end
   return
 halted:
@@ -6627,10 +6621,10 @@ halted:
   use arg which, bytes
   if self~isThrough then raise syntax 88.938 array("A buffer's size", "a server socket behind a proxy", "the TCPSocket that accept returns")
   if closed then
-    raise syntax (errorCode(self)) additional (failureItems("the server socket is closed (" || where || ")", "EBADF", 0, "", "SOCKET"))
+    call throwFailure failureItems("the server socket is closed (" || where || ")", "EBADF", 0, "", "SOCKET")
   r = self~nBufferSize(which, bytes)
   if r[1] \== "OK" then
-    raise syntax (errorCode(self)) additional (failureItems(r[2] "(" || where || ")", r[3], r[4], r[5], r[6]))
+    call throwFailure failureItems(r[2] "(" || where || ")", r[3], r[4], r[5], r[6])
   return
 halted:
   raise propagate
@@ -6696,7 +6690,7 @@ halted:
   r = self~nTLS(settings)
   if r[1] \== "OK" then do
     self~close
-    raise syntax 48.4 additional (failureItems(r[2], r[3], r[4], r[5], r[6]))
+    call throwFailure failureItems(r[2], r[3], r[4], r[5], r[6])
   end
   return
 halted:
@@ -6769,7 +6763,7 @@ halted:
   use arg s
   r = self~nServeTLS(s)
   if r[1] \== "OK" then
-    raise syntax 48.4 additional (failureItems(r[2], r[3], r[4], r[5], r[6]))
+    call throwFailure failureItems(r[2], r[3], r[4], r[5], r[6])
   s~fetchLimit = options~onlineRevocationTimeout   -- see TCPSocket~fetchRound
   return .true
 halted:
@@ -6810,8 +6804,8 @@ halted:
    s = srv~accept                              -- a .UnixSocket
    srv~close                                   -- and the file is gone
 
-   Failing to connect, or to listen, is a SYNTAX condition, 48.3:
-     "Socket error: connection refused (/tmp/myapp.sock)".              */
+   Failing to connect, or to listen, is a Sockets.Error condition:
+     "connection refused (/tmp/myapp.sock)".              */
 
 ::class UnixSocket public subclass TCPSocket
 
@@ -6863,9 +6857,9 @@ halted:
   select
     when r[1] == "OK" then self~init:super(r[2], path)
     when r[1] == "TIMEOUT" then
-      raise syntax (errorCode(self)) additional (failureItems("timed out (" || unixShown(path) || ")", "ETIMEDOUT", 0, "", "SOCKET"))
+      call throwFailure failureItems("timed out (" || unixShown(path) || ")", "ETIMEDOUT", 0, "", "SOCKET")
     otherwise
-      raise syntax (errorCode(self)) additional (failureItems(r[2] "(" || unixShown(path) || ")", r[3], r[4], r[5], r[6]))
+      call throwFailure failureItems(r[2] "(" || unixShown(path) || ")", r[3], r[4], r[5], r[6])
   end
   return
 halted:
@@ -6891,14 +6885,14 @@ halted:
   use strict arg
   r = self~nPair("STREAM")
   if r[1] \== "OK" then
-    raise syntax 48.3 additional (failureItems(r[2] "(a pair of Unix domain sockets)", r[3], r[4], r[5], r[6]))
+    call throwFailure failureItems(r[2] "(a pair of Unix domain sockets)", r[3], r[4], r[5], r[6])
   return .array~of(self~new(r[2], ""), self~new(r[3], ""))
 halted:
   raise propagate
 
 /** peerProcess: the id of the peer's process, a whole number, as it was
-    when the connection was made. A system that does not tell it: a SYNTAX
-    condition, 48.3. */
+    when the connection was made. A system that does not tell it: a Sockets.Error
+    condition. */
 ::method peerProcess unguarded
   signal on halt name halted
   use strict arg
@@ -6929,7 +6923,7 @@ halted:
   use arg what
   r = self~nPeer(what)                       -- a closed socket: "socket is closed"
   if r[1] \== "OK" then
-    raise syntax 48.3 additional (failureItems(r[2] self~optionWhere, r[3], r[4], r[5], r[6]))
+    call throwFailure failureItems(r[2] self~optionWhere, r[3], r[4], r[5], r[6])
   return r[2]
 halted:
   raise propagate
@@ -7040,7 +7034,7 @@ halted:
 /** new(path [, replace [, backlog]]): listens on path, a new file of the
     file system, removed again by close. A socket's file left there (by a
     server that ended without closing) is taken over if replace is .true;
-    else, as anything else on path, a SYNTAX condition, 48.3. */
+    else, as anything else on path, a Sockets.Error condition. */
 ::method init
   expose path
   signal on halt name halted
@@ -7058,7 +7052,7 @@ halted:
     raise syntax 88.904 array("backlog", backlog)
   r = self~nUnixListen(unixName(path), unixAbstract(path), replace, backlog)
   if r[1] \== "OK" then
-    raise syntax (errorCode(self)) additional (failureItems(r[2] "(" || unixShown(path) || ")", r[3], r[4], r[5], r[6]))
+    call throwFailure failureItems(r[2] "(" || unixShown(path) || ")", r[3], r[4], r[5], r[6])
   self~init:super(r[2], path)
   return
 halted:
@@ -7126,8 +7120,8 @@ halted:
    d = s~receive                            -- waits; a .Datagram
    s~send(d~data~upper, d~address, d~port)  -- an answer to its sender
 
-   Every error is a SYNTAX condition, 48.3:
-     "Socket error: message too long (localhost, port 5000)".          */
+   Every error is a Sockets.Error condition:
+     "message too long (localhost, port 5000)".          */
 
 ::class UDPSocket public inherit OptionsByName ReadGate
 
@@ -7158,8 +7152,8 @@ halted:
     send and connect are looked up here) or "socks5h://" (the proxy looks them
     up). send, receive, connect and select are as ever, and a Datagram has the
     address of who sent it, not the proxy's. It lasts as long as its connection
-    to the proxy: once the proxy ends it, send and receive are a SYNTAX
-    condition, 48.3. A datagram that the proxy cannot deliver is lost, and
+    to the proxy: once the proxy ends it, send and receive are a Sockets.Error
+    condition. A datagram that the proxy cannot deliver is lost, and
     nobody says so (after connect, some proxies do: "connection refused", as
     without a proxy); some proxies cut the long ones. connectTimeout is for the
     connection to the proxy, and what is asked of it. proxy .nil: a UDPSocket
@@ -7171,7 +7165,7 @@ halted:
   use strict arg proxy, connectTimeout = .nil
   timeout = checkTimeout(connectTimeout, "viaProxy", "connectTimeout")
   started = .DateTime~new
-  use = proxiesWith(proxy, "UDP", 48.3)
+  use = proxiesWith(proxy, "UDP")
   last = use~items
   do i = 1 to last
     left = timeout
@@ -7179,11 +7173,11 @@ halted:
     p = use[i]
     if p == .nil then return self~new
     do
-      return self~new(.ProxyRoute~new(p, .nil, 0, left, 48.3, .nil, "UDP"))
-    catch c = syntax
+      return self~new(.ProxyRoute~new(p, .nil, 0, left, .nil, "UDP"))
+    catch c = user Sockets.Error
       goOn = i < last & anotherProxyMay(p, c)
       if timeout \== .nil, timeout - (.DateTime~new - started)~totalSeconds <= 0 then goOn = .false
-      if \goOn then raise syntax (c~code) additional (c~additional)
+      if \goOn then throw propagate
     end
   end
 halted:
@@ -7206,7 +7200,7 @@ halted:
     where = relayAt(control, route)          -- where the proxy takes the datagrams
     r = self~nAdoptRelay(control~nRelay(where, control~boundPort, route~proxy~scheme == "socks5", "", ""))
     if r[1] \== "OK" then
-      raise syntax 48.3 additional (failureItems(r[2] "(datagrams through" hostAndPort(route~proxy~host, route~proxy~port)")", r[3], r[4], r[5], r[6]))
+      call throwFailure failureItems(r[2] "(datagrams through" hostAndPort(route~proxy~host, route~proxy~port)")", r[3], r[4], r[5], r[6])
     through = route
     port = self~localPort
     return
@@ -7236,8 +7230,8 @@ halted:
     where = "port" port
     if address \== "" then where = address || "," where
     if r[1] == "TIMEOUT" then               -- Network~lookupTimeout
-      raise syntax 48.3 additional (failureItems("timed out (" || where || ")", "ETIMEDOUT", 0, "", "SOCKET"))
-    raise syntax 48.3 additional (failureItems(r[2] "(" || where || ")", r[3], r[4], r[5], r[6]))
+      call throwFailure failureItems("timed out (" || where || ")", "ETIMEDOUT", 0, "", "SOCKET")
+    call throwFailure failureItems(r[2] "(" || where || ")", r[3], r[4], r[5], r[6])
   end
   if port == 0 then port = self~localPort
   return
@@ -7414,7 +7408,7 @@ halted:                         -- closed all the same (nClose twice is harmless
     UDP socket that the program got from elsewhere (inetd, systemd, another
     library): its handle, a whole number (see handle); connected, if the
     socket is. From then on it has it, and closes it. A handle that is no
-    socket is a SYNTAX condition, 48.3; a socket of another kind, 88.917. */
+    socket is a Sockets.Error condition; a socket of another kind, 88.917. */
 ::method adopt class
   signal on halt name halted
   use strict arg handle
@@ -7451,7 +7445,7 @@ halted:
 
 /** detach: the handle, which the UDPSocket gives up without closing it: it
     is closed, the socket is not. Of one on several sockets (see handles), a
-    SYNTAX condition, 48.3. */
+    Sockets.Error condition. */
 ::method detach unguarded
   expose closed port through
   use strict arg
@@ -7460,10 +7454,10 @@ halted:
   do
     self~checkOpen
     if var("through") then
-      raise syntax 48.3 additional (failureItems("cannot detach: the datagrams go through a proxy (port" port")", "EINVAL", 0, "", "PROXY"))
+      call throwFailure failureItems("cannot detach: the datagrams go through a proxy (port" port")", "EINVAL", 0, "", "PROXY")
     r = self~nDetach
     if r[1] \== "OK" then
-      raise syntax 48.3 additional (failureItems("cannot detach:" r[2] "(port" port")", r[3], r[4], r[5], r[6]))
+      call throwFailure failureItems("cannot detach:" r[2] "(port" port")", r[3], r[4], r[5], r[6])
     closed = .true
   finally
     self~leaveRead(.context)
@@ -7483,7 +7477,7 @@ halted:
 /** Seconds send may wait while the system's buffer for what is sent is full
     (it empties at the network's pace, so this is rare and short); .nil, the
     default: as long as it takes (HALT ends the wait). When they are over,
-    a SYNTAX condition, 48.3 "timed out", and the datagram is not sent.
+    a Sockets.Error condition "timed out", and the datagram is not sent.
     0: not at all. (Rony's R2, 18/12/2026) */
 ::attribute sendTimeout get unguarded
 ::attribute sendTimeout set unguarded
@@ -7664,7 +7658,7 @@ halted:
   expose closed port
   signal on halt name halted
   if closed then
-    raise syntax 48.3 additional (failureItems("the UDP socket is closed (port" port")", "EBADF", 0, "", "SOCKET"))
+    call throwFailure failureItems("the UDP socket is closed (port" port")", "EBADF", 0, "", "SOCKET")
   return
 halted:
   raise propagate
@@ -7730,22 +7724,22 @@ halted:
 ::method sharesPort private unguarded
   return .false
 
--- 48.3 for a failure; where is host and port, the connected peer's, or
+-- Sockets.Error for a failure; where is host and port, the connected peer's, or
 -- this socket's own port.
 ::method raiseError private unguarded
   expose closed port peer
   signal on halt name halted
   use arg r, host, port2
   if closed then
-    raise syntax 48.3 additional (failureItems("the UDP socket is closed (port" port")", "EBADF", 0, "", "SOCKET"))
+    call throwFailure failureItems("the UDP socket is closed (port" port")", "EBADF", 0, "", "SOCKET")
   select
     when host \== "" then where = host || ", port" port2
     when peer \== .nil then where = peer[1] || ", port" peer[2]
     otherwise where = "port" port
   end
   if r[1] == "TIMEOUT" then                 -- a name's lookup: Network~lookupTimeout
-    raise syntax 48.3 additional (failureItems("timed out (" || where || ")", "ETIMEDOUT", 0, "", "SOCKET"))
-  raise syntax 48.3 additional (failureItems(r[2] "(" || where || ")", r[3], r[4], r[5], r[6]))
+    call throwFailure failureItems("timed out (" || where || ")", "ETIMEDOUT", 0, "", "SOCKET")
+  call throwFailure failureItems(r[2] "(" || where || ")", r[3], r[4], r[5], r[6])
 halted:
   raise propagate
 
@@ -7760,7 +7754,7 @@ halted:
    of a host and a port. A datagram is not lost on the way: a send to a
    receiver whose queue is full waits until it has room. Linux, macOS, the
    BSDs, Solaris and illumos; Windows' Unix domain sockets have no
-   datagrams (a SYNTAX condition, 48.3).
+   datagrams (a Sockets.Error condition).
 
    srv = .UnixDatagramSocket~new("/tmp/myapp.dgram")
    c = .UnixDatagramSocket~new("/tmp/client.dgram")   -- in another program
@@ -7787,7 +7781,7 @@ halted:
 /** new([path [, replace]]): a socket on path, a new file of the file
     system, removed again by close (as a UnixServerSocket's: a socket's file
     left there is taken over if replace is .true; anything else on path, a
-    SYNTAX condition, 48.3). Without a path, on a name of the system's
+    Sockets.Error condition). Without a path, on a name of the system's
     choice, so that it can be answered: on Linux an abstract name ("@" and
     five hexadecimal digits), elsewhere a path in the temporary directory
     (TMPDIR, or /tmp), removed by close. */
@@ -7809,7 +7803,7 @@ halted:
     raise syntax 88.927 array("replace", replace)
   r = self~nUnixOpen(unixName(path), unixAbstract(path), replace)
   if r[1] \== "OK" then
-    raise syntax 48.3 additional (failureItems(r[2] unixWhere(path), r[3], r[4], r[5], r[6]))
+    call throwFailure failureItems(r[2] unixWhere(path), r[3], r[4], r[5], r[6])
   self~init:super(r[2])
   if path == "" then path = self~localAddress  -- the system's choice
   return
@@ -7827,7 +7821,7 @@ halted:
   use strict arg
   r = self~nPair("DGRAM")
   if r[1] \== "OK" then
-    raise syntax 48.3 additional (failureItems(r[2] "(a pair of Unix domain datagram sockets)", r[3], r[4], r[5], r[6]))
+    call throwFailure failureItems(r[2] "(a pair of Unix domain datagram sockets)", r[3], r[4], r[5], r[6])
   return .array~of(self~new(r[2], ""), self~new(r[3], ""))
 halted:
   raise propagate
@@ -7836,7 +7830,7 @@ halted:
 
 /** peerProcess, peerUser, peerUserId: as UnixSocket's, of the peer of one
     end of a pair (or of an end adopted whose system tells it). A socket
-    connected to a path has a peer the systems do not tell (48.3); one not
+    connected to a path has a peer the systems do not tell (Sockets.Error); one not
     connected has none (88.938). Each datagram's sender: Datagram's. */
 ::method peerProcess unguarded
   signal on halt name halted
@@ -7927,7 +7921,7 @@ halted:
 
 /** Seconds send may wait while the receiver's queue is full; .nil, the
     default: as long as it takes (HALT ends the wait). When they are over,
-    a SYNTAX condition, 48.3 "timed out", and the datagram is not sent.
+    a Sockets.Error condition "timed out", and the datagram is not sent.
     0: not at all. */
 ::attribute sendTimeout get unguarded
 ::attribute sendTimeout set unguarded
@@ -8051,12 +8045,12 @@ halted:
   expose closed
   signal on halt name halted
   if closed then
-    raise syntax 48.3 additional (failureItems("the Unix datagram socket is closed" self~optionWhere, "EBADF", 0, "", "SOCKET"))
+    call throwFailure failureItems("the Unix datagram socket is closed" self~optionWhere, "EBADF", 0, "", "SOCKET")
   return
 halted:
   raise propagate
 
--- 48.3 for a failure: where is the path it was about, the connected peer's,
+-- Sockets.Error for a failure: where is the path it was about, the connected peer's,
 -- or this socket's own.
 ::method raiseError private unguarded
   signal on halt name halted
@@ -8069,11 +8063,11 @@ halted:
     -- bigger than the receiver's whole buffer (P16's (e)); they cannot be
     -- told apart.
     if r[2] == "ENOBUFS" then
-      raise syntax 48.3 additional (failureItems("timed out: the receiver's queue stayed full, or the datagram of" r[3] -
-        "bytes is bigger than its buffer" where, "ETIMEDOUT", 0, "", "SOCKET"))
-    raise syntax 48.3 additional (failureItems("timed out" where, "ETIMEDOUT", 0, "", "SOCKET"))
+      call throwFailure failureItems("timed out: the receiver's queue stayed full, or the datagram of" r[3] -
+        "bytes is bigger than its buffer" where, "ETIMEDOUT", 0, "", "SOCKET")
+    call throwFailure failureItems("timed out" where, "ETIMEDOUT", 0, "", "SOCKET")
   end
-  raise syntax 48.3 additional (failureItems(r[2] where, r[3], r[4], r[5], r[6]))
+  call throwFailure failureItems(r[2] where, r[3], r[4], r[5], r[6])
 halted:
   raise propagate
 
@@ -8108,8 +8102,8 @@ halted:
 
    It receives every packet of its protocol that comes to the machine, not
    only the answers to its own. The systems give raw sockets to an
-   administrator only (Windows: ICMP and ICMPV6 to everybody); else a SYNTAX
-   condition, 48.3: "Socket error: permission denied (raw sockets need
+   administrator only (Windows: ICMP and ICMPV6 to everybody); else a Sockets.Error
+   condition: "permission denied (raw sockets need
    administrator rights)".
 
    The TCP and UDP packets that arrive are received on every system: where
@@ -8151,7 +8145,7 @@ halted:
       text = r[2]
       if failureKind(r[2], r[3], r[6]) \== "PERMISSION" then
         text = text "(" || protocolShown(number) "over" family || ")"
-      raise syntax 48.3 additional (failureItems(text, r[3], r[4], r[5], r[6]))
+      call throwFailure failureItems(text, r[3], r[4], r[5], r[6])
     end
     self~init:super(r[2])
   end
@@ -8228,8 +8222,7 @@ halted:
     header, the program's own; .false, the default, the system writes it.
     The header's length is filled in, and IPv4's checksum; its destination is
     the host's (zeros: filled in), and IPv4's source too, if it is 0.0.0.0.
-    The rest goes out as it is written, or the send is a SYNTAX condition,
-    48.3, that names what this system cannot send. What receive gives does
+    The rest goes out as it is written, or the send is a Sockets.Error condition, that names what this system cannot send. What receive gives does
     not change. */
 ::attribute headerIncluded get unguarded
   signal on halt name halted
@@ -8359,7 +8352,7 @@ halted:
   expose closed
   signal on halt name halted
   if closed then
-    raise syntax 48.3 additional (failureItems("the raw socket is closed" self~optionWhere, "EBADF", 0, "", "SOCKET"))
+    call throwFailure failureItems("the raw socket is closed" self~optionWhere, "EBADF", 0, "", "SOCKET")
   return
 halted:
   raise propagate
@@ -8372,8 +8365,8 @@ halted:
   if host \== "" then where = "(" || host || "," protocolShown(protocol) || ")"
   else where = self~optionWhere
   if r[1] == "TIMEOUT" then
-    raise syntax 48.3 additional (failureItems("timed out" where, "ETIMEDOUT", 0, "", "SOCKET"))
-  raise syntax 48.3 additional (failureItems(r[2] where, r[3], r[4], r[5], r[6]))
+    call throwFailure failureItems("timed out" where, "ETIMEDOUT", 0, "", "SOCKET")
+  call throwFailure failureItems(r[2] where, r[3], r[4], r[5], r[6])
 halted:
   raise propagate
 
@@ -8428,8 +8421,8 @@ halted:
    d = m~receive                            -- what anyone sends to the group
    m~send("hello", "239.1.2.3", 5000)       -- to every member
 
-   Every error is a SYNTAX condition, 48.3, as for UDPSocket:
-     "Socket error: not a multicast address (10.0.0.1, port 5000)".   */
+   Every error is a Sockets.Error condition, as for UDPSocket:
+     "not a multicast address (10.0.0.1, port 5000)".   */
 
 ::class MulticastSocket public subclass UDPSocket
 
@@ -8575,8 +8568,8 @@ halted:
 
    Like a UDPSocket, not a stream: each send is one datagram (up to 16,384
    bytes, 16,383 with DTLS 1.3), which arrives whole or not at all, and in any order. Every error
-   is a SYNTAX condition, 48.4: "TLS error: certificate has expired
-   (localhost, port 4433)", "TLS error: the peer closed the connection
+   is a Sockets.Error condition: "certificate has expired
+   (localhost, port 4433)", "the peer closed the connection
    (localhost, port 4433)" once the server has closed it.          */
 
 ::class DTLSSocket public inherit OptionsByName ReadGate
@@ -8607,7 +8600,7 @@ halted:
 /** viaProxy(proxy, host, port [, options [, connectTimeout]]) (class method): a
     DTLSSocket to host and port through a SOCKS5 proxy, as UDPSocket's viaProxy;
     the handshake is made at once, with the host, whose name the certificate
-    must have, as new makes it. connectTimeout is for it all. An error is 48.4.
+    must have, as new makes it. connectTimeout is for it all. An error is Sockets.Error.
     proxy .nil: new. */
 ::method viaProxy class unguarded
   signal on halt name halted
@@ -8619,7 +8612,7 @@ halted:
     raise syntax 88.914 array("options", "TLSOptions")
   timeout = checkTimeout(connectTimeout, "viaProxy", "connectTimeout")
   started = .DateTime~new
-  use = proxiesWith(proxy, "UDP", 48.4)
+  use = proxiesWith(proxy, "UDP")
   last = use~items
   if use[1] \== .nil | last > 1 then x = relayHost(host)   -- a proxy knows no more than these
   do i = 1 to last
@@ -8628,11 +8621,11 @@ halted:
     p = use[i]
     do
       if p == .nil then return self~new(host, port, options, left)
-      return self~new(.ProxyRoute~new(p, host, port, left, 48.4, .nil, "UDP"), options)
-    catch c = syntax
+      return self~new(.ProxyRoute~new(p, host, port, left, .nil, "UDP"), options)
+    catch c = user Sockets.Error
       goOn = i < last & anotherProxyMay(p, c)
       if timeout \== .nil, timeout - (.DateTime~new - started)~totalSeconds <= 0 then goOn = .false
-      if \goOn then raise syntax (c~code) additional (c~additional)
+      if \goOn then throw propagate
     end
   end
 halted:
@@ -8691,10 +8684,9 @@ halted:
     do
       control = .TCPSocket~new(route)
       at = relayAt(control, route)
-    catch c = syntax
+    catch syntax, user Sockets.Error
       closed = .true
-      if c~code~left(3) \== "48." then raise syntax (c~code) additional (c~additional)
-      raise syntax 48.4 additional (c~additional)
+      throw propagate
     end
     if timeout >= 0 then timeout = max(0, route~timeLeft)
     r = self~nConnect(host, port, settings, timeout, -1, "", "", 0, -
@@ -8737,12 +8729,12 @@ halted:
       return
     end
     self~nClose; closed = .true
-    raise syntax 48.4 additional (failureItems("certificate is not one of those pinned" where, "", 0, "", "TLS"))
+    call throwFailure failureItems("certificate is not one of those pinned" where, "", 0, "", "TLS")
   end
   self~nClose; closed = .true
   if r[1] == "TIMEOUT" then
-    raise syntax 48.4 additional (failureItems("timed out" where, "ETIMEDOUT", 0, "", "TLS"))
-  raise syntax 48.4 additional (withMore(failureItems(r[2] where, r[3], r[4], r[5], r[6]), r))
+    call throwFailure failureItems("timed out" where, "ETIMEDOUT", 0, "", "TLS")
+  call throwFailure withMore(failureItems(r[2] where, r[3], r[4], r[5], r[6]), r)
 halted:
   raise propagate
 
@@ -8754,7 +8746,7 @@ halted:
     (see UDPSocket~adopt), with the handshake made at once, as new makes it:
     host, the name the server's certificate must have (without it, the
     peer's address). From then on the DTLSSocket has the socket, and
-    closes it. A handle that is no socket is a SYNTAX condition, 48.4; a
+    closes it. A handle that is no socket is a Sockets.Error condition; a
     socket of another kind, 88.917. */
 ::method adopt class
   signal on halt name halted
@@ -8791,7 +8783,7 @@ halted:
 /** send(data): data as one datagram, encrypted, to the peer. On a client
     a DTLSServerSocket accepted, the first send (or receive) waits for its
     handshake to end, at most receiveTimeout; a failed handshake is a
-    SYNTAX condition, 48.4, there. */
+    Sockets.Error condition, there. */
 ::method send unguarded
   expose receiveTimeout sendTimeout
   signal on halt name halted
@@ -8893,7 +8885,7 @@ halted:                         -- closed all the same (nClose twice is harmless
 
 /** Seconds send may wait while the system's buffer for what is sent is
     full; .nil, the default: as long as it takes. When they are over, a
-    SYNTAX condition, 48.4 "timed out", and the datagram is not sent (see
+    Sockets.Error condition "timed out", and the datagram is not sent (see
     UDPSocket~sendTimeout). */
 ::attribute sendTimeout get unguarded
 ::attribute sendTimeout set unguarded
@@ -8961,7 +8953,7 @@ halted:
 
 /** The protocol in use ("DTLSv1.3", "DTLSv1.2"). On a client a DTLSServerSocket
     accepted, waits for its handshake to end, as peerCertificate does (at
-    most receiveTimeout; a failed handshake is a SYNTAX condition, 48.4). */
+    most receiveTimeout; a failed handshake is a Sockets.Error condition). */
 ::method protocol unguarded
   use strict arg
   signal on halt name halted
@@ -9018,7 +9010,7 @@ halted:
     a server that asked for one (TLSOptions~clientCertificate), .nil if it
     presented none. On a client a DTLSServerSocket accepted, waits for its
     handshake to end, as its first send would (at most receiveTimeout; a
-    failed handshake is a SYNTAX condition, 48.4). Still there once the
+    failed handshake is a Sockets.Error condition). Still there once the
     socket is closed. */
 ::method peerCertificate unguarded
   use strict arg
@@ -9223,12 +9215,12 @@ halted:
   expose closed host port
   signal on halt name halted
   if closed then
-    raise syntax 48.4 additional (failureItems("the DTLS socket is closed (" || host || ", port" port")", "EBADF", 0, "", "SOCKET"))
+    call throwFailure failureItems("the DTLS socket is closed (" || host || ", port" port")", "EBADF", 0, "", "SOCKET")
   return
 halted:
   raise propagate
 
--- 48.4 for a failure: "TLS error:", also when the socket failed (Rony,
+-- Sockets.Error for a failure, also when the socket failed (Rony,
 -- 29/10/2026); additional[5] says which, "SOCKET" or "TLS".
 ::method raiseError private unguarded
   expose host port
@@ -9236,7 +9228,7 @@ halted:
   use arg r
   self~checkOpen
   where = "(" || host || ", port" port")"
-  raise syntax 48.4 additional (withMore(failureItems(r[2] where, r[3], r[4], r[5], r[6]), r))
+  call throwFailure withMore(failureItems(r[2] where, r[3], r[4], r[5], r[6]), r)
 halted:
   raise propagate
 
@@ -9314,7 +9306,7 @@ halted:
    and its handshake ends on its first receive or send, in the activity
    that serves it, as TLSServerSocket's (Rony, 29/10/2026). A client that
    fails the handshake (or never finishes it) makes that receive or send
-   raise a SYNTAX condition, 48.4 ("TLS error: handshake failed: ...");
+   raise a Sockets.Error condition ("handshake failed: ...");
    the server goes on.
 
    srv = .DTLSServerSocket~new(4433, .TLSOptions~new~~certificate("server.p12", "secret"))
@@ -9368,14 +9360,14 @@ halted:
   end
   if r[1] \== "OK", handle \== "" then do
     closed = .true
-    raise syntax 48.4 additional (failureItems(r[2] "(handle" handle")", r[3], r[4], r[5], r[6]))
+    call throwFailure failureItems(r[2] "(handle" handle")", r[3], r[4], r[5], r[6])
   end
   if r[1] \== "OK" then do
     where = "port" port
     if address \== "" then where = address || "," where
     if r[1] == "TIMEOUT" then               -- Network~lookupTimeout
-      raise syntax 48.4 additional (failureItems("timed out (" || where || ")", "ETIMEDOUT", 0, "", "SOCKET"))
-    raise syntax 48.4 additional (failureItems(r[2] "(" || where || ")", r[3], r[4], r[5], r[6]))
+      call throwFailure failureItems("timed out (" || where || ")", "ETIMEDOUT", 0, "", "SOCKET")
+    call throwFailure failureItems(r[2] "(" || where || ")", r[3], r[4], r[5], r[6])
   end
   if port == 0 then port = self~localPort
   return
@@ -9390,7 +9382,7 @@ halted:
     (inetd, systemd's socket activation, another library): its handle, a
     whole number; options, a TLSOptions with the server's certificate, as
     for new. From then on the DTLSServerSocket has it, and closes it. A
-    handle that is no socket is a SYNTAX condition, 48.4; a socket of
+    handle that is no socket is a Sockets.Error condition; a socket of
     another kind, 88.917. */
 ::method adopt class
   signal on halt name halted
@@ -9430,7 +9422,7 @@ halted:
   use strict arg
   signal on halt name halted
   if closed then
-    raise syntax 48.4 additional (failureItems("the DTLS server socket is closed (port" port")", "EBADF", 0, "", "SOCKET"))
+    call throwFailure failureItems("the DTLS server socket is closed (port" port")", "EBADF", 0, "", "SOCKET")
   options~stapleTick
   self~renew
   timeout = acceptTimeout
@@ -9454,9 +9446,9 @@ halted:
     end
     when r[1] == "TIMEOUT" then return .nil
     when closed then
-      raise syntax 48.4 additional (failureItems("the DTLS server socket is closed (port" port")", "EBADF", 0, "", "SOCKET"))
+      call throwFailure failureItems("the DTLS server socket is closed (port" port")", "EBADF", 0, "", "SOCKET")
     otherwise
-      raise syntax 48.4 additional (failureItems(r[2] "(accepting on port" port")", r[3], r[4], r[5], r[6]))
+      call throwFailure failureItems(r[2] "(accepting on port" port")", r[3], r[4], r[5], r[6])
   end
   return
 halted:
@@ -9604,10 +9596,10 @@ halted:
   signal on halt name halted
   use arg which, bytes
   if closed then
-    raise syntax 48.4 additional (failureItems("the DTLS server socket is closed (port" port")", "EBADF", 0, "", "SOCKET"))
+    call throwFailure failureItems("the DTLS server socket is closed (port" port")", "EBADF", 0, "", "SOCKET")
   r = self~nBufferSize(which, bytes)
   if r[1] \== "OK" then
-    raise syntax 48.4 additional (failureItems(r[2] "(port" port")", r[3], r[4], r[5], r[6]))
+    call throwFailure failureItems(r[2] "(port" port")", r[3], r[4], r[5], r[6])
   return
 halted:
   raise propagate
@@ -9676,7 +9668,7 @@ halted:
 /* sockets of any of the classes                                              */
 /*============================================================================*/
 
-/* Only class methods. A failure is SYNTAX 48.3 ("Socket error: ...").
+/* Only class methods. A failure is Sockets.Error.
    All of them unguarded: a lookup, or a select, that waits in one activity
    must not make another activity wait (nor a socket's method, which asks
    for lookupTimeout).                                                      */
@@ -9709,7 +9701,7 @@ halted:
     DTLSSocket's host made without a connectTimeout (with one, that covers
     the lookup), and of the names every other method takes: a server's or a
     UDP socket's address, UDPSocket's send and connect, a multicast group.
-    When it runs out: 48.3 (48.4 from a TLS or DTLS class) "timed out". */
+    When it runs out: Sockets.Error "timed out". */
 ::attribute lookupTimeout get class unguarded
   expose limit
   use strict arg
@@ -9727,10 +9719,10 @@ halted:
   return limit
 
 /** resolve(host [, timeout]): the addresses of a host, as strings, IPv6
-    and IPv4. A name that does not resolve is a SYNTAX condition, 48.3.
+    and IPv4. A name that does not resolve is a Sockets.Error condition.
     timeout (P21): the seconds the lookup may take (.nil, the default:
     lookupTimeout's, and without it as long as the system's resolver
-    takes); when they run out, 48.3 "timed out". A HALT ends the wait at
+    takes); when they run out, Sockets.Error "timed out". A HALT ends the wait at
     once, as any other of the package's. */
 ::method resolve class unguarded
   signal on halt name halted
@@ -9750,7 +9742,7 @@ halted:
 /** hostName(address [, timeout]) (P10): the name of an address, by a
     reverse lookup (8.8.8.8: dns.google); the address itself if it has
     none, as Java's getCanonicalHostName. Not an IP address: 88.917. A
-    lookup that fails otherwise: 48.3, as resolve; timeout as resolve's. */
+    lookup that fails otherwise: Sockets.Error, as resolve; timeout as resolve's. */
 ::method hostName class unguarded
   signal on halt name halted
   use strict arg address, timeout = .nil
@@ -9771,7 +9763,7 @@ halted:
 /** canonicalName(host [, timeout]) (P10): the host's canonical name, as
     the system's resolver gives it (the name a CNAME points to; for a name
     in the hosts file, the first name of its line). A name that does not
-    resolve: 48.3, as resolve; timeout as resolve's. */
+    resolve: Sockets.Error, as resolve; timeout as resolve's. */
 ::method canonicalName class unguarded
   signal on halt name halted
   use strict arg host, timeout = .nil
@@ -9795,8 +9787,8 @@ halted:
     the program may not send an echo, the system's own ping does; where
     there is none that can, a TCP connection to port 7 is tried, and only its
     answer counts (connected or refused: .true), if nobody's address, asked
-    too, stays silent; otherwise 48.3 "cannot send an echo here". An unknown
-    host: 48.3, as resolve. */
+    too, stays silent; otherwise Sockets.Error "cannot send an echo here". An unknown
+    host: Sockets.Error, as resolve. */
 ::method isReachable class unguarded
   signal on halt name halted
   use strict arg host, timeout = 5
@@ -9967,7 +9959,7 @@ halted:
     the answer does not fit), as often and for as long as
     nameServerAttempts and nameServerTimeout say (by default resolv.conf's
     options: 5 seconds and 2 rounds without them). A name that does not
-    exist: 48.3 "name not found"; when every server fails, the last one's
+    exist: Sockets.Error "name not found"; when every server fails, the last one's
     error; timeout as resolve's. */
 ::method lookup class unguarded
   signal on halt name halted
@@ -10026,7 +10018,7 @@ halted:
       select
         when a[1] == "OK" then return a[2]
         when a[1] == "NXDOMAIN" then
-          raise syntax 48.3 additional (failureItems("name not found ("name")", "NXDOMAIN", 3, "", "DNS"))
+          call throwFailure failureItems("name not found ("name")", "NXDOMAIN", 3, "", "DNS")
         otherwise last = a
       end
     end
@@ -10034,10 +10026,10 @@ halted:
   if left >= 0, (.DateTime~new - started)~totalSeconds >= left then last = .nil
   if last == .nil then last = .array~of("TIMEOUT")
   if last[1] == "TIMEOUT" then
-    raise syntax 48.3 additional (failureItems("timed out ("name")", "ETIMEDOUT", 0, "", "SOCKET"))
+    call throwFailure failureItems("timed out ("name")", "ETIMEDOUT", 0, "", "SOCKET")
   if last[1] == "ERROR" then                -- the socket's own, which says the server
-    raise syntax 48.3 additional (failureItems(last[2], last[3], last[4], last[5], last[6]))
-  raise syntax 48.3 additional (failureItems(dnsErrorText(last[1]) "("name")", last[1], last[2], "", "DNS"))
+    call throwFailure failureItems(last[2], last[3], last[4], last[5], last[6])
+  call throwFailure failureItems(dnsErrorText(last[1]) "("name")", last[1], last[2], "", "DNS")
 halted:
   raise propagate
 
@@ -10187,12 +10179,12 @@ halted:
     this order. If none of them gives a proxy, the system's own settings, on
     Windows and macOS, and the desktop's elsewhere: GNOME's and KDE's (what
     XDG_CURRENT_DESKTOP says). This machine itself has never a proxy. What is
-    not a proxy's URL: 48.3.
+    not a proxy's URL: Sockets.Error.
     The system's settings may have a script to fetch: timeout, the seconds that
     it may take (.nil, the default: lookupTimeout's, or 10); if it cannot be
     fetched, it is as if there were none; 0 is refused. Windows and macOS fetch
     it and run it themselves; elsewhere ooSockets does, with pac.cls, and one that
-    pac.cls refuses, that fails or that takes too long is an error, 48.3: not a
+    pac.cls refuses, that fails or that takes too long is an error, Sockets.Error: not a
     direct connection in silence (Rony, 26/12/2026). A script may
     give several proxies: this is the first; proxiesFor gives them all. */
 ::method proxyFor class unguarded
@@ -10287,21 +10279,21 @@ halted:
       if proxy == "" then iterate
       r = urlParts(proxy)
       if r[1] \== "OK" then
-        raise syntax 48.3 additional (failureItems("the system's settings have a proxy that is not one:" r[2] "(" || urlShown(proxy) || ")", "EINVAL", 0, "", "PROXY"))
+        call throwFailure failureItems("the system's settings have a proxy that is not one:" r[2] "(" || urlShown(proxy) || ")", "EINVAL", 0, "", "PROXY")
     end
     return list
   end
   if proxy~pos("://") == 0 then proxy = "http://"proxy
   r = urlParts(proxy)
   if r[1] == "OK" then return .array~of(proxy)
-  raise syntax 48.3 additional (failureItems("the environment variable" name "is not a proxy's URL:" r[2] "(" || urlShown(proxy) || ")", "EINVAL", 0, "", "PROXY"))
+  call throwFailure failureItems("the environment variable" name "is not a proxy's URL:" r[2] "(" || urlShown(proxy) || ")", "EINVAL", 0, "", "PROXY")
 halted:
   raise propagate
 
 -- What a script of the settings says for a URL (says: sysproxy.h's "SCRIPT" or
 -- "DISCOVER"), in seconds from started, its fetching included: as
 -- systemProxiesFrom. Empty if there is no such script. One that is refused or
--- fails: 48.3, with the reason. That it is refused is known at once the next
+-- fails: Sockets.Error, with the reason. That it is refused is known at once the next
 -- time, and for a minute that it took too long, for who would wait no longer:
 -- each proxyFor would cost that time again.
 ::method scriptProxies class private unguarded
@@ -10339,9 +10331,9 @@ halted:
   select case r[1]
     when "ANSWER" then return list
     when "SLOW", "LATE" then
-      raise syntax 48.3 additional (failureItems("timed out ("where")", "ETIMEDOUT", 0, "", "PROXY"))
+      call throwFailure failureItems("timed out ("where")", "ETIMEDOUT", 0, "", "PROXY")
     otherwise
-      raise syntax 48.3 additional (failureItems(where "cannot be used:" r[2], "EINVAL", 0, "", "PROXY"))
+      call throwFailure failureItems(where "cannot be used:" r[2], "EINVAL", 0, "", "PROXY")
   end
 halted:
   raise propagate
@@ -10374,12 +10366,13 @@ halted:
     answer = pac~findProxy(url, host)
     pac~resolver = .nil
     if idle~items < 4 then idle~queue(.array~of(text, pac))
-  catch c = syntax
+  catch c = syntax, user Sockets.Error
     -- a HALT inside pac.cls, whose methods have no label for it, is this
     if c~code == "4.1" then what = "HALT"
     else do
       why = c~message
       if why == .nil then why = c~errorText
+      if isFailure(c) then why = c~description
       kind = ""
       if c~code == "48.7" then parse value c~additional[1] with kind ": " why    -- pac.cls's own
       else if why~right(1) == "." then why = why~left(why~length - 1)
@@ -10456,8 +10449,8 @@ halted:
   signal on halt name halted
   use arg r, what
   if r[1] == "TIMEOUT" then
-    raise syntax 48.3 additional (failureItems("timed out ("what")", "ETIMEDOUT", 0, "", "SOCKET"))
-  raise syntax 48.3 additional (failureItems(r[2] "("what")", r[3], r[4], r[5], r[6]))
+    call throwFailure failureItems("timed out ("what")", "ETIMEDOUT", 0, "", "SOCKET")
+  call throwFailure failureItems(r[2] "("what")", r[3], r[4], r[5], r[6])
 halted:
   raise propagate
 
@@ -10564,7 +10557,7 @@ halted:
         end
       end
       otherwise
-        raise syntax 48.3 additional (failureItems(r[2] "(" || who || ")", r[3], r[4], r[5], r[6]))
+        call throwFailure failureItems(r[2] "(" || who || ")", r[3], r[4], r[5], r[6])
     end
     ready = .array~new
     do i = 1 to list~items
@@ -10682,7 +10675,7 @@ halted:
       when r[1] == "AGAIN" then left = r[2]
       when r[1] == "TIMEOUT" then return ready
       otherwise
-        raise syntax 48.3 additional (failureItems(r[2], r[3], r[4], r[5], r[6]))
+        call throwFailure failureItems(r[2], r[3], r[4], r[5], r[6])
     end
     if ready~items > 0 | loop~wakeNow then return ready
   end
@@ -11160,7 +11153,7 @@ halted:
   if waker \== .nil then return
   do
     waker = .UnixSocket~pair
-  catch syntax
+  catch user Sockets.Error
     waker = .nil
   end
   if waker == .nil then do
@@ -11237,7 +11230,7 @@ halted:
   c = .nil
   do
     handler~sendWith(message, arguments)
-  catch c = syntax
+  catch c = syntax, user Sockets.Error
   end
   if c == .nil then return
   -- Too many open files: the client stays in the server socket's queue, and
@@ -11460,7 +11453,7 @@ halted:
 /** peerProcess: the id of the process that sent a datagram a
     UnixDatagramSocket received, as the system told it with the datagram
     (Linux, FreeBSD, NetBSD, DragonFly, Solaris, illumos). A system that tells no
-    datagram's sender (macOS, OpenBSD): a SYNTAX condition, 48.3. A datagram
+    datagram's sender (macOS, OpenBSD): a Sockets.Error condition. A datagram
     of IP, or one a program made: 88.938. */
 ::method peerProcess unguarded
   signal on halt name halted
@@ -11494,13 +11487,13 @@ halted:
   if sender == .nil then
     raise syntax 88.938 array(name, "a Datagram that no UnixDatagramSocket received", "a Datagram a UnixDatagramSocket received")
   if sender[3] \= 0 then
-    raise syntax 48.3 additional (failureItems("this system does not tell a datagram's sender", "EOPNOTSUPP", sender[3], "", "SOCKET"))
+    call throwFailure failureItems("this system does not tell a datagram's sender", "EOPNOTSUPP", sender[3], "", "SOCKET")
   if what == "P" then value = sender[1]
   else value = sender[2]
   if value == "" then do
     if what == "P" then thing = "process"
     else thing = "user"
-    raise syntax 48.3 additional (failureItems("the sender's" thing "did not come with this datagram", "EOPNOTSUPP", 0, "", "SOCKET"))
+    call throwFailure failureItems("the sender's" thing "did not come with this datagram", "EOPNOTSUPP", 0, "", "SOCKET")
   end
   if what == "U" then return .Datagram~nUserName(value)
   return value
@@ -11586,7 +11579,7 @@ halted:
 ::method init
   expose proxy password host port address timeout started options command protection
   signal on halt name halted
-  use arg proxy, host, port, timeout, code = 48.3, options = .nil, command = "CONNECT"
+  use arg proxy, host, port, timeout, options = .nil, command = "CONNECT"
   started = .DateTime~new
   text = proxy~string
   r = urlParts(text)
@@ -11623,7 +11616,7 @@ halted:
     host = ""; port = 0
     timeout = checkTimeout(timeout, "viaProxy", "connectTimeout")
     address = "0.0.0.0"
-    self~protects(code)
+    self~protects
     return
   end
   if host~isA(.Collection) then
@@ -11646,30 +11639,22 @@ halted:
   address = host
   if proxy~scheme~left(6) == "socks4", ipv6Bytes(host) \== .nil then
     raise syntax 88.917 array(who, "must be an IPv4 address or a name, since a SOCKS4 proxy knows no other; found" host)
-  self~protects(code)                        -- before a name is looked up
+  self~protects                        -- before a name is looked up
   if proxy~scheme == "socks4", ipv4Bytes(host) == .nil then do
     -- the name is looked up here, and only IPv4 can be sent
-    do
-      addresses = .Network~resolve(host, timeout)
-    catch c = syntax
-      raise syntax (code) additional (c~additional)
-    end
+    addresses = .Network~resolve(host, timeout)
     address = .nil
     do a over addresses until address \== .nil
       if a~pos(":") == 0 then address = a
     end
     if address == .nil then
-      raise syntax (code) additional (failureItems("the host has no IPv4 address, and a SOCKS4 proxy knows no other (" || -
-        proxyWhere(host, port)", through" hostAndPort(proxy~host, proxy~port)")", "EAFNOSUPPORT", 0, "", "PROXY"))
+      call throwFailure failureItems("the host has no IPv4 address, and a SOCKS4 proxy knows no other (" || -
+        proxyWhere(host, port)", through" hostAndPort(proxy~host, proxy~port)")", "EAFNOSUPPORT", 0, "", "PROXY")
   end
   if proxy~scheme == "socks5", ipv4Bytes(host) == .nil, ipv6Bytes(host) == .nil then do
     -- the name is looked up here; an IPv4 address, if it has one: many
     -- proxies have no IPv6
-    do
-      addresses = .Network~resolve(host, timeout)
-    catch c = syntax
-      raise syntax (code) additional (c~additional)
-    end
+    addresses = .Network~resolve(host, timeout)
     address = addresses[1]
     do a over addresses until address~pos(":") == 0
       address = a
@@ -11680,12 +11665,11 @@ halted:
 halted:
   raise propagate
 
--- Raises code if it is known already, without connecting, that the proxy does
+-- Sockets.Error if it is known already, without connecting, that the proxy does
 -- not give the protection asked for (Network~proxyProtection).
 ::method protects private
   expose proxy protection
   signal on halt name halted
-  use arg code
   if protection == "NONE" then return
   select
     when proxy~scheme == "http" | proxy~scheme~left(6) == "socks4" then why = proxy~scheme":// has none"
@@ -11693,7 +11677,7 @@ halted:
       why = 'without a user, and with Network~proxyLogon "NONE", SOCKS5 has none'
     otherwise return
   end
-  raise syntax (code) additional (failureItems(tooOpen(protection, why) "(" || hostAndPort(proxy~host, proxy~port)")", "EACCES", 0, "", "PROXY"))
+  call throwFailure failureItems(tooOpen(protection, why) "(" || hostAndPort(proxy~host, proxy~port)")", "EACCES", 0, "", "PROXY")
 halted:
   raise propagate
 
@@ -11736,7 +11720,7 @@ halted:
 ::routine notProtected
   signal on halt name halted
   use arg c
-  if c~code~left(3) \== "48." then return .false
+  if \isFailure(c) then return .false
   return c~additional[1]~startsWith("the way to the proxy is not protected as asked")
 halted:
   raise propagate
@@ -11754,7 +11738,7 @@ halted:
 -- is wrong in any of them is said before connecting to the first.
 ::routine proxiesWith
   signal on halt name halted
-  use arg proxy, command, code
+  use arg proxy, command
   if command == "BIND" then do
     others = "http https"
     none = "must have a SOCKS proxy, since no other can listen for a server socket"
@@ -11776,19 +11760,19 @@ halted:
     end
     if many, urlParts(p~string)[1] == "OK", wordPos(.URL~new(p~string)~scheme, others) > 0 then iterate
     do
-      x = .ProxyRoute~new(p, .nil, 0, .nil, code, .nil, command)
-    catch c = syntax
+      x = .ProxyRoute~new(p, .nil, 0, .nil, .nil, command)
+    catch c = syntax, user Sockets.Error
       if many, notProtected(c) then do       -- passed over
         open = c
         iterate
       end
       if many, c~code == 88.917, c~additional[1] == "proxy" then
         raise syntax 88.917 array("proxy", "item" i c~additional[2])
-      raise syntax (c~code) additional (c~additional)
+      throw propagate
     end
     use~append(p)
   end
-  if use~items == 0, open \== .nil then raise syntax (code) additional (open~additional)
+  if use~items == 0, open \== .nil then call throwFailure open~additional
   if use~items == 0 then raise syntax 88.917 array("proxy", none)
   return use
 halted:
@@ -11800,7 +11784,7 @@ halted:
   signal on halt name halted
   use arg p, c
   if p == .nil then return .false
-  if c~code~left(3) \== "48." then return .false
+  if \isFailure(c) then return .false
   if c~additional[1]~startsWith("no connection to the proxy:") then return .true
   if notProtected(c) then return .true
   return c~additional[2] == "EOPNOTSUPP" & c~additional[5] == "PROXY"
@@ -12168,7 +12152,7 @@ halted:
     if name == "localhost" | name~endsWith(".localhost") then return .true
     do
       return name == .Network~localHostName~lower
-    catch c = syntax
+    catch c = syntax, user Sockets.Error
       if c~code == 4.1 then raise halt
       return .false
     end
@@ -12179,7 +12163,7 @@ halted:
     do a over .Network~localAddresses
       if addressBytes(a) == b then return .true
     end
-  catch c = syntax
+  catch c = syntax, user Sockets.Error
     if c~code == 4.1 then raise halt
   end
   return .false
@@ -12286,7 +12270,7 @@ halted:
   me = .context~package~name
   file = .File~new("pac.cls", .File~new(me)~absoluteFile~parent)~absolutePath
   if \.File~new(file)~exists then
-    raise syntax 48.3 additional (failureItems("pac.cls, which runs proxy scripts, is not next to oosockets.cls ("file")", "ENOENT", 0, "", "PROXY"))
+    call throwFailure failureItems("pac.cls, which runs proxy scripts, is not next to oosockets.cls ("file")", "ENOENT", 0, "", "PROXY")
   class = .Package~new(file)~findPublicClass("PACSCRIPT")
   .local["OOSOCKETS.PACSCRIPT"] = class
   return class
@@ -12313,7 +12297,7 @@ halted:
     do a over .Network~resolve(name, left)
       if a~pos("%") == 0 then out~append(a)    -- a link's, of no use to a script
     end
-  catch c = syntax
+  catch c = syntax, user Sockets.Error
     if c~code == 4.1 then raise halt
     if timeLeft(seconds, started) <= 0 then late = .true
   end
@@ -12379,11 +12363,11 @@ halted:
 halted:
   raise propagate
 
--- A script that is there, but cannot be used: 48.3 with the reason.
+-- A script that is there, but cannot be used: Sockets.Error with the reason.
 ::routine scriptUnusable
   signal on halt name halted
   use arg address, why
-  raise syntax 48.3 additional (failureItems("the proxy script" urlShown(address) "cannot be used:" why, "EINVAL", 0, "", "PROXY"))
+  call throwFailure failureItems("the proxy script" urlShown(address) "cannot be used:" why, "EINVAL", 0, "", "PROXY")
 halted:
   raise propagate
 
@@ -12429,7 +12413,7 @@ halted:
       s~connect(to, 53)
       a = s~localAddress
       if a~pos("%") == 0, \outsideNone(a) then out~append(a)
-    catch c = syntax
+    catch c = syntax, user Sockets.Error
       if c~code == 4.1 then raise halt
       nop                                      -- no way there
     finally
@@ -12439,7 +12423,7 @@ halted:
   if out~items > 0 then return out
   do
     all = .Network~localAddresses
-  catch c = syntax
+  catch c = syntax, user Sockets.Error
     if c~code == 4.1 then raise halt
     return out
   end
@@ -13332,7 +13316,7 @@ halted:
   return q
 
 -- Asks one server: "OK" and the records; "NXDOMAIN"; "TIMEOUT"; "ERROR"
--- and a socket's 48.3 additional (5 items); or an answer code's name
+-- and a socket's Sockets.Error additional (5 items); or an answer code's name
 -- ("SERVFAIL"...) and its number; "BADANSWER" for an answer that is not one.
 ::routine dnsAsk
   signal on halt name halted          -- to the caller: see "Lookups" in oosockets.cpp
@@ -13407,8 +13391,7 @@ halted:
       if d == .nil then return .array~of("TIMEOUT")
       if dnsMatches(d~data, query) then return d~data
     end
-  catch c = syntax
-    if c~code \== 48.3 then raise propagate
+  catch c = user Sockets.Error
     a = .array~of("ERROR"); a~appendAll(c~additional)
     return a
   finally
@@ -13432,8 +13415,7 @@ halted:
     reply = s~charIn(, n~c2d)
     if reply~length < n~c2d then return .array~of("TIMEOUT")
     return reply
-  catch c = syntax
-    if c~code \== 48.3 then raise propagate
+  catch c = user Sockets.Error
     if c~additional[2] == "ETIMEDOUT" then return .array~of("TIMEOUT")
     a = .array~of("ERROR"); a~appendAll(c~additional)
     return a
@@ -14192,7 +14174,7 @@ halted:
 
 -- A result's items after the sixth (a revoked certificate's: subject,
 -- serial, reason, date, place in the chain), added to an additional array.
--- The additional items of a 48.3 or a 48.4: the five given (the text, the
+-- The additional items of a Sockets.Error: the five given (the text, the
 -- error's name, its number, the system's text, the layer), and the kind of
 -- failure (Rony's R7, 18/12/2026), one of a few words, the same on every
 -- system, for a program that tries again after some failures and not after
@@ -14212,7 +14194,7 @@ halted:
     else kind = "CERTIFICATE"
   end
   else kind = failureKind(text~string, name~string~upper, layer)
-  return .array~of(text, name, number, system, layer, kind)
+  return .SocketFailure~of(text, name, number, system, layer, kind)
 halted:
   raise propagate
 
@@ -14361,7 +14343,7 @@ halted:
   use arg options, where
   if options == .nil then return
   if \options~staples then return
-  raise syntax 48.4 additional (failureItems("a client cannot staple an OCSP response: OpenSSL and Schannel send none for a client's certificate" where, "", 0, "", "TLS"))
+  call throwFailure failureItems("a client cannot staple an OCSP response: OpenSSL and Schannel send none for a client's certificate" where, "", 0, "", "TLS")
 halted:
   raise propagate
 
@@ -14659,14 +14641,14 @@ halted:
       end
       r = httpBody(conn, n, limit, seconds, started)
     end
-  catch c = syntax
+  catch c = syntax, user Sockets.Error
     nop
   finally
     if s \== .nil then s~close
   end
   if c \== .nil then do
     if c~code == 4.1 then raise halt           -- (it is no fault of the server's)
-    if c~code == 48.3 then return .array~of("ERROR", c~additional[1])
+    if isFailure(c) then return .array~of("ERROR", c~additional[1])
     return .array~of("ERROR", c~message)
   end
   return r
@@ -14817,7 +14799,7 @@ halted:
   use arg host, where
   r = .Network~nToASCII(host)
   if r[1] \== "OK" then
-    raise syntax 48.4 additional (failureItems("not a host name:" r[2] where, "EAI_NONAME", 0, "", "TLS"))
+    call throwFailure failureItems("not a host name:" r[2] where, "EAI_NONAME", 0, "", "TLS")
   return
 halted:
   raise propagate
@@ -14971,11 +14953,6 @@ halted:
   if host~pos(":") > 0 then return "[" || host || "]:" || port
   return host":"port
 
--- The SYNTAX condition of a failure of this object: every error a TLS
--- class raises is 48.4, "TLS error: ...", also when the socket underneath
--- failed; the plain classes 48.3, "Socket error: ..." (Rony, 29/10/2026;
--- ooRexx's own messages, not 48.900: bug #2203). additional[5] says where
--- it failed, "SOCKET" or "TLS".
 -- A handle for adopt (P13): a whole number, 0 or more.
 ::routine checkHandle
   use arg handle
@@ -14988,22 +14965,58 @@ halted:
   if handle == "" then handle = 0
   return handle
 
--- What adopt's native answered: "OK"; else the SYNTAX condition.
+-- What adopt's native answered: "OK"; else the condition.
 ::routine adoptFailed
   signal on halt name halted
   use arg r, handle, wanted
   if r[1] == "OK" then return
   if r[1] == "WRONG" then
     raise syntax 88.917 array("handle", "must be" wanted"; found" r[2] "(handle" handle")")
-  raise syntax 48.3 additional (failureItems(r[2] "(handle" handle")", r[3], r[4], r[5], r[6]))
+  call throwFailure failureItems(r[2] "(handle" handle")", r[3], r[4], r[5], r[6])
 halted:
   raise propagate
 
-::routine errorCode
-  use arg o
-  if o~isA(.TLSSocket) | o~isA(.TLSServerSocket) then return 48.4
-  if o~isA(.DTLSSocket) | o~isA(.DTLSServerSocket) then return 48.4
-  return 48.3
+-- Throws the condition of a failure, whatever the class: USER SOCKETS.ERROR (the
+-- user, 1/1/2027; until then SYNTAX 48.3, or 48.4 for a TLS class).
+-- SYNTAX is left for the program's own mistakes.
+::routine throwFailure
+  use arg failure
+  throw user Sockets.Error description (failure[1]) additional (failure)
+
+/* Why something could not be done: the ADDITIONAL of the condition
+   USER SOCKETS.ERROR, and what TCPSocket~failure returns. An Array whose
+   items have names too:
+
+   1 text     what happened, as in the condition's DESCRIPTION
+   2 name     the error's name ("ECONNREFUSED"), "" if it has none
+   3 number   its number, 0 if it has none
+   4 system   the system's own text, or OpenSSL's; "" if there is none
+   5 layer    where: "SOCKET", "NAME", "DNS", "PROXY" or "TLS"
+   6 kind     what kind of failure: "REFUSED", "TIMEOUT", "CERTIFICATE"...
+
+   and five more for a revoked certificate. Its string value is the text.   */
+::class SocketFailure public subclass Array
+::method text
+  return self[1]
+::method name
+  return self[2]
+::method number
+  return self[3]
+::method system
+  return self[4]
+::method layer
+  return self[5]
+::method kind
+  return self[6]
+::method string
+  return self[1]
+::method makeString
+  return self[1]
+
+-- Whether a condition is a failure of ooSockets'.
+::routine isFailure
+  use arg c
+  return c~condition == "USER SOCKETS.ERROR"
 
 -- A handle for DTLSSocket's and DTLSServerSocket's init, from adopt (P13).
 ::class DTLSAdopted private

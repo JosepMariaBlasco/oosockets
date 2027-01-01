@@ -37,7 +37,7 @@ return testResult
   use arg host, timeout
   do
     return oo:Network~isReachable(host, timeout)
-  catch c = syntax
+  catch c = syntax, user Sockets.Error
     return c~additional
   end
 
@@ -119,7 +119,7 @@ return testResult
   do
     x = oo:TCPSocket~new(self~nobody, 7, 3)~close
     return .true
-  catch c = syntax
+  catch c = syntax, user Sockets.Error
     return c~additional[6] == "REFUSED"
   end
 
@@ -138,12 +138,12 @@ return testResult
     c = .nil
     do
       x = oo:Network~isReachable("127.0.0.1", timeout)
-    catch c = syntax
+    catch c = syntax, user Sockets.Error
     end
     self~assertNotSame(.nil, c, timeout~string)
     if c == .nil then iterate
-    self~assertSame(88.917, c~code, timeout~string)
-    self~assertTrue(c~message~pos("must be .nil or a number of seconds above 0;") > 0, c~message)
+    self~assertSame(88.917, errorOf(c), timeout~string)
+    self~assertTrue(textOf(c)~pos("must be .nil or a number of seconds above 0;") > 0, textOf(c))
   end
 
 -- Two activities at once: one's silence does not keep the other waiting.
@@ -224,7 +224,7 @@ return testResult
   use arg host, timeout
   do
     return oo:Network~isReachable(host, timeout)
-  catch c = syntax                             -- no echo and no ping here
+  catch c = syntax, user Sockets.Error                             -- no echo and no ping here
     return c~additional
   end
 halt:

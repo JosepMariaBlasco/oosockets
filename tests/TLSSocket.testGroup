@@ -232,7 +232,7 @@ return testResult
   do
     msg = peer~start("twoLinesAtOnce")                      -- and waits
     c = connectFails("localhost", peer~port, trustCA())
-    self~assertSame(48.4, c~code)
+    self~assertSame("Sockets.Error", errorOf(c))
     self~assertTrue(c~additional[1]~startsWith("handshake failed:"), c~additional[1])
     msg~result
   finally
@@ -255,7 +255,7 @@ return testResult
     peer~close
   end
 
--- Rony, 29/10/2026: a TLS class says "TLS error:" also when the socket
+-- Rony, 29/10/2026: a TLS class says "" also when the socket
 -- failed; additional[4] is the system's text, [5] where it failed.
 ::method test_connection_refused_is_a_tls_error
   srv = .TCPServerSocket~new(0, "127.0.0.1")
@@ -286,11 +286,11 @@ return testResult
   peer = .Peer~new
   msg = peer~start("tlsEcho", file)
   c = connectFails("localhost", peer~port, trustCA())
-  self~assertSame(48.4, c~code)
+  self~assertSame("Sockets.Error", errorOf(c))
   self~assertTrustError(c, text, "(localhost, port" peer~port")")
   self~assertTrue(wordpos(c~additional[2], names) > 0, c~additional[2])
   got = msg~result
-  self~assertTrue(got~startsWith("TLS error: handshake failed:"), got)   -- the server got an alert
+  self~assertTrue(got~startsWith("handshake failed:"), got)   -- the server got an alert
   peer~close
 
 -- A refused certificate's message: ours, then the system's own reason when it
@@ -448,11 +448,11 @@ return testResult
       c = .nil
       do
         s~startTLS(name, trustCA())
-      catch c = syntax
+      catch c = syntax, user Sockets.Error
       end
       if c == .nil then self~fail("startTLS should have refused the name '"name~c2x"'x")
-      if name == "" then self~assertSame(88.908, c~code)
-      else self~assertSame(88.917, c~code, name~c2x)
+      if name == "" then self~assertSame(88.908, errorOf(c))
+      else self~assertSame(88.917, errorOf(c), name~c2x)
       self~assertFalse(s~secure)
     end
     s~startTLS("localhost", trustCA())         -- the connection is as it was
@@ -473,16 +473,16 @@ return testResult
   do
     do name over "", "00"x, "00"x"localhost", "localhost" || "00"x
       c = connectFails(name, srv~localPort, trustCA())
-      self~assertSame(expectedCode(name), c~code, "new" name~c2x)
+      self~assertSame(expectedCode(name), errorOf(c), "new" name~c2x)
     end
     do name over "", "00"x, "00"x"localhost", "localhost" || "00"x
       c = .nil
       do
         x = oo:TLSSocket~adopt(s~handle, name, trustCA(), 10)
-      catch c = syntax
+      catch c = syntax, user Sockets.Error
       end
       if c == .nil then self~fail("adopt should have refused the name '"name~c2x"'x")
-      self~assertSame(expectedCode(name), c~code, "adopt" name~c2x)
+      self~assertSame(expectedCode(name), errorOf(c), "adopt" name~c2x)
     end
   finally
     s~close
@@ -503,10 +503,10 @@ return testResult
       s~readTimeout = 10
       do
         s~startTLS(name, trustCA())
-      catch c = syntax
+      catch c = syntax, user Sockets.Error
       end
       if c == .nil then self~fail("startTLS took a certificate for other.example as" name"'s")
-      self~assertSame(48.4, c~code)
+      self~assertSame("Sockets.Error", errorOf(c))
       self~assertTrue(c~additional[1]~startsWith("certificate does not match the host name"), c~additional[1])
       self~assertFalse(s~secure)
       msg~result                               -- the server's side ends too
@@ -530,7 +530,7 @@ return testResult
     c = .nil
     do
       s~startTLS(, trustCA())
-    catch c = syntax
+    catch c = syntax, user Sockets.Error
     end
     if c == .nil then self~fail("startTLS should have failed")
     self~assertSame("data arrived before the TLS handshake (localhost, port" peer~port")", c~additional[1])
@@ -550,7 +550,7 @@ return testResult
     c = .nil
     do
       s~startTLS
-    catch c = syntax
+    catch c = syntax, user Sockets.Error
     end
     if c == .nil then self~fail("a second startTLS should have failed")
     self~assertSame("TLS has already started on this connection (localhost, port" peer~port")", c~additional[1])
@@ -566,7 +566,7 @@ return testResult
 
 ::method test_trust_a_file_that_is_not_there
   c = trustFails(certFile("nothere.pem"))
-  self~assertSame(48.4, c~code)
+  self~assertSame("Sockets.Error", errorOf(c))
   self~assertTrue(c~additional[1]~startsWith("cannot use"), c~additional[1])
 
 ::method test_trust_a_file_that_is_not_a_certificate
@@ -593,10 +593,10 @@ return testResult
     c = .nil
     do
       o = .TLSOptions~new~~certificate(certFile(x[1]), "secret")
-    catch c = syntax
+    catch c = syntax, user Sockets.Error
     end
     if c == .nil then self~fail(x[1] "was taken")
-    self~assertSame(48.4, c~code)
+    self~assertSame("Sockets.Error", errorOf(c))
     self~assertTrue(c~additional[1]~startsWith("cannot use" certFile(x[1])":" x[2]), c~additional[1])
   end
   c = trustFails(certFile("old-rc2.p12"), "secret")
@@ -659,11 +659,11 @@ return testResult
     c = .nil
     do
       opts~maxVersion = v
-    catch c = syntax
+    catch c = syntax, user Sockets.Error
     end
     self~assertNotSame(.nil, c, v)
-    self~assertSame(88.916, c~code, v)
-    self~assertTrue(c~message~pos('found "'v'"') > 0, c~message)
+    self~assertSame(88.916, errorOf(c), v)
+    self~assertTrue(textOf(c)~pos('found "'v'"') > 0, textOf(c))
   end
 
 -- A TLSOptions says what it is, without its files or passwords (Rony's R2).
@@ -755,7 +755,7 @@ return testResult
     do
       s = oo:TLSSocket~new("127.0.0.1", srv~localPort, .nil, 0.3)   -- nobody accepts
       s~close
-    catch c = syntax
+    catch c = syntax, user Sockets.Error
     end
     self~assertNotSame(.nil, c)
     self~assertSame("TIMEOUT", c~additional[6], c~additional[1])
@@ -765,7 +765,7 @@ return testResult
   c = .nil
   do
     o = oo:TLSOptions~new~~trust(certFile("no-such-file.pem"))
-  catch c = syntax
+  catch c = syntax, user Sockets.Error
   end
   self~assertSame("OTHER", c~additional[6], c~additional[1])
 
@@ -775,10 +775,10 @@ return testResult
   c = .nil
   do
     opts~minVersion = "1.1"
-  catch c = syntax
+  catch c = syntax, user Sockets.Error
   end
   if c == .nil then self~fail("minVersion 1.1 should have been refused")
-  self~assertSame(88.916, c~code)
+  self~assertSame(88.916, errorOf(c))
 
 -- ALPN's protocols (P20): an array of names of 1 to 255 bytes, a copy.
 ::method test_protocols_values
@@ -794,18 +794,18 @@ return testResult
     c = .nil
     do
       opts~protocols = bad
-    catch c = syntax
+    catch c = syntax, user Sockets.Error
     end
     if c == .nil then self~fail("protocols should have been refused")
-    self~assertSame(88.917, c~code)
+    self~assertSame(88.917, errorOf(c))
   end
   c = .nil
   do
     opts~protocols = "h2"
-  catch c = syntax
+  catch c = syntax, user Sockets.Error
   end
   if c == .nil then self~fail("a string should have been refused")
-  self~assertSame(88.914, c~code)
+  self~assertSame(88.914, errorOf(c))
   opts~protocols = .array~of("x"~copies(255))
   self~assertSame(255, opts~protocols[1]~length)
 
@@ -818,20 +818,20 @@ return testResult
     c = .nil
     do
       opts~certificate(certFile("server.pem"), "", bad)
-    catch c = syntax
+    catch c = syntax, user Sockets.Error
     end
     if c == .nil then self~fail("names should have been refused:" bad~string)
-    self~assertSame(88.917, c~code)
+    self~assertSame(88.917, errorOf(c))
   end
 
 ::method test_options_must_be_TLSOptions
   c = .nil
   do
     .TLSSocket~new("localhost", 1, "not options")
-  catch c = syntax
+  catch c = syntax, user Sockets.Error
   end
   if c == .nil then self~fail("should have failed")
-  self~assertSame(88.914, c~code)
+  self~assertSame(88.914, errorOf(c))
 
 /* ---- online: the system decides (OOSOCKETS_ONLINE=1) -------------------- */
 
@@ -924,7 +924,7 @@ return testResult
     why = "TLS and DTLS need OpenSSL before Windows 10 (this is Windows version" (v / 10)"): OpenSSL 3 or later not found in"
     self~assertSame(6, said~items, said~makeString("L", " | "))
     do line over said~section(1, 5)            -- a server cannot have its certificate
-      self~assertTrue(line~startsWith("48.4 TLS error:"), line)
+      self~assertTrue(line~startsWith("Sockets.Error "), line)
       self~assertTrue(line~pos(why) > 0, line)
     end
     self~assertSame("plain: READY", said[6])
@@ -964,7 +964,7 @@ return testResult
       c~lineOut(c~lineIn)
     end
   catch notready
-  catch syntax
+  catch syntax, user Sockets.Error
   finally
     c~close
   end
@@ -1064,8 +1064,8 @@ s~close
   use arg object, method
   do
     object~sendWith(method, arg(3, "A"))
-  catch c = syntax
-    return c~code c~message
+  catch c = user Sockets.Error
+    return "Sockets.Error" c~description
   end
   return method "worked"
 
@@ -1080,7 +1080,7 @@ s~close
   use arg host, port, options, timeout = 10
   do
     s = .TLSSocket~new(host, port, options, timeout)
-  catch c = syntax
+  catch c = syntax, user Sockets.Error
     return c
   end
   s~close
@@ -1096,7 +1096,7 @@ s~close
   use arg file, password = ""
   do
     .TLSOptions~new~trust(file, password)
-  catch c = syntax
+  catch c = syntax, user Sockets.Error
     return c
   end
   raise syntax 40.900 array("expected trust to fail:" file)
@@ -1120,7 +1120,7 @@ s~close
   use arg host
   do
     return .TLSSocket~new(host, 443, , 20)
-  catch c = syntax
+  catch c = syntax, user Sockets.Error
     return c
   end
 
@@ -1131,7 +1131,7 @@ s~close
 ::routine ipv6Peer
   do
     return .Peer~new("::1")
-  catch syntax
+  catch syntax, user Sockets.Error
     return .nil
   end
 

@@ -35,7 +35,7 @@
   expose srv closing
   do
     return srv~accept
-  catch syntax
+  catch syntax, user Sockets.Error
     if var("closing") then return .nil
     raise propagate
   end
@@ -171,8 +171,8 @@
     c~readTimeout = 10
     do
       c~startTLSServer(serverOptions(file, password))
-    catch e = syntax
-      return e~message
+    catch e = syntax, user Sockets.Error
+      return textOf(e)
     end
     got = .array~new
     loop
@@ -411,8 +411,8 @@
     u~send("yes", from, c~localPort)
     if c~receive == .nil then return "it came, but the answer did not come back"
     return ""
-  catch c2 = syntax
-    return c2~message
+  catch c2 = syntax, user Sockets.Error
+    return textOf(c2)
   finally
     if u \== .nil then u~close
     if c \== .nil then c~close
@@ -438,7 +438,7 @@
   do
     do
       u = oo:UDPSocket~new(0, address)
-    catch syntax
+    catch syntax, user Sockets.Error
       return "absent"
     end
     u~receiveTimeout = 1
@@ -451,8 +451,8 @@
     u~send("yes", d~address, d~port)
     if c~receive == .nil then return "a socket bound to it answers, but the answer does not come back"
     return ""
-  catch c2 = syntax
-    return c2~message
+  catch c2 = syntax, user Sockets.Error
+    return textOf(c2)
   finally
     if u \== .nil then u~close
     if c \== .nil then c~close
@@ -477,8 +477,8 @@
     if r == .nil then return "a socket on every address gets the datagram, but its answer does not come back"
     if r~address \== address then return "a socket on every address answers from" r~address
     return ""
-  catch c2 = syntax
-    return c2~message
+  catch c2 = syntax, user Sockets.Error
+    return textOf(c2)
   finally
     if u \== .nil then u~close
     if c \== .nil then c~close
@@ -505,12 +505,12 @@
       if what == "TLS" then srv = .TLSServerSocket~new(0, serverOptions("server.p12"), "127.0.0.1")
       else srv = .DTLSServerSocket~new(0, serverOptions("server.p12"), "127.0.0.1")
       srv~close
-    catch c = syntax
+    catch c = syntax, user Sockets.Error
     end
     -- any other error is the tests' to show
     ok = .true
     if c \== .nil then do
-      why = c~message
+      why = textOf(c)
       if c~additional~isA(.Array), c~additional~items > 0 then why = c~additional[1]
       ok = why~pos("OpenSSL 3") == 0
       if \ok then say "  (no" what "here:" why")"
@@ -567,3 +567,15 @@
     end
   end
   return .array~of(id, ticket)
+
+-- A condition's code, a SYNTAX one's; Sockets.Error for a failure of ooSockets'.
+::routine errorOf public
+  use arg c
+  if c~condition == "USER SOCKETS.ERROR" then return "Sockets.Error"
+  return c~code
+
+-- And its text.
+::routine textOf public
+  use arg c
+  if c~condition == "USER SOCKETS.ERROR" then return c~description
+  return c~message

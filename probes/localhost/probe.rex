@@ -9,8 +9,8 @@
     srv = .nil
     do
       srv = oo:ServerSocket~new(0, name)
-    catch c = syntax
-      say "ServerSocket~new(0, '"name"'):" c~message
+    catch c = syntax, user Sockets.Error
+      say "ServerSocket~new(0, '"name"'):" c~additional[1]
       iterate
     end
     port = srv~localPort
@@ -20,8 +20,8 @@
         s = oo:Socket~new(to, port, 3)
         say "    oosockets.cls client to" to~left(10) "connected to" s~remoteAddress
         s~close
-      catch c = syntax
-        say "    oosockets.cls client to" to~left(10) c~message
+      catch c = syntax, user Sockets.Error
+        say "    oosockets.cls client to" to~left(10) c~additional[1]
       end
     end
     do to over .array~of("127.0.0.1", "localhost")    -- RxSock is IPv4 only

@@ -90,10 +90,10 @@ return testResult
     c~readTimeout = 10
     do
       c~startTLS(, .TLSOptions~new~~trust(certFile("ca.pem")))
-    catch e = syntax
+    catch e = syntax, user Sockets.Error
     end
     if e == .nil then self~fail("startTLS took a certificate for localhost as the path's")
-    self~assertSame(48.4, e~code)
+    self~assertSame("Sockets.Error", errorOf(e))
     self~assertTrue(e~additional[1]~startsWith("certificate does not match the host name"), e~additional[1])
   finally
     if c \== .nil then c~close
@@ -116,10 +116,10 @@ return testResult
     c = .nil
     do
       pair[1]~startTLS(, .TLSOptions~new~~trust(certFile("ca.pem")))
-    catch c = syntax
+    catch c = syntax, user Sockets.Error
     end
     if c == .nil then self~fail("startTLS should have asked for a name")
-    self~assertSame(88.908, c~code)
+    self~assertSame(88.908, errorOf(c))
     pair[1]~startTLS("localhost", .TLSOptions~new~~trust(certFile("ca.pem")))
     pair[1]~lineOut("over TLS")
     self~assertSame("got over TLS", pair[1]~lineIn)
@@ -193,10 +193,10 @@ return testResult
     do
       x = oo:UnixServerSocket~new(p)
       x~close
-    catch c = syntax
+    catch c = syntax, user Sockets.Error
     end
     self~assertNotSame(.nil, c, "a second server on" p)
-    self~assertSame(48.3, c~code)
+    self~assertSame("Sockets.Error", errorOf(c))
     self~assertSame("EADDRINUSE", c~additional[2])
     self~assertTrue(c~additional[1]~pos(p) > 0, c~additional[1])
   finally
@@ -214,10 +214,10 @@ return testResult
       do
         x = oo:UnixServerSocket~new(p, replace)
         x~close
-      catch c = syntax
+      catch c = syntax, user Sockets.Error
       end
       self~assertNotSame(.nil, c, "a server on a plain file")
-      self~assertSame(48.3, c~code)
+      self~assertSame("Sockets.Error", errorOf(c))
       self~assertSame("EEXIST", c~additional[2])
       self~assertTrue(sysFileExists(p))
     end
@@ -232,21 +232,21 @@ return testResult
   c = .nil
   do
     x = oo:UnixSocket~new(p)
-  catch c = syntax
+  catch c = syntax, user Sockets.Error
   end
   self~assertNotSame(.nil, c)
-  self~assertSame(48.3, c~code)
+  self~assertSame("Sockets.Error", errorOf(c))
   self~assertSame("ENOENT", c~additional[2])
   self~assertSame("no such file (" || p || ")", c~additional[1])
   call lineOut p, "data"; call lineOut p
   c = .nil
   do
     x = oo:UnixSocket~new(p)
-  catch c = syntax
+  catch c = syntax, user Sockets.Error
   end
   call sysFileDelete p
   self~assertNotSame(.nil, c, "connected to a plain file")
-  self~assertSame(48.3, c~code)
+  self~assertSame("Sockets.Error", errorOf(c))
 
 -- A path longer than this system takes: ENAMETOOLONG, for either class.
 ::method test_a_path_too_long
@@ -257,10 +257,10 @@ return testResult
     do
       if make == "UnixSocket" then x = oo:UnixSocket~new(p)
       else x = oo:UnixServerSocket~new(p)
-    catch c = syntax
+    catch c = syntax, user Sockets.Error
     end
     self~assertNotSame(.nil, c, make)
-    self~assertSame(48.3, c~code)
+    self~assertSame("Sockets.Error", errorOf(c))
     self~assertSame("ENAMETOOLONG", c~additional[2])
     self~assertTrue(c~additional[1]~left(14) == "path too long:", c~additional[1])
   end
@@ -279,10 +279,10 @@ return testResult
   c = .nil
   do
     interpret "x =" expression
-  catch c = syntax
+  catch c = syntax, user Sockets.Error
   end
   self~assertNotSame(.nil, c, expression)
-  self~assertSame(code, c~code, expression)
+  self~assertSame(code, errorOf(c), expression)
 
 -- No TCP here: TCP's attributes and options are refused when set (88.938),
 -- and read as .nil, all five alike: not this kind of socket's (Rony,
@@ -304,10 +304,10 @@ return testResult
       e = .nil
       do
         c~sendWith(name"=", .array~of(1))
-      catch e = syntax
+      catch e = syntax, user Sockets.Error
       end
       self~assertNotSame(.nil, e, name)
-      self~assertSame(88.938, e~code, name)
+      self~assertSame(88.938, errorOf(e), name)
     end
     do name over "TCP_NODELAY", "SO_KEEPALIVE"
       do set over .true, .false
@@ -315,10 +315,10 @@ return testResult
         do
           if set then c~option(name, 1)
           else x = c~option(name)
-        catch e = syntax
+        catch e = syntax, user Sockets.Error
         end
         self~assertNotSame(.nil, e, name)
-        self~assertSame(88.938, e~code, name)
+        self~assertSame(88.938, errorOf(e), name)
       end
     end
     self~assertSame("STREAM", c~option("SO_TYPE"))
@@ -412,11 +412,11 @@ return testResult
       e = .nil
       do
         made~append(oo:UnixSocket~new(p, 5))
-      catch e = syntax
+      catch e = syntax, user Sockets.Error
       end
       if e == .nil then iterate
       outcome = e~additional[2]
-      self~assertSame(48.3, e~code)
+      self~assertSame("Sockets.Error", errorOf(e))
       self~assertSame("ECONNREFUSED", outcome, e~additional[1])
       leave
     end
@@ -432,7 +432,7 @@ return testResult
 /* ---- P16's rest: abstract names, pairs, the peer's credentials ----------- */
 
 -- Linux's abstract names: the path with a NUL byte first. No file is made,
--- and messages show the name with "@" for the NUL. Elsewhere 48.3.
+-- and messages show the name with "@" for the NUL. Elsewhere Sockets.Error.
 ::method test_abstract_names
   if \unixHere("test_abstract_names") then return
   name = "00"x || "oos-abstract-" || random(1, 99999)
@@ -442,10 +442,10 @@ return testResult
       do
         if make == "UnixSocket" then x = oo:UnixSocket~new(name)
         else x = oo:UnixServerSocket~new(name)
-      catch c = syntax
+      catch c = syntax, user Sockets.Error
       end
       self~assertNotSame(.nil, c, make)
-      self~assertSame(48.3, c~code)
+      self~assertSame("Sockets.Error", errorOf(c))
       self~assertSame("abstract names are not supported on this system (@" || name~substr(2) || ")", c~additional[1])
       self~assertSame("EOPNOTSUPP", c~additional[2])
     end
@@ -468,10 +468,10 @@ return testResult
     do
       y = oo:UnixServerSocket~new(name, .true)
       y~close
-    catch x = syntax
+    catch x = syntax, user Sockets.Error
     end
     self~assertNotSame(.nil, x, "a second server on the name")
-    self~assertSame(48.3, x~code)
+    self~assertSame("Sockets.Error", errorOf(x))
     self~assertSame("EADDRINUSE", x~additional[2])
     self~assertTrue(x~additional[1]~endsWith("(@" || name~substr(2) || ")"), x~additional[1])
   finally
@@ -483,7 +483,7 @@ return testResult
   r = .nil
   do
     x = oo:UnixSocket~new(name, 5)
-  catch r = syntax
+  catch r = syntax, user Sockets.Error
   end
   self~assertNotSame(.nil, r, "connected to a closed server")
   self~assertSame("ECONNREFUSED", r~additional[2])
@@ -538,10 +538,10 @@ return testResult
       r = .nil
       do
         x = c~peerProcess
-      catch r = syntax
+      catch r = syntax, user Sockets.Error
       end
       self~assertNotSame(.nil, r, "peerProcess:" x)
-      self~assertSame("48.3 EOPNOTSUPP", r~code r~additional[2])
+      self~assertSame("Sockets.Error EOPNOTSUPP", errorOf(r) r~additional[2])
     end
     id = s~peerUserId
     if windows() then self~assertTrue(id~left(4) == "S-1-", id)
@@ -553,15 +553,15 @@ return testResult
     pair = oo:UnixSocket~pair
     self~assertSame(pid, pair[1]~peerProcess)
     self~assertSame(id, pair[2]~peerUserId)
-    -- closed: 48.3
+    -- closed: Sockets.Error
     c~close
     r = .nil
     do
       x = c~peerProcess
-    catch r = syntax
+    catch r = syntax, user Sockets.Error
     end
     self~assertNotSame(.nil, r, "a closed socket answered")
-    self~assertSame(48.3, r~code)
+    self~assertSame("Sockets.Error", errorOf(r))
   finally
     if c \== .nil then c~close
     if s \== .nil then s~close
@@ -575,7 +575,7 @@ return testResult
 -- is made; Windows keeps the ended process (and its token) while the
 -- connection is open (Rony, 11/12/2026). First a peer accepted while it
 -- runs; then one that ended before it was accepted, whose process macOS no
--- longer tells: 48.3 "the peer's process has ended" there.
+-- longer tells: Sockets.Error "the peer's process has ended" there.
 ::method test_a_peer_that_has_ended
   if \unixHere("test_a_peer_that_has_ended") then return
   p = socketPath("ended")
@@ -611,21 +611,21 @@ return testResult
         r = .nil
         do
           x = s~send(what)
-        catch r = syntax
+        catch r = syntax, user Sockets.Error
         end
         if \accepted, what == "peerProcess", macOS() then do
           self~assertNotSame(.nil, r, "macOS cannot tell an ended peer's process:" x)
-          self~assertSame(48.3, r~code)
+          self~assertSame("Sockets.Error", errorOf(r))
           self~assertTrue(r~additional[1]~startsWith("the peer's process has ended"), r~additional[1])
           iterate
         end
         if what == "peerProcess", \tellsPeerProcess() then do
           self~assertNotSame(.nil, r, "peerProcess:" x)
-          self~assertSame("48.3 EOPNOTSUPP", r~code r~additional[2])
+          self~assertSame("Sockets.Error EOPNOTSUPP", errorOf(r) r~additional[2])
           iterate
         end
         if r \== .nil then
-          self~fail(what "of a peer that has ended (accepted:" accepted"):" r~code r~additional[1])
+          self~fail(what "of a peer that has ended (accepted:" accepted"):" errorOf(r) r~additional[1])
         select
           when what == "peerProcess" then self~assertEquals(child, x, what "(accepted:" accepted")")
           when what == "peerUser" then self~assertSame(me[1]~peerUser, x, what "(accepted:" accepted")")
@@ -681,7 +681,7 @@ return testResult
   call lineOut script, "  call SysFileTree pattern, 'f.', 'FO'"
   call lineOut script, "  if f.0 > 0 then do"
   call lineOut script, "    s = .nil"
-  call lineOut script, "    do; s = .UnixSocket~new(f.1, 2); catch c = syntax; end"
+  call lineOut script, "    do; s = .UnixSocket~new(f.1, 2); catch c = syntax, user Sockets.Error; end"
   call lineOut script, "    if s \== .nil then do"
   call lineOut script, "      call lineOut '"out"', 'connected'; call lineOut '"out"'"
   call lineOut script, "      s~close"
@@ -760,7 +760,7 @@ return testResult
   do
     srv = oo:UnixServerSocket~new(p)
     srv~close
-  catch c = syntax
+  catch c = syntax, user Sockets.Error
     if c~additional[1]~pos("not supported on this system") > 0 then here = .false
   end
   .local["OOSOCKETS.UNIX"] = here

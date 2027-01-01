@@ -215,7 +215,7 @@ return testResult
     srv~close
   end
 
--- Rony, 29/10/2026: a TLS class says "TLS error:" also when the socket
+-- Rony, 29/10/2026: a TLS class says "" also when the socket
 -- failed; additional[5] says where.
 ::method test_a_port_in_use_is_a_tls_error
   first = .TCPServerSocket~new(0, "127.0.0.1")
@@ -226,10 +226,10 @@ return testResult
     do
       srv = .TLSServerSocket~new(port, serverOptions("server.pem"), "127.0.0.1")
       srv~close
-    catch c = syntax
+    catch c = syntax, user Sockets.Error
     end
     if c == .nil then self~fail("listened on a port in use")
-    self~assertSame(48.4, c~code)
+    self~assertSame("Sockets.Error", errorOf(c))
     self~assertSame("address already in use (127.0.0.1, port" port")", c~additional[1])
     self~assertSame("EADDRINUSE", c~additional[2])
     self~assertSame("SOCKET", c~additional[5])
@@ -242,8 +242,8 @@ return testResult
 
 ::method test_without_a_certificate
   c = newFails(.TLSOptions~new~~trust(certFile("ca.pem")))
-  self~assertSame(88.917, c~code)
-  self~assertTrue(c~message~pos("certificate") > 0, c~message)
+  self~assertSame(88.917, errorOf(c))
+  self~assertTrue(textOf(c)~pos("certificate") > 0, textOf(c))
 
 -- The certificate's file and password are for the package only: a program
 -- that is given a TLSOptions cannot read the password out of it.
@@ -252,18 +252,18 @@ return testResult
   c = .nil
   do
     got = options~identity
-  catch c = syntax
+  catch c = syntax, user Sockets.Error
   end
   if c == .nil then self~fail("TLSOptions~identity returned" got~makeString("L", " "))
-  self~assertSame(97.3, c~code)
+  self~assertSame(97.3, errorOf(c))
 
 ::method test_options_must_be_TLSOptions
   c = newFails("server.pem")
-  self~assertSame(88.914, c~code)
+  self~assertSame(88.914, errorOf(c))
 
 ::method test_a_certificate_without_its_key
   c = certificateFails(certFile("ca.pem"))
-  self~assertSame(48.4, c~code)
+  self~assertSame("Sockets.Error", errorOf(c))
   self~assertSame("TLS", c~additional[5])
   self~assertTrue(c~additional[1]~endsWith(": no private key in the file"), c~additional[1])
 
@@ -322,10 +322,10 @@ return testResult
     c = .nil
     do
       s~startTLSServer(.TLSOptions~new)
-    catch c = syntax
+    catch c = syntax, user Sockets.Error
     end
     if c == .nil then self~fail("should have failed")
-    self~assertSame(88.917, c~code)
+    self~assertSame(88.917, errorOf(c))
     s~close
     msg~result
   finally
@@ -396,10 +396,10 @@ return testResult
     c = .nil
     do
       s~startTLSServer(serverOptions("server.pem"))
-    catch c = syntax
+    catch c = syntax, user Sockets.Error
     end
     if c == .nil then self~fail("should have failed")
-    self~assertSame(48.4, c~code)
+    self~assertSame("Sockets.Error", errorOf(c))
     self~assertTrue(c~additional[1]~startsWith("the input has been shut down"), c~additional[1])
     msg~result
   finally
@@ -684,7 +684,7 @@ return testResult
     s = .TLSSocket~new("localhost", port, options, 20)
     s~readTimeout = 20
     return s~lineIn
-  catch syntax
+  catch syntax, user Sockets.Error
     return "refused"
   catch notready
     return "refused"
@@ -695,7 +695,7 @@ return testResult
   use arg port, options
   do
     s = .TLSSocket~new("localhost", port, options, 10)
-  catch c = syntax
+  catch c = syntax, user Sockets.Error
     return c~additional[1]
   end
   s~close
@@ -729,7 +729,7 @@ return testResult
     s~startTLS(host, opts)
     s~lineIn
     return s~applicationProtocol s~serverName s~peerCertificate~subject
-  catch e = syntax
+  catch e = syntax, user Sockets.Error
     subject = ""
     peer = s~peerCertificate
     if peer \== .nil then subject = peer~subject
@@ -759,7 +759,7 @@ return testResult
   use arg options
   do
     .TLSServerSocket~new(0, options, "127.0.0.1")
-  catch c = syntax
+  catch c = syntax, user Sockets.Error
     return c
   end
   raise syntax 40.900 array("expected TLSServerSocket~new to fail")
@@ -768,7 +768,7 @@ return testResult
   use arg file, password = ""
   do
     .TLSOptions~new~certificate(file, password)
-  catch c = syntax
+  catch c = syntax, user Sockets.Error
     return c
   end
   raise syntax 40.900 array("expected certificate to fail:" file)

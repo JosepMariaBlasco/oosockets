@@ -41,10 +41,10 @@ return testResult
   c = .nil
   do
     o~resumption = "yes"
-  catch c = syntax
+  catch c = syntax, user Sockets.Error
   end
   if c == .nil then self~fail("88.927 expected")
-  else self~assertSame("88.927", c~code)
+  else self~assertSame("88.927", errorOf(c))
 
 ::method test_without_tls
   srv = .TCPServerSocket~new(0, "127.0.0.1")
@@ -416,8 +416,8 @@ return testResult
         self~assertSame("hello localhost", s~receive~data)      -- (and the name asked for)
         got ||= s~resumed" "
         s~close
-      catch c = syntax
-        got ||= c~message~pos("certificate is not yet valid") > 0
+      catch c = syntax, user Sockets.Error
+        got ||= textOf(c)~pos("certificate is not yet valid") > 0
       end
     end
     self~assertSame(expected, got~strip)
@@ -544,7 +544,7 @@ return testResult
     srv = oo:DTLSServerSocket~new(0, o, "127.0.0.1")
     srv~close
     return .true
-  catch syntax
+  catch syntax, user Sockets.Error
     return .false
   end
 
@@ -595,7 +595,7 @@ return testResult
   do forever
     do
       c = srv~accept
-    catch syntax
+    catch syntax, user Sockets.Error
       return
     end
     if c == .nil then return
@@ -622,8 +622,8 @@ return testResult
     s~lineOut("hello")
     if s~lineIn \== "hello" then return "no answer:" s~description
     return s~resumed~string
-  catch c = syntax
-    return c~message
+  catch c = syntax, user Sockets.Error
+    return textOf(c)
   finally
     if s \== .nil then s~send(how)
   end
@@ -706,7 +706,7 @@ ended:
     do
       s = oo:TLSSocket~new("localhost", relay~localPort, o, 20)
       s~close
-    catch syntax                             -- as expected: nobody answers
+    catch syntax, user Sockets.Error                             -- as expected: nobody answers
     end
     return taking~result
   finally
@@ -732,7 +732,7 @@ ended:
       if d \== .nil then c~send(d~data c~serverName)
       c~receive
       c~close
-    catch cond = syntax
+    catch cond = syntax, user Sockets.Error
       if srv~localPort == 0 | srv~handle == .nil then return "ended"
     end
   end

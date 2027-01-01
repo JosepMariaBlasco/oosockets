@@ -18,6 +18,7 @@ return testResult
 
 ::requires 'ooTest.frm'
 ::requires 'oosockets.cls' namespace oo
+::requires 'peer.cls'
 
 ::class "DNS.testGroup" subclass ooTestCase public
 
@@ -58,7 +59,7 @@ return testResult
   c = .nil
   do
     x = oo:Network~lookup(name, type, timeout)
-  catch c = syntax
+  catch c = syntax, user Sockets.Error
   end
   return c
 
@@ -322,7 +323,7 @@ return testResult
   do bad over .array~of("a\", "a\999.example.test", "a.\")
     c = self~lookupFails(bad, "A")
     self~assertNotSame(.nil, c, bad)
-    if c \== .nil then self~assertSame(88.917, c~code, bad)
+    if c \== .nil then self~assertSame(88.917, errorOf(c), bad)
   end
 
 /* ---- nameServers --------------------------------------------------------- */
@@ -390,10 +391,10 @@ return testResult
     c = .nil
     do
       net~nameServers = bad
-    catch c = syntax
+    catch c = syntax, user Sockets.Error
     end
     self~assertNotSame(.nil, c, bad~string)
-    if c \== .nil then self~assertSame(88.917, c~code)
+    if c \== .nil then self~assertSame(88.917, errorOf(c))
   end
   self~assertSame("192.0.2.1", net~nameServers~makeString("L", ","))    -- as they were
 
@@ -463,8 +464,8 @@ return testResult
   s~answer("nothing.example.test A", "rcode 3")
   c = self~lookupFails("nothing.example.test", "A")
   self~assertNotSame(.nil, c)
-  self~assertSame(48.3, c~code)
-  self~assertSame("Socket error: name not found (nothing.example.test).", c~message)
+  self~assertSame("Sockets.Error", errorOf(c))
+  self~assertSame("name not found (nothing.example.test)", textOf(c))
   self~assertSame("name not found (nothing.example.test)", c~additional[1])
   self~assertSame("NXDOMAIN", c~additional[2])
   self~assertSame(3, c~additional[3])
@@ -477,7 +478,7 @@ return testResult
   s~answer("example.test A", "rcode 5")
   c = self~lookupFails("example.test", "A")
   self~assertNotSame(.nil, c)
-  self~assertSame(48.3, c~code)
+  self~assertSame("Sockets.Error", errorOf(c))
   self~assertSame("the name server refused the question (example.test)", c~additional[1])
   self~assertSame("REFUSED", c~additional[2])
   self~assertSame(5, c~additional[3])
@@ -539,7 +540,7 @@ return testResult
   net~nameServerAttempts = 1
   c = self~lookupFails("example.test", "A")
   self~assertNotSame(.nil, c)
-  self~assertSame(48.3, c~code)
+  self~assertSame("Sockets.Error", errorOf(c))
   -- "connection refused (127.0.0.1, port n)" where the system says so
   -- (Linux, macOS, Windows); a timeout where it says nothing
   self~assertTrue(c~additional[1]~pos("127.0.0.1, port" port) > 0 | c~additional[2] == "ETIMEDOUT", c~additional[1])
@@ -552,7 +553,7 @@ return testResult
   c = self~lookupFails("slow.example.test", "A", 0.5)
   took = time("E")
   self~assertNotSame(.nil, c)
-  self~assertSame(48.3, c~code)
+  self~assertSame("Sockets.Error", errorOf(c))
   self~assertSame("timed out (slow.example.test)", c~additional[1])
   self~assertSame("ETIMEDOUT", c~additional[2])
   self~assertSame("SOCKET", c~additional[5], "no name server said it")
@@ -608,7 +609,7 @@ return testResult
     c = .nil
     do
       net~nameServerTimeout = bad
-    catch c = syntax
+    catch c = syntax, user Sockets.Error
     end
     self~assertNotSame(.nil, c, "timeout" bad)
   end
@@ -616,14 +617,14 @@ return testResult
     c = .nil
     do
       net~nameServerAttempts = bad
-    catch c = syntax
+    catch c = syntax, user Sockets.Error
     end
     self~assertNotSame(.nil, c, "attempts" bad)
   end
   -- 0 and below: the same rule, the same message (Rony, 10/12/2026)
   do bad over .array~of(0, -1, -0.5)
     c = self~setFails("nameServerTimeout", bad)
-    self~assertSame(88.917, c~code, bad)
+    self~assertSame(88.917, errorOf(c), bad)
     self~assertSame("nameServerTimeout must be .nil or a number of seconds above 0; found" bad, c~additional~makeString("L", " "), bad)
   end
   self~assertSame(88.907, self~setFails("nameServerAttempts", 101)~code)
@@ -636,7 +637,7 @@ return testResult
   c = .nil
   do
     net~send(name"=", value)
-  catch c = syntax
+  catch c = syntax, user Sockets.Error
   end
   return c
 
@@ -685,18 +686,18 @@ return testResult
   do bad over .array~of("SOA", "", "1.5", "-1", "A A", "0x10")
     c = self~lookupFails("example.test", bad)
     self~assertNotSame(.nil, c, bad)
-    if c \== .nil then self~assertSame(88.916, c~code, bad)
+    if c \== .nil then self~assertSame(88.916, errorOf(c), bad)
   end
   do bad over .array~of(0, 65536, 123456789012)
     c = self~lookupFails("example.test", bad)
     self~assertNotSame(.nil, c, bad)
-    if c \== .nil then self~assertSame(88.907, c~code, bad)
+    if c \== .nil then self~assertSame(88.907, errorOf(c), bad)
   end
   -- not records to ask for: OPT, IXFR, AXFR, ANY
   do bad over .array~of(41, 251, 252, 255)
     c = self~lookupFails("example.test", bad)
     self~assertNotSame(.nil, c, bad)
-    if c \== .nil then self~assertSame(88.917, c~code, bad)
+    if c \== .nil then self~assertSame(88.917, errorOf(c), bad)
   end
 
 ::method test_an_empty_name
@@ -709,10 +710,10 @@ return testResult
     c = .nil
     do
       x = oo:Network~lookup(name, "A")
-    catch c = syntax
+    catch c = syntax, user Sockets.Error
     end
     self~assertNotSame(.nil, c, name)
-    self~assertSame(88.917, c~code, name)
+    self~assertSame(88.917, errorOf(c), name)
   end
 
 ::method test_a_bad_timeout
@@ -749,7 +750,7 @@ return testResult
         tcp = oo:TCPServerSocket~new(0, "127.0.0.1")
         udp = oo:UDPSocket~new(tcp~localPort, "127.0.0.1")
       end
-    catch syntax
+    catch syntax, user Sockets.Error
       if udp \== .nil then udp~close
       if tcp \== .nil then tcp~close
       udp = .nil; tcp = .nil
@@ -793,7 +794,7 @@ return testResult
     d = .nil
     do
       d = udp~receive
-    catch syntax
+    catch syntax, user Sockets.Error
       leave
     end
     if d == .nil then iterate
@@ -801,7 +802,7 @@ return testResult
     do r over replies
       do
         udp~send(r, d~address, d~port)
-      catch syntax
+      catch syntax, user Sockets.Error
       end
     end
   end
@@ -812,7 +813,7 @@ return testResult
     c = .nil
     do
       c = tcp~accept
-    catch syntax
+    catch syntax, user Sockets.Error
       leave
     end
     if c == .nil then iterate
@@ -825,7 +826,7 @@ return testResult
           c~charOut(r~length~d2c(2) || r)
         end
       end
-    catch syntax
+    catch syntax, user Sockets.Error
     finally
       c~close
     end

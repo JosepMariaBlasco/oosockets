@@ -49,8 +49,8 @@ try:
     s = oo:TCPSocket~viaProxy(proxy, "127.0.0.1", srv~localPort, 40, if(proxy~startsWith("https"), o, .nil))
     s~lineOut("hello"); got = s~lineIn == "hello"
     s~close
-  catch c = syntax
-    got = .false; text = c~message~changeStr("Socket error: ", "")
+  catch c = syntax, user Sockets.Error
+    got = .false; text = c~additional[1]
   end
   good = got == expected & text~left(says~length) == says
   say if(good, "ok ", "BAD") title":" if(got, "connected", text) format(time("E"),,2)"s"
@@ -73,5 +73,5 @@ if: procedure
     catch notready
     end
     c~close
-  catch syntax
+  catch syntax, user Sockets.Error
   end

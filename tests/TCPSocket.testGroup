@@ -568,11 +568,11 @@ done:
       else args[1] = what[2]
       do
         x = c~sendWith(what[1], args)
-      catch e = syntax
+      catch e = syntax, user Sockets.Error
       end
       if e == .nil then self~fail(what[1] "took it")
-      if what[1] == "charIn" then self~assertSame(93.906, e~code)
-      else self~assertSame(93.907, e~code)
+      if what[1] == "charIn" then self~assertSame(93.906, errorOf(e))
+      else self~assertSame(93.907, errorOf(e))
     end
   finally
     if c \== .nil then c~close
@@ -600,11 +600,11 @@ done:
           e = .nil
           do
             x = o~sendWith(name, many)
-          catch e = syntax
+          catch e = syntax, user Sockets.Error
           catch notready
           end
           if e == .nil then self~fail(scope~id"~"name "took twelve arguments")
-          self~assertSame(93.902, e~code, scope~id"~"name)
+          self~assertSame(93.902, errorOf(e), scope~id"~"name)
         end
       end
       do name over .array~of("OPTIONS", "ADOPT")
@@ -612,10 +612,10 @@ done:
         e = .nil
         do
           x = o~class~sendWith(name, many)
-        catch e = syntax
+        catch e = syntax, user Sockets.Error
         end
         if e == .nil then self~fail(o~class~id"~"name "took twelve arguments")
-        self~assertSame(93.902, e~code, o~class~id"~"name)
+        self~assertSame(93.902, errorOf(e), o~class~id"~"name)
       end
     end
   finally
@@ -736,10 +736,10 @@ done:
       c = .nil
       do
         s~peek(bad)
-      catch c = syntax
+      catch c = syntax, user Sockets.Error
       end
       if c == .nil then self~fail("peek(" || bad || ") should have failed")
-      self~assertSame(93.907, c~code)
+      self~assertSame(93.907, errorOf(c))
     end
     msg~result
   finally
@@ -909,32 +909,44 @@ done:
   self~assertSame("192.0.2.1", oo:Network~resolve("192.0.2.1")[1])
 
 ::method test_resolve_unknown_host
-  self~expectSyntax(48.3)
+  self~expectCondition("USER SOCKETS.ERROR")
   ignore = oo:Network~resolve("no-such-host.invalid")
 
 /* ---- errors ------------------------------------------------------------- */
 
 ::method test_refused_is_syntax_48_900
   port = freePort()
-  self~expectSyntax(.array~of(48.3, "connection refused (127.0.0.1, port" port")"))
-  s = oo:TCPSocket~new("127.0.0.1", port)
+  do
+    s = oo:TCPSocket~new("127.0.0.1", port)
+    self~fail("no condition")
+  catch failed = user Sockets.Error
+    self~assertSame("connection refused (127.0.0.1, port" port")", failed~description)
+  end
 
 ::method test_refused_carries_the_system_error
   port = freePort()
   c = .nil
   do
     s = oo:TCPSocket~new("127.0.0.1", port)
-  catch c = syntax
+  catch c = syntax, user Sockets.Error
   end
   if c == .nil then self~fail("connected to a closed port")
-  self~assertSame(48, c~rc)
+  self~assertSame("USER SOCKETS.ERROR", c~condition)
+  self~assertSame("connection refused (127.0.0.1, port" port")", c~description)
+  self~assertTrue(c~additional~isA(oo:SocketFailure))
+  self~assertSame("REFUSED", c~additional~kind); self~assertSame("ECONNREFUSED", c~additional~name)
+  self~assertSame(c~description, c~additional~string)
   self~assertSame("ECONNREFUSED", c~additional[2])
   self~assertTrue(c~additional[4] \== "", "the system's text")   -- e.g. "Connection refused"
   self~assertSame("SOCKET", c~additional[5])
 
 ::method test_unknown_host
-  self~expectSyntax(.array~of(48.3, "unknown host (no-such-host.invalid, port 80)"))
-  s = oo:TCPSocket~new("no-such-host.invalid", 80)
+  do
+    s = oo:TCPSocket~new("no-such-host.invalid", 80)
+    self~fail("no condition")
+  catch failed = user Sockets.Error
+    self~assertSame("unknown host (no-such-host.invalid, port 80)", failed~description)
+  end
 
 ::method test_bad_port
   self~expectSyntax(88.907)
@@ -1083,7 +1095,7 @@ noLine:
     srv~close
   end
 
--- A local port a server listens on: 48.3, EADDRINUSE.
+-- A local port a server listens on: Sockets.Error, EADDRINUSE.
 ::method test_a_busy_local_port
   srv = oo:TCPServerSocket~new(0, "127.0.0.1")
   busy = oo:TCPServerSocket~new(0, "127.0.0.1")
@@ -1092,10 +1104,10 @@ noLine:
     do
       x = oo:TCPSocket~new("127.0.0.1", srv~localPort, 10, "127.0.0.1", busy~localPort)
       x~close
-    catch c = syntax
+    catch c = syntax, user Sockets.Error
     end
     if c == .nil then self~fail("connected from a port a server listens on")
-    self~assertSame(48.3, c~code)
+    self~assertSame("Sockets.Error", errorOf(c))
     self~assertSame("EADDRINUSE", c~additional[2])
     self~assertSame("SOCKET", c~additional[5])
   finally
@@ -1181,7 +1193,7 @@ noLine:
   r = connectFrom("192.0.2.1" other, port, 1, freePort())
   c = r[1]
   self~assertFalse(c~isA(oo:TCPSocket), "it connected:" r[1]~string)
-  self~assertSame(48.3, c~code)
+  self~assertSame("Sockets.Error", errorOf(c))
   self~assertSame("ETIMEDOUT", c~additional[2], c~additional[1])
   parse source system .
   if system~upper == "OPENBSD", c~additional[1]~pos("a second attempt") > 0 then do
@@ -1234,9 +1246,9 @@ noLine:
     x = .nil
     do
       y = c~supplier~item
-    catch x = syntax
+    catch x = syntax, user Sockets.Error
     end
-    self~assertSame(93.937, x~code)
+    self~assertSame(93.937, errorOf(x))
   finally
     if c \== .nil then c~close
     if s \== .nil then s~close
@@ -1251,7 +1263,7 @@ noLine:
     c = .nil
     do
       x = oo:TCPSocket~new(t[2], t[3], 20)
-    catch c = syntax
+    catch c = syntax, user Sockets.Error
     end
     self~assertNotSame(.nil, c, t[1])
     self~assertSame(6, c~additional~items, t[1])
@@ -1263,13 +1275,13 @@ noLine:
   c = .nil
   do
     s = srv~accept
-  catch c = syntax
+  catch c = syntax, user Sockets.Error
   end
   self~assertSame("CLOSED", c~additional[6], c~additional[1])
   c = .nil
   do
     x = oo:TCPServerSocket~new(0, "192.0.2.9")
-  catch c = syntax
+  catch c = syntax, user Sockets.Error
   end
   self~assertSame("EADDRNOTAVAIL OTHER", c~additional[2] c~additional[6])
 
@@ -1297,7 +1309,7 @@ noLine:
     r = connectFrom("127.0.0.1" other, srv~localPort, 10, port)
     c = r[1]
     self~assertFalse(c~isA(oo:TCPSocket), "it connected:" r[1]~string)
-    self~assertSame(48.3, c~code)
+    self~assertSame("Sockets.Error", errorOf(c))
     self~assertSame("timed out (a second attempt from port" port "was refused at once: permission denied)" -
                     "(127.0.0.1," other", port" srv~localPort")", c~additional[1])
     self~assertSame("ETIMEDOUT", c~additional[2])
@@ -1316,10 +1328,10 @@ noLine:
     do
       x = oo:TCPSocket~new("127.0.0.1", srv~localPort, 10, "::1")
       x~close
-    catch c = syntax
+    catch c = syntax, user Sockets.Error
     end
     if c == .nil then self~fail("connected to 127.0.0.1 from ::1")
-    self~assertSame(48.3, c~code)
+    self~assertSame("Sockets.Error", errorOf(c))
     self~assertSame("EAFNOSUPPORT", c~additional[2])
   finally
     srv~close
@@ -1334,10 +1346,10 @@ noLine:
     do
       x = oo:TCPSocket~new("127.0.0.1", srv~localPort, 10, "no-such-host.invalid")
       x~close
-    catch c = syntax
+    catch c = syntax, user Sockets.Error
     end
     if c == .nil then self~fail("connected from no-such-host.invalid")
-    self~assertSame(48.3, c~code)
+    self~assertSame("Sockets.Error", errorOf(c))
     self~assertTrue(c~additional[1]~startsWith("local address no-such-host.invalid: "), c~additional[1])
     self~assertTrue(c~additional[1]~endsWith("(127.0.0.1, port" srv~localPort")"), c~additional[1])
   finally
@@ -1348,21 +1360,21 @@ noLine:
   c = .nil
   do
     x = oo:TCPSocket~new("127.0.0.1", 9, 1, "", "x")
-  catch c = syntax
+  catch c = syntax, user Sockets.Error
   end
-  self~assertSame(88.903, c~code)
+  self~assertSame(88.903, errorOf(c))
   c = .nil
   do
     x = oo:TCPSocket~new("127.0.0.1", 9, 1, "", 65536)
-  catch c = syntax
+  catch c = syntax, user Sockets.Error
   end
-  self~assertSame(88.907, c~code)
+  self~assertSame(88.907, errorOf(c))
   c = .nil
   do
     x = oo:TCPSocket~new("127.0.0.1", 9, 1, "", -1)
-  catch c = syntax
+  catch c = syntax, user Sockets.Error
   end
-  self~assertSame(88.907, c~code)
+  self~assertSame(88.907, errorOf(c))
 
 /* ---- names: hostName, canonicalName (P10) ----------------------------- */
 
@@ -1378,7 +1390,7 @@ noLine:
 ::method test_host_name_of_an_address_without_a_name
   do
     self~assertSame("192.0.2.1", oo:Network~hostName("192.0.2.1"))
-  catch c = syntax 48.3
+  catch c = user Sockets.Error
     -- no answer from the DNS here: say so
     if c~additional[2] \== "EAI_AGAIN" then raise propagate
     say "  (the DNS did not answer here: test_host_name_of_an_address_without_a_name checked nothing)"
@@ -1388,15 +1400,15 @@ noLine:
   c = .nil
   do
     x = oo:Network~hostName("localhost")
-  catch c = syntax
+  catch c = syntax, user Sockets.Error
   end
-  self~assertSame(88.917, c~code)
+  self~assertSame(88.917, errorOf(c))
   c = .nil
   do
     x = oo:Network~hostName("")
-  catch c = syntax
+  catch c = syntax, user Sockets.Error
   end
-  self~assertSame(88.908, c~code)
+  self~assertSame(88.908, errorOf(c))
 
 -- localhost's canonical name is the system's ("localhost"; Solaris: the
 -- machine's name, first on the loopback line of its hosts file), and leads
@@ -1415,7 +1427,7 @@ noLine:
 ::method test_canonical_name_of_an_address
   self~assertSame("127.0.0.1", oo:Network~canonicalName("127.0.0.1"))
 
--- A name that does not resolve: 48.3 as for resolve; 48.4 from TLSSocket.
+-- A name that does not resolve: Sockets.Error as for resolve; Sockets.Error from TLSSocket.
 -- The lookups, the interfaces and select are Network's, not a socket
 -- class's: a lookup is the same for every class.
 ::method test_the_class_methods_are_networks
@@ -1430,16 +1442,16 @@ noLine:
   c = .nil
   do
     x = oo:Network~canonicalName("no-such-host.invalid")
-  catch c = syntax
+  catch c = syntax, user Sockets.Error
   end
-  self~assertSame(48.3, c~code)
+  self~assertSame("Sockets.Error", errorOf(c))
   self~assertTrue(c~additional[1]~endsWith("(no-such-host.invalid)"), c~additional[1])
   c = .nil
   do
     x = oo:Network~canonicalName("")
-  catch c = syntax
+  catch c = syntax, user Sockets.Error
   end
-  self~assertSame(88.908, c~code)
+  self~assertSame(88.908, errorOf(c))
 
 /* ---- this machine: localHostName, localAddresses, interfaces (P11) ---- */
 
@@ -1502,9 +1514,9 @@ noLine:
     c = .nil
     do
       x = oo:Network~sendWith(name, .array~of("x"))
-    catch c = syntax
+    catch c = syntax, user Sockets.Error
     end
-    self~assertSame(93.902, c~code, name)
+    self~assertSame(93.902, errorOf(c), name)
   end
 
 /* ---- several addresses (RFC 8305) --------------------------------------- */
@@ -1626,7 +1638,7 @@ noLine:
         r[1]~close
         self~fail("connected to ::1, where nobody listens:" said)
       end
-      self~assertSame(48.3, r[1]~code)
+      self~assertSame("Sockets.Error", errorOf(r[1]))
     finally
       srv~close
     end
@@ -1641,7 +1653,7 @@ noLine:
   r = connectTo("192.0.2.1 192.0.2.2", 9, 0.7)
   c = r[1]
   self~assertFalse(c~isA(oo:TCPSocket), "it connected:" r[1]~string)
-  self~assertSame(48.3, c~code)
+  self~assertSame("Sockets.Error", errorOf(c))
   self~assertSame("timed out (192.0.2.1, 192.0.2.2, port 9)", c~additional[1])
   self~assertSame("ETIMEDOUT", c~additional[2])
   self~assertTrue(r[2] >= 0.6 & r[2] < 3, "timed out after" r[2] "s")
@@ -1662,7 +1674,7 @@ noLine:
     r = connectTo(addresses, port, 5)
     c = r[1]
     self~assertFalse(c~isA(oo:TCPSocket), "it connected:" r[1]~string)
-    self~assertSame(48.3, c~code)
+    self~assertSame("Sockets.Error", errorOf(c))
     names~append(c~additional[2])
   end
   self~assertSame(names[1], names[2])
@@ -1698,21 +1710,21 @@ noLine:
         s~close
         iterate
       end
-    catch c = syntax
+    catch c = syntax, user Sockets.Error
     end
     if c == .nil then self~fail("TCPSocket~new took a bad collection of" bad~items "items")
-    if bad~items == 2, bad[2] == 7 then self~assertSame(48.3, c~code)
-    else self~assertSame(88.917, c~code, c~additional[1])
+    if bad~items == 2, bad[2] == 7 then self~assertSame("Sockets.Error", errorOf(c))
+    else self~assertSame(88.917, errorOf(c), c~additional[1])
   end
   -- a TLSSocket needs the name the certificate has
   c = .nil
   do
     s = oo:TLSSocket~new(.array~of("127.0.0.1"), port)
-  catch c = syntax
+  catch c = syntax, user Sockets.Error
   end
   if c == .nil then self~fail("TLSSocket~new took a collection")
-  self~assertSame(88.938, c~code)
-  self~assertTrue(c~message~pos("startTLS") > 0, c~message)
+  self~assertSame(88.938, errorOf(c))
+  self~assertTrue(textOf(c)~pos("startTLS") > 0, textOf(c))
 
 -- A list of servers to fall back on (Rony, 4/12/2026, R13): a name that
 -- cannot be looked up is skipped; its error is raised only when no entry
@@ -1742,10 +1754,10 @@ noLine:
     do
       s = oo:TCPSocket~new(names, 80, 10)
       s~close
-    catch c = syntax
+    catch c = syntax, user Sockets.Error
     end
     if c == .nil then self~fail("connected to" names~makeString("L", " "))
-    self~assertSame(48.3, c~code)
+    self~assertSame("Sockets.Error", errorOf(c))
     self~assertSame("unknown host (" || names~makeString("L", ", ") || ", port 80)", c~additional[1])
   end
 
@@ -1754,7 +1766,7 @@ noLine:
   r = connectTo("::1 127.0.0.1", freePort(), 10)
   c = r[1]
   self~assertFalse(c~isA(oo:TCPSocket), "it connected:" r[1]~string)
-  self~assertSame(48.3, c~code)
+  self~assertSame("Sockets.Error", errorOf(c))
   self~assertSame("ECONNREFUSED", c~additional[2])
   self~assertTrue(c~additional[1]~startsWith("connection refused (::1, 127.0.0.1, port"), c~additional[1])
   self~assertTrue(r[2] < 3)
@@ -1917,10 +1929,10 @@ noLine:
       c = .nil
       do
         s~bufferOutput = value
-      catch c = syntax
+      catch c = syntax, user Sockets.Error
       end
       if c == .nil then self~fail("bufferOutput =" value~string "was taken")
-      self~assertSame(88.917, c~code, value~string)
+      self~assertSame(88.917, errorOf(c), value~string)
     end
   finally
     if s \== .nil then s~close
@@ -1956,10 +1968,10 @@ noLine:
     c = .nil
     do
       s~noDelay = "fast"
-    catch c = syntax
+    catch c = syntax, user Sockets.Error
     end
     if c == .nil then self~fail("noDelay = 'fast' was taken")
-    self~assertSame(88.927, c~code)
+    self~assertSame(88.927, errorOf(c))
     s~noDelay = .true
     s~close
     self~assertFalse(s~noDelay)
@@ -2043,7 +2055,7 @@ noLine:
   started = time("E")
   do
     r = oo:TCPSocket~new(addresses~makeArray(" "), port, timeout)
-  catch r = syntax
+  catch r = syntax, user Sockets.Error
   end
   return .array~of(r, time("E") - started)
 
@@ -2053,7 +2065,7 @@ noLine:
   started = time("E")
   do
     r = oo:TCPSocket~new(addresses~makeArray(" "), port, timeout, "", localPort)
-  catch r = syntax
+  catch r = syntax, user Sockets.Error
   end
   return .array~of(r, time("E") - started)
 
@@ -2065,7 +2077,7 @@ noLine:
   do 20
     do
       fill~append(oo:TCPSocket~new("127.0.0.1", srv~localPort, 0.3))
-    catch c = syntax
+    catch c = syntax, user Sockets.Error
       return c~additional[2] == "ETIMEDOUT"
     end
   end
@@ -2107,7 +2119,7 @@ noLine:
 ::routine ipv6Peer
   do
     return .Peer~new("::1")
-  catch syntax
+  catch syntax, user Sockets.Error
     return .nil
   end
 
@@ -2169,8 +2181,8 @@ noLine:
   use arg o, name, arg1
   do
     o~send(name, arg1)
-  catch c = syntax
-    return c~code
+  catch c = syntax, user Sockets.Error
+    return errorOf(c)
   end
   return .nil
 

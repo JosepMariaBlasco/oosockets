@@ -379,7 +379,7 @@ return testResult
   end
   do
     pair = oo:UnixSocket~pair
-  catch syntax
+  catch syntax, user Sockets.Error
     return                                     -- Windows before 10
   end
   do
