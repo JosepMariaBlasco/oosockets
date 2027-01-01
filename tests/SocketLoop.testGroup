@@ -168,8 +168,18 @@ return testResult
       reader = .Other~new~start("line", q~mine)
       self~assertTrue(q~mine~isRead)
       q~theirs~charOut("one" || "0D0A"x || "two" || "0D0A"x || "three" || "0D0A"x)
-      reader~result                            -- one of them; the loop has the others
-      do 2; x = q~theirs~lineIn; end
+      -- one is the reader's; the loop has the others
+      do 2; self~assertNotSame("", q~theirs~lineIn); end
+      -- or all three: isRead may have seen the loop's own look, and the reader
+      -- have come later. Then there is a third answer, and another line for it.
+      do 200 while \reader~completed
+        if q~theirs~readable(0.1, "L") then do
+          self~assertNotSame("", q~theirs~lineIn)
+          q~theirs~lineOut("more")
+        end
+      end
+      self~assertTrue(reader~completed, "a line was left that nobody saw")
+      self~assertNotSame("", reader~result)
     end
     loop~stop; msg~result
   finally

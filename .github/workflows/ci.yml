@@ -55,6 +55,8 @@ jobs:
             build: macos.arm64.x86_64
           - os: windows-2022
             build: windows.x86_64
+          - os: windows-2025          # its TCP takes less than 2022's of a client that reads nothing
+            build: windows.x86_64
           - os: windows-2022          # 32 bit: ooRexx's windows.x86_32 build
             build: windows.x86_32
             arch: x86
