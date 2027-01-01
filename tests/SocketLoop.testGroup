@@ -186,6 +186,29 @@ return testResult
     loop~stop; p~close; q~close
   end
 
+-- Another activity takes a line just as the loop has looked at the socket: the
+-- loop still sees the lines that stay in the socket's buffer.
+::method test_a_reader_that_comes_as_the_loop_looks
+  q = .Pair~new; loop = oo:SocketLoop~new
+  do
+    q~theirs~readTimeout = 10; q~mine~readTimeout = 0.2
+    loop~add(q~mine, .Echo~new, "lineArrived", "Line")
+    msg = loop~start("run", 300)
+    do i = 1 to 400
+      q~theirs~charOut("one" || "0D0A"x || "two" || "0D0A"x || "three" || "0D0A"x)
+      call sysSleep random(0, 20) / 100000
+      reader = .Other~new~start("line", q~mine)
+      answers = 3
+      if reader~result \== "" then answers = 2       -- it came in time for one
+      do answers
+        self~assertNotSame("", q~theirs~lineIn, "round" i": a line that the loop did not see")
+      end
+    end
+    loop~stop; msg~result
+  finally
+    loop~stop; q~close
+  end
+
 -- Two sockets are ready, and the handler of the first reads the second too:
 -- nothing is left there, and its own handler is not called to wait for it.
 ::method test_a_handler_that_reads_another_socket
