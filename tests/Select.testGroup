@@ -368,6 +368,52 @@ return testResult
     p~close
   end
 
+-- A client that has shut its output and reads nothing: once it is full, it does
+-- not take more, though Windows' WSAPoll reports it at once (POLLHUP) for ever.
+::method test_mode_W_and_a_half_closed_client
+  p = .Pair~new
+  do
+    self~halfClosed(p~mine, p~theirs)
+  finally
+    p~mine~abort; p~theirs~abort
+  end
+  do
+    pair = oo:UnixSocket~pair
+  catch syntax
+    return                                     -- Windows before 10
+  end
+  do
+    self~halfClosed(pair[1], pair[2])
+  finally
+    pair[1]~abort; pair[2]~abort
+  end
+
+::method halfClosed private
+  use arg mine, theirs
+  q = .Pair~new
+  do
+    theirs~shutdownOutput
+    self~assertSame("", mine~charIn)
+    mine~writeTimeout = 0.5
+    text = copies("x", 1000000)
+    -- until it is full: the system's own buffers may grow for a while
+    do 40 until oo:Network~select(.array~of(mine), 0.5, "W")~isEmpty
+      mine~charOut(text)
+    end
+    call time "R"
+    self~assertSame(0, oo:Network~select(.array~of(mine), 0.5, "W")~items)
+    self~assertTrue(time("E") >= 0.45, "it did not wait")
+    -- the others are still seen, and it too, when its peer reads
+    r = oo:Network~select(.array~of(mine, q~mine), 5, "W")
+    self~assertSame(1, r~items); self~assertSame(q~mine, r[1])
+    msg = .Other~new~start("drain", theirs)
+    self~assertSame(1, oo:Network~select(.array~of(mine), 20, "W")~items)
+    mine~abort
+    msg~result
+  finally
+    q~close
+  end
+
 ::method test_readable
   p = .Pair~new
   do
@@ -768,6 +814,12 @@ return testResult
   self~leaveRead(self)
 
 ::class Other
+::method drain
+  use arg s
+  s~readTimeout = 20
+  do until s~charIn(, 1000000) == ""
+  end
+  return 1
 ::method closeLater
   use arg s, after
   call sysSleep after
