@@ -396,16 +396,26 @@ return testResult
     self~assertSame("", mine~charIn)
     mine~writeTimeout = 0.5
     text = copies("x", 1000000)
-    -- until it is full: the system's own buffers may grow for a while
-    do 40 until oo:Network~select(.array~of(mine), 0.5, "W")~isEmpty
+    -- Until it takes nothing for half a second, and then until only the other
+    -- one is ready. More than once: the system's own buffers may grow at any
+    -- moment (Windows 2022), and then it does take more.
+    waited = .false
+    do 40 until waited
       mine~charOut(text)
+      call time "R"
+      waited = oo:Network~select(.array~of(mine), 0.5, "W")~isEmpty
     end
-    call time "R"
-    self~assertSame(0, oo:Network~select(.array~of(mine), 0.5, "W")~items)
+    self~assertTrue(waited, "it always seemed to take more")
     self~assertTrue(time("E") >= 0.45, "it did not wait")
-    -- the others are still seen, and it too, when its peer reads
-    r = oo:Network~select(.array~of(mine, q~mine), 5, "W")
-    self~assertSame(1, r~items); self~assertSame(q~mine, r[1])
+    alone = .false
+    do 40 until alone
+      r = oo:Network~select(.array~of(mine, q~mine), 5, "W")
+      self~assertTrue(r~hasItem(q~mine), "the other one is not seen")
+      alone = r~items == 1
+      if \alone then mine~charOut(text)
+    end
+    self~assertTrue(alone, "it always seemed to take more, with another one")
+    -- and it is ready when its peer reads
     msg = .Other~new~start("drain", theirs)
     self~assertSame(1, oo:Network~select(.array~of(mine), 20, "W")~items)
     mine~abort
