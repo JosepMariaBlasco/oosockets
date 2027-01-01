@@ -714,6 +714,38 @@ return testResult
     srv~close
   end
 
+-- Both ends write much, each while another activity of theirs reads: neither
+-- stops reading because the socket does not take what it has to send (with
+-- Schannel both did, and waited for each other until their timeouts).
+::method test_both_ends_write_while_they_read
+  do version over .array~of("1.3", "1.2")
+    srv = oo:TLSServerSocket~new(0, serverOptions("server.p12"), "127.0.0.1")
+    c = .nil; s = .nil
+    do
+      srv~acceptTimeout = 20
+      msg = .Traffic~new~start("accepted", srv)
+      options = trustCA(); options~maxVersion = version
+      c = oo:TLSSocket~new("localhost", srv~localPort, options, 20)
+      c~lineOut("hello")
+      s = msg~result
+      all = .array~new
+      do side over .array~of(c, s)
+        side~readTimeout = 20; side~writeTimeout = 20
+        all~append(.Traffic~new~start("write", side, 40, 300000))
+        all~append(.Traffic~new~start("read", side, 40, 300000))
+      end
+      said = .array~new
+      do one over all
+        said~append(one~result)
+      end
+      self~assertSame("all all all all", said~makeString("L", " "), version)
+    finally
+      if c \== .nil then c~abort
+      if s \== .nil then s~abort
+      srv~close
+    end
+  end
+
 -- The kind of failure (Rony's R7) of a certificate that is not trusted,
 -- and of a file that cannot be used.
 ::method test_the_kind_of_failure
@@ -937,6 +969,27 @@ return testResult
     c~close
   end
   return ""
+
+-- test_both_ends_write_while_they_read: numbered lines; "all", or how it ended.
+::class Traffic
+::method accepted
+  use strict arg srv
+  s = srv~accept
+  s~readTimeout = 20
+  x = s~lineIn
+  return s
+::method write
+  use strict arg s, count, size
+  do i = 1 to count
+    if s~lineOut(i "y"~copies(size)) \== 0 then return "write" i":" s~description
+  end
+  return "all"
+::method read
+  use strict arg s, count, size
+  do i = 1 to count
+    if s~lineIn \== i "y"~copies(size) then return "read" i":" s~description
+  end
+  return "all"
 
 -- What Windows says its version is, times ten, on every system; .nil, the
 -- system's own.

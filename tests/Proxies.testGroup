@@ -2084,27 +2084,35 @@ return testResult
     proxy~close; peer~close
   end
 
--- One activity writes much, while another reads it back.
+-- One activity writes much, while another reads it back: also lines that fill
+-- what the system keeps for a socket.
 ::method test_https_proxy_both_ways_at_once
   if \tlsAvailable() then return
-  peer = .Peer~new
-  proxy = .ProxyPeer~new("selfsigned.pem")
-  do
-    msg = peer~start("tlsEcho")
-    asked = proxy~start("run", .array~of("HEAD", ok()), peer~port)
-    s = oo:TLSSocket~viaProxy("https://localhost:"proxy~port, "localhost", 443, oo:TLSOptions~new~~trust(certFile("ca.pem")), 20, self~proxyOptions)
-    s~readTimeout = 60; s~writeTimeout = 60
-    writing = .Writer~new~start("run", s, 300, 8000)
-    do i = 1 to 300
-      line = s~lineIn
-      self~assertTrue(line == i "y"~copies(8000), i)
+  do sizes over .array~of(.array~of(300, 8000), .array~of(20, 300000))
+    count = sizes[1]; size = sizes[2]
+    peer = .Peer~new
+    proxy = .ProxyPeer~new("selfsigned.pem")
+    s = .nil
+    do
+      msg = peer~start("tlsEcho")
+      asked = proxy~start("run", .array~of("HEAD", ok()), peer~port)
+      s = oo:TLSSocket~viaProxy("https://localhost:"proxy~port, "localhost", 443, oo:TLSOptions~new~~trust(certFile("ca.pem")), 20, self~proxyOptions)
+      s~readTimeout = 60; s~writeTimeout = 60
+      writing = .Writer~new~start("run", s, count, size)
+      do i = 1 to count
+        line = s~lineIn
+        self~assertTrue(line == i "y"~copies(size), i "of" size":" line~length s~description)
+      end
+      x = writing~result
+      s~lineOut("bye")
+      s~close
+      x = msg~result; x = asked~result
+    finally
+      -- after a failure, nobody would read what the others still write, and
+      -- the process would not end
+      if s \== .nil then s~abort
+      proxy~close; peer~close
     end
-    x = writing~result
-    s~lineOut("bye")
-    s~close
-    x = msg~result; x = asked~result
-  finally
-    proxy~close; peer~close
   end
 
 -- A line in two of the host's records, which come in one of the proxy's:
