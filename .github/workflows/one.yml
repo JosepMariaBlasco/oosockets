@@ -1,0 +1,48 @@
+name: Both ways at once (Windows)
+on: [push]
+permissions:
+  contents: read
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+        rev: [14541, 14543, 14559]
+    runs-on: ${{ matrix.os }}
+    env:
+      OOREXX_REV: ${{ matrix.rev }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - id: r
+        run: |
+          . scripts/oorexx-version.sh
+          echo "OOREXX_REV=$OOREXX_REV" >> "$GITHUB_ENV"; echo "OOREXX_TEST_REV=$OOREXX_TEST_REV" >> "$GITHUB_ENV"
+      - uses: ./.github/actions/oorexx
+        with:
+          build: windows.x86_64
+      - uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/vcpkg-cache
+          key: vcpkg-openssl-x64-windows-v1
+      - run: |
+          mkdir -p "$RUNNER_TEMP/vcpkg-cache"
+          export VCPKG_BINARY_SOURCES="clear;files,$(cygpath -w "$RUNNER_TEMP/vcpkg-cache"),readwrite"
+          "$VCPKG_INSTALLATION_ROOT/vcpkg" install openssl:x64-windows > vcpkg.log 2>&1 || { tail -40 vcpkg.log; exit 1; }
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DOOREXX_HOME="$OOREXX_HOME"
+          cmake --build build --config Release | tail -3
+          cp "$(cygpath -u "$VCPKG_INSTALLATION_ROOT")"/installed/x64-windows/bin/lib{ssl,crypto}-3*.dll build/Release/
+      - timeout-minutes: 50
+        run: |
+          export PATH="$PATH:$PWD/build/Release"
+          scripts/get-oorexxunit.sh | tail -1
+          export LIMIT=300
+          { echo "##### load 0"; probes/both-ways/run.sh build/Release 3 60
+            echo "##### load 4"; probes/both-ways/run.sh build/Release 3 20 4
+            echo "##### load 12"; probes/both-ways/run.sh build/Release 2 10 12
+            for i in 1 2 3; do echo "##### Proxies $i"; OOSOCKETS_TEST_TIMES=5 timeout -k 5 400 scripts/test.sh build/Release Proxies; echo "exit $?"; done
+          } 2>&1 | tee all.txt
+          ! grep -E "WRONG|exit [1-9]" all.txt
