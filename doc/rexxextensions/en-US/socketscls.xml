@@ -15044,15 +15044,18 @@ name.</para></listitem>
 and installed next to <literal>oosockets.cls</literal>.  It is no JavaScript engine: it
 knows the part of JavaScript that such scripts use, with the functions that they have,
 Microsoft&apos;s for IPv6 (<literal>dnsResolveEx</literal> and the others) included, and
-refuses the rest, <literal>while</literal> loops and recursion among it.  A script can
-open no file and connect to nothing.</para></listitem>
+refuses the rest, recursion among it.  A <literal>while</literal>, a <literal>do</literal>,
+or a <literal>for</literal> that does not count, goes round 1,000 times at most, and then the
+script fails.  So does one that calculates with a fraction that JavaScript does not hold
+exactly, such as <literal>0.1</literal>.  A script can open no file and connect to
+nothing.</para></listitem>
 <listitem><para>A script that is there, but cannot be read or is too large, that is
 refused, that fails, or whose answer names no proxy that can be used raises a <literal>SYNTAX</literal> condition (<literal>48.3</literal>) with the
 reason, and so does one that takes longer than the timeout.  It is not taken for
 <quote>no proxy</quote>: the program would go round the company&apos;s proxy without a
 word.</para>
 <programlisting>
-Socket error: the proxy script http://proxy.example/proxy.pac cannot be used: line 12: while loops are not in the language.
+Socket error: the proxy script http://proxy.example/proxy.pac cannot be used: line 12: a loop without an end.
 </programlisting></listitem>
 <listitem><para>It may look up the host&apos;s own name, and ten others at most, which must
 be written in the script as they are; <link

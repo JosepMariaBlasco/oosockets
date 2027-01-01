@@ -226,7 +226,7 @@ return testResult
     "",                                                  "there is no function FindProxyForURL", -
     "var x;",                                            "there is no function FindProxyForURL", -
     "function (",                                        "line 1:", -
-    "0A0A"x"function FindProxyForURL() { while (1); }",  "line 3: while loops are not in the language", -
+    "0A0A"x"function FindProxyForURL() { while (true); }",  "line 3: a loop without an end", -
     "function FindProxyForURL() { return FindProxyForURL() + 1; }", "recursion is not in the language", -
     "function FindProxyForURL() { return eval('1'); }",  "line 1: eval", -
     "function FindProxyForURL() { throw 1; }",           "the script threw 1", -

@@ -83,7 +83,8 @@
 /* which starts PAC-SYNTAX, PAC-UNSUPPORTED, PAC-LOOP, PAC-LIMIT, PAC-DNS or  */
 /* PAC-RUN; additional[2] is that word alone.                                 */
 /*----------------------------------------------------------------------------*/
-::options digits 16
+-- (ooSockets, 1/1/2027: 40, not 16: what is rounded to 16 digits may look exact)
+::options digits 40
 
 ::class PacModule mixinclass Object
 ::method module_version class
@@ -3254,16 +3255,20 @@ caught:                                              -- not hidden: raised again
   end
   if t~verify("0123456789.+-eE") > 0 then return .nil
   if \t~datatype("N") then return .nil
+  -- (ooSockets, 1/1/2027: these two: nothing is rounded in silence)
+  if t~length > 40 then call pacFail "PAC-UNSUPPORTED", "a number this long:" shown(t)
   t = t / 1
+  if t~abs > 9007199254740991 then call pacFail "PAC-UNSUPPORTED", "a number beyond 9007199254740991, where JavaScript is not exact"
   call exactFraction t
   return t
 
 -- JavaScript counts in binary, this file in decimal. They agree on whole numbers
--- and on multiples of 1/1024, up to 2**33; 0.1 or 1/3 would get another answer.
+-- and on multiples of 1/1024 of up to 15 digits; 0.1 or 1/3 would get another
+-- answer. (ooSockets, 1/1/2027: 15 digits, not 2**33: JavaScript writes no more than 17)
 ::routine exactFraction
   use strict arg v
   if v - v~trunc = 0 then return
-  if v~abs <= 8589934592 then do
+  if v~abs~changeStr(".", "")~strip("L", 0)~length <= 15 then do
     y = v * 1024
     if y - y~trunc = 0 then return
   end
