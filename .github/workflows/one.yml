@@ -49,8 +49,6 @@ jobs:
               ( export PATH="$b:$P" REXX_PATH="$(cygpath -w "$b");$(cygpath -w "$PWD/tests")"; cd tests
                 timeout -k 5 90 rexx ../probes/both-ways/duplex.rex $a; echo "exit $?" ); done; }
           export LIMIT=240
-          { for b in old build; do echo "########## $b"; duplex $b; done
-            for g in Proxies TLSSocket; do for b in old build; do echo "########## tests, library $b, $g"
-              OOSOCKETS_TEST_TIMES=5 timeout -k 5 500 scripts/test.sh $b/Release $g; echo "exit $?"; done; done
-            for i in 1 2; do for g in Proxies TLSSocket SocketLoop; do echo "########## again $g"; timeout -k 5 500 scripts/test.sh build/Release $g; echo "exit $?"; done; done
+          { for i in 1 2 3 4; do for b in old build; do echo "########## library $b, SocketLoop $i"
+              timeout -k 5 300 scripts/test.sh $b/Release SocketLoop; echo "exit $?"; done; done
           } 2>&1 | tee all.txt
