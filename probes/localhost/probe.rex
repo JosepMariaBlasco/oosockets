@@ -9,7 +9,7 @@
     srv = .nil
     do
       srv = oo:ServerSocket~new(0, name)
-    catch c = syntax, user Sockets.Error
+    catch c = syntax, user SocketError
       say "ServerSocket~new(0, '"name"'):" c~additional[1]
       iterate
     end
@@ -20,7 +20,7 @@
         s = oo:Socket~new(to, port, 3)
         say "    oosockets.cls client to" to~left(10) "connected to" s~remoteAddress
         s~close
-      catch c = syntax, user Sockets.Error
+      catch c = syntax, user SocketError
         say "    oosockets.cls client to" to~left(10) c~additional[1]
       end
     end

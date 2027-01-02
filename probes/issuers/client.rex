@@ -5,7 +5,7 @@ opts = .TLSOptions~new~~trust(certs"/ca.pem")
 if file \== "" then opts~certificate(certs"/"file, "test")
 do
   s = .TLSSocket~new("localhost", port, opts, 10)
-catch co = syntax, user Sockets.Error
+catch co = syntax, user SocketError
   say "  client: failed:" co~additional[1]
   exit
 end

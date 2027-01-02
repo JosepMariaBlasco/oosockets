@@ -158,7 +158,7 @@ return testResult
       cond = .nil
       do
         c~sendUrgent(bad)
-      catch cond = syntax, user Sockets.Error
+      catch cond = syntax, user SocketError
       end
       self~assertFalse(cond == .nil, "sent" bad~length "bytes")
       if cond \== .nil then self~assertSame(88.917, errorOf(cond))
@@ -166,7 +166,7 @@ return testResult
     cond = .nil
     do
       s~urgentInline = "yes"
-    catch cond = syntax, user Sockets.Error
+    catch cond = syntax, user SocketError
     end
     self~assertFalse(cond == .nil)
     if cond \== .nil then self~assertSame(88.927, errorOf(cond))
@@ -204,11 +204,11 @@ return testResult
       do
         if what == "sendUrgent" then x = s~sendUrgent("!")
         else x = s~send(what)
-      catch cond = syntax, user Sockets.Error
+      catch cond = syntax, user SocketError
       end
       self~assertFalse(cond == .nil, what "on a TLS connection")
       if cond == .nil then iterate
-      self~assertSame("Sockets.Error", errorOf(cond), what)
+      self~assertSame("SocketError", errorOf(cond), what)
       self~assertSame("EOPNOTSUPP", cond~additional[2], what)
     end
   finally
@@ -231,7 +231,7 @@ return testResult
       do
         if what == "sendUrgent" then x = c~sendUrgent("!")
         else x = c~send(what)
-      catch cond = syntax, user Sockets.Error
+      catch cond = syntax, user SocketError
       end
       self~assertFalse(cond == .nil, what "on a UnixSocket")
       if cond \== .nil then self~assertSame(88.938, errorOf(cond), what)
@@ -263,7 +263,7 @@ return testResult
   do
     srv = oo:UnixServerSocket~new(p)
     srv~close
-  catch c = syntax, user Sockets.Error
+  catch c = syntax, user SocketError
     if c~additional[1]~pos("not supported on this system") > 0 then here = .false
   end
   .local["OOSOCKETS.UNIX"] = here

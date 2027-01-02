@@ -16,7 +16,7 @@ return testResult
 
 -- sendTimeout (Rony's R2, 18/12/2026): how long send waits while the
 -- system's buffer is full (OOSOCKETS_TEST_SEND_FULL makes it so: on a
--- machine's own addresses it never is), then Sockets.Error "timed out"; HALT ends
+-- machine's own addresses it never is), then SocketError "timed out"; HALT ends
 -- a wait without a limit.
 ::method test_send_timeout
   u = .UDPSocket~new(0, "127.0.0.1")
@@ -29,13 +29,13 @@ return testResult
     c = .nil
     do
       u~sendTimeout = -1
-    catch c = syntax, user Sockets.Error
+    catch c = syntax, user SocketError
     end
     self~assertSame(88.925, errorOf(c))
     c = .nil
     do
       u~option("SO_SNDTIMEO", 100)
-    catch c = syntax, user Sockets.Error
+    catch c = syntax, user SocketError
     end
     self~assertSame(88.937, errorOf(c))
     u~send("x", "127.0.0.1", u~localPort)
@@ -48,12 +48,12 @@ return testResult
       call time "R"
       do
         u~send("x", "127.0.0.1", u~localPort)
-      catch c = syntax, user Sockets.Error
+      catch c = syntax, user SocketError
       end
       took = time("E")
       call value "OOSOCKETS_TEST_SEND_FULL", "", "ENVIRONMENT"
       self~assertNotSame(.nil, c, limit)
-      self~assertSame("Sockets.Error", errorOf(c))
+      self~assertSame("SocketError", errorOf(c))
       self~assertSame("timed out (127.0.0.1, port" u~localPort")", c~additional[1])
       self~assertSame("ETIMEDOUT TIMEOUT", c~additional[2] c~additional[6])
       self~assertTrue(took >= limit - 0.05 & took < limit + 3, "the send took" took "s")
@@ -248,7 +248,7 @@ return testResult
     do
       c~send(copies("x", 65508), "127.0.0.1", port)
       self~fail("no condition")
-    catch failed = user Sockets.Error
+    catch failed = user SocketError
       self~assertSame("message too long (127.0.0.1, port" port")", failed~description)
     end
   finally
@@ -270,7 +270,7 @@ return testResult
     do
       c~send(copies("x", 65528), "::1", port)
       self~fail("no condition")
-    catch failed = user Sockets.Error
+    catch failed = user SocketError
       self~assertSame("message too long (::1, port" port")", failed~description)
     end
   finally
@@ -288,7 +288,7 @@ return testResult
     do
       c~send(copies("x", 65508))
       self~fail("no condition")
-    catch failed = user Sockets.Error
+    catch failed = user SocketError
       self~assertSame("message too long (127.0.0.1, port" port")", failed~description)
     end
   finally
@@ -324,7 +324,7 @@ return testResult
     do
       other = .UDPSocket~new(port, "127.0.0.1")
       self~fail("no condition")
-    catch failed = user Sockets.Error
+    catch failed = user SocketError
       self~assertSame("address already in use (127.0.0.1, port" port")", failed~description)
     end
   finally
@@ -337,7 +337,7 @@ return testResult
   s = .UDPSocket~new(65536)
 
 ::method test_bad_address
-  self~expectCondition("USER SOCKETS.ERROR")
+  self~expectCondition("USER SOCKETERROR")
   s = .UDPSocket~new(0, "no-such-host.invalid")
 
 ::method test_send_to_unknown_host
@@ -346,7 +346,7 @@ return testResult
     do
       s~send("x", "no-such-host.invalid", 9)
       self~fail("no condition")
-    catch failed = user Sockets.Error
+    catch failed = user SocketError
       self~assertSame("unknown host (no-such-host.invalid, port 9)", failed~description)
     end
   finally
@@ -435,10 +435,10 @@ return testResult
       c~connect("127.0.0.1", port)
       c~send("anyone?")
       c~receive
-    catch co = syntax, user Sockets.Error
+    catch co = syntax, user SocketError
     end
     if co == .nil then self~fail("no condition: connected to" port", c's port" c~localPort)
-    self~assertSame("Sockets.Error", errorOf(co))
+    self~assertSame("SocketError", errorOf(co))
     self~assertSame("connection refused (127.0.0.1, port" port")", co~additional[1])
   finally
     if c \== .nil then c~close
@@ -461,7 +461,7 @@ return testResult
       co = .nil
       do
         c~connect("127.0.0.1", port)
-      catch co = syntax, user Sockets.Error
+      catch co = syntax, user SocketError
         iterate                                -- the system gave c the closed port
       end
       c~send("anyone?")
@@ -488,7 +488,7 @@ return testResult
   use arg c, what
   do
     x = c~sendWith(what, .array~new)
-  catch co = syntax, user Sockets.Error
+  catch co = syntax, user SocketError
     return co~additional[1]
   end
   return ""
@@ -504,10 +504,10 @@ return testResult
     co = .nil
     do
       c~connect("127.0.0.1", port)
-    catch co = syntax, user Sockets.Error
+    catch co = syntax, user SocketError
     end
     if co == .nil then self~fail("connected to itself")
-    self~assertSame("Sockets.Error", errorOf(co))
+    self~assertSame("SocketError", errorOf(co))
     self~assertSame("connection refused (127.0.0.1, port" port")", co~additional[1])
     self~assertSame("ECONNREFUSED", co~additional[2])
     self~assertFalse(c~connected)
@@ -579,7 +579,7 @@ return testResult
     do
       s~peek
       self~fail("no condition")
-    catch failed = user Sockets.Error
+    catch failed = user SocketError
       self~assertSame("the UDP socket is closed (port" port")", failed~description)
     end
   finally
@@ -754,7 +754,7 @@ return testResult
         c~receiveTimeout = 5
         c~send("question", p[1], srv~localPort)
         d = srv~receive
-      catch e = syntax, user Sockets.Error                         -- one of the two is no longer there?
+      catch e = syntax, user SocketError                         -- one of the two is no longer there?
         why = "("textOf(e)")"
       end
       if d == .nil then do
@@ -997,10 +997,10 @@ return testResult
     c = .nil
     do
       srv = .UDPSocket~new(port, name)
-    catch c = syntax, user Sockets.Error
+    catch c = syntax, user SocketError
     end
     self~assertNotSame(.nil, c)
-    self~assertSame("Sockets.Error", errorOf(c))
+    self~assertSame("SocketError", errorOf(c))
     self~assertSame("address already in use ("name", port" port")", c~additional[1])
     do a over oo:Network~resolve(name)       -- the other addresses' port was given back
       if a \== "127.0.0.1" then .UDPSocket~new(port, a)~close
@@ -1080,10 +1080,10 @@ return testResult
     c = .nil
     do
       srv~receive
-    catch c = syntax, user Sockets.Error
+    catch c = syntax, user SocketError
     end
     self~assertNotSame(.nil, c)
-    self~assertSame("Sockets.Error", errorOf(c))
+    self~assertSame("SocketError", errorOf(c))
     closer~result
   finally
     srv~close
@@ -1091,17 +1091,17 @@ return testResult
 
 /* ---- disconnect (P8) ---------------------------------------------------- */
 
-/* FreeBSD 14 has no disconnect (oosockets.cpp, udp_disconnect): "Sockets.Error", and
+/* FreeBSD 14 has no disconnect (oosockets.cpp, udp_disconnect): "SocketError", and
    the socket stays connected. */
 ::method assertNotDisconnected
   use arg c
   e = .nil
   do
     c~disconnect
-  catch e = syntax, user Sockets.Error
+  catch e = syntax, user SocketError
   end
   if e == .nil then self~fail("disconnect raised nothing on" sysName())
-  self~assertSame("Sockets.Error", errorOf(e))
+  self~assertSame("SocketError", errorOf(e))
   self~assertSame("EOPNOTSUPP", e~additional[2])
   self~assertTrue(e~additional[1]~startsWith("disconnect is not supported on this system"), e~additional[1])
   self~assertTrue(c~connected)
@@ -1260,7 +1260,7 @@ return testResult
     do
       s~receive
       self~fail("no condition")
-    catch failed = user Sockets.Error
+    catch failed = user SocketError
       self~assertSame("the UDP socket is closed (port" port")", failed~description)
     end
   finally
@@ -1279,7 +1279,7 @@ return testResult
       call sysSleep 0.1
     end
     self~assertTrue(msg~completed)
-    self~assertSame("Sockets.Error the UDP socket is closed (port" port")", msg~result)
+    self~assertSame("SocketError the UDP socket is closed (port" port")", msg~result)
   finally
     s~close
   end
@@ -1305,7 +1305,7 @@ return testResult
     s~broadcast = .true
     do                                                       -- without it: permission denied
       s~send("everybody", "255.255.255.255", r~localPort)
-    catch c = syntax, user Sockets.Error                                         -- macOS, not root: host unreachable
+    catch c = syntax, user SocketError                                         -- macOS, not root: host unreachable
       self~assertEquals(0, c~additional[1]~pos("permission denied"), c~additional[1])
     end
     s~option("SO_BROADCAST", .false)
@@ -1330,7 +1330,7 @@ return testResult
   use strict arg s
   do
     d = s~receive
-  catch c = syntax, user Sockets.Error
+  catch c = syntax, user SocketError
     return errorOf(c) textOf(c)
   end
   return "received" d
@@ -1347,7 +1347,7 @@ return testResult
 ::routine hasIpv6
   do
     .UDPSocket~new(0, "::1")~close
-  catch syntax, user Sockets.Error
+  catch syntax, user SocketError
     return .false
   end
   return .true

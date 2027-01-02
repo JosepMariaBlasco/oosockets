@@ -88,8 +88,8 @@ return testResult
   out = .array~new
   do
     all = oo:Network~proxiesFor(target, timeout)
-  catch c = syntax, user Sockets.Error
-    self~assertSame("Sockets.Error", errorOf(c), textOf(c))
+  catch c = syntax, user SocketError
+    self~assertSame("SocketError", errorOf(c), textOf(c))
     self~assertSame("PROXY", c~additional[5])
     if c~additional[2] == "ETIMEDOUT" then return "TIME"
     parse value textOf(c) with "cannot be used: " why
@@ -247,7 +247,7 @@ return testResult
   c = .nil
   do
     s = oo:TCPSocket~viaProxy(oo:Network~proxiesFor("a.example"), "a.example", 80)
-  catch c = syntax, user Sockets.Error
+  catch c = syntax, user SocketError
   end
   self~assertTrue(c \== .nil)
   self~assertTrue(textOf(c)~pos("proxy.pac cannot be used: FindProxyForURL did not") > 0, textOf(c))
@@ -305,7 +305,7 @@ return testResult
     c = .nil
     do
       net~proxyComputedNames = "yes"
-    catch c = syntax, user Sockets.Error
+    catch c = syntax, user SocketError
     end
     self~assertSame("88.927", errorOf(c))
   finally
@@ -539,7 +539,7 @@ return testResult
     end
   catch halt
     return "HALT"
-  catch c = syntax, user Sockets.Error                              -- (in one of ooRexx's own classes, as File)
+  catch c = syntax, user SocketError                              -- (in one of ooRexx's own classes, as File)
     if errorOf(c) == "4.1" then return "HALT"
     return textOf(c)
   end

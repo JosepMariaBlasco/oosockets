@@ -51,10 +51,10 @@ return testResult
     do
       u = .UDPSocket~new(a~localPort)
       u~close
-    catch c = syntax, user Sockets.Error
+    catch c = syntax, user SocketError
     end
     if c == .nil then self~fail("the UDPSocket took the port")
-    self~assertSame("Sockets.Error", errorOf(c))
+    self~assertSame("SocketError", errorOf(c))
   finally
     if u \== .nil then u~close
     a~close
@@ -237,7 +237,7 @@ return testResult
     a~connect("127.0.0.1", u~localPort)
     parse source os .
     if os~upper~pos("FREEBSD") > 0 then do      -- no disconnect there (UDPSocket.testGroup)
-      self~expectCondition("USER SOCKETS.ERROR")
+      self~expectCondition("USER SOCKETERROR")
       a~disconnect
       return
     end
@@ -340,7 +340,7 @@ return testResult
     do
       m~joinGroup("10.0.0.1")
       self~fail("no condition")
-    catch failed = user Sockets.Error
+    catch failed = user SocketError
       self~assertSame("not a multicast address (10.0.0.1, port" m~localPort")", failed~description)
     end
   finally
@@ -353,7 +353,7 @@ return testResult
     do
       m~joinGroup("239.255.42.98", "nosuch0")
       self~fail("no condition")
-    catch failed = user Sockets.Error
+    catch failed = user SocketError
       self~assertSame("no such network interface: nosuch0 (239.255.42.98, port" m~localPort")", failed~description)
     end
   finally
@@ -432,7 +432,7 @@ return testResult
     do
       m~joinGroup("239.255.42.98")
       self~fail("no condition")
-    catch failed = user Sockets.Error
+    catch failed = user SocketError
       self~assertSame("the UDP socket is closed (port" port")", failed~description)
     end
   finally
@@ -473,11 +473,11 @@ return testResult
     e = .nil
     do
       m~leaveGroup(g, lo())                  -- no longer a member, on any socket
-    catch e = syntax, user Sockets.Error
+    catch e = syntax, user SocketError
     end
     self~assertNotSame(.nil, e)
-    self~assertSame("Sockets.Error", errorOf(e))
-    self~expectCondition("USER SOCKETS.ERROR")
+    self~assertSame("SocketError", errorOf(e))
+    self~expectCondition("USER SOCKETERROR")
     m~joinGroup("10.0.0.1")
   finally
     if c \== .nil then c~close
@@ -606,7 +606,7 @@ return testResult
     s~networkInterface = i
     s~send("?", "ff12::4296", m~localPort)
     back = m~receive \== .nil
-  catch syntax, user Sockets.Error
+  catch syntax, user SocketError
     nop
   finally
     if m \== .nil then m~close

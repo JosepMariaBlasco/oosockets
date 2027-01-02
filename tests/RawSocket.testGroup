@@ -28,8 +28,8 @@ return testResult
   use arg protocol = (self~experiment), family = "IPv4"
   do
     s = oo:RawSocket~new(protocol, family)
-  catch c = syntax, user Sockets.Error
-    self~assertEquals("Sockets.Error", errorOf(c), textOf(c))
+  catch c = syntax, user SocketError
+    self~assertEquals("SocketError", errorOf(c), textOf(c))
     self~assertSame("PERMISSION", c~additional[6], textOf(c))
     self~assertEquals("permission denied (raw sockets need administrator rights)", c~additional[1])
     if \.local~hasEntry("OOSOCKETS.TESTS.NORAW") then do
@@ -55,7 +55,7 @@ return testResult
   use arg receiver, message, arguments
   do
     receiver~sendWith(message, arguments)
-  catch c = syntax, user Sockets.Error
+  catch c = syntax, user SocketError
     return c
   end
   return .nil
@@ -224,7 +224,7 @@ return testResult
       self~assertTrue(d~data == data, family)
       c = self~refusal(s, "send", .array~of(copies("x", 65536), here))
       self~assertTrue(c \== .nil, family)
-      self~assertEquals("Sockets.Error", errorOf(c))
+      self~assertEquals("SocketError", errorOf(c))
       self~assertEquals("message too long (" || here || ", protocol 253)", c~additional[1])
     finally
       s~close
@@ -830,8 +830,8 @@ return testResult
   do message over .array~of("peek", "available", "localAddress", "remoteAddress", "headerIncluded", "handle")
     if message \== "peek" then x = s~sendWith(message, .array~new)
   end
-  self~assertEquals("Sockets.Error", errorOf(self~refusal(s, "send", .array~of("x", "127.0.0.1"))))
-  self~assertEquals("Sockets.Error", errorOf(self~refusal(s, "headerIncluded=", .array~of(.true))))
+  self~assertEquals("SocketError", errorOf(self~refusal(s, "send", .array~of("x", "127.0.0.1"))))
+  self~assertEquals("SocketError", errorOf(self~refusal(s, "headerIncluded=", .array~of(.true))))
 
 ::method test_close_wakes_a_receive
   s = self~raw()

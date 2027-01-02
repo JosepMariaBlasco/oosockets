@@ -41,7 +41,7 @@ return testResult
   c = .nil
   do
     o~resumption = "yes"
-  catch c = syntax, user Sockets.Error
+  catch c = syntax, user SocketError
   end
   if c == .nil then self~fail("88.927 expected")
   else self~assertSame("88.927", errorOf(c))
@@ -416,7 +416,7 @@ return testResult
         self~assertSame("hello localhost", s~receive~data)      -- (and the name asked for)
         got ||= s~resumed" "
         s~close
-      catch c = syntax, user Sockets.Error
+      catch c = syntax, user SocketError
         got ||= textOf(c)~pos("certificate is not yet valid") > 0
       end
     end
@@ -544,7 +544,7 @@ return testResult
     srv = oo:DTLSServerSocket~new(0, o, "127.0.0.1")
     srv~close
     return .true
-  catch syntax, user Sockets.Error
+  catch syntax, user SocketError
     return .false
   end
 
@@ -595,7 +595,7 @@ return testResult
   do forever
     do
       c = srv~accept
-    catch syntax, user Sockets.Error
+    catch syntax, user SocketError
       return
     end
     if c == .nil then return
@@ -622,7 +622,7 @@ return testResult
     s~lineOut("hello")
     if s~lineIn \== "hello" then return "no answer:" s~description
     return s~resumed~string
-  catch c = syntax, user Sockets.Error
+  catch c = syntax, user SocketError
     return textOf(c)
   finally
     if s \== .nil then s~send(how)
@@ -706,7 +706,7 @@ ended:
     do
       s = oo:TLSSocket~new("localhost", relay~localPort, o, 20)
       s~close
-    catch syntax, user Sockets.Error                             -- as expected: nobody answers
+    catch syntax, user SocketError                             -- as expected: nobody answers
     end
     return taking~result
   finally
@@ -732,7 +732,7 @@ ended:
       if d \== .nil then c~send(d~data c~serverName)
       c~receive
       c~close
-    catch cond = syntax, user Sockets.Error
+    catch cond = syntax, user SocketError
       if srv~localPort == 0 | srv~handle == .nil then return "ended"
     end
   end

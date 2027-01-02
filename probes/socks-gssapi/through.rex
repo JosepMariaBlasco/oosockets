@@ -87,7 +87,7 @@ exit .bad
     s~lineOut("Hello")
     if s~lineIn \== "Hello" then text = "not what was sent"
     s~close
-  catch c = syntax, user Sockets.Error
+  catch c = syntax, user SocketError
     text = c~additional[1]
   end
   call told text == want | (want \== "OK" & text~pos(want) > 0), name, text
@@ -135,7 +135,7 @@ exit .bad
     got = s~charIn(, big~length)
     if got \== big then text = "not what was sent"
     s~close
-  catch c = syntax, user Sockets.Error
+  catch c = syntax, user SocketError
     text = c~additional[1]
   end
   call told text == "OK", name, text
@@ -161,7 +161,7 @@ exit .bad
     u~send("a"); u~send("b"); u~send("c")
     if u~receive~data || u~receive~data || u~receive~data \== "abc" then text = "not the three"
     u~close
-  catch c = syntax, user Sockets.Error
+  catch c = syntax, user SocketError
     text = c~additional[1]
   end
   call told text == "OK", name": datagrams", text
@@ -176,7 +176,7 @@ exit .bad
     if d == .nil then text = "nothing"
     else if d~data \== "Hello" then text = d~data
     s~close
-  catch c = syntax, user Sockets.Error
+  catch c = syntax, user SocketError
     text = c~additional[1]
   end
   call told text == "OK", name": DTLS", text
@@ -203,7 +203,7 @@ exit .bad
   text = "nothing"
   do
     s~sendUrgent("x")
-  catch c = syntax, user Sockets.Error
+  catch c = syntax, user SocketError
     text = c~additional[1]
   end
   call told text~pos("urgent data would go past the proxy's Kerberos") > 0, "urgent data", text
@@ -231,7 +231,7 @@ exit .bad
       if s~failure[6] == "TIMEOUT" then text = "timed out:" got
     end
     s~abort
-  catch c = syntax, user Sockets.Error
+  catch c = syntax, user SocketError
     text = c~additional[1]; more = ""
   end
   relay~close
@@ -248,7 +248,7 @@ exit .bad
 ::method run unguarded
   expose srv
   signal on syntax
-  signal on user Sockets.Error name syntax
+  signal on user SocketError name syntax
   do forever
     a = srv~accept
     b = oo:TCPSocket~new("127.0.0.1", 19001, 10)
@@ -327,7 +327,7 @@ halt:
   do forever
     d = srv~receive
     srv~send(d~data, d~address, d~port)
-  catch syntax, user Sockets.Error
+  catch syntax, user SocketError
   end
 ::method dtls
   use arg srv
@@ -336,7 +336,7 @@ halt:
     do forever
       c~send(c~receive~data)
     end
-  catch syntax, user Sockets.Error
+  catch syntax, user SocketError
   end
 
 -- Sends back whatever comes, as many connections as there are.
@@ -349,7 +349,7 @@ halt:
 ::method run unguarded
   expose srv
   signal on syntax
-  signal on user Sockets.Error name syntax
+  signal on user SocketError name syntax
   do forever
     s = srv~accept
     self~start("echo", s)

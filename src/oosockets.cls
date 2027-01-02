@@ -45,7 +45,7 @@
    srv = .TCPServerSocket~new(8888)        -- every address, IPv6 and IPv4
    client = srv~accept                     -- waits; returns a .TCPSocket
 
-   Failing to connect (or to listen) is a Sockets.Error condition:
+   Failing to connect (or to listen) is a SocketError condition:
      "connection refused (localhost, port 8888)".
    Once connected, the end of the connection, a timeout or an error is
    NOTREADY, as for any stream.
@@ -171,7 +171,7 @@ halted:
     SOCKS4, which has a user but no password; .nil, no proxy: as new.
     Network~proxyFor says which. Or an Array of them, .nil a direct
     connection (Network~proxiesFor's): tried in turn, the next only when one
-    cannot be reached. connectTimeout is for it all. What fails is Sockets.Error; when it was the
+    cannot be reached. connectTimeout is for it all. What fails is SocketError; when it was the
     proxy that refused, additional[5] is "PROXY". remoteAddress is the
     proxy's. */
 ::method viaProxy class unguarded
@@ -208,7 +208,7 @@ halted:
     do
       x = .ProxyRoute~new(list[i], host, port, .nil)
       use~append(list[i])
-    catch c = syntax, user Sockets.Error
+    catch c = syntax, user SocketError
       if notProtected(c) then do
         open = c
         iterate
@@ -231,7 +231,7 @@ halted:
       end
       if tls then return self~new(.ProxyRoute~new(p, host, port, left, proxyOptions), options)
       return self~new(.ProxyRoute~new(p, host, port, left, proxyOptions))
-    catch c = user Sockets.Error
+    catch c = user SocketError
       goOn = i < last
       if goOn then do
         if p == .nil then goOn = wordPos(c~additional[5], "SOCKET NAME") > 0
@@ -1216,7 +1216,7 @@ halted:
 /** adopt(handle) (class method): a TCPSocket of a connected TCP socket that
     the program got from elsewhere (inetd's standard input, another
     library): its handle, a whole number (see handle). From then on the
-    TCPSocket has it, and closes it. A handle that is no socket is a Sockets.Error
+    TCPSocket has it, and closes it. A handle that is no socket is a SocketError
     condition; a socket of another kind, 88.917. */
 ::method adopt class
   signal on halt name halted
@@ -1257,7 +1257,7 @@ halted:
     closing it: the TCPSocket is closed, the socket is not. What
     bufferOutput kept is sent first. A SYNTAX condition if the TCPSocket is
     closed, or has read bytes it has not given yet (they would be lost), or
-    has TLS on (its state cannot go with the handle): Sockets.Error. */
+    has TLS on (its state cannot go with the handle): SocketError. */
 ::method detach unguarded
   expose closed st desc buffer tls name
   use strict arg
@@ -1298,7 +1298,7 @@ halted:
    9293 (3.8.5) says new applications should not use it: implementations
    differ (Windows points the urgent pointer past the byte, as RFC 793 did),
    and middleboxes may clear it. Not with TLS: the byte would go past it
-   (Sockets.Error, EOPNOTSUPP). */
+   (SocketError, EOPNOTSUPP). */
 
 /** sendUrgent(byte): sends one byte as urgent data, after what
     bufferOutput kept. Waits, at most writeTimeout, only if the system
@@ -2000,7 +2000,7 @@ halted:
     number, 1 or more. Reads back what was set, or .nil while it is the
     system's own (often two hours). It counts once keepAlive is .true, and
     does not turn the probes on itself. Where the system cannot set it for
-    one socket (OpenBSD), Sockets.Error (ENOPROTOOPT). */
+    one socket (OpenBSD), SocketError (ENOPROTOOPT). */
 ::attribute keepAliveIdle get unguarded
   expose keepIdle
   signal on halt name halted
@@ -2027,7 +2027,7 @@ halted:
 /** The seconds between two keep-alive probes that get no answer
     (TCP_KEEPINTVL): a whole number, 1 or more. Reads back what was set, or
     .nil while it is the system's own (often 75 seconds). Where the system
-    cannot set it for one socket, Sockets.Error (ENOPROTOOPT). See
+    cannot set it for one socket, SocketError (ENOPROTOOPT). See
     keepAlive, which turns the probes on. */
 ::attribute keepAliveInterval get unguarded
   expose keepInterval
@@ -2147,7 +2147,7 @@ halted:
     (a UnixSocket without a path has none, and must be given it).
     options: a TLSOptions (certificates trusted, the client's own
     certificate for a server that asks for one, pins). The handshake waits
-    at most readTimeout. Not making it is a Sockets.Error condition, and the
+    at most readTimeout. Not making it is a SocketError condition, and the
     socket is closed. */
 ::method startTLS unguarded
   expose peerHost readTimeout
@@ -2444,7 +2444,7 @@ halted:
     from now on (an SMTP server after STARTTLS). options: a TLSOptions with
     the server's certificate (and clientCertificate, to ask the client for
     one). The handshake is made now, waiting at most readTimeout; not making
-    it is a Sockets.Error condition, and the socket is closed. */
+    it is a SocketError condition, and the socket is closed. */
 ::method startTLSServer unguarded
   expose tls closed st desc peerHost peerPort readTimeout fetchLimit
   signal on halt name halted
@@ -3132,7 +3132,7 @@ halted:
   if peerPort == "" then return "(" || unixShown(peerHost) || ")"   -- a UnixSocket (P16)
   return "(" || peerHost || ", port" peerPort")"
 
--- An option could not be set: Sockets.Error, and for a TLS
+-- An option could not be set: SocketError, and for a TLS
 -- class (the stream's state is not
 -- touched: the connection is as good as it was).
 ::method optionFailed private unguarded
@@ -3531,7 +3531,7 @@ halted:
    are the timeout attributes in milliseconds (0: none), and cannot be set
    here. A name that is not in the list, a value of the wrong kind, and
    setting what can only be read are SYNTAX 88.9xx; what the system
-   refuses, and a closed socket, Sockets.Error
+   refuses, and a closed socket, SocketError
    with the system's name for the error (ENOPROTOOPT, EINVAL, EACCES...).
 
    A class that inherits this has the methods nOption (the native one:
@@ -3574,7 +3574,7 @@ halted:
 /** option(name [, value]): the value of an option of the system's; with a
     value, sets it first. Read on a closed socket, a name that is an
     attribute is what the attribute is then; the others,
-    Sockets.Error. */
+    SocketError. */
 ::method option unguarded
   signal on halt name halted
   use strict arg name, value = .nil
@@ -3631,7 +3631,7 @@ halted:
 ::method optionsHere private unguarded
   return
 
--- Sockets.Error: the system refuses the option, or has none of that name
+-- SocketError: the system refuses the option, or has none of that name
 -- ("MISSING": the same condition, so that a program has one to catch).
 ::method optionRefused private unguarded
   signal on halt name halted
@@ -3689,7 +3689,7 @@ halted:
    and localPort as for TCPSocket~new). The server's certificate must be good for host: the
    system decides (its trusted roots, its rules), unless options trust
    certificates explicitly; then only those count. There is no way to turn
-   verification off. Not making the connection is a Sockets.Error condition: "certificate has expired (expired.badssl.com, port
+   verification off. Not making the connection is a SocketError condition: "certificate has expired (expired.badssl.com, port
    443)". connectTimeout, in seconds, covers the connection and the
    handshake together.
 
@@ -3754,7 +3754,7 @@ halted:
     it: host, the name the server's certificate must have (without it, the
     peer's address); options, a TLSOptions; connectTimeout, in seconds, the
     handshake's limit (without it, none). A handshake that fails is a
-    Sockets.Error condition, and the socket is closed. */
+    SocketError condition, and the socket is closed. */
 ::method adopt class
   signal on halt name halted
   use strict arg handle, host = .nil, options = .nil, connectTimeout = .nil
@@ -3903,7 +3903,7 @@ halted:
     a PKCS#12 keystore with its password, as Java's keytool makes them),
     and from then on only the certificates trusted so: the system's roots
     no longer count. May be called more than once. A file that cannot be
-    used is a Sockets.Error condition. For a client, the certificates its
+    used is a SocketError condition. For a client, the certificates its
     server's is checked with; for a server that asks its clients for a
     certificate (clientCertificate), those theirs are checked with. */
 ::method trust
@@ -3928,7 +3928,7 @@ halted:
     password (as keytool makes them), or PEM with both. What a TLSServerSocket presents
     to its clients; and what a client (TLSSocket, startTLS, DTLSSocket)
     presents to a server that asks for one (mutual TLS). A file
-    that cannot be used is a Sockets.Error condition.
+    that cannot be used is a SocketError condition.
     A server may be given several, each for the names in names (a string,
     or an array of them; "*.example.org" is any one label before
     example.org); without names, the DNS names among the certificate's own
@@ -3947,7 +3947,7 @@ halted:
     1.3 with OpenSSL 3.6 or later (only the first otherwise). A file is
     read again when it changes, as the others (problems). A response that
     is not successful, is not for the certificate, or has expired, is a
-    Sockets.Error condition; so is, where ooSockets' OpenSSL is 3.6 or
+    SocketError condition; so is, where ooSockets' OpenSSL is 3.6 or
     later, one whose CertID's name hash is over the issuer's subject while
     the certificate's issuer field is encoded otherwise: OpenSSL 3.6 and
     later staple only a response hashed over the field (RFC 6960 4.1.1). In
@@ -3966,9 +3966,9 @@ halted:
     no http:// OCSP responder is a SYNTAX condition, 88.938. The request
     needs the issuer's certificate: from file, from those trusted (trust),
     or else fetched from the certificate's caIssuers addresses (http://),
-    which must have signed it; with none of those, Sockets.Error. Windows' own TLS
+    which must have signed it; with none of those, SocketError. Windows' own TLS
     cannot staple: a server with a response, or "fetch", needs OpenSSL
-    there (OOSOCKETS_TLS=openssl), else making it is Sockets.Error "OCSP stapling
+    there (OOSOCKETS_TLS=openssl), else making it is SocketError "OCSP stapling
     needs OpenSSL". */
 ::method certificate
   expose identities version ocspMaxAge
@@ -4315,7 +4315,7 @@ halted:
     a certificate and has expired, or whose signature does not verify. May
     be called more than once. A file that cannot be used, a list that has already expired, or a list whose issuer's
     certificate is already there (in the list's file, or trusted before)
-    and does not verify its signature, is a Sockets.Error condition. */
+    and does not verify its signature, is a SocketError condition. */
 ::method revocationList
   expose lists version
   signal on halt name halted
@@ -4870,7 +4870,7 @@ halted:
       key: "P-256" or "RSA" (3,072 bits), in any case.
     It is for servers and for clients, and is no authority: its key cannot
     sign other certificates. A file that exists already, or cannot be
-    written, is a Sockets.Error condition; whatever fails, no file is left.
+    written, is a SocketError condition; whatever fails, no file is left.
     (Agreed with Rony, 31/12/2026.) */
 ::method selfSigned class unguarded
   signal on halt name halted
@@ -5125,7 +5125,7 @@ halted:
 
 /** read(file) (class method): the first revocation list in file (DER, or
     PEM: "X509 CRL"). A file that cannot be read, or has no list, is a
-    Sockets.Error condition. */
+    SocketError condition. */
 ::method read class
   signal on halt name halted
   use strict arg file
@@ -5347,7 +5347,7 @@ halted:
 
 /** read(file) (class method): the response in file (DER, as "openssl ocsp
     -respout" writes it). A file that cannot be read, or holds no response,
-    is a Sockets.Error condition. */
+    is a SocketError condition. */
 ::method read class
   signal on halt name halted
   use strict arg file
@@ -6086,7 +6086,7 @@ halted:
     told. peer, a host, is the only one that may connect; without it, or .nil,
     anyone. The proxy gives one connection for each request: accept returns
     it (its remoteAddress and remotePort are the peer's, as the proxy says)
-    and another accept is a Sockets.Error condition. proxy .nil: a server
+    and another accept is a SocketError condition. proxy .nil: a server
     socket of this machine, on every address and a port that is free, which
     takes as many as come (from peer only). Or an Array of them
     (Network~proxiesFor's): those that are no SOCKS proxies are passed over,
@@ -6120,7 +6120,7 @@ halted:
         if peer \== .nil then do
           do
             only = .Network~resolve(peer, left)
-          catch syntax, user Sockets.Error
+          catch syntax, user SocketError
             s~close
             throw propagate
           end
@@ -6131,7 +6131,7 @@ halted:
       route = .ProxyRoute~new(p, peer, 0, left, .nil, "BIND")
       if options~items == 0 then return self~new(route)
       return self~new(route, options[1])
-    catch c = user Sockets.Error
+    catch c = user SocketError
       goOn = i < last & anotherProxyMay(p, c)
       if timeout \== .nil, timeout - (.DateTime~new - started)~totalSeconds <= 0 then goOn = .false
       if \goOn then throw propagate
@@ -6295,7 +6295,7 @@ halted:
     listens, that the program got from elsewhere (inetd, systemd's socket
     activation: LISTEN_FDS, the handles from 3 on): its handle, a whole
     number (see handle). From then on the TCPServerSocket has it, and
-    closes it. A handle that is no socket is a Sockets.Error condition; a
+    closes it. A handle that is no socket is a SocketError condition; a
     socket of another kind, 88.917. */
 ::method adopt class
   signal on halt name halted
@@ -6337,7 +6337,7 @@ halted:
 
 /** detach: the handle, which the server gives up without closing it (see
     TCPSocket~detach): the server is closed, the socket is not. Of a server
-    on several sockets (see handles), a Sockets.Error condition. */
+    on several sockets (see handles), a SocketError condition. */
 ::method detach unguarded
   expose closed where
   use strict arg
@@ -6804,7 +6804,7 @@ halted:
    s = srv~accept                              -- a .UnixSocket
    srv~close                                   -- and the file is gone
 
-   Failing to connect, or to listen, is a Sockets.Error condition:
+   Failing to connect, or to listen, is a SocketError condition:
      "connection refused (/tmp/myapp.sock)".              */
 
 ::class UnixSocket public subclass TCPSocket
@@ -6891,7 +6891,7 @@ halted:
   raise propagate
 
 /** peerProcess: the id of the peer's process, a whole number, as it was
-    when the connection was made. A system that does not tell it: a Sockets.Error
+    when the connection was made. A system that does not tell it: a SocketError
     condition. */
 ::method peerProcess unguarded
   signal on halt name halted
@@ -7034,7 +7034,7 @@ halted:
 /** new(path [, replace [, backlog]]): listens on path, a new file of the
     file system, removed again by close. A socket's file left there (by a
     server that ended without closing) is taken over if replace is .true;
-    else, as anything else on path, a Sockets.Error condition. */
+    else, as anything else on path, a SocketError condition. */
 ::method init
   expose path
   signal on halt name halted
@@ -7120,7 +7120,7 @@ halted:
    d = s~receive                            -- waits; a .Datagram
    s~send(d~data~upper, d~address, d~port)  -- an answer to its sender
 
-   Every error is a Sockets.Error condition:
+   Every error is a SocketError condition:
      "message too long (localhost, port 5000)".          */
 
 ::class UDPSocket public inherit OptionsByName ReadGate
@@ -7152,7 +7152,7 @@ halted:
     send and connect are looked up here) or "socks5h://" (the proxy looks them
     up). send, receive, connect and select are as ever, and a Datagram has the
     address of who sent it, not the proxy's. It lasts as long as its connection
-    to the proxy: once the proxy ends it, send and receive are a Sockets.Error
+    to the proxy: once the proxy ends it, send and receive are a SocketError
     condition. A datagram that the proxy cannot deliver is lost, and
     nobody says so (after connect, some proxies do: "connection refused", as
     without a proxy); some proxies cut the long ones. connectTimeout is for the
@@ -7174,7 +7174,7 @@ halted:
     if p == .nil then return self~new
     do
       return self~new(.ProxyRoute~new(p, .nil, 0, left, .nil, "UDP"))
-    catch c = user Sockets.Error
+    catch c = user SocketError
       goOn = i < last & anotherProxyMay(p, c)
       if timeout \== .nil, timeout - (.DateTime~new - started)~totalSeconds <= 0 then goOn = .false
       if \goOn then throw propagate
@@ -7408,7 +7408,7 @@ halted:                         -- closed all the same (nClose twice is harmless
     UDP socket that the program got from elsewhere (inetd, systemd, another
     library): its handle, a whole number (see handle); connected, if the
     socket is. From then on it has it, and closes it. A handle that is no
-    socket is a Sockets.Error condition; a socket of another kind, 88.917. */
+    socket is a SocketError condition; a socket of another kind, 88.917. */
 ::method adopt class
   signal on halt name halted
   use strict arg handle
@@ -7445,7 +7445,7 @@ halted:
 
 /** detach: the handle, which the UDPSocket gives up without closing it: it
     is closed, the socket is not. Of one on several sockets (see handles), a
-    Sockets.Error condition. */
+    SocketError condition. */
 ::method detach unguarded
   expose closed port through
   use strict arg
@@ -7477,7 +7477,7 @@ halted:
 /** Seconds send may wait while the system's buffer for what is sent is full
     (it empties at the network's pace, so this is rare and short); .nil, the
     default: as long as it takes (HALT ends the wait). When they are over,
-    a Sockets.Error condition "timed out", and the datagram is not sent.
+    a SocketError condition "timed out", and the datagram is not sent.
     0: not at all. (Rony's R2, 18/12/2026) */
 ::attribute sendTimeout get unguarded
 ::attribute sendTimeout set unguarded
@@ -7724,7 +7724,7 @@ halted:
 ::method sharesPort private unguarded
   return .false
 
--- Sockets.Error for a failure; where is host and port, the connected peer's, or
+-- SocketError for a failure; where is host and port, the connected peer's, or
 -- this socket's own port.
 ::method raiseError private unguarded
   expose closed port peer
@@ -7754,7 +7754,7 @@ halted:
    of a host and a port. A datagram is not lost on the way: a send to a
    receiver whose queue is full waits until it has room. Linux, macOS, the
    BSDs, Solaris and illumos; Windows' Unix domain sockets have no
-   datagrams (a Sockets.Error condition).
+   datagrams (a SocketError condition).
 
    srv = .UnixDatagramSocket~new("/tmp/myapp.dgram")
    c = .UnixDatagramSocket~new("/tmp/client.dgram")   -- in another program
@@ -7781,7 +7781,7 @@ halted:
 /** new([path [, replace]]): a socket on path, a new file of the file
     system, removed again by close (as a UnixServerSocket's: a socket's file
     left there is taken over if replace is .true; anything else on path, a
-    Sockets.Error condition). Without a path, on a name of the system's
+    SocketError condition). Without a path, on a name of the system's
     choice, so that it can be answered: on Linux an abstract name ("@" and
     five hexadecimal digits), elsewhere a path in the temporary directory
     (TMPDIR, or /tmp), removed by close. */
@@ -7830,7 +7830,7 @@ halted:
 
 /** peerProcess, peerUser, peerUserId: as UnixSocket's, of the peer of one
     end of a pair (or of an end adopted whose system tells it). A socket
-    connected to a path has a peer the systems do not tell (Sockets.Error); one not
+    connected to a path has a peer the systems do not tell (SocketError); one not
     connected has none (88.938). Each datagram's sender: Datagram's. */
 ::method peerProcess unguarded
   signal on halt name halted
@@ -7921,7 +7921,7 @@ halted:
 
 /** Seconds send may wait while the receiver's queue is full; .nil, the
     default: as long as it takes (HALT ends the wait). When they are over,
-    a Sockets.Error condition "timed out", and the datagram is not sent.
+    a SocketError condition "timed out", and the datagram is not sent.
     0: not at all. */
 ::attribute sendTimeout get unguarded
 ::attribute sendTimeout set unguarded
@@ -8050,7 +8050,7 @@ halted:
 halted:
   raise propagate
 
--- Sockets.Error for a failure: where is the path it was about, the connected peer's,
+-- SocketError for a failure: where is the path it was about, the connected peer's,
 -- or this socket's own.
 ::method raiseError private unguarded
   signal on halt name halted
@@ -8102,7 +8102,7 @@ halted:
 
    It receives every packet of its protocol that comes to the machine, not
    only the answers to its own. The systems give raw sockets to an
-   administrator only (Windows: ICMP and ICMPV6 to everybody); else a Sockets.Error
+   administrator only (Windows: ICMP and ICMPV6 to everybody); else a SocketError
    condition: "permission denied (raw sockets need
    administrator rights)".
 
@@ -8222,7 +8222,7 @@ halted:
     header, the program's own; .false, the default, the system writes it.
     The header's length is filled in, and IPv4's checksum; its destination is
     the host's (zeros: filled in), and IPv4's source too, if it is 0.0.0.0.
-    The rest goes out as it is written, or the send is a Sockets.Error condition, that names what this system cannot send. What receive gives does
+    The rest goes out as it is written, or the send is a SocketError condition, that names what this system cannot send. What receive gives does
     not change. */
 ::attribute headerIncluded get unguarded
   signal on halt name halted
@@ -8421,7 +8421,7 @@ halted:
    d = m~receive                            -- what anyone sends to the group
    m~send("hello", "239.1.2.3", 5000)       -- to every member
 
-   Every error is a Sockets.Error condition, as for UDPSocket:
+   Every error is a SocketError condition, as for UDPSocket:
      "not a multicast address (10.0.0.1, port 5000)".   */
 
 ::class MulticastSocket public subclass UDPSocket
@@ -8568,7 +8568,7 @@ halted:
 
    Like a UDPSocket, not a stream: each send is one datagram (up to 16,384
    bytes, 16,383 with DTLS 1.3), which arrives whole or not at all, and in any order. Every error
-   is a Sockets.Error condition: "certificate has expired
+   is a SocketError condition: "certificate has expired
    (localhost, port 4433)", "the peer closed the connection
    (localhost, port 4433)" once the server has closed it.          */
 
@@ -8600,7 +8600,7 @@ halted:
 /** viaProxy(proxy, host, port [, options [, connectTimeout]]) (class method): a
     DTLSSocket to host and port through a SOCKS5 proxy, as UDPSocket's viaProxy;
     the handshake is made at once, with the host, whose name the certificate
-    must have, as new makes it. connectTimeout is for it all. An error is Sockets.Error.
+    must have, as new makes it. connectTimeout is for it all. An error is SocketError.
     proxy .nil: new. */
 ::method viaProxy class unguarded
   signal on halt name halted
@@ -8622,7 +8622,7 @@ halted:
     do
       if p == .nil then return self~new(host, port, options, left)
       return self~new(.ProxyRoute~new(p, host, port, left, .nil, "UDP"), options)
-    catch c = user Sockets.Error
+    catch c = user SocketError
       goOn = i < last & anotherProxyMay(p, c)
       if timeout \== .nil, timeout - (.DateTime~new - started)~totalSeconds <= 0 then goOn = .false
       if \goOn then throw propagate
@@ -8684,7 +8684,7 @@ halted:
     do
       control = .TCPSocket~new(route)
       at = relayAt(control, route)
-    catch syntax, user Sockets.Error
+    catch syntax, user SocketError
       closed = .true
       throw propagate
     end
@@ -8746,7 +8746,7 @@ halted:
     (see UDPSocket~adopt), with the handshake made at once, as new makes it:
     host, the name the server's certificate must have (without it, the
     peer's address). From then on the DTLSSocket has the socket, and
-    closes it. A handle that is no socket is a Sockets.Error condition; a
+    closes it. A handle that is no socket is a SocketError condition; a
     socket of another kind, 88.917. */
 ::method adopt class
   signal on halt name halted
@@ -8783,7 +8783,7 @@ halted:
 /** send(data): data as one datagram, encrypted, to the peer. On a client
     a DTLSServerSocket accepted, the first send (or receive) waits for its
     handshake to end, at most receiveTimeout; a failed handshake is a
-    Sockets.Error condition, there. */
+    SocketError condition, there. */
 ::method send unguarded
   expose receiveTimeout sendTimeout
   signal on halt name halted
@@ -8885,7 +8885,7 @@ halted:                         -- closed all the same (nClose twice is harmless
 
 /** Seconds send may wait while the system's buffer for what is sent is
     full; .nil, the default: as long as it takes. When they are over, a
-    Sockets.Error condition "timed out", and the datagram is not sent (see
+    SocketError condition "timed out", and the datagram is not sent (see
     UDPSocket~sendTimeout). */
 ::attribute sendTimeout get unguarded
 ::attribute sendTimeout set unguarded
@@ -8953,7 +8953,7 @@ halted:
 
 /** The protocol in use ("DTLSv1.3", "DTLSv1.2"). On a client a DTLSServerSocket
     accepted, waits for its handshake to end, as peerCertificate does (at
-    most receiveTimeout; a failed handshake is a Sockets.Error condition). */
+    most receiveTimeout; a failed handshake is a SocketError condition). */
 ::method protocol unguarded
   use strict arg
   signal on halt name halted
@@ -9010,7 +9010,7 @@ halted:
     a server that asked for one (TLSOptions~clientCertificate), .nil if it
     presented none. On a client a DTLSServerSocket accepted, waits for its
     handshake to end, as its first send would (at most receiveTimeout; a
-    failed handshake is a Sockets.Error condition). Still there once the
+    failed handshake is a SocketError condition). Still there once the
     socket is closed. */
 ::method peerCertificate unguarded
   use strict arg
@@ -9220,7 +9220,7 @@ halted:
 halted:
   raise propagate
 
--- Sockets.Error for a failure, also when the socket failed (Rony,
+-- SocketError for a failure, also when the socket failed (Rony,
 -- 29/10/2026); additional[5] says which, "SOCKET" or "TLS".
 ::method raiseError private unguarded
   expose host port
@@ -9306,7 +9306,7 @@ halted:
    and its handshake ends on its first receive or send, in the activity
    that serves it, as TLSServerSocket's (Rony, 29/10/2026). A client that
    fails the handshake (or never finishes it) makes that receive or send
-   raise a Sockets.Error condition ("handshake failed: ...");
+   raise a SocketError condition ("handshake failed: ...");
    the server goes on.
 
    srv = .DTLSServerSocket~new(4433, .TLSOptions~new~~certificate("server.p12", "secret"))
@@ -9382,7 +9382,7 @@ halted:
     (inetd, systemd's socket activation, another library): its handle, a
     whole number; options, a TLSOptions with the server's certificate, as
     for new. From then on the DTLSServerSocket has it, and closes it. A
-    handle that is no socket is a Sockets.Error condition; a socket of
+    handle that is no socket is a SocketError condition; a socket of
     another kind, 88.917. */
 ::method adopt class
   signal on halt name halted
@@ -9668,7 +9668,7 @@ halted:
 /* sockets of any of the classes                                              */
 /*============================================================================*/
 
-/* Only class methods. A failure is Sockets.Error.
+/* Only class methods. A failure is SocketError.
    All of them unguarded: a lookup, or a select, that waits in one activity
    must not make another activity wait (nor a socket's method, which asks
    for lookupTimeout).                                                      */
@@ -9701,7 +9701,7 @@ halted:
     DTLSSocket's host made without a connectTimeout (with one, that covers
     the lookup), and of the names every other method takes: a server's or a
     UDP socket's address, UDPSocket's send and connect, a multicast group.
-    When it runs out: Sockets.Error "timed out". */
+    When it runs out: SocketError "timed out". */
 ::attribute lookupTimeout get class unguarded
   expose limit
   use strict arg
@@ -9719,10 +9719,10 @@ halted:
   return limit
 
 /** resolve(host [, timeout]): the addresses of a host, as strings, IPv6
-    and IPv4. A name that does not resolve is a Sockets.Error condition.
+    and IPv4. A name that does not resolve is a SocketError condition.
     timeout (P21): the seconds the lookup may take (.nil, the default:
     lookupTimeout's, and without it as long as the system's resolver
-    takes); when they run out, Sockets.Error "timed out". A HALT ends the wait at
+    takes); when they run out, SocketError "timed out". A HALT ends the wait at
     once, as any other of the package's. */
 ::method resolve class unguarded
   signal on halt name halted
@@ -9742,7 +9742,7 @@ halted:
 /** hostName(address [, timeout]) (P10): the name of an address, by a
     reverse lookup (8.8.8.8: dns.google); the address itself if it has
     none, as Java's getCanonicalHostName. Not an IP address: 88.917. A
-    lookup that fails otherwise: Sockets.Error, as resolve; timeout as resolve's. */
+    lookup that fails otherwise: SocketError, as resolve; timeout as resolve's. */
 ::method hostName class unguarded
   signal on halt name halted
   use strict arg address, timeout = .nil
@@ -9763,7 +9763,7 @@ halted:
 /** canonicalName(host [, timeout]) (P10): the host's canonical name, as
     the system's resolver gives it (the name a CNAME points to; for a name
     in the hosts file, the first name of its line). A name that does not
-    resolve: Sockets.Error, as resolve; timeout as resolve's. */
+    resolve: SocketError, as resolve; timeout as resolve's. */
 ::method canonicalName class unguarded
   signal on halt name halted
   use strict arg host, timeout = .nil
@@ -9787,8 +9787,8 @@ halted:
     the program may not send an echo, the system's own ping does; where
     there is none that can, a TCP connection to port 7 is tried, and only its
     answer counts (connected or refused: .true), if nobody's address, asked
-    too, stays silent; otherwise Sockets.Error "cannot send an echo here". An unknown
-    host: Sockets.Error, as resolve. */
+    too, stays silent; otherwise SocketError "cannot send an echo here". An unknown
+    host: SocketError, as resolve. */
 ::method isReachable class unguarded
   signal on halt name halted
   use strict arg host, timeout = 5
@@ -9959,7 +9959,7 @@ halted:
     the answer does not fit), as often and for as long as
     nameServerAttempts and nameServerTimeout say (by default resolv.conf's
     options: 5 seconds and 2 rounds without them). A name that does not
-    exist: Sockets.Error "name not found"; when every server fails, the last one's
+    exist: SocketError "name not found"; when every server fails, the last one's
     error; timeout as resolve's. */
 ::method lookup class unguarded
   signal on halt name halted
@@ -10179,12 +10179,12 @@ halted:
     this order. If none of them gives a proxy, the system's own settings, on
     Windows and macOS, and the desktop's elsewhere: GNOME's and KDE's (what
     XDG_CURRENT_DESKTOP says). This machine itself has never a proxy. What is
-    not a proxy's URL: Sockets.Error.
+    not a proxy's URL: SocketError.
     The system's settings may have a script to fetch: timeout, the seconds that
     it may take (.nil, the default: lookupTimeout's, or 10); if it cannot be
     fetched, it is as if there were none; 0 is refused. Windows and macOS fetch
     it and run it themselves; elsewhere ooSockets does, with pac.cls, and one that
-    pac.cls refuses, that fails or that takes too long is an error, Sockets.Error: not a
+    pac.cls refuses, that fails or that takes too long is an error, SocketError: not a
     direct connection in silence (Rony, 26/12/2026). A script may
     give several proxies: this is the first; proxiesFor gives them all. */
 ::method proxyFor class unguarded
@@ -10293,7 +10293,7 @@ halted:
 -- What a script of the settings says for a URL (says: sysproxy.h's "SCRIPT" or
 -- "DISCOVER"), in seconds from started, its fetching included: as
 -- systemProxiesFrom. Empty if there is no such script. One that is refused or
--- fails: Sockets.Error, with the reason. That it is refused is known at once the next
+-- fails: SocketError, with the reason. That it is refused is known at once the next
 -- time, and for a minute that it took too long, for who would wait no longer:
 -- each proxyFor would cost that time again.
 ::method scriptProxies class private unguarded
@@ -10366,7 +10366,7 @@ halted:
     answer = pac~findProxy(url, host)
     pac~resolver = .nil
     if idle~items < 4 then idle~queue(.array~of(text, pac))
-  catch c = syntax, user Sockets.Error
+  catch c = syntax, user SocketError
     -- a HALT inside pac.cls, whose methods have no label for it, is this
     if c~code == "4.1" then what = "HALT"
     else do
@@ -11153,7 +11153,7 @@ halted:
   if waker \== .nil then return
   do
     waker = .UnixSocket~pair
-  catch user Sockets.Error
+  catch user SocketError
     waker = .nil
   end
   if waker == .nil then do
@@ -11230,7 +11230,7 @@ halted:
   c = .nil
   do
     handler~sendWith(message, arguments)
-  catch c = syntax, user Sockets.Error
+  catch c = syntax, user SocketError
   end
   if c == .nil then return
   -- Too many open files: the client stays in the server socket's queue, and
@@ -11453,7 +11453,7 @@ halted:
 /** peerProcess: the id of the process that sent a datagram a
     UnixDatagramSocket received, as the system told it with the datagram
     (Linux, FreeBSD, NetBSD, DragonFly, Solaris, illumos). A system that tells no
-    datagram's sender (macOS, OpenBSD): a Sockets.Error condition. A datagram
+    datagram's sender (macOS, OpenBSD): a SocketError condition. A datagram
     of IP, or one a program made: 88.938. */
 ::method peerProcess unguarded
   signal on halt name halted
@@ -11665,7 +11665,7 @@ halted:
 halted:
   raise propagate
 
--- Sockets.Error if it is known already, without connecting, that the proxy does
+-- SocketError if it is known already, without connecting, that the proxy does
 -- not give the protection asked for (Network~proxyProtection).
 ::method protects private
   expose proxy protection
@@ -11761,7 +11761,7 @@ halted:
     if many, urlParts(p~string)[1] == "OK", wordPos(.URL~new(p~string)~scheme, others) > 0 then iterate
     do
       x = .ProxyRoute~new(p, .nil, 0, .nil, .nil, command)
-    catch c = syntax, user Sockets.Error
+    catch c = syntax, user SocketError
       if many, notProtected(c) then do       -- passed over
         open = c
         iterate
@@ -12152,7 +12152,7 @@ halted:
     if name == "localhost" | name~endsWith(".localhost") then return .true
     do
       return name == .Network~localHostName~lower
-    catch c = syntax, user Sockets.Error
+    catch c = syntax, user SocketError
       if c~code == 4.1 then raise halt
       return .false
     end
@@ -12163,7 +12163,7 @@ halted:
     do a over .Network~localAddresses
       if addressBytes(a) == b then return .true
     end
-  catch c = syntax, user Sockets.Error
+  catch c = syntax, user SocketError
     if c~code == 4.1 then raise halt
   end
   return .false
@@ -12297,7 +12297,7 @@ halted:
     do a over .Network~resolve(name, left)
       if a~pos("%") == 0 then out~append(a)    -- a link's, of no use to a script
     end
-  catch c = syntax, user Sockets.Error
+  catch c = syntax, user SocketError
     if c~code == 4.1 then raise halt
     if timeLeft(seconds, started) <= 0 then late = .true
   end
@@ -12363,7 +12363,7 @@ halted:
 halted:
   raise propagate
 
--- A script that is there, but cannot be used: Sockets.Error with the reason.
+-- A script that is there, but cannot be used: SocketError with the reason.
 ::routine scriptUnusable
   signal on halt name halted
   use arg address, why
@@ -12413,7 +12413,7 @@ halted:
       s~connect(to, 53)
       a = s~localAddress
       if a~pos("%") == 0, \outsideNone(a) then out~append(a)
-    catch c = syntax, user Sockets.Error
+    catch c = syntax, user SocketError
       if c~code == 4.1 then raise halt
       nop                                      -- no way there
     finally
@@ -12423,7 +12423,7 @@ halted:
   if out~items > 0 then return out
   do
     all = .Network~localAddresses
-  catch c = syntax, user Sockets.Error
+  catch c = syntax, user SocketError
     if c~code == 4.1 then raise halt
     return out
   end
@@ -13316,7 +13316,7 @@ halted:
   return q
 
 -- Asks one server: "OK" and the records; "NXDOMAIN"; "TIMEOUT"; "ERROR"
--- and a socket's Sockets.Error additional (5 items); or an answer code's name
+-- and a socket's SocketError additional (5 items); or an answer code's name
 -- ("SERVFAIL"...) and its number; "BADANSWER" for an answer that is not one.
 ::routine dnsAsk
   signal on halt name halted          -- to the caller: see "Lookups" in oosockets.cpp
@@ -13391,7 +13391,7 @@ halted:
       if d == .nil then return .array~of("TIMEOUT")
       if dnsMatches(d~data, query) then return d~data
     end
-  catch c = user Sockets.Error
+  catch c = user SocketError
     a = .array~of("ERROR"); a~appendAll(c~additional)
     return a
   finally
@@ -13415,7 +13415,7 @@ halted:
     reply = s~charIn(, n~c2d)
     if reply~length < n~c2d then return .array~of("TIMEOUT")
     return reply
-  catch c = user Sockets.Error
+  catch c = user SocketError
     if c~additional[2] == "ETIMEDOUT" then return .array~of("TIMEOUT")
     a = .array~of("ERROR"); a~appendAll(c~additional)
     return a
@@ -14174,7 +14174,7 @@ halted:
 
 -- A result's items after the sixth (a revoked certificate's: subject,
 -- serial, reason, date, place in the chain), added to an additional array.
--- The additional items of a Sockets.Error: the five given (the text, the
+-- The additional items of a SocketError: the five given (the text, the
 -- error's name, its number, the system's text, the layer), and the kind of
 -- failure (Rony's R7, 18/12/2026), one of a few words, the same on every
 -- system, for a program that tries again after some failures and not after
@@ -14641,7 +14641,7 @@ halted:
       end
       r = httpBody(conn, n, limit, seconds, started)
     end
-  catch c = syntax, user Sockets.Error
+  catch c = syntax, user SocketError
     nop
   finally
     if s \== .nil then s~close
@@ -14976,15 +14976,15 @@ halted:
 halted:
   raise propagate
 
--- Throws the condition of a failure, whatever the class: USER SOCKETS.ERROR (the
+-- Throws the condition of a failure, whatever the class: USER SOCKETERROR (the
 -- user, 1/1/2027; until then SYNTAX 48.3, or 48.4 for a TLS class).
 -- SYNTAX is left for the program's own mistakes.
 ::routine throwFailure
   use arg failure
-  throw user Sockets.Error description (failure[1]) additional (failure)
+  throw user SocketError description (failure[1]) additional (failure)
 
 /* Why something could not be done: the ADDITIONAL of the condition
-   USER SOCKETS.ERROR, and what TCPSocket~failure returns. An Array whose
+   USER SOCKETERROR, and what TCPSocket~failure returns. An Array whose
    items have names too:
 
    1 text     what happened, as in the condition's DESCRIPTION
@@ -15016,7 +15016,7 @@ halted:
 -- Whether a condition is a failure of ooSockets'.
 ::routine isFailure
   use arg c
-  return c~condition == "USER SOCKETS.ERROR"
+  return c~condition == "USER SOCKETERROR"
 
 -- A handle for DTLSSocket's and DTLSServerSocket's init, from adopt (P13).
 ::class DTLSAdopted private

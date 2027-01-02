@@ -27,7 +27,7 @@ ask: procedure expose must
       say "   " x~name x~ttl x~type x~data~left(100)
     end
     if needed, r~items == 0 then must += 1
-  catch c = syntax, user Sockets.Error
+  catch c = syntax, user SocketError
     say name type":" c~additional[1] "("c~additional[2]") in" format(time("E"),,2) "s"
     if needed then must += 1
   end

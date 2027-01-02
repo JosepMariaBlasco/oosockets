@@ -49,7 +49,7 @@ try:
     s = oo:TCPSocket~viaProxy(proxy, "127.0.0.1", srv~localPort, 40, if(proxy~startsWith("https"), o, .nil))
     s~lineOut("hello"); got = s~lineIn == "hello"
     s~close
-  catch c = syntax, user Sockets.Error
+  catch c = syntax, user SocketError
     got = .false; text = c~additional[1]
   end
   good = got == expected & text~left(says~length) == says
@@ -73,5 +73,5 @@ if: procedure
     catch notready
     end
     c~close
-  catch syntax, user Sockets.Error
+  catch syntax, user SocketError
   end

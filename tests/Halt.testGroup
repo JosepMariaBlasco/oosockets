@@ -655,7 +655,7 @@ return testResult
     s = oo:TCPSocket~new(host, port)
   catch halt
     return "HALT at" sigl
-  catch c = syntax, user Sockets.Error
+  catch c = syntax, user SocketError
     return textOf(c)
   end
   return "connected?!"
@@ -671,7 +671,7 @@ return testResult
     else s~broadcast = .true
   catch halt
     return "HALT"
-  catch c = syntax, user Sockets.Error
+  catch c = syntax, user SocketError
     return errorOf(c) textOf(c)
   end
 
@@ -714,7 +714,7 @@ halt: return "HALT at" sigl
   use arg s
   do
     s~startTLSServer(serverOptions("server.p12"))
-  catch c = syntax, user Sockets.Error                             -- the client, which waits for an answer, is told
+  catch c = syntax, user SocketError                             -- the client, which waits for an answer, is told
     s~close
     say "  (no TLS server:" textOf(c)")"
     return textOf(c)
@@ -725,7 +725,7 @@ halt: return "HALT at" sigl
   use arg s
   do 100
     s~charOut(copies("abc" || "0d0a"x, 10000))
-  catch syntax, user Sockets.Error                                 -- closed by the test
+  catch syntax, user SocketError                                 -- closed by the test
   end
 ::attribute count unguarded                    -- of the bytes that all has read
 ::method init
@@ -739,6 +739,6 @@ halt: return "HALT at" sigl
     if d == "" then leave
     if pause > 0 then call sysSleep pause
     else got~append(d)
-  catch syntax, user Sockets.Error                                 -- closed by the test
+  catch syntax, user SocketError                                 -- closed by the test
   end
   return got~string

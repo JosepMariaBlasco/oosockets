@@ -24,7 +24,7 @@ return testResult
   c = .nil
   do
     x = block~callWith(arg(2, "A"))
-  catch c = syntax, user Sockets.Error
+  catch c = syntax, user SocketError
   end
   return c
 
@@ -151,7 +151,7 @@ return testResult
     cond = self~failing(.routines~detaching, c)
     self~assertFalse(cond == .nil, "detached with a line not taken")
     if cond \== .nil then do
-      self~assertSame("Sockets.Error", errorOf(cond))
+      self~assertSame("SocketError", errorOf(cond))
       self~assertTrue(textOf(cond)~pos("has read 5 bytes not taken yet") > 0, textOf(cond))
     end
     self~assertSame("two", c~lineIn)
@@ -278,7 +278,7 @@ return testResult
     self~assertSame("served", msg~result)
     cond = self~failing(.routines~detaching, c)
     self~assertFalse(cond == .nil, "detached a TLS connection")
-    if cond \== .nil then self~assertSame("Sockets.Error", errorOf(cond))
+    if cond \== .nil then self~assertSame("SocketError", errorOf(cond))
   finally
     if c \== .nil then c~close
     if srv \== .nil then srv~close
@@ -332,7 +332,7 @@ return testResult
     c = self~failing(.routines~adopting, kind, 99999)
     self~assertFalse(c == .nil, kind "adopted 99999")
     if c == .nil then iterate
-    self~assertSame("Sockets.Error", errorOf(c), kind)
+    self~assertSame("SocketError", errorOf(c), kind)
     self~assertSame("not a socket (handle 99999)", textOf(c), kind)
   end
 
@@ -415,7 +415,7 @@ return testResult
   do
     srv = oo:UnixServerSocket~new(p)
     srv~close
-  catch c = syntax, user Sockets.Error
+  catch c = syntax, user SocketError
     if c~additional[1]~pos("not supported on this system") > 0 then here = .false
   end
   .local["OOSOCKETS.UNIX"] = here

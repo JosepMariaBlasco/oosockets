@@ -59,7 +59,7 @@ return testResult
   c = .nil; started = time("E")
   do
     x = block~callWith(arg(2, "A"))
-  catch c = syntax, user Sockets.Error
+  catch c = syntax, user SocketError
   end
   return .array~of(c, time("E") - started)
 
@@ -94,10 +94,10 @@ return testResult
   c = .nil; started = time("E")
   do
     x = oo:Network~resolve("localhost", 0.3)
-  catch c = syntax, user Sockets.Error
+  catch c = syntax, user SocketError
   end
   took = time("E") - started
-  self~assertTimedOut(c, "Sockets.Error", "timed out (localhost)", took)
+  self~assertTimedOut(c, "SocketError", "timed out (localhost)", took)
   self~assertTrue(took >= 0.25, "it took only" took "s")
 
 ::method test_resolve_with_no_time_at_all
@@ -105,27 +105,27 @@ return testResult
   c = .nil; started = time("E")
   do
     x = oo:Network~resolve("localhost", 0)
-  catch c = syntax, user Sockets.Error
+  catch c = syntax, user SocketError
   end
-  self~assertTimedOut(c, "Sockets.Error", "timed out (localhost)", time("E") - started)
+  self~assertTimedOut(c, "SocketError", "timed out (localhost)", time("E") - started)
 
 ::method test_hostName_times_out
   self~delay(5004)
   c = .nil; started = time("E")
   do
     x = oo:Network~hostName("127.0.0.1", 0.3)
-  catch c = syntax, user Sockets.Error
+  catch c = syntax, user SocketError
   end
-  self~assertTimedOut(c, "Sockets.Error", "timed out (127.0.0.1)", time("E") - started)
+  self~assertTimedOut(c, "SocketError", "timed out (127.0.0.1)", time("E") - started)
 
 ::method test_canonicalName_times_out
   self~delay(5005)
   c = .nil; started = time("E")
   do
     x = oo:Network~canonicalName("localhost", 0.3)
-  catch c = syntax, user Sockets.Error
+  catch c = syntax, user SocketError
   end
-  self~assertTimedOut(c, "Sockets.Error", "timed out (localhost)", time("E") - started)
+  self~assertTimedOut(c, "SocketError", "timed out (localhost)", time("E") - started)
 
 -- A slow lookup that ends within its timeout is a lookup like any other.
 ::method test_a_slow_lookup_within_its_timeout
@@ -143,21 +143,21 @@ return testResult
     c = .nil
     do
       x = oo:Network~send(m, what, "soon")
-    catch c = syntax, user Sockets.Error
+    catch c = syntax, user SocketError
     end
     self~assertFalse(c == .nil, m": no condition")
     if c \== .nil then self~assertSame(88.917, errorOf(c), m)
     c = .nil
     do
       x = oo:Network~send(m, what, -1)
-    catch c = syntax, user Sockets.Error
+    catch c = syntax, user SocketError
     end
     self~assertFalse(c == .nil, m": no condition")
     if c \== .nil then self~assertSame(88.925, errorOf(c), m)
     c = .nil
     do
       x = oo:Network~send(m, what, 1, 2)
-    catch c = syntax, user Sockets.Error
+    catch c = syntax, user SocketError
     end
     self~assertFalse(c == .nil, m": no condition")
     if c \== .nil then self~assertSame(93.902, errorOf(c), m)
@@ -170,7 +170,7 @@ return testResult
   c = .nil; started = time("E")
   do
     x = oo:Network~resolve("localhost", 0.2)
-  catch c = syntax, user Sockets.Error
+  catch c = syntax, user SocketError
   end
   self~assertFalse(c == .nil, "the first lookup was not slow")
   addresses = oo:Network~resolve("localhost")
@@ -201,9 +201,9 @@ return testResult
     do
       s = oo:TCPSocket~new("localhost", peer~port, 0.3)
       s~close
-    catch c = syntax, user Sockets.Error
+    catch c = syntax, user SocketError
     end
-    self~assertTimedOut(c, "Sockets.Error", "timed out (localhost, port" peer~port")", time("E") - started)
+    self~assertTimedOut(c, "SocketError", "timed out (localhost, port" peer~port")", time("E") - started)
   finally
     peer~close
   end
@@ -398,7 +398,7 @@ return testResult
     port = peer6~port
     do
       peer4 = .TCPServerSocket~new(port, "127.0.0.1")
-    catch syntax, user Sockets.Error                               -- the port is taken for IPv4
+    catch syntax, user SocketError                               -- the port is taken for IPv4
       return
     end
     s = oo:TCPSocket~new("localhost", port, 30)
@@ -439,7 +439,7 @@ return testResult
   r = self~failing(.routines~connecting, "no-such-host.invalid", port, 30)
   self~assertFalse(r[1] == .nil, "it connected")
   if r[1] == .nil then return
-  self~assertSame("Sockets.Error", errorOf(r[1]))
+  self~assertSame("SocketError", errorOf(r[1]))
   self~assertSame("unknown host (no-such-host.invalid, port" port")", r[1]~additional[1])
 
 /* ---- Network~lookupTimeout: the limit of the lookups without their own ------ */
@@ -457,7 +457,7 @@ return testResult
     c = .nil
     do
       net~lookupTimeout = bad
-    catch c = syntax, user Sockets.Error
+    catch c = syntax, user SocketError
     end
     self~assertFalse(c == .nil, "took" bad)
     if c \== .nil then self~assertSame(88.917, errorOf(c))
@@ -465,7 +465,7 @@ return testResult
   c = .nil
   do
     net~lookupTimeout = -1
-  catch c = syntax, user Sockets.Error
+  catch c = syntax, user SocketError
   end
   self~assertFalse(c == .nil, "took -1")
   if c \== .nil then self~assertSame(88.925, errorOf(c))
@@ -486,18 +486,18 @@ return testResult
   net~lookupTimeout = 0.3
   self~delay(5051)
   r = self~failing(.routines~resolving, "localhost")
-  self~assertTimedOut(r[1], "Sockets.Error", "timed out (localhost)", r[2])
+  self~assertTimedOut(r[1], "SocketError", "timed out (localhost)", r[2])
   self~assertTrue(r[2] >= 0.25, "too soon:" r[2])
   r = self~failing(.routines~canonical, "localhost")
-  self~assertTimedOut(r[1], "Sockets.Error", "timed out (localhost)", r[2])
+  self~assertTimedOut(r[1], "SocketError", "timed out (localhost)", r[2])
   r = self~failing(.routines~hostNaming, "192.0.2.77")
-  self~assertTimedOut(r[1], "Sockets.Error", "timed out (192.0.2.77)", r[2])
+  self~assertTimedOut(r[1], "SocketError", "timed out (192.0.2.77)", r[2])
   -- a timeout of its own counts, shorter or longer
   r = self~failing(.routines~resolving, "localhost", 0.05)
-  self~assertTimedOut(r[1], "Sockets.Error", "timed out (localhost)", r[2])
+  self~assertTimedOut(r[1], "SocketError", "timed out (localhost)", r[2])
   self~assertTrue(r[2] < 0.25, "the lookupTimeout, not its own:" r[2])
   r = self~failing(.routines~resolving, "localhost", 0.8)
-  self~assertTimedOut(r[1], "Sockets.Error", "timed out (localhost)", r[2])
+  self~assertTimedOut(r[1], "SocketError", "timed out (localhost)", r[2])
   self~assertTrue(r[2] >= 0.7, "the lookupTimeout, not its own:" r[2])
 
 ::method test_lookupTimeout_limits_a_connection_without_a_connectTimeout
@@ -505,11 +505,11 @@ return testResult
   net~lookupTimeout = 0.3
   self~delay(5052)
   r = self~failing(.routines~connecting, "localhost", 9)
-  self~assertTimedOut(r[1], "Sockets.Error", "timed out (localhost, port 9)", r[2])
+  self~assertTimedOut(r[1], "SocketError", "timed out (localhost, port 9)", r[2])
   self~assertTrue(r[2] >= 0.25, "too soon:" r[2])
   -- with a connectTimeout, that is the limit
   r = self~failing(.routines~connecting, "localhost", 9, 0.8)
-  self~assertTimedOut(r[1], "Sockets.Error", "timed out (localhost, port 9)", r[2])
+  self~assertTimedOut(r[1], "SocketError", "timed out (localhost, port 9)", r[2])
   self~assertTrue(r[2] >= 0.7, "the lookupTimeout, not the connectTimeout:" r[2])
   -- a list: the name is given up, and the others' error is the connection's
   port = freePort()
@@ -519,7 +519,7 @@ return testResult
   self~assertTrue(r[2] < 4, "it took" r[2] "s")   -- Windows takes two seconds to say "refused"; the lookup, five
   -- and a list of names only: timed out
   r = self~failing(.routines~connecting, .array~of("localhost", "LOCALHOST"), port)
-  self~assertTimedOut(r[1], "Sockets.Error", "timed out (localhost, LOCALHOST, port" port")", r[2])
+  self~assertTimedOut(r[1], "SocketError", "timed out (localhost, LOCALHOST, port" port")", r[2])
 
 -- lookupTimeout only limits the lookup: the connection has all the time.
 ::method test_lookupTimeout_does_not_limit_the_connection
@@ -544,13 +544,13 @@ return testResult
   self~delay(5054)
   if tlsAvailable() then do
     r = self~failing(.routines~tlsConnecting, "localhost", 9)
-    self~assertTimedOut(r[1], "Sockets.Error", "timed out (localhost, port 9)", r[2])
+    self~assertTimedOut(r[1], "SocketError", "timed out (localhost, port 9)", r[2])
   end
   if dtlsAvailable() then do
     r = self~failing(.routines~dtlsConnecting, "localhost", 9)
-    self~assertTimedOut(r[1], "Sockets.Error", "timed out (localhost, port 9)", r[2])
+    self~assertTimedOut(r[1], "SocketError", "timed out (localhost, port 9)", r[2])
     r = self~failing(.routines~dtlsListening, "localhost")
-    self~assertTimedOut(r[1], "Sockets.Error", "timed out (localhost, port 0)", r[2])
+    self~assertTimedOut(r[1], "SocketError", "timed out (localhost, port 0)", r[2])
   end
 
 ::method test_lookupTimeout_limits_a_servers_and_a_udp_sockets_address
@@ -558,11 +558,11 @@ return testResult
   net~lookupTimeout = 0.3
   self~delay(5055)
   r = self~failing(.routines~listening, "localhost")
-  self~assertTimedOut(r[1], "Sockets.Error", "timed out (localhost, port 0)", r[2])
+  self~assertTimedOut(r[1], "SocketError", "timed out (localhost, port 0)", r[2])
   r = self~failing(.routines~udpOpening, "localhost")
-  self~assertTimedOut(r[1], "Sockets.Error", "timed out (localhost, port 0)", r[2])
+  self~assertTimedOut(r[1], "SocketError", "timed out (localhost, port 0)", r[2])
   r = self~failing(.routines~multicastOpening, "localhost")
-  self~assertTimedOut(r[1], "Sockets.Error", "timed out (localhost, port 0)", r[2])
+  self~assertTimedOut(r[1], "SocketError", "timed out (localhost, port 0)", r[2])
 
 ::method test_lookupTimeout_limits_send_connect_and_a_group
   net = oo:Network
@@ -572,13 +572,13 @@ return testResult
   m = oo:MulticastSocket~new(0)
   do
     r = self~failing(.routines~sending, u, "localhost", 9)
-    self~assertTimedOut(r[1], "Sockets.Error", "timed out (localhost, port 9)", r[2])
+    self~assertTimedOut(r[1], "SocketError", "timed out (localhost, port 9)", r[2])
     self~assertTrue(r[2] >= 0.25, "too soon:" r[2])
     r = self~failing(.routines~udpConnecting, u, "localhost", 9)
-    self~assertTimedOut(r[1], "Sockets.Error", "timed out (localhost, port 9)", r[2])
+    self~assertTimedOut(r[1], "SocketError", "timed out (localhost, port 9)", r[2])
     self~assertFalse(u~connected)
     r = self~failing(.routines~joining, m, "localhost")
-    self~assertTimedOut(r[1], "Sockets.Error", "timed out (localhost, port" m~localPort")", r[2])
+    self~assertTimedOut(r[1], "SocketError", "timed out (localhost, port" m~localPort")", r[2])
     -- to an address, nothing to wait for
     u~send("x", "127.0.0.1", u~localPort)
     self~assertSame("x", u~receive~data)
@@ -606,7 +606,7 @@ return testResult
     c = .nil
     do
       x = net~resolve(name, 0.001)
-    catch c = syntax, user Sockets.Error
+    catch c = syntax, user SocketError
     end
     if c \== .nil, c~additional[2] \== "ETIMEDOUT" then refused = .array~of(i, name, c)
   end
@@ -616,7 +616,7 @@ return testResult
   -- the 65th, or sooner: lookups that earlier tests gave up may still wait
   self~assertTrue(refused[1] <= 65, "the" refused[1]"th")
   c = refused[3]
-  self~assertSame("Sockets.Error", errorOf(c))
+  self~assertSame("SocketError", errorOf(c))
   self~assertSame("too many lookups under way (64) (" || refused[2] || ")", textOf(c))
   self~assertSame("EAI_AGAIN", c~additional[2])
   self~assertTrue(net~resolve("localhost", 30)~items > 0, "lookups again")
@@ -646,9 +646,9 @@ return testResult
     do
       s = oo:TCPSocket~new("127.0.0.1", peer~port, 0.3, "localhost")
       s~close
-    catch c = syntax, user Sockets.Error
+    catch c = syntax, user SocketError
     end
-    self~assertTimedOut(c, "Sockets.Error", "timed out (127.0.0.1, port" peer~port")", time("E") - started)
+    self~assertTimedOut(c, "SocketError", "timed out (127.0.0.1, port" peer~port")", time("E") - started)
   finally
     peer~close
   end
@@ -660,9 +660,9 @@ return testResult
   do
     s = oo:TLSSocket~new("localhost", 9, , 0.3)
     s~close
-  catch c = syntax, user Sockets.Error
+  catch c = syntax, user SocketError
   end
-  self~assertTimedOut(c, "Sockets.Error", "timed out (localhost, port 9)", time("E") - started)
+  self~assertTimedOut(c, "SocketError", "timed out (localhost, port 9)", time("E") - started)
 
 ::method test_dtls_connectTimeout_covers_the_lookup
   if \dtlsAvailable() then return
@@ -671,9 +671,9 @@ return testResult
   do
     s = oo:DTLSSocket~new("localhost", 9, , 0.3)
     s~close
-  catch c = syntax, user Sockets.Error
+  catch c = syntax, user SocketError
   end
-  self~assertTimedOut(c, "Sockets.Error", "timed out (localhost, port 9)", time("E") - started)
+  self~assertTimedOut(c, "SocketError", "timed out (localhost, port 9)", time("E") - started)
 
 /* ---- UDP: a name is looked up, however long it takes ------------------------ */
 
@@ -845,7 +845,7 @@ return testResult
     s = oo:TCPSocket~new(host, port)
   catch halt
     return "HALT at" sigl
-  catch syntax, user Sockets.Error
+  catch syntax, user SocketError
     return "not connected"
   end
   s~close
@@ -900,7 +900,7 @@ return testResult
     s~joinGroup(group)
   catch halt
     return "HALT at" sigl
-  catch syntax, user Sockets.Error
+  catch syntax, user SocketError
     return "not joined"
   end
   return "joined"
@@ -912,7 +912,7 @@ return testResult
     s = oo:DTLSSocket~new(host, port)
   catch halt
     return "HALT at" sigl
-  catch syntax, user Sockets.Error
+  catch syntax, user SocketError
     return "not connected"
   end
   s~close
@@ -1009,6 +1009,6 @@ return testResult
 ::routine ipv6Peer
   do
     return .Peer~new("::1")
-  catch syntax, user Sockets.Error
+  catch syntax, user SocketError
     return .nil
   end

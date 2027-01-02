@@ -86,13 +86,13 @@ return testResult
     -- a port that is taken; an address that is not this machine's; another
     -- family; no such name; not a port
     taken = .UDPSocket~new(0, "127.0.0.1")
-    do t over .array~of(.array~of("127.0.0.1", taken~localPort, "Sockets.Error", "EADDRINUSE"), .array~of("192.0.2.9", 0, "Sockets.Error", "EADDRNOTAVAIL"), -
-                        .array~of("no-such-host.invalid", 0, "Sockets.Error", ""), .array~of("", 70000, 88.907, ""), .array~of("", "x", 88.903, ""))
+    do t over .array~of(.array~of("127.0.0.1", taken~localPort, "SocketError", "EADDRINUSE"), .array~of("192.0.2.9", 0, "SocketError", "EADDRNOTAVAIL"), -
+                        .array~of("no-such-host.invalid", 0, "SocketError", ""), .array~of("", 70000, 88.907, ""), .array~of("", "x", 88.903, ""))
       c = .nil
       do
         x = .DTLSSocket~new("127.0.0.1", srv~localPort, trustCA(), 5, t[1], t[2])
         x~close
-      catch c = syntax, user Sockets.Error
+      catch c = syntax, user SocketError
       end
       self~assertNotSame(.nil, c, t[1] t[2])
       self~assertSame(t[3], errorOf(c), t[1] t[2])
@@ -123,12 +123,12 @@ return testResult
       call time "R"
       do
         s~send("full")
-      catch c = syntax, user Sockets.Error
+      catch c = syntax, user SocketError
       end
       took = time("E")
       call value "OOSOCKETS_TEST_SEND_FULL", "", "ENVIRONMENT"
       self~assertNotSame(.nil, c)
-      self~assertSame("Sockets.Error", errorOf(c))
+      self~assertSame("SocketError", errorOf(c))
       self~assertSame("timed out (localhost, port" srv~localPort")", c~additional[1])
       self~assertSame("ETIMEDOUT TIMEOUT", c~additional[2] c~additional[6])
       self~assertTrue(took >= 0.35 & took < 3, "the send took" took "s")
@@ -185,10 +185,10 @@ return testResult
     co = .nil
     do
       c~send("x"~copies(largest + 1))
-    catch co = syntax, user Sockets.Error
+    catch co = syntax, user SocketError
     end
     if co == .nil then self~fail("expected" largest + 1 "bytes to be too many")
-    self~assertSame("Sockets.Error", errorOf(co))
+    self~assertSame("SocketError", errorOf(co))
     self~assertSame("message too long (127.0.0.1, port" c~remotePort")", co~additional[1])
   finally
     if c \== .nil then c~close
@@ -225,16 +225,16 @@ return testResult
     co = .nil
     do
       c~receive
-    catch co = syntax, user Sockets.Error
+    catch co = syntax, user SocketError
     end
     if co == .nil then self~fail("the bad client's receive should have failed")
-    self~assertSame("Sockets.Error", errorOf(co))
+    self~assertSame("SocketError", errorOf(co))
     self~assertTrue(co~additional[1]~startsWith("handshake failed: "), co~additional[1])
     self~assertSame("CERTIFICATE", co~additional[6], co~additional[2])
     -- "certificate is not trusted"; macOS may first say "is valid for
     -- longer than the system allows" (the test CA's hundred years)
     r = bad~result
-    self~assertTrue(r~startsWith("Sockets.Error certificate "), r)
+    self~assertTrue(r~startsWith("SocketError certificate "), r)
     self~assertTrue(r~endsWith("(localhost, port" port")"), r)
     c~close
     c = srv~accept                             -- the next one is served
@@ -283,7 +283,7 @@ return testResult
       call sysSleep 0.1
     end
     self~assertTrue(msg~completed)
-    self~assertSame("Sockets.Error the DTLS server socket is closed (port" port")", msg~result)
+    self~assertSame("SocketError the DTLS server socket is closed (port" port")", msg~result)
   finally
     srv~close
   end
@@ -302,10 +302,10 @@ return testResult
     co = .nil
     do
       c~send("too early")
-    catch co = syntax, user Sockets.Error
+    catch co = syntax, user SocketError
     end
     if co == .nil then self~fail("expected send to fail: the handshake cannot end")
-    self~assertSame("Sockets.Error", errorOf(co))
+    self~assertSame("SocketError", errorOf(co))
     self~assertTrue(co~additional[1]~startsWith("handshake failed: timed out ("), co~additional[1])
     self~assertSame("ETIMEDOUT", co~additional[2])
     self~assertSame(6, co~additional~items)
@@ -313,7 +313,7 @@ return testResult
     self~assertSame("TLS", co~additional[5])
     relay~close
     forwarding~result
-    self~assertTrue(client~result~startsWith("Sockets.Error "), client~result)
+    self~assertTrue(client~result~startsWith("SocketError "), client~result)
   finally
     if c \== .nil then c~close
     relay~close
@@ -333,7 +333,7 @@ return testResult
     do
       s~receive
       self~fail("no condition")
-    catch failed = user Sockets.Error
+    catch failed = user SocketError
       self~assertSame("the peer closed the connection (localhost, port" srv~localPort")", failed~description)
     end
   finally
@@ -374,10 +374,10 @@ return testResult
     co = .nil
     do
       c~receive                                -- the handshake, then the client's close
-    catch co = syntax, user Sockets.Error
+    catch co = syntax, user SocketError
     end
     if co == .nil then self~fail("receive should have failed")
-    self~assertSame("Sockets.Error", errorOf(co))
+    self~assertSame("SocketError", errorOf(co))
     self~assertSame("the peer closed the connection (127.0.0.1, port" c~remotePort")", co~additional[1])
     self~assertSame("connected", msg~result)
   finally
@@ -455,7 +455,7 @@ return testResult
   do
     started = .DateTime~new
     c = connectFails("127.0.0.1", u~localPort, trustCA(), 1)
-    self~assertSame("Sockets.Error", errorOf(c))
+    self~assertSame("SocketError", errorOf(c))
     self~assertSame("timed out (127.0.0.1, port" u~localPort")", c~additional[1])
     self~assertTrue((.DateTime~new - started)~totalSeconds < 5)
   finally
@@ -499,7 +499,7 @@ return testResult
       c = .nil
       do
         .DTLSSocket~adopt(u~handle, name, trustCA(), 10)
-      catch c = syntax, user Sockets.Error
+      catch c = syntax, user SocketError
       end
       if c == .nil then self~fail("adopt should have refused the name '"name~c2x"'x")
       self~assertSame(expected, errorOf(c), "adopt" name~c2x)
@@ -520,10 +520,10 @@ return testResult
       do
         s = .DTLSSocket~adopt(u~detach, name, trustCA(), 10)
         s~close
-      catch c = syntax, user Sockets.Error
+      catch c = syntax, user SocketError
       end
       if c == .nil then self~fail("adopt took a certificate for other.example as" name"'s")
-      self~assertSame("Sockets.Error", errorOf(c), name":" textOf(c))
+      self~assertSame("SocketError", errorOf(c), name":" textOf(c))
       self~assertTrue(c~additional[1]~startsWith("certificate does not match the host name"), c~additional[1])
     finally
       srv~close
@@ -550,13 +550,13 @@ return testResult
   self~assertSame("SOCKET", c~additional[5])
 
 -- DTLS 1.3 where the OpenSSL taken has it (4.1 on), decided at run time;
--- else Sockets.Error, naming the OpenSSL (Rony, 6/12/2026). With it, the client tries
+-- else SocketError, naming the OpenSSL (Rony, 6/12/2026). With it, the client tries
 -- to connect: to a port where nobody answers, it fails otherwise.
 ::method test_dtls_1_3
   opts = trustCA()
   opts~minVersion = "1.3"
   c = connectFails("127.0.0.1", 9, opts, 1)
-  self~assertSame("Sockets.Error", errorOf(c))
+  self~assertSame("SocketError", errorOf(c))
   text = c~additional[1]
   if schannel() then do
     self~assertSame("DTLS 1.3 is not supported (Schannel) (127.0.0.1, port 9)", text)
@@ -572,7 +572,7 @@ return testResult
 
 -- Where the OpenSSL taken has DTLS 1.3 (4.1 on), a server speaks it, and
 -- DTLS 1.2 with who has no other; minVersion "1.3" is for DTLS 1.3 alone,
--- and Sockets.Error where there is none.
+-- and SocketError where there is none.
 ::method test_a_dtls_1_3_server
   opts = serverOptions("server.pem")
   opts~minVersion = "1.3"
@@ -582,7 +582,7 @@ return testResult
       srv = .DTLSServerSocket~new(0, opts, "127.0.0.1")
       srv~close
       self~fail("no condition")
-    catch failed = user Sockets.Error
+    catch failed = user SocketError
       self~assertSame("DTLS 1.3 is not supported (" || name version") (127.0.0.1, port 0)", failed~description)
     end
     return
@@ -597,7 +597,7 @@ return testResult
     srv~acceptTimeout = 10
     accepted = .Server~new~start("acceptOrNot", srv)
     refused = .Client~new~start("connectOnly", srv~localPort, only12, 5)~result
-    self~assertTrue(refused~startsWith("Sockets.Error handshake failed: "), refused)
+    self~assertTrue(refused~startsWith("SocketError handshake failed: "), refused)
     self~assertEquals(0, refused~pos("timed out"), refused)    -- it was told
     if schannel() then return
     msg = .Client~new~start("echoOnce", srv~localPort, "hello")
@@ -886,7 +886,7 @@ return testResult
     srv~close
   end
 
--- ... and a handshake that fails is Sockets.Error there.
+-- ... and a handshake that fails is SocketError there.
 ::method test_peek_and_a_failing_handshake
   srv = newServer()
   c = .nil
@@ -897,12 +897,12 @@ return testResult
     co = .nil
     do
       c~peek
-    catch co = syntax, user Sockets.Error
+    catch co = syntax, user SocketError
     end
     if co == .nil then self~fail("peek should have failed")
-    self~assertSame("Sockets.Error", errorOf(co))
+    self~assertSame("SocketError", errorOf(co))
     self~assertTrue(co~additional[1]~startsWith("handshake failed: "), co~additional[1])
-    self~assertTrue(bad~result~startsWith("Sockets.Error certificate "), bad~result)
+    self~assertTrue(bad~result~startsWith("SocketError certificate "), bad~result)
   finally
     if c \== .nil then c~close
     srv~close
@@ -923,10 +923,10 @@ return testResult
       co = .nil
       do
         s~sendWith(what, .array~new)          -- not send: a DTLSSocket has its own
-      catch co = syntax, user Sockets.Error
+      catch co = syntax, user SocketError
       end
       if co == .nil then self~fail(what "should have failed")
-      self~assertSame("Sockets.Error", errorOf(co))
+      self~assertSame("SocketError", errorOf(co))
       self~assertSame(expected, co~additional[1])
     end
   finally
@@ -966,7 +966,7 @@ return testResult
     c = .nil
     do
       s~option("SO_LINGER", "1 5")
-    catch c = syntax, user Sockets.Error
+    catch c = syntax, user SocketError
     end
     if c == .nil then self~fail("SO_LINGER was set on a DTLSSocket")
     self~assertSame(88.938, errorOf(c))
@@ -974,10 +974,10 @@ return testResult
     c = .nil
     do
       s~option("SO_DEBUG", 1)
-    catch c = syntax, user Sockets.Error
+    catch c = syntax, user SocketError
     end
     if c \== .nil then do                   -- Linux: only root may
-      self~assertSame("Sockets.Error", errorOf(c))
+      self~assertSame("SocketError", errorOf(c))
       self~assertTrue(c~additional[1]~startsWith("SO_DEBUG:"), c~additional[1])
       self~assertTrue(c~additional[1]~endsWith("(localhost, port" srv~localPort")"), c~additional[1])
     end
@@ -1012,7 +1012,7 @@ return testResult
       c = .nil
       do
         srv~receiveBufferSize = bad
-      catch c = syntax, user Sockets.Error
+      catch c = syntax, user SocketError
       end
       if c == .nil then self~fail("receiveBufferSize =" bad "raised nothing")
       self~assertSame(88.905, errorOf(c), bad)
@@ -1021,7 +1021,7 @@ return testResult
     c = .nil
     do
       srv~option("SO_RCVTIMEO", 100)
-    catch c = syntax, user Sockets.Error
+    catch c = syntax, user SocketError
     end
     if c == .nil then self~fail("SO_RCVTIMEO was set on a DTLSServerSocket")
     self~assertSame(88.937, errorOf(c))
@@ -1061,7 +1061,7 @@ return testResult
       c = .nil
       do
         cl~sendWith(t[1], t[2])
-      catch c = syntax, user Sockets.Error
+      catch c = syntax, user SocketError
       end
       if c == .nil then self~fail("an accepted DTLSSocket's" t[1] "raised nothing")
       self~assertSame(88.938, errorOf(c), t[1])
@@ -1077,7 +1077,7 @@ return testResult
   end
 
 -- Closed: reading raises nothing (the sizes are 0, option by the
--- attribute's name answers as the attribute); setting is Sockets.Error.
+-- attribute's name answers as the attribute); setting is SocketError.
 ::method test_options_of_closed_dtls_sockets
   srv = newServer()
   s = .nil
@@ -1097,20 +1097,20 @@ return testResult
         c = .nil
         do
           o~sendWith(name, .array~of(40000))
-        catch c = syntax, user Sockets.Error
+        catch c = syntax, user SocketError
         end
         if c == .nil then self~fail(o~string name "on a closed socket raised nothing")
-        self~assertSame("Sockets.Error", errorOf(c), o~string name)
+        self~assertSame("SocketError", errorOf(c), o~string name)
         self~assertTrue(c~additional[1]~startsWith("the DTLS"), c~additional[1])
         self~assertTrue(c~additional[1]~pos("is closed (") > 0, c~additional[1])
       end
       c = .nil
       do
         o~option("SO_TYPE")
-      catch c = syntax, user Sockets.Error
+      catch c = syntax, user SocketError
       end
       if c == .nil then self~fail(o~string "option SO_TYPE on a closed socket raised nothing")
-      self~assertSame("Sockets.Error", errorOf(c))
+      self~assertSame("SocketError", errorOf(c))
       self~assertTrue(c~additional[1]~startsWith("SO_TYPE:"), c~additional[1])
     end
   finally
@@ -1152,7 +1152,7 @@ return testResult
     if schannel() then do
       -- as with one: Schannel's DTLS client cannot present one
       co = connectFails("localhost", srv~localPort, opts)
-      self~assertSame("Sockets.Error", errorOf(co))
+      self~assertSame("SocketError", errorOf(co))
       return
     end
     msg = .Client~new~start("echoOnce", srv~localPort, "hello", opts)
@@ -1175,7 +1175,7 @@ return testResult
     if schannel() then do
       -- Schannel's DTLS client cannot present one: it says so
       co = connectFails("localhost", srv~localPort, opts)
-      self~assertSame("Sockets.Error", errorOf(co))
+      self~assertSame("SocketError", errorOf(co))
       self~assertTrue(co~additional[1]~startsWith("DTLS with a client's certificate needs OpenSSL's DTLS client"), co~additional[1])
       return
     end
@@ -1208,13 +1208,13 @@ return testResult
     co = .nil
     do
       c~peerCertificate
-    catch co = syntax, user Sockets.Error
+    catch co = syntax, user SocketError
     end
     if co == .nil then self~fail("peerCertificate should have failed: the client sent no certificate")
-    self~assertSame("Sockets.Error", errorOf(co))
+    self~assertSame("SocketError", errorOf(co))
     self~assertTrue(co~additional[1]~startsWith("handshake failed: the client sent no certificate ("), co~additional[1])
     r = bad~result
-    self~assertTrue(r~startsWith("Sockets.Error "), r)
+    self~assertTrue(r~startsWith("SocketError "), r)
     say "  (the client's side:" r")"
     c~close
     -- "request": a client may have none
@@ -1244,11 +1244,11 @@ return testResult
     co = .nil
     do
       c~receive
-    catch co = syntax, user Sockets.Error
+    catch co = syntax, user SocketError
     end
     if co == .nil then self~fail("receive should have failed: the client's certificate is not trusted")
     self~assertTrue(co~additional[1]~startsWith("handshake failed: certificate is not trusted"), co~additional[1])
-    self~assertTrue(bad~result~startsWith("Sockets.Error "))
+    self~assertTrue(bad~result~startsWith("SocketError "))
   finally
     if c \== .nil then c~close
     srv~close
@@ -1276,7 +1276,7 @@ return testResult
           c~receiveTimeout = 10
           do
             got = c~receive
-          catch co = syntax, user Sockets.Error
+          catch co = syntax, user SocketError
             got = co~additional
           finally
             c~close
@@ -1340,7 +1340,7 @@ return testResult
     do
       srv = .DTLSServerSocket~new(0, opts, "127.0.0.1")
       srv~close
-    catch co = syntax, user Sockets.Error
+    catch co = syntax, user SocketError
     end
     if co == .nil then self~fail('a server with "'mode'" and nothing trusted should have failed')
     self~assertSame(88.938, errorOf(co))
@@ -1373,10 +1373,10 @@ return testResult
     co = .nil
     do
       c~protocol
-    catch co = syntax, user Sockets.Error
+    catch co = syntax, user SocketError
     end
     if co == .nil then self~fail("protocol should have failed: the client sent no certificate")
-    self~assertSame("Sockets.Error", errorOf(co))
+    self~assertSame("SocketError", errorOf(co))
     self~assertTrue(co~additional[1]~startsWith("handshake failed: the client sent no certificate ("), co~additional[1])
     bad~result
   finally
@@ -1432,9 +1432,9 @@ return testResult
     c~receiveTimeout = 2
     do
       c~receive                                -- the client goes away
-    catch syntax, user Sockets.Error
+    catch syntax, user SocketError
     end
-    self~assertSame("Sockets.Error certificate is not one of those pinned (localhost, port" srv~localPort")", bad~result)
+    self~assertSame("SocketError certificate is not one of those pinned (localhost, port" srv~localPort")", bad~result)
   finally
     if c \== .nil then c~close
     srv~close
@@ -1445,7 +1445,7 @@ return testResult
   co = .nil
   do
     srv = .DTLSServerSocket~new(0, serverOptions("server.pem")~~pin(copies("A", 64)), "127.0.0.1")
-  catch co = syntax, user Sockets.Error
+  catch co = syntax, user SocketError
   end
   if co == .nil then self~fail("a server with a pin should have failed")
   self~assertSame(88.938, errorOf(co))
@@ -1488,10 +1488,10 @@ return testResult
     co = .nil
     do
       c~receive
-    catch co = syntax, user Sockets.Error
+    catch co = syntax, user SocketError
     end
     if co == .nil then self~fail("the server's handshake should have failed")
-    self~assertSame("Sockets.Error", errorOf(co))
+    self~assertSame("SocketError", errorOf(co))
     self~assertTrue(co~additional[1]~startsWith("handshake failed: no application protocol in common"), co~additional[1])
     self~assertSame("failed: handshake failed: no application protocol in common (localhost, port" srv~localPort")", msg~result)
   finally
@@ -1547,7 +1547,7 @@ return testResult
     do
       s~send("again")
       self~fail("no condition")
-    catch failed = user Sockets.Error
+    catch failed = user SocketError
       self~assertSame("the DTLS socket is closed (localhost, port" port")", failed~description)
     end
   finally
@@ -1708,7 +1708,7 @@ return testResult
   else do
     do
       c~receive                              -- makes the handshake, which the client ends
-    catch syntax, user Sockets.Error
+    catch syntax, user SocketError
     end
     answer = msg~result
     self~assertTrue(answer~pos("certificate") > 0, answer)
@@ -1767,10 +1767,10 @@ return testResult
     e = .nil
     do
       srv = .DTLSServerSocket~new(port, serverOptions("server.pem"), name)
-    catch e = syntax, user Sockets.Error
+    catch e = syntax, user SocketError
     end
     self~assertNotSame(.nil, e)
-    self~assertSame("Sockets.Error", errorOf(e))
+    self~assertSame("SocketError", errorOf(e))
     self~assertSame("address already in use ("name", port" port")", e~additional[1])
   finally
     if srv \== .nil then srv~close
@@ -1785,7 +1785,7 @@ return testResult
   e = .nil
   do
     s = .DTLSSocket~new(host, port, trustCA(), 10)
-  catch e = syntax, user Sockets.Error
+  catch e = syntax, user SocketError
   end
   if e \== .nil then return e~additional[1]
   do
@@ -1802,7 +1802,7 @@ return testResult
   u = .UDPSocket~new(0, from)
   do
     u~connect(host, port)
-  catch e = syntax, user Sockets.Error
+  catch e = syntax, user SocketError
     u~close
     return e~additional[1]
   end
@@ -1815,7 +1815,7 @@ return testResult
   e = .nil
   do
     s = .DTLSSocket~adopt(u~detach, name, trustCA(), 10)
-  catch e = syntax, user Sockets.Error
+  catch e = syntax, user SocketError
   end
   if e \== .nil then do
     u~close
@@ -1887,7 +1887,7 @@ return testResult
   opts~protocols = protocols
   do
     s = .DTLSSocket~new(host, port, opts, 10)
-  catch e = syntax, user Sockets.Error
+  catch e = syntax, user SocketError
     return "failed:" e~additional[1]
   end
   do
@@ -1902,7 +1902,7 @@ return testResult
   use arg port, options = (trustCA()), timeout = 10
   do
     s = .DTLSSocket~new("localhost", port, options, timeout)
-  catch c = syntax, user Sockets.Error
+  catch c = syntax, user SocketError
     return errorOf(c) c~additional[1]
   end
   s~close
@@ -1953,7 +1953,7 @@ return testResult
   use arg srv
   do
     return srv~accept
-  catch syntax, user Sockets.Error
+  catch syntax, user SocketError
     return .nil
   end
 ::method acceptAndWait
@@ -2012,7 +2012,7 @@ return testResult
       passed += 1
       if passed <= limit then front~send(d~data, client~address, client~port)
     end
-  catch syntax, user Sockets.Error                               -- closed
+  catch syntax, user SocketError                               -- closed
   end
   return passed
 
@@ -2031,11 +2031,11 @@ return testResult
       c~receiveTimeout = seconds
       do
         c~receive
-      catch syntax, user Sockets.Error
+      catch syntax, user SocketError
       end
       c~close
     end
-  catch syntax, user Sockets.Error
+  catch syntax, user SocketError
   finally
     srv~close
   end
@@ -2044,7 +2044,7 @@ return testResult
   use strict arg srv
   do
     srv~accept
-  catch c = syntax, user Sockets.Error
+  catch c = syntax, user SocketError
     return errorOf(c) textOf(c)
   end
   return "accepted"
@@ -2066,7 +2066,7 @@ return testResult
     s~receiveTimeout = 10
     s~send("hello")
     return s~receive
-  catch c = syntax, user Sockets.Error
+  catch c = syntax, user SocketError
     return c~additional
   finally
     if s \== .nil then s~close
@@ -2076,7 +2076,7 @@ return testResult
   use arg port
   do
     return .DTLSSocket~new("localhost", port, trustCA(), 2)
-  catch syntax, user Sockets.Error
+  catch syntax, user SocketError
     return .nil
   end
 
@@ -2091,7 +2091,7 @@ return testResult
   use arg name
   do
     return oo:Network~resolve(name, 5)~hasItem("127.0.0.1")
-  catch syntax, user Sockets.Error
+  catch syntax, user SocketError
     return .false
   end
 
@@ -2102,7 +2102,7 @@ return testResult
   opts~minVersion = "1.3"
   do
     .DTLSServerSocket~new(0, opts, "127.0.0.1")~close
-  catch syntax, user Sockets.Error
+  catch syntax, user SocketError
     return "DTLSv1.2"
   end
   return "DTLSv1.3"
@@ -2155,7 +2155,7 @@ return testResult
   use arg host, port, options, timeout = 10
   do
     s = .DTLSSocket~new(host, port, options, timeout)
-  catch c = syntax, user Sockets.Error
+  catch c = syntax, user SocketError
     return c
   end
   s~close

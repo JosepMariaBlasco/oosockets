@@ -110,7 +110,7 @@ return testResult
   co = .nil
   do
     .Certificate~new
-  catch co = syntax, user Sockets.Error
+  catch co = syntax, user SocketError
   end
   if co == .nil then self~fail("new without an argument should have failed")
   self~assertSame(93.901, errorOf(co))
@@ -556,7 +556,7 @@ return testResult
     do
       srv = .TLSServerSocket~new(0, opts, "127.0.0.1")
       srv~close
-    catch co = syntax, user Sockets.Error
+    catch co = syntax, user SocketError
     end
     if co == .nil then self~fail('a server with "'mode'" and nothing trusted should have failed')
     self~assertSame(88.938, errorOf(co))
@@ -574,7 +574,7 @@ return testResult
     co = .nil
     do
       c~startTLSServer(opts)
-    catch co = syntax, user Sockets.Error
+    catch co = syntax, user SocketError
     end
     if co == .nil then self~fail("startTLSServer with nothing trusted should have failed")
     self~assertSame(88.938, errorOf(co))
@@ -783,7 +783,7 @@ return testResult
     do
       who = c~peerCertificate~subject
       c~lineOut(c~lineIn)
-    catch syntax, user Sockets.Error
+    catch syntax, user SocketError
       who = .nil
     end
     return .array~of(who, msg~result)
@@ -894,10 +894,10 @@ return testResult
       s~lineOut("hello")
       s~lineIn
     catch notready
-    catch syntax, user Sockets.Error
+    catch syntax, user SocketError
     end
     r = msg~result
-    self~assertSame("Sockets.Error the client sent no certificate (127.0.0.1, port" port")", r)
+    self~assertSame("SocketError the client sent no certificate (127.0.0.1, port" port")", r)
   finally
     if s \== .nil then s~close
     peer~close
@@ -945,7 +945,7 @@ return testResult
   co = .nil
   do
     opts~clientCertificate = "maybe"
-  catch co = syntax, user Sockets.Error
+  catch co = syntax, user SocketError
   end
   if co == .nil then self~fail("clientCertificate = maybe should have failed")
   self~assertSame(88.916, errorOf(co))
@@ -1007,10 +1007,10 @@ return testResult
     co = .nil
     do
       s = .TLSSocket~new("localhost", peer~port, trustCA()~~pin(other))
-    catch co = syntax, user Sockets.Error
+    catch co = syntax, user SocketError
     end
     if co == .nil then self~fail("a certificate that is not pinned should have failed")
-    self~assertSame("Sockets.Error", errorOf(co))
+    self~assertSame("SocketError", errorOf(co))
     self~assertSame("certificate is not one of those pinned (localhost, port" peer~port")", co~additional[1])
     self~assertSame("TLS", co~additional[5])
     msg~result
@@ -1019,7 +1019,7 @@ return testResult
     co = .nil
     do
       s = .TLSSocket~new("localhost", peer~port, trustCA()~~pin(other))
-    catch co = syntax, user Sockets.Error
+    catch co = syntax, user SocketError
     end
     if co == .nil then self~fail("a pinned certificate that is not trusted should have failed")
     self~assertTrue(co~additional[1]~startsWith("certificate is not trusted"), co~additional[1])
@@ -1045,7 +1045,7 @@ return testResult
     co = .nil
     do
       s~startTLS(, trustCA()~~pin(other))
-    catch co = syntax, user Sockets.Error
+    catch co = syntax, user SocketError
     end
     if co == .nil then self~fail("startTLS with another pin should have failed")
     self~assertSame("certificate is not one of those pinned (localhost, port" peer~port")", co~additional[1])
@@ -1061,7 +1061,7 @@ return testResult
     co = .nil
     do
       .TLSOptions~new~pin(bad)
-    catch co = syntax, user Sockets.Error
+    catch co = syntax, user SocketError
     end
     if co == .nil then self~fail("pin("bad") should have failed")
     self~assertSame(88.917, errorOf(co))
@@ -1077,7 +1077,7 @@ return testResult
   co = .nil
   do
     srv = .TLSServerSocket~new(0, opts, "127.0.0.1")
-  catch co = syntax, user Sockets.Error
+  catch co = syntax, user SocketError
   end
   if co == .nil then self~fail("a server with a pin should have failed")
   self~assertSame(88.938, errorOf(co))
@@ -1091,7 +1091,7 @@ return testResult
   co = .nil
   do
     .Certificate~new(data)
-  catch co = syntax, user Sockets.Error
+  catch co = syntax, user SocketError
   end
   if co == .nil then self~fail("not a certificate, and taken for one:" data~left(20)~c2x)
   self~assertSame(88.917, errorOf(co))
@@ -1128,7 +1128,7 @@ return testResult
   use arg port, line, options
   do
     s = .TLSSocket~new("localhost", port, options, 10)
-  catch c = syntax, user Sockets.Error
+  catch c = syntax, user SocketError
     return "failed:" c~additional[1]
   end
   do
@@ -1147,7 +1147,7 @@ return testResult
   use arg port, options
   do
     s = .TLSSocket~new("localhost", port, options, 10)
-  catch c = syntax, user Sockets.Error
+  catch c = syntax, user SocketError
     return "failed:" c~additional[1]
   end
   do
@@ -1183,7 +1183,7 @@ return testResult
     c~lineIn
     c~lineOut(c~peerCertificate~subject)
     return "served"
-  catch co = syntax, user Sockets.Error
+  catch co = syntax, user SocketError
     say "  (startTLSServer:" co~additional[1] "|" co~additional[2] co~additional[3] "|" co~additional[4]")"
     return errorOf(co) co~additional[1]
   finally
@@ -1203,7 +1203,7 @@ return testResult
     -- Nothing written first: it would reach a TLS 1.3 server that has refused
     -- and closed, whose reset makes Windows drop the alert (CI, 19/12/2026).
     return s~lineIn
-  catch c = syntax, user Sockets.Error
+  catch c = syntax, user SocketError
     return c~additional
   catch notready
     return s~failure

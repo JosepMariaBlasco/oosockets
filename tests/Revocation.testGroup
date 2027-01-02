@@ -75,7 +75,7 @@ return testResult
     c = .nil
     do
       .RevocationList~new(data)
-    catch c = syntax, user Sockets.Error
+    catch c = syntax, user SocketError
     end
     self~assertTrue(c \== .nil, "a list of" data~length "bytes")
     if c \== .nil then
@@ -84,10 +84,10 @@ return testResult
   c = .nil
   do
     .RevocationList~read(rev("nothing.crl"))
-  catch c = syntax, user Sockets.Error
+  catch c = syntax, user SocketError
   end
   if c == .nil then self~fail("a file that is not there")
-  self~assertSame("Sockets.Error", errorOf(c))
+  self~assertSame("SocketError", errorOf(c))
   self~assertTrue(c~additional[1]~pos("cannot use") == 1, c~additional[1])
 
 ::method test_a_serial_that_is_not_hexadecimal
@@ -95,7 +95,7 @@ return testResult
   c = .nil
   do
     l~isRevoked("xyz")
-  catch c = syntax, user Sockets.Error
+  catch c = syntax, user SocketError
   end
   if c == .nil then self~fail("88.917 expected")
   self~assertSame("88.917", errorOf(c))
@@ -191,20 +191,20 @@ return testResult
   c = .nil
   do
     .TLSOptions~new~revocationList(rev("inter-badsig-issuer.pem"))
-  catch c = syntax, user Sockets.Error
+  catch c = syntax, user SocketError
   end
-  if c == .nil then self~fail("Sockets.Error expected")
+  if c == .nil then self~fail("SocketError expected")
   else do
-    self~assertSame("Sockets.Error", errorOf(c))
+    self~assertSame("SocketError", errorOf(c))
     self~assertSame("cannot use" rev("inter-badsig-issuer.pem")": the revocation list of CN=ooSockets test intermediate is not valid: its signature does not verify", c~additional[1])
   end
   opts = .TLSOptions~new~~trust(rev("inter.pem"))
   c = .nil
   do
     opts~revocationList(.RevocationList~read(rev("inter-badsig.crl")))
-  catch c = syntax, user Sockets.Error
+  catch c = syntax, user SocketError
   end
-  if c == .nil then self~fail("Sockets.Error expected")
+  if c == .nil then self~fail("SocketError expected")
   else self~assertSame("cannot use the revocation list of CN=ooSockets test intermediate: its signature does not verify", c~additional[1])
   self~assertSame(0, opts~revocationLists~items)
   -- a good one, with its issuer's certificate there, is taken; and one whose
@@ -218,18 +218,18 @@ return testResult
   c = .nil
   do
     .TLSOptions~new~revocationList(rev("inter-expired.crl"))
-  catch c = syntax, user Sockets.Error
+  catch c = syntax, user SocketError
   end
-  if c == .nil then self~fail("Sockets.Error expected")
-  self~assertSame("Sockets.Error", errorOf(c))
+  if c == .nil then self~fail("SocketError expected")
+  self~assertSame("SocketError", errorOf(c))
   self~assertSame("cannot use" rev("inter-expired.crl")": the revocation list of CN=ooSockets test intermediate expired on 2020-01-01 00:00:00 UTC", c~additional[1])
   l = .RevocationList~read(rev("inter-expired.crl"))       -- read: it can be looked at
   c = .nil
   do
     .TLSOptions~new~revocationList(l)
-  catch c = syntax, user Sockets.Error
+  catch c = syntax, user SocketError
   end
-  if c == .nil then self~fail("Sockets.Error expected")
+  if c == .nil then self~fail("SocketError expected")
   self~assertSame("cannot use the revocation list of CN=ooSockets test intermediate: it expired on 2020-01-01 00:00:00 UTC", c~additional[1])
   if \testSwitches() then return                -- OOSOCKETS_TEST_CLOCK: test builds only
   call value "OOSOCKETS_TEST_CLOCK", "3200000000", "ENVIRONMENT"   -- 101 years and more
@@ -259,12 +259,12 @@ return testResult
     opts = .TLSOptions~new~~trust(rev("root.pem"))~~revocationList(rev("inter.crl"))
     do
       s = .DTLSSocket~new("localhost", srv~localPort, opts, 10)
-    catch c = syntax, user Sockets.Error
+    catch c = syntax, user SocketError
     end
     if c == .nil then self~fail("expected the handshake to fail")
     else do
       serial = .Certificate~new(certText("revoked.pem"))~serial
-      self~assertSame("Sockets.Error", errorOf(c))
+      self~assertSame("SocketError", errorOf(c))
       self~assertSame("certificate has been revoked: CN=localhost, serial" serial "(keyCompromise, 2026-12-01) (localhost, port" srv~localPort")", c~additional[1])
       self~assertSame(11, c~additional~items)
       self~assertSame("REVOKED", c~additional[6])
@@ -361,7 +361,7 @@ return testResult
     c = .nil
     do
       .OCSPResponse~new(data)
-    catch c = syntax, user Sockets.Error
+    catch c = syntax, user SocketError
     end
     self~assertTrue(c \== .nil, "a response of" data~length "bytes")
     if c \== .nil then self~assertSame("88.917", errorOf(c))
@@ -369,9 +369,9 @@ return testResult
   c = .nil
   do
     .OCSPResponse~read(rev("good.pem"))
-  catch c = syntax, user Sockets.Error
+  catch c = syntax, user SocketError
   end
-  if c == .nil then self~fail("Sockets.Error expected")
+  if c == .nil then self~fail("SocketError expected")
   else self~assertSame("cannot use" rev("good.pem")": not an OCSP response", c~additional[1])
 
 ::method test_ocsp_options
@@ -384,7 +384,7 @@ return testResult
     c = .nil
     do
       o~ocspStapling = bad
-    catch c = syntax, user Sockets.Error
+    catch c = syntax, user SocketError
     end
     if c == .nil then self~fail("88.916 expected for" bad)
     else self~assertSame("88.916", errorOf(c))
@@ -393,7 +393,7 @@ return testResult
     c = .nil
     do
       o~ocspMaxAge = bad
-    catch c = syntax, user Sockets.Error
+    catch c = syntax, user SocketError
     end
     if c == .nil then self~fail("88.905 expected for" bad)
     else self~assertSame("88.905", errorOf(c))
@@ -410,11 +410,11 @@ return testResult
     c = .nil
     do
       .TLSOptions~new~certificate(rev("good.pem"), , , rev(case[1]))
-    catch c = syntax, user Sockets.Error
+    catch c = syntax, user SocketError
     end
-    if c == .nil then self~fail(case[1]": "Sockets.Error" expected")
+    if c == .nil then self~fail(case[1]": "SocketError" expected")
     else do
-      self~assertSame("Sockets.Error", errorOf(c))
+      self~assertSame("SocketError", errorOf(c))
       self~assertSame("cannot use" rev(case[1])":" case[2], c~additional[1])
     end
   end
@@ -529,9 +529,9 @@ return testResult
   c = .nil
   do
     .TLSServerSocket~new(0, .TLSOptions~new~~certificate(rev("good.pem"), , , rev("good.ocsp")), "127.0.0.1")~close
-  catch c = syntax, user Sockets.Error
+  catch c = syntax, user SocketError
   end
-  if c == .nil then self~fail("Sockets.Error expected")
+  if c == .nil then self~fail("SocketError expected")
   else self~assertSame("OCSP stapling needs OpenSSL", c~additional[1])
 
 -- DTLS: the same (OpenSSL's server everywhere). Windows' own DTLS client
@@ -569,7 +569,7 @@ return testResult
     opts~ocspStapling = "require"
     do
       s = .DTLSSocket~new("localhost", srv~localPort, opts, 10)
-    catch c = syntax, user Sockets.Error
+    catch c = syntax, user SocketError
     end
     if c == .nil then self~fail("expected the handshake to fail")
     else self~assertSame("the server sent no OCSP response (localhost, port" srv~localPort")", c~additional[1])
@@ -588,16 +588,16 @@ return testResult
     c = .nil
     do
       s = .DTLSSocket~new("localhost", srv~localPort, opts, 10)
-    catch c = syntax, user Sockets.Error
+    catch c = syntax, user SocketError
     end
-    if c == .nil then self~fail("Sockets.Error expected")
+    if c == .nil then self~fail("SocketError expected")
     else self~assertSame("DTLS with OCSP stapling needs OpenSSL's DTLS client (OOSOCKETS_TLS is schannel) (localhost, port" srv~localPort")", c~additional[1])
     msg = .DtlsServer~new~start("receiveOnce", srv)
     opts~ocspStapling = "request"
     c = .nil
     do
       s = .DTLSSocket~new("localhost", srv~localPort, opts, 10)
-    catch c = syntax, user Sockets.Error
+    catch c = syntax, user SocketError
     end
     if c == .nil then self~fail("expected the handshake to fail")
     else self~assertSame("DTLS with OCSP stapling needs OpenSSL: Windows' own DTLS client is given no stapled response, and CN=localhost requires one (must-staple) (localhost, port" srv~localPort")", c~additional[1])
@@ -691,7 +691,7 @@ return testResult
     self~fail("expected" text"; got" c)
     return
   end
-  self~assertSame("Sockets.Error", errorOf(c))
+  self~assertSame("SocketError", errorOf(c))
   self~assertSame(text "(localhost, port" r[3]")", c~additional[1])
   self~assertSame(name, c~additional[2])
   self~assertSame("TLS", c~additional[5])
@@ -793,9 +793,9 @@ return testResult
     if \r~isA(.Array) then self~fail(version": tryLater with request: expected a connection, got" textOf(r))
     else self~assertSame(.nil, r[2], version)
     r = sServerClient("good.pem", "trylater.ocsp", version, "require")
-    if r~isA(.Array) then self~fail(version": tryLater with require: expected Sockets.Error")
+    if r~isA(.Array) then self~fail(version": tryLater with require: expected SocketError")
     else do
-      self~assertSame("Sockets.Error", errorOf(r))
+      self~assertSame("SocketError", errorOf(r))
       -- s_server 3.6 and later orders its responses by their CertIDs, and
       -- drops one that has none (bring_ocsp_resp_in_correct_order): nothing
       -- is stapled then
@@ -805,7 +805,7 @@ return testResult
       self~assertSame("OCSP_NONE", r~additional[2])
     end
     r = sServerClient("revoked.pem", "revoked.ocsp", version, "request")
-    if r~isA(.Array) then self~fail(version": revoked: expected Sockets.Error")
+    if r~isA(.Array) then self~fail(version": revoked: expected SocketError")
     else self~assertSame("CERT_REVOKED", r~additional[2])
   end
 
@@ -832,9 +832,9 @@ return testResult
   c = .nil
   do
     .TLSOptions~new~certificate(rev("good.pem"), , , rev("trylater.ocsp"))
-  catch c = syntax, user Sockets.Error
+  catch c = syntax, user SocketError
   end
-  if c == .nil then self~fail("Sockets.Error expected")
+  if c == .nil then self~fail("SocketError expected")
   else self~assertSame("cannot use" rev("trylater.ocsp")": its status is tryLater", c~additional[1])
 
 -- A stapled response hashed over the issuer's subject (OpenSSL's way) where
@@ -852,9 +852,9 @@ return testResult
     c = .nil
     do
       .TLSOptions~new~certificate(rev("printable.pem"), , , rev("printable-subject.ocsp"))
-    catch c = syntax, user Sockets.Error
+    catch c = syntax, user SocketError
     end
-    if c == .nil then self~fail("Sockets.Error expected")
+    if c == .nil then self~fail("SocketError expected")
     else self~assertSame("cannot use" rev("printable-subject.ocsp")": OpenSSL 3.6 and later staple no response whose" -
                          "name hash is over the issuer's subject when the certificate's issuer field is encoded" -
                          "otherwise; use one hashed over the field", c~additional[1])
@@ -879,9 +879,9 @@ return testResult
   c = .nil
   do
     .TLSOptions~new~certificate(rev("good.pem"), , , rev("other-serial.ocsp"))
-  catch c = syntax, user Sockets.Error
+  catch c = syntax, user SocketError
   end
-  if c == .nil then self~fail("Sockets.Error expected")
+  if c == .nil then self~fail("SocketError expected")
   else self~assertSame("cannot use" rev("other-serial.ocsp")": it is not for CN=localhost, serial" serial, c~additional[1])
   good = .Certificate~new(certText("good.pem"))
   other = .OCSPResponse~read(rev("other-serial.ocsp"))
@@ -921,18 +921,18 @@ return testResult
   self~assertSame("hello", r[1])
 
 -- A client given a response to staple (his (f)): neither OpenSSL nor
--- Windows' own TLS sends one, so Sockets.Error, before anything is sent.
+-- Windows' own TLS sends one, so SocketError, before anything is sent.
 ::method test_a_client_cannot_staple
   o = trustRoot()~~certificate(rev("good.pem"), , , rev("good.ocsp"))
   text = "a client cannot staple an OCSP response: OpenSSL and Schannel send none for a client's certificate"
   c = .nil
   do
     .TLSSocket~new("127.0.0.1", 1, o, 5)
-  catch c = syntax, user Sockets.Error
+  catch c = syntax, user SocketError
   end
-  if c == .nil then self~fail("Sockets.Error expected")
+  if c == .nil then self~fail("SocketError expected")
   else do
-    self~assertSame("Sockets.Error", errorOf(c))
+    self~assertSame("SocketError", errorOf(c))
     self~assertSame(text "(127.0.0.1, port 1)", c~additional[1])
   end
   c = .nil
@@ -941,20 +941,20 @@ return testResult
   do
     s = .TCPSocket~new("127.0.0.1", srv~localPort, 5)
     s~startTLS("localhost", o)
-  catch c = syntax, user Sockets.Error
+  catch c = syntax, user SocketError
   finally
     if s \== .nil then s~close
     srv~close
   end
-  if c == .nil then self~fail("startTLS: "Sockets.Error" expected")
+  if c == .nil then self~fail("startTLS: "SocketError" expected")
   else self~assertTrue(c~additional[1]~startsWith(text), c~additional[1])
   if \dtlsAvailable() then return
   c = .nil
   do
     .DTLSSocket~new("127.0.0.1", 1, o, 5)
-  catch c = syntax, user Sockets.Error
+  catch c = syntax, user SocketError
   end
-  if c == .nil then self~fail("DTLS: "Sockets.Error" expected")
+  if c == .nil then self~fail("DTLS: "SocketError" expected")
   else self~assertSame(text "(127.0.0.1, port 1)", c~additional[1])
 
 -- name= value raises the condition code.
@@ -963,7 +963,7 @@ return testResult
   c = .nil
   do
     o~sendWith(name, .array~of(value))
-  catch c = syntax, user Sockets.Error
+  catch c = syntax, user SocketError
   end
   if c == .nil then self~fail(name value": expected" code)
   else self~assertSame(code, errorOf(c), name value)
@@ -1058,7 +1058,7 @@ return testResult
   end
   if \cert~isA(.Certificate) then cert = .Certificate~new(certText(cert))
   serial = cert~serial
-  self~assertSame("Sockets.Error", errorOf(c))
+  self~assertSame("SocketError", errorOf(c))
   a = c~additional
   if a~items < 11 then do
     self~fail("expected a revoked certificate; got" a[1])
@@ -1087,7 +1087,7 @@ return testResult
     self~fail("expected" text"; got" c)
     return
   end
-  self~assertSame("Sockets.Error", errorOf(c))
+  self~assertSame("SocketError", errorOf(c))
   self~assertSame(text "(localhost, port" r[3]")", c~additional[1])
   self~assertSame("TLS", c~additional[5])
 
@@ -1307,7 +1307,7 @@ return testResult
   do
     c~receiveTimeout = 10
     return c~receive~data
-  catch e = syntax, user Sockets.Error
+  catch e = syntax, user SocketError
     return textOf(e)
   finally
     c~close
@@ -1320,7 +1320,7 @@ return testResult
   use arg port, options
   do
     s = .TLSSocket~new("localhost", port, options, 10)
-  catch c = syntax, user Sockets.Error
+  catch c = syntax, user SocketError
     return c
   end
   do
@@ -1341,7 +1341,7 @@ return testResult
   use arg port, options
   do
     s = .TLSSocket~new("localhost", port, options, 10)
-  catch c = syntax, user Sockets.Error
+  catch c = syntax, user SocketError
     return c
   end
   do
@@ -1368,7 +1368,7 @@ return testResult
   use arg port, options
   do
     s = .TLSSocket~new("localhost", port, options, 10)
-  catch c = syntax, user Sockets.Error
+  catch c = syntax, user SocketError
     return c
   end
   do
@@ -1388,7 +1388,7 @@ return testResult
   use arg port, options
   do
     s = .TLSSocket~new("localhost", port, options, 10)
-  catch c = syntax, user Sockets.Error
+  catch c = syntax, user SocketError
     return "failed:" c~additional[1]
   end
   do
@@ -1407,7 +1407,7 @@ return testResult
   use arg port, options
   do
     s = .TLSSocket~new("localhost", port, options, 10)
-  catch c = syntax, user Sockets.Error
+  catch c = syntax, user SocketError
     return "failed:" c~additional[1]
   end
   do

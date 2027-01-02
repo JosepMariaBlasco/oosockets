@@ -19,7 +19,7 @@ do p over .array~of("http://127.0.0.1:18881", "http://ana:secret@127.0.0.1:18882
     s~close
     if \ok then bad += 1
     say p host "->" ok
-  catch c = syntax, user Sockets.Error
+  catch c = syntax, user SocketError
     bad += 1
     say p host "->" c~additional[1]
   end
@@ -43,7 +43,7 @@ do p over .array~of("http://127.0.0.1:18883", "https://localhost:18888", "https:
     s~close
     if \ok then bad += 1
     say p "TLS ->" ok s~string "20 MB there and back in" t~format(, 1) "s"
-  catch c = syntax, user Sockets.Error
+  catch c = syntax, user SocketError
     bad += 1
     say p "TLS ->" c~additional[1]
   end
@@ -57,7 +57,7 @@ do p over .array~of("http://127.0.0.1:18882", "http://ana:wrong@127.0.0.1:18882"
     s = .TCPSocket~viaProxy(p, "127.0.0.1", 1, 10, tlsProxy)          -- nobody listens on 1
     bad += 1
     say p "-> connected"
-  catch c = syntax, user Sockets.Error
+  catch c = syntax, user SocketError
     say p "->" c~additional[6] c~additional[1]
   end
 end
@@ -69,7 +69,7 @@ exit bad
   use arg srv
   loop
     self~start("one", srv~accept)
-  catch syntax, user Sockets.Error
+  catch syntax, user SocketError
     nop
   end
 ::method one unguarded

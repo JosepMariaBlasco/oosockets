@@ -38,7 +38,7 @@ return testResult
   use arg args
   do
     (oo:Certificate)~sendWith("selfSigned", args)
-  catch c = syntax, user Sockets.Error
+  catch c = syntax, user SocketError
     self~message = textOf(c)
     return errorOf(c)
   end
@@ -178,7 +178,7 @@ return testResult
     answer = s~lineIn
   catch c = any
     answer = c~condition
-    if c~condition == "SYNTAX" | errorOf(c) == "Sockets.Error" then answer = textOf(c)
+    if c~condition == "SYNTAX" | errorOf(c) == "SocketError" then answer = textOf(c)
   finally
     if s \== .nil then s~close
     server~close
@@ -227,13 +227,13 @@ return testResult
   f = self~newFile
   (oo:Certificate)~selfSigned(f)
   before = self~content(f)
-  self~assertSame("Sockets.Error", self~failure(.array~of(f)))
+  self~assertSame("SocketError", self~failure(.array~of(f)))
   self~assertTrue(self~message~contains("exists already"), self~message)
   self~assertSame(before, self~content(f))
 
 ::method test_no_such_directory
   f = .File~new("oosockets-no-such-directory/x.pem", .File~temporaryPath)~absolutePath
-  self~assertSame("Sockets.Error", self~failure(.array~of(f)))
+  self~assertSame("SocketError", self~failure(.array~of(f)))
   self~assertTrue(self~message~contains(f), self~message)
 
 -- Nobody but its owner may read it, whatever the directory allows.

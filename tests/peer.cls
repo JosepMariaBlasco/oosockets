@@ -35,7 +35,7 @@
   expose srv closing
   do
     return srv~accept
-  catch syntax, user Sockets.Error
+  catch syntax, user SocketError
     if var("closing") then return .nil
     raise propagate
   end
@@ -171,7 +171,7 @@
     c~readTimeout = 10
     do
       c~startTLSServer(serverOptions(file, password))
-    catch e = syntax, user Sockets.Error
+    catch e = syntax, user SocketError
       return textOf(e)
     end
     got = .array~new
@@ -411,7 +411,7 @@
     u~send("yes", from, c~localPort)
     if c~receive == .nil then return "it came, but the answer did not come back"
     return ""
-  catch c2 = syntax, user Sockets.Error
+  catch c2 = syntax, user SocketError
     return textOf(c2)
   finally
     if u \== .nil then u~close
@@ -438,7 +438,7 @@
   do
     do
       u = oo:UDPSocket~new(0, address)
-    catch syntax, user Sockets.Error
+    catch syntax, user SocketError
       return "absent"
     end
     u~receiveTimeout = 1
@@ -451,7 +451,7 @@
     u~send("yes", d~address, d~port)
     if c~receive == .nil then return "a socket bound to it answers, but the answer does not come back"
     return ""
-  catch c2 = syntax, user Sockets.Error
+  catch c2 = syntax, user SocketError
     return textOf(c2)
   finally
     if u \== .nil then u~close
@@ -477,7 +477,7 @@
     if r == .nil then return "a socket on every address gets the datagram, but its answer does not come back"
     if r~address \== address then return "a socket on every address answers from" r~address
     return ""
-  catch c2 = syntax, user Sockets.Error
+  catch c2 = syntax, user SocketError
     return textOf(c2)
   finally
     if u \== .nil then u~close
@@ -505,7 +505,7 @@
       if what == "TLS" then srv = .TLSServerSocket~new(0, serverOptions("server.p12"), "127.0.0.1")
       else srv = .DTLSServerSocket~new(0, serverOptions("server.p12"), "127.0.0.1")
       srv~close
-    catch c = syntax, user Sockets.Error
+    catch c = syntax, user SocketError
     end
     -- any other error is the tests' to show
     ok = .true
@@ -568,14 +568,14 @@
   end
   return .array~of(id, ticket)
 
--- A condition's code, a SYNTAX one's; Sockets.Error for a failure of ooSockets'.
+-- A condition's code, a SYNTAX one's; SocketError for a failure of ooSockets'.
 ::routine errorOf public
   use arg c
-  if c~condition == "USER SOCKETS.ERROR" then return "Sockets.Error"
+  if c~condition == "USER SOCKETERROR" then return "SocketError"
   return c~code
 
 -- And its text.
 ::routine textOf public
   use arg c
-  if c~condition == "USER SOCKETS.ERROR" then return c~description
+  if c~condition == "USER SOCKETERROR" then return c~description
   return c~message

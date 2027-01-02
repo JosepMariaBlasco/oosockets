@@ -7,7 +7,7 @@ do host over hosts~makeArray(" ")
   do
     r = .Network~isReachable(host, timeout)
     if r then r = ".true"; else r = ".false"
-  catch c = syntax, user Sockets.Error
+  catch c = syntax, user SocketError
     r = c~code c~additional[1] "/" c~additional[6]
   end
   say "   " host~left(14) format(time("E"),,2)"s" r

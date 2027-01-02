@@ -927,7 +927,7 @@ wherever a name is given, the same on every system, by Unicode&apos;s UTS
 must be in UTF-8: a program that has it in a literal string must be saved in
 UTF-8 (a message shows a byte that is not UTF-8 as Rexx writes it,
 <literal>m'FC'xller.example</literal>).  A name that has no such form (it is not in UTF-8, or has a character
-no host name may have) raises a <literal>Sockets.Error</literal> condition, as a
+no host name may have) raises a <literal>SocketError</literal> condition, as a
 name that is not found does (<literal>not a host name: ...</literal>).  A name that is ASCII already is used as it
 is.  The <link linkend="clsNetwork">Network</link> class&apos;s
 <link linkend="mthNetworkToASCII">toASCII</link> and
@@ -1495,12 +1495,12 @@ through a proxy.</para>
 
 <section id="socketsErrors"><title>Errors and Conditions</title>
 <indexterm><primary>oosockets.cls</primary><secondary>errors</secondary></indexterm>
-<indexterm><primary>Sockets.Error condition</primary></indexterm>
+<indexterm><primary>SocketError condition</primary></indexterm>
 <indexterm><primary>SocketFailure class</primary></indexterm>
 
 <para><emphasis role="bold">Failures.</emphasis>  Failing to connect, to
 listen, or to make a TLS handshake throws the condition
-<literal>USER Sockets.Error</literal>, in every class.  Like any condition that
+<literal>USER SocketError</literal>, in every class.  Like any condition that
 is thrown, it goes from caller to caller until a <literal>CATCH</literal> or a
 <literal>SIGNAL ON</literal> takes it, and it ends the program if none does.
 <literal>CATCH SYNTAX</literal> does not take it: a <literal>SYNTAX</literal>
@@ -1511,7 +1511,7 @@ network, the system or the other end does.</para>
 <programlisting language="rexx">
 do
   s = .TCPSocket~new("localhost", 1)
-catch c = user Sockets.Error
+catch c = user SocketError
   say c~description       -- connection refused (localhost, port 1)
   why = c~additional      -- a SocketFailure
   say why~kind            -- REFUSED
@@ -1607,7 +1607,7 @@ after a timeout, but not after a certificate that is not trusted):</para>
 </variablelist>
 
 <para>Every error of the UDP, multicast and DTLS classes, which are not
-streams, is a <literal>Sockets.Error</literal> condition too.</para>
+streams, is a <literal>SocketError</literal> condition too.</para>
 
 <para><emphasis role="bold">Mistakes of the program.</emphasis>  An
 argument that is not valid raises a <literal>SYNTAX</literal> condition
@@ -1741,7 +1741,7 @@ connection and, with TLS or DTLS, the handshake.  An expired
 returns <literal>.nil</literal>; an expired read or write of a
 <classname>TCPSocket</classname> raises <literal>NOTREADY</literal>
 (<literal>NOTREADY:TIMEOUT</literal>); an expired connection is a
-<literal>Sockets.Error</literal> condition
+<literal>SocketError</literal> condition
 (<literal>timed out</literal>).</para>
 
 <para><emphasis role="bold">Looking up names.</emphasis>  The system&apos;s
@@ -1768,7 +1768,7 @@ lookup that is under way.  An answer, a failure too, is also used again
 for a name that is asked for within a second of it.  Each lookup that is
 under way, given up or not, has a thread; at most 64 are under way at a
 time, and a lookup beyond them is refused at once, with a
-<literal>Sockets.Error</literal> condition of its own text (<literal>too many lookups under way (64) (www.example.org)</literal>) whose
+<literal>SocketError</literal> condition of its own text (<literal>too many lookups under way (64) (www.example.org)</literal>) whose
 error name is that of a failure that may be tried again later,
 <literal>EAI_AGAIN</literal>.</para>
 
@@ -1801,7 +1801,7 @@ not count the socket as ready (unless it is closed),
 write that waits on a <classname>TCPSocket</classname>, which then raises
 <literal>NOTREADY</literal>, and ends a <methodname>receive</methodname>
 waiting on a UDP or DTLS socket, which then raises a
-<literal>Sockets.Error</literal> condition (<literal>the UDP socket
+<literal>SocketError</literal> condition (<literal>the UDP socket
 is closed</literal>).</para>
 
 <para><emphasis role="bold">Several sockets in one activity.</emphasis>
@@ -1864,7 +1864,7 @@ system decides, with its own trusted roots and rules: on Windows,
 <function>CertVerifyCertificateChainPolicy</function>; on macOS,
 <function>SecTrustEvaluateWithError</function>; on Linux, OpenSSL with the
 system&apos;s certificate store.  A certificate that does not verify is a
-<literal>Sockets.Error</literal> condition; the most
+<literal>SocketError</literal> condition; the most
 common reasons read the same on every system: <literal>certificate has
 expired</literal>, <literal>certificate does not match the host
 name</literal>, <literal>certificate is not trusted</literal>.</para>
@@ -2221,7 +2221,7 @@ s = .TLSSocket~new("www.example.org", 443, opts)
 </example>
 
 <para>A revoked certificate fails the handshake with a
-<literal>Sockets.Error</literal> condition, as any
+<literal>SocketError</literal> condition, as any
 certificate that does not verify, and the message names it:</para>
 
 <programlisting>
@@ -2416,7 +2416,7 @@ is left alone; one for no certificate the server sent fails the
 handshake.  A client cannot staple: TLS 1.3 allows it, but neither OpenSSL
 nor Windows&apos; own TLS sends a response for a client&apos;s
 certificate, so a client whose options have one raises a
-<literal>Sockets.Error</literal> condition (<literal>a client cannot staple an OCSP response: OpenSSL and Schannel send
+<literal>SocketError</literal> condition (<literal>a client cannot staple an OCSP response: OpenSSL and Schannel send
 none for a client&apos;s certificate (www.example.org, port
 443)</literal>); a program that uses the same options for a server and a
 client needs another <classname>TLSOptions</classname> for the
@@ -2424,7 +2424,7 @@ client.</para>
 
 <para>A server&apos;s response is checked when it is given: it must be
 successful, for its certificate, and current, else
-<methodname>certificate</methodname> raises a <literal>Sockets.Error</literal> condition (<literal>cannot use
+<methodname>certificate</methodname> raises a <literal>SocketError</literal> condition (<literal>cannot use
 server.ocsp: it has expired</literal>).  A response&apos;s file is read
 again when it changes, as the certificate&apos;s, so that one renewed by a
 scheduled job is stapled from then on; one that has expired meanwhile is
@@ -2492,7 +2492,7 @@ names no <literal>http://</literal> OCSP responder raises a
 (<literal>"fetch" cannot be used with CN=www.example.org, which names no
 OCSP responder; use a file or an OCSPResponse.</literal>); for one whose
 issuer&apos;s certificate is not there and cannot be fetched,
-<literal>Sockets.Error</literal> (<literal>cannot use server.p12: cannot
+<literal>SocketError</literal> (<literal>cannot use server.p12: cannot
 fetch its OCSP response: the certificate of its issuer, CN=Example CA, is
 neither in the file nor trusted, nor could it be fetched from
 http://ca.example.org/ca.cer: HTTP 404 Not Found</literal>).  The request
@@ -2517,7 +2517,7 @@ two are written alike, as is usual, the hashes are the same.</para>
 response as everywhere.  As a server it cannot staple, whichever way its
 certificate is given (measured): a <classname>TLSServerSocket</classname>
 or <methodname>startTLSServer</methodname> with a response to staple
-(or <literal>"fetch"</literal>) raises a <literal>Sockets.Error</literal> condition, <literal>OCSP stapling
+(or <literal>"fetch"</literal>) raises a <literal>SocketError</literal> condition, <literal>OCSP stapling
 needs OpenSSL</literal>.  With
 <envar>OOSOCKETS_TLS</envar> set to <literal>openssl</literal>, OpenSSL is
 used, and staples.  A <classname>DTLSServerSocket</classname>, always
@@ -2525,7 +2525,7 @@ OpenSSL&apos;s, staples.  Windows&apos; own DTLS client, used when there is
 no OpenSSL or with <envar>OOSOCKETS_TLS</envar> set to
 <literal>schannel</literal>, asks for a stapled response but is never given
 one (measured): so with <literal>"require"</literal> it raises a
-<literal>Sockets.Error</literal> condition at once (<literal>DTLS with OCSP stapling needs OpenSSL&apos;s DTLS client
+<literal>SocketError</literal> condition at once (<literal>DTLS with OCSP stapling needs OpenSSL&apos;s DTLS client
 (OOSOCKETS_TLS is schannel) (www.example.org, port 4433)</literal>), and a
 certificate that demands stapling fails with <literal>"request"</literal>
 for that reason (<literal>DTLS with OCSP stapling needs OpenSSL: Windows&apos;
@@ -2663,10 +2663,10 @@ xrefstyle="select:title"/>, <methodname>protocol</methodname>,
 (<literal>NOTREADY</literal>, the description <literal>ERROR:TLS
 handshake failed: certificate has been revoked: ...</literal>); for
 <methodname>startTLSServer</methodname>, before it returns (a
-<literal>Sockets.Error</literal> condition); for a
+<literal>SocketError</literal> condition); for a
 <classname>DTLSServerSocket</classname>&apos;s client, in its first
 <methodname>receive</methodname> or <methodname>send</methodname> (a
-<literal>Sockets.Error</literal> condition).  A
+<literal>SocketError</literal> condition).  A
 connection that fails them is shut down, and what the client sent
 meanwhile is thrown away.  The time is the server&apos;s <xref
 linkend="mthTLSOptionsOnlineRevocationTimeout" xrefstyle="select:title"/>,
@@ -2870,7 +2870,7 @@ next to <filename>oosockets.dll</filename>, or name their directory in the
 environment variable <envar>OOSOCKETS_OPENSSL</envar>; they are loaded only
 when OpenSSL is needed.  Without them everything else works,
 certificate files included (Windows reads them), the DTLS server raises a
-<literal>Sockets.Error</literal> condition saying what is missing, and the DTLS
+<literal>SocketError</literal> condition saying what is missing, and the DTLS
 client uses Schannel, so a server is not told when a
 <classname>DTLSSocket</classname> on Windows closes; Schannel&apos;s DTLS
 client cannot present a certificate of the client&apos;s own, so a
@@ -2885,7 +2885,7 @@ the DTLS client included.</para>
 <para>Before Windows 10 and Windows Server 2016, Schannel does not do what is
 needed: there OpenSSL does TLS and DTLS and reads the certificate files,
 whatever <envar>OOSOCKETS_TLS</envar> says.  Put its DLLs in place as for DTLS.
-Without them the TLS and DTLS classes raise a <literal>Sockets.Error</literal> condition, saying what is missing, and
+Without them the TLS and DTLS classes raise a <literal>SocketError</literal> condition, saying what is missing, and
 everything else works.</para>
 
 <para>Over TLS 1.2,
@@ -2906,7 +2906,7 @@ works without a new ooSockets; where several are installed, the newest.
 tells which one was taken.  On a system other than Windows without
 OpenSSL 3 or later the plain
 sockets work, and the TLS and DTLS classes raise a
-<literal>Sockets.Error</literal> condition saying what to install.  OpenSSL is
+<literal>SocketError</literal> condition saying what to install.  OpenSSL is
 loaded the first time it is needed; to use another OpenSSL, set the
 environment variable <envar>OOSOCKETS_OPENSSL</envar> to its directory (the
 one with <filename>libssl</filename>), and the library uses that one and
@@ -3002,7 +3002,7 @@ linger time of 0),
 <literal>.TCPSocket~options</literal> for the names, and what this system
 has of them</entry></row>
 <row><entry>Return codes and <literal>errno</literal></entry>
-<entry>Conditions: Sockets.Error when a connection cannot be made, NOTREADY once
+<entry>Conditions: SocketError when a connection cannot be made, NOTREADY once
 connected (see <xref linkend="socketsErrors" xrefstyle="select:title"/>)</entry></row>
 </tbody>
 </tgroup>
@@ -3210,7 +3210,7 @@ is not allowed raises a <literal>SYNTAX</literal> condition with code
 is closed, <methodname>noDelay</methodname> raises
 <literal>NOTREADY</literal>, as a write does, and the keep-alive
 attributes and the two sizes raise a
-<literal>Sockets.Error</literal> condition (see <xref linkend="socketsErrors"
+<literal>SocketError</literal> condition (see <xref linkend="socketsErrors"
 xrefstyle="select:title"/>), and the state of the stream does not
 change.  Reading an option of a closed socket raises nothing.</para>
 
@@ -3421,7 +3421,7 @@ Its peer is the socket&apos;s (<methodname>remoteAddress</methodname>,
 <para>A <emphasis role="italic">handle</emphasis> that is not a whole
 number raises a <literal>SYNTAX</literal> condition,
 <literal>88.917</literal>.  One that is not a socket&apos;s raises
-<literal>Sockets.Error</literal> (<literal>not a socket (handle
+<literal>SocketError</literal> (<literal>not a socket (handle
 99999)</literal>), and a socket of another kind <literal>88.917</literal>,
 with what the socket is (<literal>must be a connected TCP socket; found an
 IPv4 stream socket that listens</literal>); either way the socket, if it
@@ -3465,7 +3465,7 @@ TLS.  Each end lists the protocols it speaks in its
 that the client offers.  When the client offers some and the server
 speaks none of them, the handshake fails on both ends: the client&apos;s
 <classname>TLSSocket</classname> or <methodname>startTLS</methodname>
-raises a <literal>Sockets.Error</literal> condition (<literal>handshake failed: no application protocol in common
+raises a <literal>SocketError</literal> condition (<literal>handshake failed: no application protocol in common
 (www.example.org, port 443)</literal>), and the server&apos;s socket
 reads <literal>NOTREADY</literal>, its description <literal>ERROR:TLS
 handshake failed: no application protocol in common</literal>.</para>
@@ -3772,7 +3772,7 @@ not, and the connection goes on.  <methodname>detach</methodname> waits
 until a read or a write that is under way in another activity has
 ended.</para>
 
-<para>A <literal>Sockets.Error</literal> condition, is
+<para>A <literal>SocketError</literal> condition, is
 raised, and nothing is given up, if the <classname>TCPSocket</classname>
 is closed; if it has read bytes that it has not given to the program yet
 (a line after the one <methodname>lineIn</methodname> returned: they would
@@ -3798,7 +3798,7 @@ sent; or if TLS is on (its state cannot go with the handle).</para>
 <literal>NOTREADY</literal> (or <methodname>close</methodname>, with
 <methodname>linger</methodname>) could not go on: an
 <classname>Array</classname> with the items that the additional information
-of a <literal>Sockets.Error</literal> condition has (a <classname>SocketFailure</classname>: see <xref linkend="socketsErrors"
+of a <literal>SocketError</literal> condition has (a <classname>SocketFailure</classname>: see <xref linkend="socketsErrors"
 xrefstyle="select:title"/>).  The sixth, the kind, is
 <literal>CLOSED</literal> at the end of the stream
 (<literal>NOTREADY:EOF</literal>) and once this program has closed the socket
@@ -3969,7 +3969,7 @@ s~keepAliveCount = 5          -- and after 5 without an answer the connection en
 has turned the probes on, and does not turn them on itself; see there for
 an example.  Where the system cannot set it for one socket (OpenBSD,
 Windows before Windows 10), setting it raises a
-<literal>Sockets.Error</literal> condition
+<literal>SocketError</literal> condition
 (<literal>ENOPROTOOPT</literal>).</para>
 </section>
 
@@ -3998,7 +3998,7 @@ Windows before Windows 10), setting it raises a
 <para>It counts once <link linkend="mthTCPSocketKeepAlive">keepAlive</link>
 has turned the probes on, and does not turn them on itself; see there for
 an example.  Where the system cannot set it for one socket (OpenBSD),
-setting it raises a <literal>Sockets.Error</literal> condition (<literal>ENOPROTOOPT</literal>); so does a
+setting it raises a <literal>SocketError</literal> condition (<literal>ENOPROTOOPT</literal>); so does a
 number the system does not take (<literal>EINVAL</literal>: Solaris 11.4
 refuses one second, Linux more than 32767).</para>
 </section>
@@ -4028,7 +4028,7 @@ refuses one second, Linux more than 32767).</para>
 <para>As <link linkend="mthTCPSocketKeepAliveCount">keepAliveCount</link>: it
 counts once <link linkend="mthTCPSocketKeepAlive">keepAlive</link> has turned
 the probes on, and where the system cannot set it for one socket, setting
-it raises a <literal>Sockets.Error</literal> condition.</para>
+it raises a <literal>SocketError</literal> condition.</para>
 </section>
 
 
@@ -4283,7 +4283,7 @@ end
 <para>Connects to <emphasis role="italic">host</emphasis> and
 <emphasis role="italic">port</emphasis>.  If the host has several
 addresses, they are tried until one accepts the connection.  If
-none does, a <literal>Sockets.Error</literal> condition is raised
+none does, a <literal>SocketError</literal> condition is raised
 (<literal>connection refused
 (localhost, port 8888)</literal>), with the error of the attempt that got
 furthest: that of an address where a host answered and refused the
@@ -4541,7 +4541,7 @@ on every system, and raise a <literal>SYNTAX</literal> condition with code
 one of the codes listed in <xref linkend="socketsErrors"
 xrefstyle="select:title"/>.  If the system refuses the option for this
 socket or with this value, or the socket is closed, a
-<literal>Sockets.Error</literal> condition
+<literal>SocketError</literal> condition
 is raised, with the option&apos;s name and the system&apos;s error
 (<literal>TCP_NODELAY: operation not supported
 (port 7000)</literal>, <literal>EOPNOTSUPP</literal>, for a
@@ -5326,7 +5326,7 @@ systems differ (Windows, by default, points the urgent pointer past the
 byte, as RFC 793 did, where the others follow RFC 1122), and boxes on the
 way may clear it.  None of it works over TLS, which the byte would go
 past: on a connection with TLS on, the urgent-data methods raise a
-<literal>Sockets.Error</literal> condition
+<literal>SocketError</literal> condition
 (<literal>EOPNOTSUPP</literal>), and on a
 <classname>UnixSocket</classname> <literal>88.938</literal>.</para>
 
@@ -5406,7 +5406,7 @@ dropped.  A read that waits in another activity ends, as at the end of the
 stream.  Writing goes on as before.  TLS cannot start on the connection
 afterwards (<methodname>startTLS</methodname> and
 <methodname>startTLSServer</methodname> raise
-<literal>Sockets.Error</literal>).</para>
+<literal>SocketError</literal>).</para>
 
 <para>The peer is not told: TCP has no way to.  Its writes go on
 succeeding, and what it sends is taken in and thrown away whenever this
@@ -5510,7 +5510,7 @@ begin in clear and switch to TLS, such as SMTP, IMAP and FTP after their
 verified as for a <classname>TLSSocket</classname>.  The socket is still a
 <classname>TCPSocket</classname>, and now <methodname>secure</methodname>.
 The handshake waits at most <methodname>readTimeout</methodname>.  If it fails, the socket is
-closed and a <literal>Sockets.Error</literal> condition is raised.  Bytes that arrived in clear and were not
+closed and a <literal>SocketError</literal> condition is raised.  Bytes that arrived in clear and were not
 read before the handshake are refused, with the same condition, as they
 would otherwise be taken as if they had come over TLS.</para>
 
@@ -5563,7 +5563,7 @@ s~startTLS
 protocol&apos;s own command (SMTP&apos;s <literal>STARTTLS</literal>).  The
 handshake is made at once and waits at most
 <methodname>readTimeout</methodname>.  If it fails, the socket is closed
-and a <literal>Sockets.Error</literal> condition is raised.  As with <methodname>startTLS</methodname>,
+and a <literal>SocketError</literal> condition is raised.  As with <methodname>startTLS</methodname>,
 bytes that arrived in clear and were not read are refused.</para>
 
 <para><emphasis role="bold">Arguments:</emphasis></para>
@@ -5737,7 +5737,7 @@ are the proxy&apos;s; its string is the host&apos;s and the port, and
 the host.  That of an <literal>https</literal> proxy is its
 <link linkend="mthTCPSocketProxyCertificate">proxyCertificate</link>.</para>
 
-<para>If it fails, a <literal>Sockets.Error</literal> condition says who
+<para>If it fails, a <literal>SocketError</literal> condition says who
 failed.  Nothing listens at the proxy&apos;s address, the certificate of an
 <literal>https</literal> proxy is not good, the proxy asks for a password, it
 refuses, and it cannot reach the host:</para>
@@ -5772,7 +5772,7 @@ do
   s = .TCPSocket~viaProxy("http://localhost:3128", "www.example.org", 80, 10)
   say s                       -- www.example.org:80
   s~close
-catch c = user Sockets.Error
+catch c = user SocketError
   say c~description
 end
 
@@ -6013,7 +6013,7 @@ affected.  <methodname>detach</methodname> waits until an
 <methodname>accept</methodname> under way in another activity has ended.
 A server on several sockets (see
 <link linkend="mthTCPServerSocketHandles">handles</link>), or one that is
-closed, raises a <literal>Sockets.Error</literal> condition, and nothing is given up.  A
+closed, raises a <literal>SocketError</literal> condition, and nothing is given up.  A
 <classname>UnixServerSocket</classname> that detaches its socket leaves
 its file where it is.</para>
 
@@ -6145,7 +6145,7 @@ if it was made with port 0.</para>
 
 <para>Listens on <emphasis role="italic">port</emphasis>.  If the port
 cannot be used (another socket listens on it, or the program may not use
-it), a <literal>Sockets.Error</literal> condition is raised
+it), a <literal>SocketError</literal> condition is raised
 (<literal>address already in use
 (port 8888)</literal>).</para>
 
@@ -6345,7 +6345,7 @@ back is the system&apos;s answer, which is not always what was set (see
 the <link linkend="mthTCPSocketReceiveBufferSize">receiveBufferSize</link>
 attribute of the <classname>TCPSocket</classname> class).  If the system
 refuses the size, or the server socket is closed, a
-<literal>Sockets.Error</literal> condition
+<literal>SocketError</literal> condition
 is raised.</para>
 
 <para>A <classname>TCPServerSocket</classname> listens from the moment it is
@@ -6463,7 +6463,7 @@ connected, as the proxy says, in <methodname>remoteAddress</methodname> and
 <methodname>remotePort</methodname>.</para>
 
 <para>The proxy gives one connection for each request, and stops listening.  A second
-<methodname>accept</methodname> raises a <literal>Sockets.Error</literal> condition; to wait for another, call <methodname>viaProxy</methodname>
+<methodname>accept</methodname> raises a <literal>SocketError</literal> condition; to wait for another, call <methodname>viaProxy</methodname>
 again, which gets another port:</para>
 
 <programlisting>
@@ -6473,7 +6473,7 @@ the proxy could not listen: it does not listen for others (listening through pro
 
 <para>The socket is the proxy&apos;s, not this machine&apos;s: the options and the
 buffers&apos; sizes raise <literal>88.938</literal>, and <methodname>detach</methodname>
-<literal>Sockets.Error</literal>.  With <emphasis role="italic">proxy</emphasis>
+<literal>SocketError</literal>.  With <emphasis role="italic">proxy</emphasis>
 <literal>.nil</literal> none of this applies: it takes as many connections as come, those of
 <emphasis role="italic">peer</emphasis> alone if it is given.  <xref
 linkend="exaSocketsProxyBind" xrefstyle="select:label"/> uses it.</para>
@@ -6571,7 +6571,7 @@ server&apos;s certificate must have (without it, the peer&apos;s address),
 <classname>TLSOptions</classname>, and
 <emphasis role="italic">connectTimeout</emphasis>, in seconds (fractions
 allowed), the handshake&apos;s limit; without it, as long as it takes.  A
-handshake that fails raises a <literal>Sockets.Error</literal> condition, and the socket is closed; the other conditions
+handshake that fails raises a <literal>SocketError</literal> condition, and the socket is closed; the other conditions
 are those of <methodname>TCPSocket~adopt</methodname>.</para>
 
 <para><emphasis role="bold">Returns:</emphasis> a <classname>TLSSocket</classname>.</para>
@@ -6593,7 +6593,7 @@ are those of <methodname>TCPSocket~adopt</methodname>.</para>
 <emphasis role="italic">port</emphasis> and makes the TLS handshake.  The
 server&apos;s certificate must be valid for
 <emphasis role="italic">host</emphasis> and trusted.  If the connection or
-the handshake fails, a <literal>Sockets.Error</literal> condition is raised
+the handshake fails, a <literal>SocketError</literal> condition is raised
 (<literal>certificate has expired
 (expired.badssl.com, port 443)</literal>).</para>
 
@@ -6646,7 +6646,7 @@ the handshake fails, a <literal>Sockets.Error</literal> condition is raised
 <emphasis role="italic">proxy</emphasis> is <literal>.nil</literal>, and makes
 the TLS handshake with the host.  The certificate must be valid for
 <emphasis role="italic">host</emphasis>, not for the proxy, which only passes
-the bytes on.  What fails raises a <literal>Sockets.Error</literal> condition; the rest is as in
+the bytes on.  What fails raises a <literal>SocketError</literal> condition; the rest is as in
 <link linkend="mthTCPSocketViaProxy">TCPSocket&apos;s viaProxy</link> (see also
 <xref linkend="socketsProxies" xrefstyle="select:title"/>).</para>
 
@@ -6863,7 +6863,7 @@ passes the bytes on, and cannot read them.</para>
 
 <para><emphasis role="bold">Returns:</emphasis> a new
 <classname>TLSServerSocket</classname>.  What fails raises
-<literal>Sockets.Error</literal>.</para>
+<literal>SocketError</literal>.</para>
 </section>
 
 </section>
@@ -6902,7 +6902,7 @@ own programs can connect, and the file&apos;s permissions say which of them
 may.  Linux, macOS, the BSDs, Solaris and illumos have Unix domain sockets,
 and so has Windows since Windows 10 version 1803 (April 2018); on an
 older Windows, <methodname>new</methodname> raises a
-<literal>Sockets.Error</literal> condition (<literal>Unix domain sockets are not supported on this
+<literal>SocketError</literal> condition (<literal>Unix domain sockets are not supported on this
 system.</literal>).</para>
 
 <para>A <classname>UnixSocket</classname> is a
@@ -6942,7 +6942,7 @@ end has no path), and the ports are 0.  Failures name the path:
 
 <para>All the systems have streams on paths.  Beyond those, what not
 every system has is offered too, and where a system lacks it, it says so
-with a <literal>Sockets.Error</literal> condition:</para>
+with a <literal>SocketError</literal> condition:</para>
 
 <itemizedlist>
  <listitem><para><emphasis role="bold">Abstract names</emphasis> (Linux
@@ -7056,7 +7056,7 @@ peer).</para>
 
 <para>Connects to the <classname>UnixServerSocket</classname> listening
 on <emphasis role="italic">path</emphasis>.  Not connecting is a
-<literal>Sockets.Error</literal> condition: with nothing
+<literal>SocketError</literal> condition: with nothing
 at the path, <literal>no such file (/tmp/myapp.sock)</literal>
 (<literal>ENOENT</literal>, on every system); with a socket&apos;s file
 but no server, <literal>connection refused</literal>; with a path longer
@@ -7082,7 +7082,7 @@ it, and a program meets the same on all of them.</para>
  <varlistentry><term><emphasis role="italic">connectTimeout</emphasis></term>
  <listitem><para>The seconds the connection may take (fractions allowed).
  If omitted, as long as it takes.  When it expires, a
- <literal>Sockets.Error</literal> condition (<literal>timed out (/tmp/myapp.sock)</literal>).</para></listitem></varlistentry>
+ <literal>SocketError</literal> condition (<literal>timed out (/tmp/myapp.sock)</literal>).</para></listitem></varlistentry>
 </variablelist>
 
 <para><emphasis role="bold">Returns:</emphasis> a new
@@ -7161,7 +7161,7 @@ path in the temporary directory, removed as soon as the two ends are
 connected; the end accepted must have this process at its other end and
 receive a random token sent from the other, or another process may have
 connected first, and the pair is made again on another path (eight times
-at most, then a <literal>Sockets.Error</literal> condition,
+at most, then a <literal>SocketError</literal> condition,
 <literal>connection refused</literal>).</para>
 
 <para><emphasis role="bold">Returns:</emphasis> an
@@ -7195,7 +7195,7 @@ p[1]~close; p[2]~close
 <para>Returns the id of the process at the other end, a whole number, as
 the system tells it: that of the process that made the connection (or
 the pair), when it was made.  A system that does not tell it (DragonFly
-BSD, and FreeBSD before 13) raises a <literal>Sockets.Error</literal> condition (<literal>the peer&apos;s process is
+BSD, and FreeBSD before 13) raises a <literal>SocketError</literal> condition (<literal>the peer&apos;s process is
 not known on this system</literal>); so does a closed socket
 (<literal>socket is closed</literal>).  It is answered after the peer has
 ended too, except on macOS for a peer that ended before its connection was
@@ -7242,7 +7242,7 @@ system has no account of that id, the id itself, as
 its domain (<literal>DESKTOP-1\josep</literal>), read from the
 process&apos;s token.  On Windows, a process of another user may not let
 its token be read (an elevated one, for one that is not): then a
-<literal>Sockets.Error</literal> condition (<literal>the peer&apos;s user is not known: Access is
+<literal>SocketError</literal> condition (<literal>the peer&apos;s user is not known: Access is
 denied.</literal>).  Windows gives a program of a standard user no other way
 to learn who runs an elevated process: neither the process&apos;s token,
 nor the list of sessions&apos; processes, nor WMI&apos;s owner of the process
@@ -7252,7 +7252,7 @@ tells it, so a program that must know runs elevated itself.  A peer that has end
 from the connection, and Windows keeps the process that has ended, with
 its token, while the connection is open.  Only where Windows has no
 process of that id, or one made after the socket (its id given to
-another), a <literal>Sockets.Error</literal> condition (<literal>the peer&apos;s process has ended</literal>).</para>
+another), a <literal>SocketError</literal> condition (<literal>the peer&apos;s process has ended</literal>).</para>
 
 <para><emphasis role="bold">Returns:</emphasis> a string.</para>
 </section>
@@ -7374,7 +7374,7 @@ the <classname>UnixServerSocket</classname> did not make it.</para>
 </mediaobject>
 
 <para>Listens on <emphasis role="italic">path</emphasis>, which must not
-be taken.  If there is a file at the path, a <literal>Sockets.Error</literal> condition is raised: a socket&apos;s file,
+be taken.  If there is a file at the path, a <literal>SocketError</literal> condition is raised: a socket&apos;s file,
 <literal>address already in use (/tmp/myapp.sock)</literal>
 (<literal>EADDRINUSE</literal>), unless <emphasis role="italic">replace</emphasis>
 is <literal>.true</literal>; any other file, <literal>file
@@ -7578,8 +7578,8 @@ work as there.  The differences:</para>
 <para>Linux, macOS, the BSDs, Solaris and illumos have them.
 Windows&apos; Unix domain sockets have no datagrams:
 <methodname>new</methodname> and <methodname>pair</methodname> raise a
-<literal>Sockets.Error</literal> condition there (<literal>Unix datagram sockets are not supported on this
-system</literal>).  Every failure is <literal>Sockets.Error</literal>, and names
+<literal>SocketError</literal> condition there (<literal>Unix datagram sockets are not supported on this
+system</literal>).  Every failure is <literal>SocketError</literal>, and names
 the path: <literal>no such file
 (/tmp/myapp.dgram)</literal></para>
 
@@ -7809,7 +7809,7 @@ the process that made the pair (Linux: <literal>SO_PEERCRED</literal>;
 elsewhere ooSockets keeps it), also after an end has been handed to
 another program.  An end adopted is answered where the system tells it
 (Linux).  A socket <link linkend="mthUnixDatagramSocketConnect">connected</link>
-to a path has a peer that no system tells: a <literal>Sockets.Error</literal> condition (<literal>the peer&apos;s
+to a path has a peer that no system tells: a <literal>SocketError</literal> condition (<literal>the peer&apos;s
 process is not known: a datagram socket&apos;s peer is known only for a
 pair</literal>); the sender of each datagram is the
 <classname>Datagram</classname>&apos;s
@@ -8086,7 +8086,7 @@ and the problem&apos;s text is added to the message.</para>
 clients for a certificate (see
 <xref linkend="socketsClientCertificates" xrefstyle="select:title"/>).  A
 file that cannot be used (no private key, a wrong password, a key that is
-not the certificate&apos;s) raises a <literal>Sockets.Error</literal> condition (<literal>cannot use
+not the certificate&apos;s) raises a <literal>SocketError</literal> condition (<literal>cannot use
 server.p12: ...</literal>).  The file is read again when it changes, so
 that a renewed certificate is presented to the clients from then on (see
 <xref linkend="clsTLSOptions" xrefstyle="select:title"/>).</para>
@@ -8166,7 +8166,7 @@ srv = .TLSServerSocket~new(443, opts)
  not for the certificate (its serial number, its issuer&apos;s name and,
  where the file or the certificates trusted have the issuer, its
  issuer&apos;s key), or has expired raises a
- <literal>Sockets.Error</literal> condition (<literal>cannot use server.ocsp: it is not for CN=www.example.org, serial
+ <literal>SocketError</literal> condition (<literal>cannot use server.ocsp: it is not for CN=www.example.org, serial
  0A1B2C</literal>); so does, where ooSockets&apos; OpenSSL is 3.6 or
  later, one whose name hash is over the issuer&apos;s name while the
  certificate&apos;s issuer field is written otherwise, which that OpenSSL
@@ -8179,7 +8179,7 @@ srv = .TLSServerSocket~new(443, opts)
  Windows&apos; own TLS cannot staple (see <xref
  linkend="socketsStapling" xrefstyle="select:title"/>).  The default is
  none.  A client cannot staple: options with a response raise a
- <literal>Sockets.Error</literal> condition when a client
+ <literal>SocketError</literal> condition when a client
  uses them (see <xref linkend="socketsStapling"
  xrefstyle="select:title"/>).</para></listitem></varlistentry>
 </variablelist>
@@ -8469,7 +8469,7 @@ xrefstyle="select:title"/>.</para>
   a <classname>DTLSSocket</classname> or a
   <classname>DTLSServerSocket</classname> made with <literal>"1.3"</literal>
   where the OpenSSL taken has no DTLS 1.3 raises a
-  <literal>Sockets.Error</literal> condition (<literal>DTLS 1.3 is not supported (OpenSSL 3.0.13) (localhost,
+  <literal>SocketError</literal> condition (<literal>DTLS 1.3 is not supported (OpenSSL 3.0.13) (localhost,
   port 4433)</literal>; on Windows without OpenSSL, a client&apos;s says
   <literal>(Schannel)</literal>).</para></listitem></varlistentry>
 </variablelist>
@@ -8590,7 +8590,7 @@ verifying it as ever (the pin adds to the verification, it does not
 replace it).  It may be called more than once: a server whose certificate
 has any of the fingerprints pinned will do, which lets a server change its
 certificate.  A server whose certificate is verified and is not one of
-those pinned raises a <literal>Sockets.Error</literal> condition (<literal>certificate is not one of
+those pinned raises a <literal>SocketError</literal> condition (<literal>certificate is not one of
 those pinned (www.example.org, port 443)</literal>), before the client
 has sent or read anything.</para>
 
@@ -8754,7 +8754,7 @@ in <emphasis role="italic">source</emphasis> (see <xref
 linkend="socketsRevocation" xrefstyle="select:title"/>).  Giving a list
 asks for the check; it may be called more than once, for the lists of
 several issuers, or several lists of one.  A file that cannot be used, or
-a list that has already expired, raises a <literal>Sockets.Error</literal> condition (<literal>cannot use ca.crl:
+a list that has already expired, raises a <literal>SocketError</literal> condition (<literal>cannot use ca.crl:
 the revocation list of CN=Example CA expired on 2026-12-10 12:00:00
 UTC.</literal>).  So does a list whose issuer&apos;s certificate is already
 there, in the list&apos;s file or among the certificates trusted, and does
@@ -8837,7 +8837,7 @@ From then on, only the certificates trusted so count: the system&apos;s
 trusted roots no longer do (see <xref linkend="socketsTrust"
 xrefstyle="select:title"/>).  It may be called more than once, to trust the
 certificates of several files.  A file that cannot be used raises a
-<literal>Sockets.Error</literal> condition; the file is
+<literal>SocketError</literal> condition; the file is
 read again when it changes (see <xref linkend="clsTLSOptions"
 xrefstyle="select:title"/>).  For a client, these are the certificates its
 server&apos;s certificate is verified with; for a server that asks its clients for a certificate
@@ -9217,7 +9217,7 @@ public server needs a certificate issued by an authority instead, because
 nobody else trusts this one.</para>
 
 <para>Only the file&apos;s owner can read it, on every system.  A file that
-exists already is left as it is, and raises a <literal>Sockets.Error</literal> condition, as one that cannot be written does; when
+exists already is left as it is, and raises a <literal>SocketError</literal> condition, as one that cannot be written does; when
 anything fails, no new file stays.</para>
 
 <para>To give the certificate to another program, tell it to trust the
@@ -9646,7 +9646,7 @@ CRL-----</literal> lines.</para>
 <para>Returns a new <classname>RevocationList</classname> for the first list
 in <emphasis role="italic">file</emphasis> (DER, or PEM), also one that has
 expired.  A file that cannot be read, or has no list, raises a
-<literal>Sockets.Error</literal> condition.</para>
+<literal>SocketError</literal> condition.</para>
 </section>
 
 
@@ -9873,7 +9873,7 @@ not successful.  This is a read-only attribute.</para>
 <para>Returns a new <classname>OCSPResponse</classname> for the response
 in <emphasis role="italic">file</emphasis> (DER, as <command>openssl ocsp
 -respout</command> writes it), also one that has expired.  A file that
-cannot be read, or holds no response, raises a <literal>Sockets.Error</literal> condition.</para>
+cannot be read, or holds no response, raises a <literal>SocketError</literal> condition.</para>
 </section>
 
 <!-- responder attribute -->
@@ -10078,7 +10078,7 @@ with the address and the port of its sender.  Nothing says whether a
 datagram arrived, and datagrams may arrive in another order than they were
 sent.</para>
 
-<para>Every error is a <literal>Sockets.Error</literal> condition (<literal>message too long
+<para>Every error is a <literal>SocketError</literal> condition (<literal>message too long
 (localhost, port 5000)</literal>); there is no <literal>NOTREADY</literal>.</para>
 
 <table id="ooRexxUDPSocketClass" frame="all" pgwide="1">
@@ -10225,7 +10225,7 @@ number.</para>
 </mediaobject>
 
 <para>Closes the socket.  A <methodname>receive</methodname> waiting in
-another activity ends with a <literal>Sockets.Error</literal> condition
+another activity ends with a <literal>SocketError</literal> condition
 (<literal>the UDP socket is closed (port 5000)</literal>).</para>
 
 <para><emphasis role="bold">Returns:</emphasis> <literal>READY:</literal>.</para>
@@ -10248,7 +10248,7 @@ another activity ends with a <literal>Sockets.Error</literal> condition
 peer, and <methodname>receive</methodname> returns only the datagrams the
 peer sends.  If the peer has nobody listening on its port, the system may
 be told so, and the next <methodname>receive</methodname> or
-<methodname>send</methodname> then raises a <literal>Sockets.Error</literal> condition (<literal>connection refused</literal>); a socket
+<methodname>send</methodname> then raises a <literal>SocketError</literal> condition (<literal>connection refused</literal>); a socket
 that is not connected is never told.  <link
 linkend="mthUDPSocketDisconnect">disconnect</link> undoes it.</para>
 
@@ -10310,7 +10310,7 @@ not.  <methodname>detach</methodname> waits until a
 <methodname>receive</methodname> under way in another activity has
 ended.  One on several sockets (see
 <link linkend="mthUDPSocketHandles">handles</link>), or one that is
-closed, raises a <literal>Sockets.Error</literal> condition, and nothing is given up.</para>
+closed, raises a <literal>SocketError</literal> condition, and nothing is given up.</para>
 
 <para><emphasis role="bold">Returns:</emphasis> the handle, a whole number.</para>
 </section>
@@ -10339,7 +10339,7 @@ is not connected, or is closed, nothing is done.</para>
 <para>FreeBSD has no <methodname>disconnect</methodname>: a UDP socket
 disconnected there could still send, but would never receive anything
 again.  So on FreeBSD <methodname>disconnect</methodname> raises a
-<literal>Sockets.Error</literal> condition (<literal>disconnect is not supported on this system
+<literal>SocketError</literal> condition (<literal>disconnect is not supported on this system
 (192.0.2.10, port 5000)</literal>), and the socket stays connected; a
 program that needs it makes another <classname>UDPSocket</classname>.</para>
 
@@ -10476,7 +10476,7 @@ made without a port.</para>
 </mediaobject>
 
 <para>Makes a UDP socket on <emphasis role="italic">port</emphasis>.  If
-the port cannot be used, a <literal>Sockets.Error</literal> condition is raised
+the port cannot be used, a <literal>SocketError</literal> condition is raised
 (<literal>address already in use
 (port 5000)</literal>).</para>
 
@@ -10740,7 +10740,7 @@ truncated.</para>
 <xref linkend="clsDatagram" xrefstyle="select:title"/>, or
 <literal>.nil</literal> if <methodname>receiveTimeout</methodname>
 expired.  <literal>.nil</literal> means only that: every other outcome is a
-datagram or a <literal>Sockets.Error</literal> condition.</para>
+datagram or a <literal>SocketError</literal> condition.</para>
 </section>
 
 
@@ -10850,7 +10850,7 @@ datagrams to a name is one lookup.  A name with IPv4 and IPv6 addresses,
 such as <literal>localhost</literal>, is sent to over IPv4 when the socket
 can: UDP cannot try the next address when nobody answers, as TCP does.  A
 datagram can hold up to 65,507 bytes over IPv4 and 65,527 over IPv6; more
-raises a <literal>Sockets.Error</literal> condition (<literal>message too long</literal>).  Solaris and illumos take 40 bytes less
+raises a <literal>SocketError</literal> condition (<literal>message too long</literal>).  Solaris and illumos take 40 bytes less
 (65,487) from every socket but one created for an IPv4 address.</para>
 
 <para>From a socket made with a name that has several addresses, a
@@ -10925,7 +10925,7 @@ On some systems (macOS) a datagram cannot be bigger than this buffer.</para>
 
 <para>A send waits only while the system&apos;s buffer for what is sent is
 full.  The buffer empties at the pace of the network, so this is rare, and
-short.  When the time is over, a <literal>Sockets.Error</literal> condition
+short.  When the time is over, a <literal>SocketError</literal> condition
 is raised (<literal>timed
 out</literal>), and the datagram is not sent.</para>
 </section>
@@ -10995,7 +10995,7 @@ differs:</para>
 <itemizedlist>
  <listitem><para>It lasts as long as its connection to the proxy, which it keeps.  Once the
  proxy ends it, <methodname>send</methodname> and <methodname>receive</methodname> raise a
- <literal>Sockets.Error</literal> condition, after what had arrived
+ <literal>SocketError</literal> condition, after what had arrived
  before:</para></listitem>
 </itemizedlist>
 
@@ -11024,7 +11024,7 @@ the proxy has closed the connection, and its datagrams end with it (port 40312)
  <classname>DTLSSocket</classname>, where that matters.</para></listitem>
  <listitem><para><methodname>localAddress</methodname>, <methodname>localPort</methodname>,
  the options and the buffers are of the socket here, which talks to the proxy.
- <methodname>detach</methodname> raises <literal>Sockets.Error</literal>.</para></listitem>
+ <methodname>detach</methodname> raises <literal>SocketError</literal>.</para></listitem>
 </itemizedlist>
 
 <para>What the program does not see is dropped: datagrams that are not the
@@ -11149,7 +11149,7 @@ interface is <literal>127.0.0.1</literal>).</para>
 <para>Makes the socket a member of <emphasis role="italic">group</emphasis>:
 from then on, <methodname>receive</methodname> returns the datagrams sent to
 the group too.  An address that is not a multicast group raises a
-<literal>Sockets.Error</literal> condition (<literal>not a multicast address (10.0.0.1, port
+<literal>SocketError</literal> condition (<literal>not a multicast address (10.0.0.1, port
 5000)</literal>).  On a socket made with a name that has several
 addresses, the group is joined on each address of the group&apos;s
 family, or on none (and <methodname>leaveGroup</methodname> leaves it on
@@ -11376,7 +11376,7 @@ limit.</para>
  also when a program has a raw socket of ICMP.</para></listitem>
 </itemizedlist>
 
-<para>Every failure is a <literal>Sockets.Error</literal> condition, and names the host and the protocol: <literal>network unreachable (192.0.2.1, ICMP)</literal></para>
+<para>Every failure is a <literal>SocketError</literal> condition, and names the host and the protocol: <literal>network unreachable (192.0.2.1, ICMP)</literal></para>
 
 <table id="ooRexxRawSocketClass" frame="all" pgwide="1">
 <title>RawSocket Class</title>
@@ -11471,7 +11471,7 @@ s~close
  <listitem><para>If the system does not let the program capture,
  <methodname>new</methodname> and <methodname>send</methodname> still work, and
  <methodname>receive</methodname> and <methodname>peek</methodname> raise
- <literal>Sockets.Error</literal>: <literal>cannot capture the UDP packets that arrive:
+ <literal>SocketError</literal>: <literal>cannot capture the UDP packets that arrive:
  permission denied</literal>.</para></listitem>
 </itemizedlist>
 </section>
@@ -11573,7 +11573,7 @@ choose.  The checksum of the protocol, ICMP&apos;s included, goes out as the
 program wrote it.</para>
 
 <para>The other fields go out as they are written, or
-<methodname>send</methodname> raises <literal>Sockets.Error</literal>
+<methodname>send</methodname> raises <literal>SocketError</literal>
 (<literal>EOPNOTSUPP</literal>) and names what the system cannot send:</para>
 
 <itemizedlist>
@@ -11712,7 +11712,7 @@ protocols are the program&apos;s.</para>
 and 65,535 over IPv6 (Solaris and illumos, 65,495); more is <literal>message too long</literal>.  With <methodname>headerIncluded</methodname>,
 some systems also refuse one that does not fit the network&apos;s packets (1,500
 bytes on an Ethernet), since they do not cut it into fragments.  Windows 10 and
-11 send no TCP packets from a raw socket: <literal>Sockets.Error</literal>,
+11 send no TCP packets from a raw socket: <literal>SocketError</literal>,
 <literal>this edition of Windows sends no TCP packets from a raw
 socket</literal>.</para>
 
@@ -11814,7 +11814,7 @@ certificate and pins are as for TLS (see
 <para>A client makes a <classname>DTLSSocket</classname> with
 <methodname>new</methodname>; a server gets one for each client from
 <xref linkend="mthDTLSServerSocketAccept" xrefstyle="select:title"/>.
-Every error is a <literal>Sockets.Error</literal> condition; the <methodname>layer</methodname> of
+Every error is a <literal>SocketError</literal> condition; the <methodname>layer</methodname> of
 its additional information says whether TLS or the socket failed (see <xref linkend="socketsErrors"
 xrefstyle="select:title"/>).</para>
 
@@ -11924,8 +11924,8 @@ address); <emphasis role="italic">options</emphasis>, a
 <emphasis role="italic">connectTimeout</emphasis>, in seconds, bounds the
 handshake.  The <classname>DTLSSocket</classname> has the socket from then
 on, and closes it; a handshake that fails closes it too, and raises a
-<literal>Sockets.Error</literal> condition.  A handle
-that is no socket&apos;s raises <literal>Sockets.Error</literal>; a socket of
+<literal>SocketError</literal> condition.  A handle
+that is no socket&apos;s raises <literal>SocketError</literal>; a socket of
 another kind (one that is not connected), <literal>88.917</literal>, and
 it is left as it was.</para>
 
@@ -11953,7 +11953,7 @@ does, by the same rules (see
 no protocol in common, the handshake fails on both ends with
 <literal>handshake failed: no application protocol in common</literal>:
 <classname>DTLSSocket</classname>&apos;s <methodname>new</methodname>
-raises a <literal>Sockets.Error</literal> condition, and
+raises a <literal>SocketError</literal> condition, and
 so does the first use of the socket the server accepted.</para>
 
 <para>On a socket that a <classname>DTLSServerSocket</classname> accepted,
@@ -12084,7 +12084,7 @@ an accepted client, those of its server; none once closed.</para>
 
 <para>Makes a UDP socket that sends to <emphasis role="italic">host</emphasis>
 and <emphasis role="italic">port</emphasis> only, and makes the DTLS
-handshake.  If the handshake fails, a <literal>Sockets.Error</literal> condition
+handshake.  If the handshake fails, a <literal>SocketError</literal> condition
 is raised (<literal>certificate has
 expired (localhost, port 4433)</literal>).</para>
 
@@ -12243,7 +12243,7 @@ but the datagram is not taken: the next <methodname>receive</methodname>
 socket a <classname>DTLSServerSocket</classname> accepted, the first
 <methodname>peek</methodname> ends the handshake, as the first
 <methodname>receive</methodname> does, and a failed handshake raises the
-same <literal>Sockets.Error</literal> condition.  Once the peer has closed the
+same <literal>SocketError</literal> condition.  Once the peer has closed the
 connection, <methodname>peek</methodname> raises what
 <methodname>receive</methodname> raises, and so does the next
 <methodname>receive</methodname>.</para>
@@ -12278,7 +12278,7 @@ returned once the socket is closed.</para>
 <methodname>peerCertificate</methodname> waits for the handshake to end,
 as the first <methodname>send</methodname> does, at most
 <methodname>receiveTimeout</methodname>; a failed handshake is a
-<literal>Sockets.Error</literal> condition.</para>
+<literal>SocketError</literal> condition.</para>
 </section>
 
 
@@ -12321,7 +12321,7 @@ OpenSSL is 4.1 or later).</para>
 <link linkend="mthDTLSSocketPeerCertificate">peerCertificate</link> and
 the first <methodname>send</methodname> do, at most
 <methodname>receiveTimeout</methodname>; a failed handshake is a
-<literal>Sockets.Error</literal> condition.</para>
+<literal>SocketError</literal> condition.</para>
 </section>
 
 
@@ -12372,18 +12372,18 @@ if the socket is ready, <literal>.false</literal> if
 
 <para>Waits for the next datagram from the peer, at most
 <methodname>receiveTimeout</methodname>, and decrypts it.  Once the peer
-has closed the connection, it raises a <literal>Sockets.Error</literal> condition (<literal>the peer closed the
+has closed the connection, it raises a <literal>SocketError</literal> condition (<literal>the peer closed the
 connection (localhost, port 4433)</literal>).  On a socket a
 <classname>DTLSServerSocket</classname> accepted, the first
 <methodname>receive</methodname> (or <methodname>send</methodname>) also
-ends the handshake; if it fails, it raises a <literal>Sockets.Error</literal> condition (<literal>handshake failed:
+ends the handshake; if it fails, it raises a <literal>SocketError</literal> condition (<literal>handshake failed:
 ...</literal>).</para>
 
 <para><emphasis role="bold">Returns:</emphasis> a
 <xref linkend="clsDatagram" xrefstyle="select:title"/>, or
 <literal>.nil</literal> if <methodname>receiveTimeout</methodname>
 expired.  <literal>.nil</literal> means only that: every other outcome is a
-datagram or a <literal>Sockets.Error</literal> condition.</para>
+datagram or a <literal>SocketError</literal> condition.</para>
 </section>
 
 
@@ -12523,11 +12523,11 @@ peer as one datagram.  Up to 16,384 bytes can be sent at a time, or
 16,383 with DTLS 1.3 (see <xref linkend="mthDTLSSocketProtocol"
 xrefstyle="select:title"/>; OpenSSL 4.1 refuses a datagram of 16,384, also
 from another implementation of DTLS 1.3, and ends the connection); more
-raises a <literal>Sockets.Error</literal> condition (<literal>message too long</literal>).  On a socket a
+raises a <literal>SocketError</literal> condition (<literal>message too long</literal>).  On a socket a
 <classname>DTLSServerSocket</classname> accepted, the first
 <methodname>send</methodname> (or <methodname>receive</methodname>) waits
 for the handshake to end, at most <methodname>receiveTimeout</methodname>;
-if it fails or the time runs out, it raises a <literal>Sockets.Error</literal> condition (<literal>handshake failed:
+if it fails or the time runs out, it raises a <literal>SocketError</literal> condition (<literal>handshake failed:
 ...</literal>).</para>
 
 <para><emphasis role="bold">Arguments:</emphasis></para>
@@ -12588,7 +12588,7 @@ also on an accepted <classname>DTLSSocket</classname>.</para>
 <para>As <link linkend="mthUDPSocketSendTimeout">UDPSocket~sendTimeout</link>: how
 long a send waits while the system&apos;s buffer is full.  (The wait for the
 handshake of an accepted client is
-<methodname>receiveTimeout</methodname>&apos;s.)  When the time is over, a <literal>Sockets.Error</literal> condition
+<methodname>receiveTimeout</methodname>&apos;s.)  When the time is over, a <literal>SocketError</literal> condition
 is raised (<literal>timed
 out</literal>), and the datagram is not sent.</para>
 </section>
@@ -12711,7 +12711,7 @@ host&apos;s place, but can make the handshake fail.  With a proxy that only says
 name (Xray), <methodname>remoteAddress</methodname> is an empty string.  What <link
 linkend="mthUDPSocketViaProxy">UDPSocket&apos;s viaProxy</link> says of the proxy&apos;s end
 and of lost datagrams holds here too, and its errors are
-<literal>Sockets.Error</literal>.</para>
+<literal>SocketError</literal>.</para>
 
 <example id="exaDTLSSocketViaProxy"><title>DTLS through a proxy</title>
 <programlisting language="rexx">
@@ -12778,7 +12778,7 @@ its first <methodname>receive</methodname> or
 <methodname>send</methodname>, in the activity that serves it, as for a
 <classname>TLSServerSocket</classname>.  A client that fails the
 handshake, or never finishes it, makes that <methodname>receive</methodname>
-or <methodname>send</methodname> raise a <literal>Sockets.Error</literal> condition (<literal>handshake
+or <methodname>send</methodname> raise a <literal>SocketError</literal> condition (<literal>handshake
 failed: tlsv1 alert unknown ca (127.0.0.1, port 50123)</literal>), and the
 server goes on.</para>
 
@@ -13539,7 +13539,7 @@ FreeBSD (<literal>LOCAL_CREDS_PERSISTENT</literal>), NetBSD
 <xref linkend="clsUnixDatagramSocket" xrefstyle="select:title"/> asks for it
 when it is made (or adopted), so that every datagram it receives, and
 peeks, tells it.  macOS and OpenBSD tell no datagram&apos;s sender: a
-<literal>Sockets.Error</literal> condition (<literal>this system does not tell a datagram&apos;s
+<literal>SocketError</literal> condition (<literal>this system does not tell a datagram&apos;s
 sender</literal>); so does a datagram that came without it (one that
 waited before an adopted socket asked: <literal>the sender&apos;s process
 did not come with this datagram</literal>).  A datagram of IP, or one a
@@ -14097,7 +14097,7 @@ several sockets, of any of the classes, at once.  It has only class
 methods; it makes no instances.  None of them makes another activity
 wait: one activity can look a name up, or wait on its sockets, while
 another does.  A lookup that fails raises a
-<literal>Sockets.Error</literal> condition
+<literal>SocketError</literal> condition
 (<literal>...</literal>; see <xref linkend="socketsErrors"
 xrefstyle="select:title"/>).</para>
 
@@ -14169,7 +14169,7 @@ ready = .Network~select(.array~of(server, udp), 5)  -- whichever is ready
 system&apos;s resolver gives it: the name an alias (a DNS
 <literal>CNAME</literal>) stands for, or, for a name in the hosts file,
 the first name of its line.  An address is its own canonical name.  A
-name that cannot be found raises a <literal>Sockets.Error</literal> condition,
+name that cannot be found raises a <literal>SocketError</literal> condition,
 as <link linkend="mthNetworkResolve">resolve</link> does
 (<literal>unknown host
 (no-such-host.invalid)</literal>).  A host&apos;s other names (its
@@ -14213,7 +14213,7 @@ say .Network~canonicalName("www.example.org")
 that has no name is returned as it is, in the form
 <link linkend="mthNetworkResolve">resolve</link> writes addresses.  A
 lookup that fails for another reason, such as a name server that does not
-answer, raises a <literal>Sockets.Error</literal> condition.</para>
+answer, raises a <literal>SocketError</literal> condition.</para>
 
 <para><emphasis role="bold">Arguments:</emphasis></para>
 <variablelist>
@@ -14301,7 +14301,7 @@ It needs no administrator&apos;s rights.</para>
   answers; <literal>.false</literal> if none has when the time is over, or
   if this machine has no way to any of them.</para></listitem></varlistentry>
   <varlistentry><term><emphasis role="bold">Errors:</emphasis></term>
-  <listitem><para>An unknown host raises a <literal>Sockets.Error</literal> condition, as for
+  <listitem><para>An unknown host raises a <literal>SocketError</literal> condition, as for
   <link linkend="mthNetworkResolve">resolve</link>; so does a machine on which
   the question cannot be asked (<literal>cannot send an echo here</literal>,
   of the kind <literal>PERMISSION</literal>; see
@@ -14456,7 +14456,7 @@ sets <methodname>nameServers</methodname> to the server that has them.
 <methodname>canonicalName</methodname> are another thing: they ask the
 system&apos;s resolver, with all it does.</para>
 
-<para>A name that does not exist raises a <literal>Sockets.Error</literal> condition (<literal>name not found
+<para>A name that does not exist raises a <literal>SocketError</literal> condition (<literal>name not found
 (no-such-name.example.org)</literal>).  When no server answers, the
 error of the last one is raised: what it answered (<literal>the name server failed (example.org)</literal>), what its socket
 met (<literal>connection refused (192.0.2.53, port
@@ -14504,7 +14504,7 @@ wait at the caller&apos;s line.</para>
  (<literal>ANY</literal>).</para></listitem></varlistentry>
  <varlistentry><term><emphasis role="italic">timeout</emphasis></term>
  <listitem><para>The seconds the whole lookup may take, every server and
- round included; when they run out, a <literal>Sockets.Error</literal> condition is raised (<literal>timed out (example.org)</literal>).  If omitted or
+ round included; when they run out, a <literal>SocketError</literal> condition is raised (<literal>timed out (example.org)</literal>).  If omitted or
  <literal>.nil</literal>, those of <link
  linkend="mthNetworkLookupTimeout">lookupTimeout</link>; if that is
  <literal>.nil</literal> too, as long as the servers and rounds
@@ -14574,7 +14574,7 @@ both); and of the names all the other methods take: the address of a
 or a <classname>DTLSServerSocket</classname>, the host of a
 <classname>UDPSocket</classname>&apos;s <methodname>send</methodname> and
 <methodname>connect</methodname>, and a multicast group.  When it runs
-out, the method raises a <literal>Sockets.Error</literal> condition, <literal>timed out</literal>, the second item of its additional
+out, the method raises a <literal>SocketError</literal> condition, <literal>timed out</literal>, the second item of its additional
 information being <literal>ETIMEDOUT</literal>.  With a list of hosts, a
 <classname>TCPSocket</classname> gives up the names that have not been
 looked up in time and goes on with the others.</para>
@@ -14596,7 +14596,7 @@ looked up in time and goes on with the others.</para>
 u = .UDPSocket~new
 do
   u~send("hello", "www.example.org", 9)
-catch c = user Sockets.Error
+catch c = user SocketError
   say c~description                      -- timed out (www.example.org, port 9)
 end
 
@@ -14802,7 +14802,7 @@ password, which SOCKS5 has no other way to send (Kerberos sends none; see <xref 
 xrefstyle="select:title"/>).  An <literal>https://</literal> proxy may always get it
 so, since TLS hides it.  <literal>.true</literal> is the default.  With
 <literal>.false</literal>, the program fails instead, with a
-<literal>Sockets.Error</literal> condition:</para>
+<literal>SocketError</literal> condition:</para>
 
 <programlisting>
 the proxy asks for the password as Basic, in clear, and Network~proxyBasic is .false: 407 Proxy Authentication Required (www.example.org, port 443, through proxy:3128)
@@ -14836,7 +14836,7 @@ default, only the name of the host asked about, and those that are written in th
 they are.  With <literal>.true</literal>, also those that the script makes, as in
 <literal>dnsResolve(host + &quot;.corp.example&quot;)</literal>: with such names a script
 could tell somebody to which hosts the program goes.  A script that looks up a name that it
-may not raises a <literal>Sockets.Error</literal> condition.  On Windows
+may not raises a <literal>SocketError</literal> condition.  On Windows
 and macOS, which run the scripts themselves, it changes nothing.  Any other value raises a
 <literal>SYNTAX</literal> condition (<literal>88.927</literal>).</para>
 </section>
@@ -14994,7 +14994,7 @@ script fails.  So does one that calculates with a fraction that JavaScript does 
 exactly, such as <literal>0.1</literal>.  A script can open no file and connect to
 nothing.</para></listitem>
 <listitem><para>A script that is there, but cannot be read or is too large, that is
-refused, that fails, or whose answer names no proxy that can be used raises a <literal>Sockets.Error</literal> condition with the
+refused, that fails, or whose answer names no proxy that can be used raises a <literal>SocketError</literal> condition with the
 reason, and so does one that takes longer than the timeout.  It is not taken for
 <quote>no proxy</quote>: the program would go round the company&apos;s proxy without a
 word.</para>
@@ -15021,7 +15021,7 @@ any such network.</para></note>
 
 <para>This machine itself never has a proxy: <literal>localhost</literal>, its
 name, and its addresses.  A proxy without a scheme, <literal>proxy:3128</literal>,
-is an HTTP one.  A variable, or a setting, that is not a proxy&apos;s URL raises a <literal>Sockets.Error</literal> condition.</para>
+is an HTTP one.  A variable, or a setting, that is not a proxy&apos;s URL raises a <literal>SocketError</literal> condition.</para>
 
 <note><para>A web server gives a CGI program the headers of each request as
 environment variables, and one that a client calls <literal>Proxy</literal> would
@@ -15116,7 +15116,7 @@ xrefstyle="select:title"/>):</para>
 <para>A proxy that gives less is not used, and nothing of the program&apos;s is sent
 to it.  An <literal>http://</literal> or a SOCKS4 one is not even connected to, and a
 SOCKS5 one is offered Kerberos only, never the password or no protection.  The
-program gets a <literal>Sockets.Error</literal> condition:</para>
+program gets a <literal>SocketError</literal> condition:</para>
 
 <programlisting>
 the way to the proxy is not protected as asked (Network~proxyProtection ENCIPHERED): http:// has none (proxy:3128)
@@ -15176,10 +15176,10 @@ it.</para>
 </mediaobject>
 
 <para>Looks up a host name.  A name that cannot be found raises a
-<literal>Sockets.Error</literal> condition (<literal>unknown host (no-such-host.invalid)</literal>).
+<literal>SocketError</literal> condition (<literal>unknown host (no-such-host.invalid)</literal>).
 A lookup that has not ended when its
 <emphasis role="italic">timeout</emphasis> runs out raises
-<literal>Sockets.Error</literal> as well (<literal>timed out
+<literal>SocketError</literal> as well (<literal>timed out
 (www.example.org)</literal>, the second item of the condition&apos;s
 additional information being <literal>ETIMEDOUT</literal>).  A
 <literal>HALT</literal> interrupts the lookup (see
@@ -15208,7 +15208,7 @@ say .Network~resolve("localhost")~toString(, " ")  -- e.g. ::1 127.0.0.1
 
 do                                   -- two seconds at most
   addresses = .Network~resolve("www.example.org", 2)
-catch c = user Sockets.Error
+catch c = user SocketError
   say c~description                      -- timed out (www.example.org)
 end
 
@@ -15678,7 +15678,7 @@ has only closed its sending side.  A socket that the program closes itself
 leaves the loop without a message.</para>
 
 <para><emphasis role="bold">Errors in a handler.</emphasis>  A
-<literal>SYNTAX</literal> or a <literal>Sockets.Error</literal> condition that a handler does not trap comes out of
+<literal>SYNTAX</literal> or a <literal>SocketError</literal> condition that a handler does not trap comes out of
 <methodname>run</methodname>, as from any method; the sockets stay in the loop,
 and <methodname>run</methodname> may be called again.  If the handler has a
 method <methodname>errorRaised</methodname>, the loop calls that instead, with

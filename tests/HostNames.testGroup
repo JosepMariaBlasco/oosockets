@@ -30,7 +30,7 @@ return testResult
   c = .nil
   do
     x = object~sendWith(message, args)
-  catch c = syntax, user Sockets.Error
+  catch c = syntax, user SocketError
   end
   return c
 
@@ -110,17 +110,17 @@ return testResult
   mc = oo:MulticastSocket~new
   do
     cases = .array~of( -
-      .array~of(oo:Network, "resolve", .array~of(bad), "Sockets.Error", why")"), -
-      .array~of(oo:Network, "canonicalName", .array~of(bad), "Sockets.Error", why")"), -
-      .array~of(oo:TCPSocket, "new", .array~of(bad, 80), "Sockets.Error", why", port 80)"), -
-      .array~of(oo:TCPSocket, "new", .array~of(.array~of(bad), 80), "Sockets.Error", why", port 80)"), -
-      .array~of(oo:TLSSocket, "new", .array~of(bad, 80), "Sockets.Error", why", port 80)"), -
-      .array~of(oo:TCPServerSocket, "new", .array~of(0, bad), "Sockets.Error", why", port 0)"), -
-      .array~of(oo:UDPSocket, "new", .array~of(0, bad), "Sockets.Error", why", port 0)"), -
-      .array~of(udp, "send", .array~of("x", bad, 80), "Sockets.Error", why", port 80)"), -
-      .array~of(udp, "connect", .array~of(bad, 80), "Sockets.Error", why", port 80)"))
+      .array~of(oo:Network, "resolve", .array~of(bad), "SocketError", why")"), -
+      .array~of(oo:Network, "canonicalName", .array~of(bad), "SocketError", why")"), -
+      .array~of(oo:TCPSocket, "new", .array~of(bad, 80), "SocketError", why", port 80)"), -
+      .array~of(oo:TCPSocket, "new", .array~of(.array~of(bad), 80), "SocketError", why", port 80)"), -
+      .array~of(oo:TLSSocket, "new", .array~of(bad, 80), "SocketError", why", port 80)"), -
+      .array~of(oo:TCPServerSocket, "new", .array~of(0, bad), "SocketError", why", port 0)"), -
+      .array~of(oo:UDPSocket, "new", .array~of(0, bad), "SocketError", why", port 0)"), -
+      .array~of(udp, "send", .array~of("x", bad, 80), "SocketError", why", port 80)"), -
+      .array~of(udp, "connect", .array~of(bad, 80), "SocketError", why", port 80)"))
     if dtlsAvailable() then                    -- where it is not, DTLSSocket says that first
-      cases~append(.array~of(oo:DTLSSocket, "new", .array~of(bad, 80), "Sockets.Error", why", port 80)"))
+      cases~append(.array~of(oo:DTLSSocket, "new", .array~of(bad, 80), "SocketError", why", port 80)"))
     do case over cases
       c = self~failure(case[1], case[2], case[3])
       if c == .nil then self~fail("accepted:" case[2])
@@ -131,7 +131,7 @@ return testResult
     end
     c = self~failure(mc, "joinGroup", .array~of(bad))
     if c == .nil then self~fail("accepted: joinGroup")
-    self~assertSame("Sockets.Error", errorOf(c))
+    self~assertSame("SocketError", errorOf(c))
     c = self~failure(oo:Network, "lookup", .array~of(bad, "A"))
     if c == .nil then self~fail("accepted: lookup")
     self~assertSame("88.917", errorOf(c))
@@ -164,11 +164,11 @@ return testResult
     net~nameServers = .array~of("127.0.0.1" dns~localPort)
     net~nameServerTimeout = 0.2; net~nameServerAttempts = 1
     c = self~failure(net, "lookup", .array~of("_sip._tcp." || self~mueller, "SRV"))
-    self~assertSame("Sockets.Error", errorOf(c))                  -- no answer
+    self~assertSame("SocketError", errorOf(c))                  -- no answer
     q = dns~receive~data
     self~assertTrue(q~pos("04"x || "_sip" || "04"x || "_tcp" || "0D"x || "xn--mller-kva" || "07"x || "example" || "00"x) > 0, q~c2x)
     c = self~failure(net, "lookup", .array~of("m\195\188ller.example", "TXT"))
-    self~assertSame("Sockets.Error", errorOf(c))
+    self~assertSame("SocketError", errorOf(c))
     q = dns~receive~data
     self~assertTrue(q~pos("07"x || "m" || "C3BC"x || "ller" || "07"x || "example" || "00"x) > 0, q~c2x)
   finally
@@ -195,7 +195,7 @@ return testResult
       "_ipp._tcp."cher,                         .array~of("_ipp", "_tcp", "xn--bcher-kva", "example"))
     do i = 1 to cases~items by 2
       c = self~failure(net, "lookup", .array~of(cases[i], "SRV"))
-      if c \== .nil then self~assertSame("Sockets.Error", errorOf(c), cases[i] textOf(c))    -- no answer
+      if c \== .nil then self~assertSame("SocketError", errorOf(c), cases[i] textOf(c))    -- no answer
       want = ""
       do part over cases[i + 1]
         want ||= part~length~d2c || part
@@ -217,7 +217,7 @@ return testResult
                       ("a" || "C0AF"x, "a'C0'x'AF'x"), ("EDA080"x, "'ED'x'A0'x'80'x"), ("F09F98"x, "'F0'x'9F'x'98'x"), -
                       ("F09F9880"x || "FF"x, "F09F9880"x || "'FF'x"))
     c = self~failure(oo:Network, "resolve", .array~of(x[1]))
-    self~assertSame("Sockets.Error", errorOf(c))
+    self~assertSame("SocketError", errorOf(c))
     self~assertSame("not a host name: it is not in UTF-8 (" || x[2] || ")", c~additional[1])
   end
 
@@ -251,7 +251,7 @@ return testResult
           signal off notready
           call off notready
           c~lineIn
-          self~assertTrue(msg~result~startsWith("Sockets.Error"), msg~result)
+          self~assertTrue(msg~result~startsWith("SocketError"), msg~result)
           self~assertTrue(msg~result~pos("("cases[i] "=" cases[i + 1]", port") > 0, msg~result)
         end
       finally
@@ -271,7 +271,7 @@ return testResult
   do
     c = self~failure(s, "startTLS", .array~of(bad))
     if c == .nil then self~fail("accepted")
-    self~assertSame("Sockets.Error", errorOf(c))
+    self~assertSame("SocketError", errorOf(c))
     self~assertTrue(textOf(c)~pos("not a host name: only letters") > 0, textOf(c))
     self~assertSame("NAME", c~additional[6])
   finally
@@ -291,7 +291,7 @@ return testResult
     s~readTimeout = 10
     s~startTLS(name, oo:TLSOptions~new~~trust(certFile("idn.pem"))~~trust(certFile("ca.pem")))
     r = "ok"
-  catch c = syntax, user Sockets.Error
+  catch c = syntax, user SocketError
     r = errorOf(c) textOf(c)
   finally
     if s \== .nil then s~close
