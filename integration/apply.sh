@@ -2,7 +2,7 @@
 # Puts ooSockets into a working copy of ooRexx's main/trunk, as it is meant
 # to go into ooRexx (RFE #889; Rony G. Flatscher, the user, 1/12/2026):
 #   integration/apply.sh <working copy of main/trunk>
-# - src/ (oosockets.cls, pac.cls, http.cls, httpserver.cls, websocket.cls, oosockets.cpp, ossl.h, ossl_decl.h,
+# - src/ (oosockets.cls, pac.cls, http.cls, httpserver.cls, websocket.cls, oosmtp.cls, oosockets.cpp, ossl.h, ossl_decl.h,
 #   idna.h, idna_data.h, capture.h, sysproxy.h, digest.h, proxyauth.h) -> extensions/sockets/
 # - integration/main-trunk.patch: the library in CMakeLists.txt, and the two
 #   files in the Windows installers' lists.
@@ -13,7 +13,7 @@ here="$(cd "$(dirname "$0")" && pwd)"
 wc="$1"
 [ -f "$wc/CMakeLists.txt" ] && [ -d "$wc/extensions/rxsock" ] || { echo "$wc is not ooRexx's main/trunk" >&2; exit 1; }
 mkdir -p "$wc/extensions/sockets"
-cp "$here/../src/oosockets.cls" "$here/../src/pac.cls" "$here/../src/http.cls" "$here/../src/httpserver.cls" "$here/../src/websocket.cls" "$here/../src/oosockets.cpp" "$here/../src/ossl.h" "$here/../src/ossl_decl.h" \
+cp "$here/../src/oosockets.cls" "$here/../src/pac.cls" "$here/../src/http.cls" "$here/../src/httpserver.cls" "$here/../src/websocket.cls" "$here/../src/oosmtp.cls" "$here/../src/oosockets.cpp" "$here/../src/ossl.h" "$here/../src/ossl_decl.h" \
    "$here/../src/idna.h" "$here/../src/idna_data.h" "$here/../src/capture.h" "$here/../src/sysproxy.h" "$here/../src/digest.h" "$here/../src/proxyauth.h" \
    "$wc/extensions/sockets/"
 # main/trunk r13722 to the renaming had the package as sockets.cls
@@ -41,9 +41,9 @@ for f in CMakeLists.txt platform/windows/install/cpack.nsi platform/windows/inst
   mv "$wc/$f.new" "$wc/$f"
   echo "$f: pac.cls added" >&2
 done
-# http.cls, httpserver.cls and websocket.cls, wherever pac.cls is named, while main/trunk does not have them.
+# http.cls, httpserver.cls, websocket.cls and oosmtp.cls, wherever pac.cls is named, while main/trunk does not have them.
 for f in CMakeLists.txt platform/windows/install/cpack.nsi platform/windows/install/oorexx.nsi; do
-  for new in websocket.cls httpserver.cls http.cls; do
+  for new in oosmtp.cls websocket.cls httpserver.cls http.cls; do
     grep -q "pac\.cls" "$wc/$f" && ! grep -q "[^a-z]$new" "$wc/$f" || continue
     awk -v new="$new" '{ print } /pac\.cls/ { sub(/pac\.cls/, new); print }' "$wc/$f" > "$wc/$f.new"
     mv "$wc/$f.new" "$wc/$f"
