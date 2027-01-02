@@ -3278,9 +3278,13 @@ halted:
   signal on halt name halted
   if var("kept") == 0 then kept = .mutableBuffer~new
   -- what pushNow has in front of it goes first: one clause, see pushNow
+  inside = .false
   if var("front") then if front \== .nil then
-    if front[3] == kept then kept = .mutableBuffer~new(front[1]~substr(front[2] + 1) || kept~string)
-  if kept~length == 0 then return .array~of("OK", 0)
+    if front[3] == kept then do
+      inside = front[2] == front[1]~length     -- see keepInside
+      kept = .mutableBuffer~new(front[1]~substr(front[2] + 1) || kept~string)
+    end
+  if kept~length == 0, \inside then return .array~of("OK", 0)
   data = kept~string
   r = self~nSend(data, timeout, 0)
   loop while r[1] == "AGAIN" | r[1] == "REVOCATION"   -- see "HALT" in oosockets.cpp
@@ -3291,7 +3295,9 @@ halted:
       r = self~nSend(data, r[3], gone[1])
     end
   end
-  if r[1] == "TIMEOUT" then kept = .mutableBuffer~new(data~substr(gone[1] + r[2] + 1))
+  if r[1] == "TIMEOUT" then
+    if gone[1] + r[2] == data~length then self~keepInside(r)
+    else kept = .mutableBuffer~new(data~substr(gone[1] + r[2] + 1))
   else kept = .mutableBuffer~new
   return r
 halted:
@@ -3299,8 +3305,25 @@ halted:
   else if r \== .nil then do                  -- else nothing went out
     count = gone[1]
     if r \== gone[2], wordPos(r[1], "AGAIN TIMEOUT OK") > 0 then count += r[2]
-    kept = .mutableBuffer~new(data~substr(count + 1))
+    if count == data~length, r[1] \== "OK" then self~keepInside(r)
+    else kept = .mutableBuffer~new(data~substr(count + 1))
   end
+  raise propagate
+
+-- All the bytes have gone into the library, and it has not sent them all:
+-- Schannel, and the logon's protection of a proxy's, encipher a piece and count
+-- it before the system takes it. The next nSend, even of nothing, sends it
+-- first. So that somebody makes that call, something is still kept: a front
+-- (see pushNow) of which all has gone.
+::method keepInside private unguarded
+  expose kept front
+  signal on halt name halted
+  use arg r
+  after = .mutableBuffer~new
+  front = .array~of("", 0, after, r)
+  kept = after
+  return
+halted:
   raise propagate
 
 -- nSend, going on after each "AGAIN" (see "HALT" in oosockets.cpp); the
@@ -3420,7 +3443,7 @@ halted:
   signal on halt name halted
   if var("kept") == 0 then return 0
   if var("front") then if front \== .nil then
-    if front[3] == kept then return front[1]~length - front[2] + kept~length
+    if front[3] == kept then return max(1, front[1]~length - front[2] + kept~length)   -- (1: see keepInside)
   return kept~length
 halted:
   raise propagate

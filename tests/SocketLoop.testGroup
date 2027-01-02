@@ -318,6 +318,40 @@ return testResult
   self~lazy(.false, .false)
 ::method test_send_and_close
   self~lazy(.false, .true)
+-- TLS, and a client that takes it little by little: also the last piece, which
+-- Schannel has enciphered, and counted, before the system takes it (v92: it
+-- stayed there until something else was sent, or for ever)
+::method test_the_last_of_what_is_sent_over_tls
+  if \tlsAvailable() then return
+  options = oo:TLSOptions~new~~trust(certFile("ca.pem"))
+  do size over .array~of(200000, 262144, 600000)
+    do round = 1 to 12
+      srv = oo:TLSServerSocket~new(0, serverOptions("server.p12"), "127.0.0.1")
+      loop = oo:SocketLoop~new; h = .Generous~new(size, round // 3 == 0)
+      loop~add(srv, h, "came")
+      m = loop~start("run")
+      c = oo:TLSSocket~new("localhost", srv~localPort, options, 20)
+      do
+        c~readTimeout = 20
+        c~charOut("x")
+        if round // 2 == 0 then call sysSleep 0.03
+        got = 0
+        do while got < size
+          n = 0
+          do
+            n = c~read(65536)~length
+          catch notready
+          end
+          if n == 0 then leave
+          got += n
+        end
+        self~assertSame(size, got, "round" round "kept" h~kept)
+      finally
+        c~close; loop~stop; m~result; srv~close
+      end
+    end
+  end
+
 ::method test_send_to_a_half_closed_client
   self~lazy(.true, .false)
 
@@ -873,3 +907,20 @@ return testResult
   return loop~run
 halt:
   return "HALT"
+
+-- Sends much at once to whoever says something; then closes, if it is to.
+::class Generous
+::method init
+  expose size closes kept
+  use arg size, closes
+  kept = ""
+::attribute kept get unguarded
+::method came unguarded
+  use arg server, loop
+  loop~add(server~accept, self, "asked")
+::method asked unguarded
+  expose size closes kept
+  use arg socket, loop
+  if socket~read \== "x" then return
+  kept = loop~send(socket, "y"~copies(size))
+  if closes then loop~close(socket)
