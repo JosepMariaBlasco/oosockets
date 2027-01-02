@@ -4,11 +4,11 @@
    listens on the first address of the name that binds. See README.md. */
   parse source system . .
   say "system:" system
-  say "resolve('localhost'):" oo:Socket~resolve("localhost")~toString(, ", ")
+  say "resolve('localhost'):" oo:Network~resolve("localhost")~toString(, ", ")
   do name over .array~of("localhost", "127.0.0.1", "::1")
     srv = .nil
     do
-      srv = oo:ServerSocket~new(0, name)
+      srv = oo:TCPServerSocket~new(0, name)
     catch c = syntax, user SocketError
       say "ServerSocket~new(0, '"name"'):" c~additional[1]
       iterate
@@ -17,7 +17,7 @@
     say "ServerSocket~new(0, '"name"'): listens on" srv~localAddress", port" port
     do to over .array~of("127.0.0.1", "::1", "localhost")
       do
-        s = oo:Socket~new(to, port, 3)
+        s = oo:TCPSocket~new(to, port, 3)
         say "    oosockets.cls client to" to~left(10) "connected to" s~remoteAddress
         s~close
       catch c = syntax, user SocketError

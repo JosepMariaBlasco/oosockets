@@ -101,4 +101,4 @@ jobs:
           ksetup /addkdc EXAMPLE.TEST kdc.example.test
           ksetup /setrealmflags EXAMPLE.TEST tcpsupported
           ksetup /addhosttorealmmap .example.test EXAMPLE.TEST
-          C:\msys64\usr\bin\bash.exe -lc "pacman -Sy --noconfirm --needed heimdal heimdal-devel gcc > /dev/null; cd \"$(cygpath '%CD%')\"; bash probes/socks-gssapi/win.sh" 2>&1
+          C:\msys64\usr\bin\bash.exe -lc "pacman -Sy --noconfirm --needed --overwrite 'usr/share/man/*' heimdal heimdal-devel gcc > /dev/null; cd \"$(cygpath '%CD%')\"; bash probes/socks-gssapi/win.sh" 2>&1
