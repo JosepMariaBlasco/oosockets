@@ -269,6 +269,45 @@ return testResult
     srv~close
   end
 
+-- The dot comes with the end of the message, not 40 ms later; and the message
+-- is whole wherever it is cut to be written (at each 262144 bytes)
+::method test_the_end_of_the_message
+  srv = oo:TCPServerSocket~new(0, "127.0.0.1")
+  s = mail:SMTP~new("127.0.0.1:"srv~localPort); s~security = "None"; s~timeout = 20
+  do
+    w = s~start("send", message())
+    c = srv~accept; c~readTimeout = 20; c~lineOut("220 x")
+    do 3; c~lineIn; c~lineOut("250 ok"); end
+    c~lineIn; c~lineOut("354 go")
+    first = c~read(65536); c~lineOut("250 ok")
+    self~assertSame("250 ok", w~result~string)
+    self~assertSame(crlf()"."crlf(), first~right(5))
+    c~close; s~close
+  finally
+    srv~close
+  end
+  ok = "250 ok"; srv = .Script~new("220 x", ok); s = server(srv)
+  m = message(); m~text = ""; m~headers["Message-ID"] = "<1@x.org>"; m~headers["Date"] = "Sat, 2 Jan 2027 18:00:00 +0100"
+  line = "a"~copies(99)"0A"x; m~text = line; base = m~string~length - 101
+  sizes = .array~new
+  do size = 262144 - 4 to 262144 + 2; sizes~append(size); end
+  do 2 * sizes~items; srv~answers~appendAll(.array~of(ok, ok, "354 go", ok)); end
+  do
+    do size over sizes
+      n = (size - base - 200) % 101; last = size - base - n * 101 - 2
+      do dot over .array~of("", ".")                     -- a line that begins with a dot has one more
+        m~text = line~copies(n) || dot || "b"~copies(last - dot~length)"0A"x
+        self~assertSame(size, m~string~length)
+        self~assertSame("250 ok", s~send(m)~string)
+        got = srv~heard~lastItem
+        self~assertTrue(got == m~string~changeStr(crlf()".", crlf()".."), size dot got~length)
+      end
+    end
+    s~close
+  finally
+    srv~close
+  end
+
 -- The server closes, or says nothing, or nothing that is SMTP
 ::method test_cuts
   ok = "250 ok"

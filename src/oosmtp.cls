@@ -962,14 +962,16 @@ halted:
   CRLF = "0D0A"x
   data = mail~data~changeStr(CRLF".", CRLF"..")
   if data~left(1) == "." then data = "."data
-  written = .true
+  -- the dot goes with the end of the message: alone, the system keeps it until
+  -- the server acknowledges what came before, some 40 ms later
+  data ||= "."CRLF
+  written = .true; acted = .false
   do at = 1 to data~length by 262144 while written
+    -- with the dot, it may have been sent, though no answer comes
+    acted = at + 262144 > data~length
     written = self~write(data~substr(at, min(262144, data~length - at + 1)))
   end
   self~say("C: (the message," size "bytes)")
-  -- from here on it may have been sent, though no answer comes
-  acted = written
-  if written then self~write("."CRLF)
   limit = owner~timeout
   if limit \== .nil then limit = max(limit, 600)
   if \written then limit = 5                   -- did it say why it closed?
