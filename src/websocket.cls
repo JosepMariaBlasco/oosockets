@@ -62,6 +62,12 @@
    has a pong to send while another writes leaves it to that one; in the second,
    SocketLoop~send, which never waits.
 
+   A HALT may come after any clause. Whose turn it is to read or to write is
+   kept as an object of that one's (me), so that it can be given back in FINALLY
+   and at the HALT label, whether it had been taken or not. And a HALT as bytes
+   are taken from the socket (taking), or as a frame is written, leaves nobody
+   knowing where the next begins: the connection is cut. Waiting is neither.
+
    Locks: the guarded methods here are short. They may call the loop's, never
    the other way round, and never a handler's or one that waits for the peer.
 
@@ -141,7 +147,7 @@ halted:
 ::method begin private
   expose s server buffer opcode fin mask left part whole kind inbox urgent isOver sentClose closing -
          closeCode closeReason failure heard pinged looked loop handler front timer paused drains -
-         reading writing maxMessage heartbeat binary protocol told address unseen
+         reading writing maxMessage heartbeat binary protocol told address unseen taking
   use arg s, server, rest, protocol
   left = -1; part = .nil; whole = .nil; kind = ""
   inbox = .queue~new; urgent = .queue~new
@@ -149,7 +155,7 @@ halted:
   closeCode = .nil; closeReason = ""; failure = .nil
   heard = time("F"); pinged = .nil; looked = .false
   loop = .nil; handler = .nil; front = .nil; timer = .nil; paused = .false; drains = .false; told = .false
-  reading = .false; writing = .false
+  reading = .nil; writing = .nil; taking = .false
   maxMessage = 10485760; heartbeat = 30; binary = .false
   address = ""
   if \s~isA(.UnixSocket) then address = s~remoteAddress
@@ -163,14 +169,11 @@ halted:
     .false: the connection is over. */
 ::method send unguarded
   use strict arg text
-  text = text~string
-  if \isUTF8(text) then
-    raise syntax 88.917 array("text", "must be UTF-8 (a source saved in another code page?), or be sent with sendBinary; found" visible(text))
   forward message("sending") array("81"x, text)
 /** sendBinary(bytes): a binary message, as send. */
 ::method sendBinary unguarded
   use strict arg bytes
-  forward message("sending") array("82"x, bytes~string)
+  forward message("sending") array("82"x, bytes)
 
 /** receive([seconds]): the next message, a string. .nil: the connection has
     been closed. Waits for it, at most the seconds: then USER WebSocketError,
@@ -214,8 +217,8 @@ halted:
     raise syntax 97.1 array(newHandler, "RECEIVED")
   if loop \== .nil then
     raise syntax 88.938 array("listen", "a WebSocket that has a loop already", "the first")
-  guard on when \reading
-  reading = .true                              -- for ever
+  guard on when reading == .nil
+  reading = self                               -- for ever
   loop = newLoop; handler = newHandler
   if handler~hasMethod("errorRaised") then front = .WebSocketFront2~new(self, handler)
   else front = .WebSocketFront~new(self)
@@ -271,13 +274,13 @@ halted:
 
 ::method receiving private unguarded
   expose binary failure
+  signal on halt name halted
   use arg seconds
+  me = .object~new
   ends = .nil
   if seconds \== .nil then ends = time("F") + seconds * 1000000
-  entered = .false
   do
-    self~enterReading
-    entered = .true
+    self~enterReading(me)
     tried = .false
     do forever
       self~after
@@ -304,29 +307,49 @@ halted:
     if c~code == 4.1 then raise halt
     throw propagate
   finally
-    if entered then self~leaveReading
+    self~leaveReading(me)
   end
+halted:
+  self~leaveReading(me)
+  raise halt
 
 ::method enterReading private
   expose reading loop
-  guard on when \reading | loop \== .nil
+  use arg me
+  guard on when reading == .nil | loop \== .nil
   if loop \== .nil then
     raise syntax 88.938 array("receive", "a WebSocket after listen", "the handler's method received")
-  reading = .true
+  reading = me
+-- (A HALT as bytes were being taken: see the beginning.)
 ::method leaveReading private
-  expose reading
-  reading = .false
+  expose reading taking
+  signal on halt name halted
+  use arg me
+  if reading == me, taking then self~cut("a HALT came as a message was being read", .nil)
+  if reading == me then reading = .nil
+  return
+halted:
+  if reading == me, taking then self~cut("a HALT came as a message was being read", .nil)
+  if reading == me then reading = .nil
+  raise propagate
 ::method tryReading private
   expose reading
-  if reading then return .false
-  reading = .true
+  use arg me
+  if reading \== .nil then return .false
+  reading = me
   return .true
 
 -- What has come, waiting for it at most some seconds.
 ::method readSome private unguarded
-  expose s
+  expose s taking
   use arg wait
-  s~readTimeout = wait
+  if \s~readable(wait) then return
+  s~readTimeout = 0.05                         -- (TLS: what came may be no data, or not all)
+  taking = .true
+  self~take
+  taking = .false
+::method take private unguarded
+  expose s
   got = ""
   do
     got = s~read(65536)
@@ -550,8 +573,9 @@ halted:
 
 ::method leaving private unguarded
   expose loop
+  signal on halt name halted
   use arg code, reason
-  entered = .false
+  me = .object~new
   do
     if \self~begun(code, reason) then return .false
     if loop \== .nil then do
@@ -559,8 +583,7 @@ halted:
       return .true
     end
     self~tryUrgent
-    entered = self~tryReading
-    if \entered then return .true              -- the one in receive goes on with it
+    if \self~tryReading(me) then return .true  -- the one in receive goes on with it
     do forever
       self~after
       if self~isGone then leave
@@ -571,9 +594,12 @@ halted:
     if c~code == 4.1 then raise halt
     throw propagate
   finally
-    if entered then self~leaveReading
+    self~leaveReading(me)
   end
   return .true
+halted:
+  self~leaveReading(me)
+  raise halt
 
 -- Closes the connection, once all has been said. Where the other side may still
 -- be sending, what comes is thrown away for a moment: closed at once, the
@@ -600,8 +626,10 @@ halted:
     end
     return
   end
-  self~enterWriting
+  me = .object~new
   do
+    signal on halt name halted
+    self~enterWriting(me)
     s~shutdownOutput
     deadline = time("F") + 1000000
     do while time("F") < deadline
@@ -612,8 +640,13 @@ halted:
   catch user SocketError
   finally
     s~close
-    self~leaveWriting
+    self~leaveWriting(me)
   end
+  return
+halted:
+  s~close
+  self~leaveWriting(me)
+  raise propagate
 ::method firstEnd private
   expose ended
   if var("ended") then return .false
@@ -637,21 +670,27 @@ halted:
 
 ::method sending private unguarded
   expose loop
+  signal on halt name halted
   use arg first, data
-  frame = self~framed(first, data)
-  if loop \== .nil then return self~sendNow(frame)
+  me = .object~new
+  good = .false
   do
-    if \self~enterWriting(.true) then return .false
-    do
-      good = self~write(frame)
-    finally
-      self~leaveWriting
-    end
+    data = data~string
+    if first == "81"x then if \isUTF8(data) then
+      raise syntax 88.917 array("text", "must be UTF-8 (a source saved in another code page?), or be sent with sendBinary; found" visible(data))
+    frame = self~framed(first, data)
+    if loop \== .nil then good = self~sendNow(frame)
+    else if self~enterWriting(me, .true) then good = self~write(frame)
   catch c = syntax
     if c~code == 4.1 then raise halt
     throw propagate
+  finally
+    self~leaveWriting(me)
   end
   return good
+halted:
+  self~leaveWriting(me)
+  raise halt
 
 -- A frame, whole: messages are not sent in pieces.
 ::method framed private unguarded
@@ -674,50 +713,76 @@ halted:
 -- One writes at a time. unlessOver: .false, and not entered, after a goodbye.
 ::method enterWriting private
   expose writing sentClose isOver
-  use arg unlessOver = .false
-  guard on when \writing
+  use arg me, unlessOver = .false
+  guard on when writing == .nil
   if unlessOver, sentClose | isOver then return .false
-  writing = .true
+  writing = me
   return .true
--- Out, after what others have left to be sent.
+-- Out, if it was in, after what others have left to be sent.
 ::method leaveWriting private unguarded
+  expose writing
+  signal on halt name halted
+  use arg me
   do forever
-    u = self~nextUrgent(.true)
+    u = self~nextUrgent(me)
     if u == .nil then return
     self~write(self~framed(u[1], u[2]))
   end
--- The next; .nil: none, and then, if leaves, nobody is writing.
+halted:
+  if writing == me then writing = .nil
+  raise propagate
+-- The next; .nil: none, and then me is out.
 ::method nextUrgent private
   expose urgent writing
-  use arg leaves = .false
+  signal on halt name halted
+  use arg me
+  if writing \== me then return .nil
   if \urgent~isEmpty then return urgent~pull
-  if leaves then writing = .false
+  writing = .nil
   return .nil
+halted:
+  raise propagate
 ::method tryUrgent private unguarded
-  if self~tryWriting then self~leaveWriting
+  expose writing
+  signal on halt name halted
+  me = .object~new
+  if self~tryWriting(me) then self~leaveWriting(me)
+  return
+halted:
+  if writing == me then writing = .nil
+  raise propagate
 ::method tryWriting private
   expose writing urgent
-  if writing | urgent~isEmpty then return .false
-  writing = .true
+  use arg me
+  if writing \== .nil | urgent~isEmpty then return .false
+  writing = me
   return .true
 
 -- In pieces: the time is for each one.
 ::method write private unguarded
   expose s
+  signal on halt name halted
   use arg frame
+  whole = .false
   do
     do at = 1 to frame~length by 262144
       if at == 1, frame~length <= 262144 then s~charOut(frame)
       else s~charOut(frame~substr(at, min(262144, frame~length - at + 1)))
     end
+    whole = .true
   catch notready
     f = s~failure
     text = "the connection was lost"
     if f \== .nil then text ||= " ("f~text")"
     self~cut(text, f)
     return .false
+  finally
+    if \whole then self~cut("a HALT came as a message was being sent", .nil)
   end
   return .true
+halted:
+  if \whole then self~cut("a HALT came as a message was being sent", .nil)
+  raise propagate
 
 /* ---- with a loop ---- */
 
@@ -748,16 +813,29 @@ halted:
 
 -- The loop's messages, through WebSocketFront.
 ::method arrived package unguarded
-  expose s drains isOver
+  expose s isOver taking
+  signal on halt name halted
   got = ""
+  taking = .true
   do
     got = s~read(65536)
   catch notready
+  catch c = syntax
+    if c~code == 4.1 then signal halted
+    throw propagate
   end
-  if got == "" | isOver then return            -- (the end comes to connectionEnded)
+  if got == "" | isOver then do                -- (the end comes to connectionEnded)
+    taking = .false
+    return
+  end
   self~parse(got)
+  taking = .false
   self~after
   self~deliver
+  return
+halted:
+  if taking then self~cut("a HALT came as a message was being read", .nil)
+  raise propagate
 ::method connectionEnded package unguarded
   expose s isOver
   if isOver then s~close                       -- it was being drained

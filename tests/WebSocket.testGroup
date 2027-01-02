@@ -346,6 +346,23 @@ return testResult
   self~assertSame("HALT", m~result)
   ws~send("x"); self~assertSame("x", ws~receive(20))          -- it is as good as before
 
+-- At any moment: it is as good as before, or over, and nobody waits for ever
+::method test_halt_at_any_moment
+  ws = self~client("/echo"); cut = 0
+  do i = 1 to 40
+    m = .Talker~new~start("goesOn", ws)
+    call sysSleep random(1, 30) / 1000
+    m~halt; self~assertSame("HALT", m~result, i)
+    k = .Talker~new~start("marks", ws, i)
+    do 1000 until k~completed; call sysSleep 0.01; end
+    self~assertTrue(k~completed, "stuck at" i)
+    if k~result == "good" then iterate
+    self~assertTrue(k~result~pos("a HALT came") > 0, k~result)
+    cut += 1
+    ws = self~client("/echo")
+  end
+  self~assertTrue(cut < 40)
+
 /* ---- a client with a loop ------------------------------------------------------- */
 
 ::method test_listen
@@ -516,6 +533,31 @@ return testResult
     if \ws~send(i "x"~copies(n * 100)) then return 0
   end
   return 1
+::method goesOn unguarded
+  use arg ws
+  do
+    do forever
+      ws~send("x")
+      r = ws~receive
+      if r == .nil then return "closed"
+    end
+  catch halt
+    return "HALT"
+  catch c = any
+    return c~condition c~code
+  end
+::method marks unguarded
+  use arg ws, i
+  do
+    ws~send("mark" i)
+    do until r == "mark" i
+      r = ws~receive(5)
+      if r == .nil then return "closed"
+    end
+    return "good"
+  catch c = any
+    return c~condition c~description
+  end
 ::method halted unguarded
   use arg ws
   do

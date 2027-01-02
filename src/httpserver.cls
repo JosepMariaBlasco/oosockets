@@ -341,12 +341,15 @@
   do s over sockets
     loop~add(s, front, "came")
   end
--- A WebSocket in the place of the connection that asked for it.
+-- A WebSocket in the place of the connection that asked for it. .false: the
+-- server is closed, and has looked at its connections for the last time.
 ::method becomes package
-  expose connections
+  expose connections closed
   use arg c, new
   connections~remove(c)
+  if closed then return .false
   connections[new] = new
+  return .true
 ::method all private
   expose connections
   return connections~allItems
@@ -1025,12 +1028,13 @@
   server~told(address, request~string, 101, 0, began)
   stage = "over"                               -- for this object
   loop~remove(s)
-  new = .HTTPSocket~new(server, route~handler, found[2])
-  server~becomes(self, new)
-  request = .nil
   ws = package~findClass("WebSocket")~over(s, buffer, protocol, server~maxBody)
-  buffer = ""
-  new~begin(ws, loop)
+  new = .HTTPSocket~new(server, route~handler, ws)
+  ws~listen(loop, new)                         -- (tells nothing before this message ends)
+  arguments = .array~of(ws)~~appendAll(found[2])
+  request = .nil; buffer = ""
+  if server~becomes(self, new) then new~event("opened", arguments)
+  else new~drop                                -- the server was closed meanwhile
   return .false
 
 -- Whether a page's origin is this server: its name, or one in hosts.
@@ -1225,15 +1229,9 @@
    client's messages come in order, one at a time.                            */
 ::class HTTPSocket
 ::method init
-  expose server handler events busy size paused arguments
-  use arg server, handler, arguments
+  expose server handler ws events busy size paused
+  use arg server, handler, ws
   events = .queue~new; busy = .false; size = 0; paused = .false
-::method begin unguarded
-  expose ws arguments
-  use arg ws, loop
-  self~event("opened", .array~of(ws)~~appendAll(arguments))
-  arguments = .nil
-  ws~listen(loop, self)
 ::method received unguarded
   use arg ws, message, binary
   self~event("received", .array~of(ws, message, binary), message~length)
