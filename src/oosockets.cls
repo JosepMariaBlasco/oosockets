@@ -10061,6 +10061,28 @@ halted:
 halted:
   raise propagate
 
+/** randomBytes(n): n bytes that nobody can guess, from the system's own source
+    (not RANDOM, whose numbers can be told from those before): for a key, a
+    session's number, a password that is made up. */
+::method randomBytes class unguarded
+  signal on halt name halted
+  use strict arg n
+  if \isWhole(n) then raise syntax 93.907 array("n", n)
+  if n < 1 then
+    raise syntax 93.907 array("n", n)
+  bytes = .mutableBuffer~new
+  do while n > 0
+    some = self~nRandomHex(min(n, 64))
+    if some == .nil then
+      call throwFailure failureItems("the system gives no random numbers")
+    bytes~append(some~x2c)
+    n -= 64
+  end
+  return bytes~string
+halted:
+  raise propagate
+::method nRandomHex class private external "LIBRARY oosockets proxy_random_hex"
+
 /** localHostName (P11): this machine's name, as the system has it
     (gethostname). */
 ::method localHostName class unguarded

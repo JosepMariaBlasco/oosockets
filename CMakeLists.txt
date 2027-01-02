@@ -102,9 +102,9 @@ endif()
 # scripts, next to it.
 add_custom_target(oosockets_cls ALL
   COMMAND ${CMAKE_COMMAND} -E copy_if_different
-          "${CMAKE_SOURCE_DIR}/src/oosockets.cls" "${CMAKE_SOURCE_DIR}/src/pac.cls" "${CMAKE_SOURCE_DIR}/src/http.cls" "${CMAKE_SOURCE_DIR}/src/httpserver.cls" "$<TARGET_FILE_DIR:oosockets>"
-  DEPENDS oosockets "${CMAKE_SOURCE_DIR}/src/oosockets.cls" "${CMAKE_SOURCE_DIR}/src/pac.cls" "${CMAKE_SOURCE_DIR}/src/http.cls" "${CMAKE_SOURCE_DIR}/src/httpserver.cls"
-  COMMENT "oosockets.cls, pac.cls, http.cls and httpserver.cls next to the library")
+          "${CMAKE_SOURCE_DIR}/src/oosockets.cls" "${CMAKE_SOURCE_DIR}/src/pac.cls" "${CMAKE_SOURCE_DIR}/src/http.cls" "${CMAKE_SOURCE_DIR}/src/httpserver.cls" "${CMAKE_SOURCE_DIR}/src/websocket.cls" "$<TARGET_FILE_DIR:oosockets>"
+  DEPENDS oosockets "${CMAKE_SOURCE_DIR}/src/oosockets.cls" "${CMAKE_SOURCE_DIR}/src/pac.cls" "${CMAKE_SOURCE_DIR}/src/http.cls" "${CMAKE_SOURCE_DIR}/src/httpserver.cls" "${CMAKE_SOURCE_DIR}/src/websocket.cls"
+  COMMENT "oosockets.cls, pac.cls, http.cls, httpserver.cls and websocket.cls next to the library")
 
 install(TARGETS oosockets LIBRARY DESTINATION lib RUNTIME DESTINATION bin)
-install(FILES src/oosockets.cls src/pac.cls src/http.cls src/httpserver.cls DESTINATION bin)
+install(FILES src/oosockets.cls src/pac.cls src/http.cls src/httpserver.cls src/websocket.cls DESTINATION bin)

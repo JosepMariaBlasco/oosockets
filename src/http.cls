@@ -101,6 +101,16 @@
   use strict arg url, file, headers = .nil
   forward message("once") array("GET", url, .nil, headers, file)
 
+/** upgrade(url, protocol [, headers [, more]]): asks for the connection to
+    change to another protocol (Upgrade), for what is built on this class, as
+    websocket.cls. An Array: the HTTPResponse; if its status is 101, the
+    socket, which is the caller's from now on, and the bytes that came after
+    the answer; and the header fields that were sent. more: header fields that
+    headers must not have. Redirects are not followed. */
+::method upgrade unguarded
+  use strict arg url, protocol, headers = .nil, more = .nil
+  forward message("changing") array(url, protocol, headers, more)
+
 ::method once class private unguarded
   use arg method, url, body, headers, file = .nil
   http = self~new
@@ -195,6 +205,35 @@
     throw propagate
   end
   return r
+
+::method changing private unguarded
+  expose headers timeout totalTimeout maxSize
+  use arg url, protocol, extra, more
+  u = .URL~new(url)
+  fields = headers~copy
+  extra = headersOf(extra); more = headersOf(more)
+  do name over more~allIndexes~~appendAll(.array~of("Upgrade", "Connection", "Content-Length", "Transfer-Encoding"))
+    if extra~hasIndex(name) then
+      raise syntax 88.917 array("headers", "must not have" name", which is the client's to say")
+  end
+  fields~override(extra); fields~override(more)
+  fields["Upgrade"] = protocol; fields["Connection"] = "Upgrade"
+  run = .HTTPRun~new("GET", timeout, totalTimeout, maxSize, .nil)
+  run~at("GET", u)
+  conn = .nil; kept = .false
+  do
+    conn = self~connection(run, u, .false, .true)
+    conn~upgrading = .true
+    r = conn~ask(run, "GET", u, .nil, fields)
+    kept = r~status == 101
+  catch c = syntax
+    if c~code == 4.1 then raise halt
+    throw propagate
+  finally
+    if \kept, conn \== .nil then conn~drop
+  end
+  if kept then return .array~of(r, conn~socket, conn~rest, fields)
+  return .array~of(r, .nil, "", fields)
 
 /** close: closes the connections that wait for another request. The object
     may be used again. */
@@ -362,7 +401,7 @@
 -- A connection for u: one that waits, if waiting may be used, or a new one.
 ::method connection private unguarded
   expose proxy tls tunnels
-  use arg run, u, waiting
+  use arg run, u, waiting, tunnel = .false        -- tunnel: no proxy takes the request itself
   do
     select
       when proxy == .nil then proxies = .array~of(.nil)
@@ -393,7 +432,7 @@
     p = proxies[i]; direct = .false
     if p \== .nil then do
       p = .URL~new(p)
-      direct = wordPos(p~scheme, "http https") > 0 & \tunnels~hasItem(p~string)
+      direct = \tunnel & wordPos(p~scheme, "http https") > 0 & \tunnels~hasItem(p~string)
     end
     if direct then key = "to" p~string
     else key = origin p~string
@@ -763,13 +802,19 @@
 /*============================================================================*/
 ::class HTTPConnection
 ::method init
-  expose s key rest proxy uses reusable answered since
+  expose s key rest proxy uses reusable answered since upgrading
+  upgrading = .false
   use arg s, key
   rest = ""
   proxy = .nil                                 -- an HTTP proxy that takes requests itself
   uses = 0
   reusable = .false; answered = .false
   since = time("F")
+::attribute upgrading set
+::attribute rest get
+::method socket
+  expose s
+  return s
 ::attribute key get
 ::attribute uses get
 ::attribute reusable get
@@ -895,7 +940,7 @@
   return text
 
 ::method readAnswer private
-  expose s rest left reusable
+  expose s rest left reusable upgrading
   use arg run, method, broken
   left = 65536
   do until status >= 200
@@ -905,7 +950,13 @@
        status~length \== 3 | status~verify("0123456789") > 0 | status < 100 | reason~left(1) \== " " & reason \== "" then
       run~fail("protocol", "what" run~host "answered is not HTTP/1.1:" visible(line))
     status += 0
-    if status == 101 then run~fail("protocol", run~host "changed to another protocol, which nobody asked for")
+    if status == 101 then
+      if upgrading then do
+        r = .HTTPResponse~new(200)
+        r~came(status, reason~strip, "1.1", self~readFields(run), run~url)
+        return r
+      end
+      else run~fail("protocol", run~host "changed to another protocol, which nobody asked for")
     headers = self~readFields(run)
   end
   version = "1."protocol~right(1)

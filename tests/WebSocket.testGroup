@@ -1,0 +1,661 @@
+#!/usr/bin/env rexx
+/* websocket.cls, client and server: against each other, and each against a raw
+   peer for what no good one sends. Nothing goes to the Internet. The TLS test
+   needs TLS for the server (peer.cls). */
+
+  parse source . . fileSpec
+  group = .TestGroup~new(fileSpec)
+  group~add(.WebSocket.testGroup)
+  if group~isAutomatedTest then return group
+  testResult = group~suite~execute~~print
+return testResult
+
+::requires 'ooTest.frm'
+::requires 'oosockets.cls' namespace oo
+::requires 'http.cls' namespace web
+::requires 'httpserver.cls' namespace srv
+::requires 'websocket.cls' namespace wsk
+::requires 'peer.cls'
+
+::class "WebSocket.testGroup" subclass ooTestCase public
+
+::method setUp
+  expose server room u opened
+  self~begin(srv:HTTPServer~new(0))
+::method begin private
+  expose server room u opened
+  use arg server
+  opened = .array~new
+  room = .Room~new
+  server~log = .nil
+  server~webSocket("/room", room); server~webSocket("/echo", .Echoes~new, .array~of("one", "two"))
+  u = "ws"server~url~strip("T", "/")~substr(5)
+  server~start("run")
+::method tearDown
+  expose server opened
+  do ws over opened; ws~socket~abort; end
+  server~close
+-- A client, closed at the end.
+::method client private
+  expose u opened
+  use arg path, headers = .nil, http = .nil
+  ws = wsk:WebSocket~new(u || path, headers, http)
+  opened~append(ws)
+  return ws
+::method waitFor private
+  expose room
+  use arg text
+  do 1000 until room~said~pos(text) > 0; call sysSleep 0.01; end
+  self~assertTrue(room~said~pos(text) > 0, "no" text "in" room~said)
+
+/* ---- both against each other -------------------------------------------------- */
+
+::method test_messages
+  ws = self~client("/echo")
+  self~assertTrue(ws~isOpen); self~assertSame(.nil, ws~closeCode); self~assertSame("", ws~protocol)
+  do text over .array~of("", "a", "x"~copies(125), "x"~copies(126), "ñ€😀", "x"~copies(65535), "é"~copies(32768), "0123456789"~copies(300000))
+    self~assertTrue(ws~send(text))
+    self~assertTrue(ws~receive == text, text~length); self~assertFalse(ws~binary)
+  end
+  ws~sendBinary(xrange()~copies(3)); self~assertTrue(ws~receive == xrange()~copies(3)); self~assertTrue(ws~binary)
+  do i = 1 to 500; ws~send(i); end
+  do i = 1 to 500; self~assertSame(i, ws~receive); end
+  self~assertTrue(ws~close(4321, "señal")); self~assertFalse(ws~isOpen)
+  self~assertSame(4321 "señal", ws~closeCode ws~closeReason)
+  self~assertSame(.nil, ws~receive); self~assertSame(.nil, ws~receive)
+  self~assertFalse(ws~send("x")); self~assertFalse(ws~close)
+
+::method test_the_handler
+  expose server room
+  server~webSocket("/named/{a}/{b*}", room)
+  ws = self~client("/named/x%20y/1/2?q=5", .stringTable~new~~put("ana", "X-Who"))
+  ws~send("hi"); self~assertSame("hi", ws~receive)
+  ws~close(1000, "bye")
+  self~waitFor("closed")
+  self~assertSame("opened x y,1/2 5 ana; received hi 0; closed 1000 bye; ", room~said)
+
+-- All of them get what each says; one that leaves meanwhile harms nobody
+::method test_a_room
+  expose room
+  all = .array~new
+  do i = 1 to 10; all[i] = self~client("/room"); end
+  do 500 until room~here == 10; call sysSleep 0.01; end
+  do ws over all; ws~send("m"); end
+  do ws over all; do 10; self~assertSame("m", ws~receive(20)); end; end
+  do i = 1 to 5; all[i]~socket~abort; end
+  do i = 6 to 10; all[i]~send("n"); end
+  do i = 6 to 10; do 5; self~assertSame("n", all[i]~receive(20)); end; end
+  do 1000 until room~here == 5; call sysSleep 0.01; end
+  self~assertSame(5, room~here)
+
+-- In order for one client, and at once for several
+::method test_the_handlers_activities
+  expose server
+  do activities over .array~of(0, 3, 32)
+    server~activities = activities
+    o = .Order~new; server~webSocket("/order", o)
+    all = .array~new
+    do i = 1 to 8; all[i] = self~client("/order"); end
+    do n = 1 to 100; do ws over all; ws~send(n); end; end
+    do ws over all
+      do n = 1 to 100; self~assertSame(n, ws~receive(20), activities); end
+    end
+    self~assertSame(0, o~wrong, activities)
+    do ws over all; ws~close; end
+  end
+  server~activities = 32
+  server~webSocket("/slow", .Slow~new)
+  a = self~client("/slow"); b = self~client("/slow")
+  a~send(1); call sysSleep 0.1
+  before = time("F"); b~send(0); self~assertSame("0", b~receive(20))
+  self~assertTrue(time("F") - before < 900000, "one that waits stopped another")
+  self~assertSame("1", a~receive(20))
+
+-- A handler that is behind: its client is not read, and nothing is lost
+::method test_a_handler_that_is_behind
+  expose server
+  server~webSocket("/behind", .Behind~new)
+  ws = self~client("/behind")
+  text = "x"~copies(300000)
+  do i = 1 to 30; ws~send(i text); end
+  do i = 1 to 30; self~assertSame(i, ws~receive(30)); end
+
+::method test_a_handler_that_fails
+  expose server room
+  said = .Said~new; .error~destination(said)
+  do
+    server~webSocket("/bad", .Bad~new)
+    do activities over .array~of(32, 0)
+      server~activities = activities
+      ws = self~client("/bad"); ws~send("x")
+      self~assertSame(.nil, ws~receive(20)); self~assertSame(1011, ws~closeCode)
+    end
+  finally
+    .error~destination
+  end
+  self~assertTrue(said~lines~toString~pos("Error 42.3") > 0, said~lines~toString)
+  ws = self~client("/echo"); ws~send("still"); self~assertSame("still", ws~receive(20))
+
+::method test_who_is_turned_away
+  expose server
+  server~webSocket("/private", .Private~new)
+  ws = self~client("/private"); self~assertSame(.nil, ws~receive(20)); self~assertSame("4001 log in", ws~closeCode ws~closeReason)
+  ws = self~client("/private", .stringTable~new~~put("id=7", "Cookie")); self~assertSame("welcome 7", ws~receive(20))
+
+::method test_the_server_ends
+  expose server
+  ws = self~client("/echo"); ws~send("x"); self~assertSame("x", ws~receive(20))
+  server~close
+  self~assertSame(.nil, ws~receive(20)); self~assertSame(1001, ws~closeCode)
+
+::method test_subprotocols
+  h = .stringTable~new; h["Sec-WebSocket-Protocol"] = "three, two, one"
+  self~assertSame("two", self~client("/echo", h)~protocol)
+  h["Sec-WebSocket-Protocol"] = "three"; self~assertSame("", self~client("/echo", h)~protocol)
+
+/* ---- the opening, in the server ----------------------------------------------- */
+
+::method test_what_is_no_WebSocket
+  expose server
+  p = server~port; C = "0D0A"x
+  server~on("GET", "/room", .routines~page)
+  good = "Host: localhost"C"Upgrade: websocket"C"Connection: keep-alive, Upgrade"C"Sec-WebSocket-Version: 13"C"Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ=="C
+  cases = .array~of( -
+    "GET /room", good, 101, "GET /nowhere", good, 404, "GET /echo", "Host: localhost"C, 426, "GET /room", "Host: localhost"C, 200, -
+    "POST /echo", "Host: localhost"C, 426, "POST /room", good, 405, -
+    "GET /echo", good~changeStr("13", "8"), 426, "GET /echo", good~changeStr("dGhl", "dGh"), 400, -
+    "GET /echo", good~changeStr("Key", "Kei"), 400, "GET /echo", good"Content-Length: 1"C || C"x", 400, -
+    "GET /echo", good"Origin: http://localhost:81"C, 101, "GET /echo", good"Origin: http://127.0.0.1"C, 101, -
+    "GET /echo", good"Origin: http://evil.example"C, 403, "GET /echo", good"Origin: http://localhost.evil.example"C, 403, -
+    "GET /echo", good"Origin: null"C, 403, "GET /echo", good"Origin: "C, 403, -
+    "GET /echo", good~changeStr("localhost", "evil.example")"Origin: http://evil.example"C, 421)
+  said = .Said~new; .error~destination(said)
+  do
+    do i = 1 to cases~items by 3
+      r = opening(p, cases[i] "HTTP/1.1"C || cases[i + 1]C)
+      self~assertSame(cases[i + 2], r~word(2), cases[i] cases[i + 1])
+      if i == 1 then self~assertTrue(r~pos("Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo="C) > 0, r)
+    end
+    server~hosts = .array~of("shop.example", "null")
+    do o over .array~of("http://shop.example:8", "null")
+      self~assertSame("101", opening(p, "GET /echo HTTP/1.1"C || good"Origin:" o || C || C)~word(2), o)
+    end
+  finally
+    .error~destination
+  end
+  self~assertTrue(said~lines~toString~pos("opened from the disk") > 0, said~lines~toString)
+
+/* ---- what comes, byte by byte and in one go: a raw client ---------------------- */
+
+-- What the server answers to frames, as frames: "1:text" "9:..." "8:code".
+::method test_frames
+  expose server
+  server~maxBody = 200000
+  T = "81"x; f = .routines~frame
+  long = "y"~copies(70000)
+  cases = .array~of( -
+    f~call("81"x, "a") || f~call("81"x, "b"), "1:a 1:b", -
+    f~call("01"x, "a") || f~call("89"x, "p") || f~call("00"x, "b") || f~call("80"x, "c"), "A:p 1:abc", -
+    f~call("02"x, "FF"x) || f~call("80"x, ""), "2:" || "FF"x, -
+    f~call("01"x, "C3"x) || f~call("80"x, "A9"x), "1:é", -
+    f~call("8A"x, "nobody asked") || f~call("81"x, "a"), "1:a", -
+    f~call("81"x, long), "1:"long, -
+    f~call("88"x, "03E8"x"bye"), "8:1000", f~call("88"x, ""), "8:", f~call("88"x, "0FA0"x), "8:4000")
+  bad = .array~of( -
+    "8101"x"a", 1002, f~call("C1"x, "a"), 1002, f~call("83"x, "a"), 1002, f~call("8B"x, ""), 1002, f~call("80"x, "a"), 1002, -
+    f~call("01"x, "a") || f~call("81"x, "b"), 1002, f~call("09"x, ""), 1002, f~call("89"x, "x"~copies(126)), 1002, -
+    f~call("88"x, "3"), 1002, f~call("88"x, "03EC"x), 1002, f~call("88"x, "03EE"x), 1002, f~call("88"x, "0000"x), 1002, -
+    f~call("88"x, "03E8FF"x), 1007, f~call("81"x, "FF"x), 1007, f~call("81"x, "C3"x), 1007, f~call("81"x, "EDA080"x), 1007, -
+    f~call("82"x, "x"~copies(200001)), 1009, "82FFFFFFFFFFFFFFFFFF"x"mask", 1009, -
+    f~call("02"x, "x"~copies(150000)) || f~call("80"x, "x"~copies(60000)), 1009)
+  do i = 1 to bad~items by 2; cases~~append(bad[i])~append("8:"bad[i + 1]); end
+  do step over .array~of(0, 1)
+    do i = 1 to cases~items by 2
+      if step == 1, cases[i]~length > 1000 then iterate
+      self~assertSame(cases[i + 1], talked(server~port, cases[i], step), "case" (i + 1) / 2 "step" step)
+    end
+  end
+
+-- A client that goes without a goodbye, and one that only asks
+::method test_a_client_that_is_lost
+  expose server room
+  ws = self~client("/room"); self~waitFor("opened")
+  ws~socket~abort; self~waitFor("closed 1006")
+  s = rawClient(server~port, "/room"); s~shutdownOutput
+  self~waitFor("closed 1006 ; opened   .nil; closed 1006")
+  s~close
+
+-- The heartbeat: who answers stays, who does not goes
+::method test_heartbeat
+  expose server
+  server~webSocket("/beat", .Beat~new)
+  ws = self~client("/beat")
+  self~assertSame("later", ws~receive(20))     -- 1.5 s of silence, with pings each 0.3
+  s = rawClient(server~port, "/beat"); s~readTimeout = 20
+  self~assertSame("8900"x, s~charIn(, 2))
+  rest = s~read
+  do while rest \== ""
+    more = ""
+    do; more = s~read; catch notready; end
+    rest = more
+  end
+  s~close
+  peer = .RawServer~new("")
+  do
+    ws = wsk:WebSocket~new(peer~url); ws~heartbeat = 0.3
+    self~assertSame("cut: no sign of the other side in 0.6 seconds", self~failing(ws))
+    self~assertSame(1006, ws~closeCode); self~assertFalse(ws~isOpen)
+  finally
+    peer~close
+  end
+
+/* ---- the client against a raw server ------------------------------------------- */
+
+::method failing private
+  use arg ws, seconds = 20
+  do
+    r = ws~receive(seconds)
+    return "received" r
+  catch c = user WebSocketError
+    return c~additional~kind":" c~additional~text
+  end
+
+::method test_what_a_client_refuses
+  cases = .array~of( -
+    "8101"x"a", "received a", "81810000000061"x, "protocol: what came is not WebSocket: it is masked", -
+    "8102FFFF"x, "protocol: what came is not WebSocket: a text that is not UTF-8", -
+    "827F0000000100000000"x, "size: a message is larger than 10485760 bytes", -
+    "8105"x"ab", "cut: the connection was closed without a goodbye", "", "cut: the connection was closed without a goodbye", -
+    "880203E8"x, "received" .nil)
+  do i = 1 to cases~items by 2
+    peer = .RawServer~new(cases[i], .true)
+    do
+      ws = wsk:WebSocket~new(peer~url)
+      self~assertSame(cases[i + 1], self~failing(ws), i)
+      if i == 3 then self~assertSame("8:1002", peer~heard)
+    finally
+      peer~close
+    end
+  end
+
+-- What came with the answer waits for the program's maxMessage
+::method test_maxMessage
+  do most over .array~of(5, 6)
+    peer = .RawServer~new("8106"x"abcdef")
+    do
+      ws = wsk:WebSocket~new(peer~url); ws~maxMessage = most
+      if most == 6 then self~assertSame("abcdef", ws~receive(20))
+      else do
+        self~assertSame("size: a message is larger than 5 bytes", self~failing(ws)); self~assertSame(1009, ws~closeCode)
+      end
+    finally
+      peer~close
+    end
+  end
+
+::method test_answers_that_open_nothing
+  expose server u
+  C = "0D0A"x
+  cases = .array~of("Upgrade: websocket"C"Connection: Upgrade"C"Sec-WebSocket-Accept: no"C, "did not answer as a WebSocket server", -
+    "Upgrade: other"C"Connection: Upgrade"C"$", "changed to another protocol", "Upgrade: websocket"C"$", "changed to another protocol", -
+    "Upgrade: websocket"C"Connection: Upgrade"C"$Sec-WebSocket-Extensions: x"C, "chose an extension that nobody offered", -
+    "Upgrade: websocket"C"Connection: Upgrade"C"$Sec-WebSocket-Protocol: x"C, "chose a subprotocol that nobody offered: x")
+  do i = 1 to cases~items by 2
+    peer = .RawServer~new("", .false, cases[i])
+    do
+      self~assertSame("protocol: 127.0.0.1" cases[i + 1], self~notOpened(peer~url))
+    finally
+      peer~close
+    end
+  end
+  self~assertSame("status: localhost did not open the WebSocket: 404 Not Found", self~notOpened(u"/none"))
+  s = .TCPServerSocket~new(0, "127.0.0.1"); port = s~localPort; s~close
+  self~assertSame("connect", self~notOpened("ws://127.0.0.1:"port)~left(7))
+::method notOpened private
+  use arg url
+  do
+    ws = wsk:WebSocket~new(url)
+    return "opened"
+  catch c = user WebSocketError
+    if c~additional~kind == "status" then self~assertSame(404, c~additional~response~status)
+    return c~additional~kind":" c~description
+  end
+
+::method test_receive_with_a_time
+  ws = self~client("/echo")
+  self~assertSame("timeout: no message in 0 seconds", self~failing(ws, 0))
+  self~assertSame("timeout: no message in 0.2 seconds", self~failing(ws, 0.2))
+  ws~send("x"); self~assertSame("x", ws~receive(20))
+
+-- One waits while others send, and another closes
+::method test_activities
+  ws = self~client("/echo")
+  all = .array~new
+  do i = 1 to 5; all~append(.Talker~new~start("talks", ws, i)); end
+  seen = .bag~new
+  do 500; seen~put(ws~receive(20)~word(1)); end
+  do m over all; self~assertSame(1, m~result); end
+  do i = 1 to 5; self~assertSame(100, seen~allAt(i)~items); end
+  m = ws~start("receive"); call sysSleep 0.2
+  ws~close
+  self~assertSame(.nil, m~result); self~assertFalse(ws~isOpen)
+
+::method test_halt
+  ws = self~client("/echo")
+  m = .Talker~new~start("halted", ws); call sysSleep 0.3; m~halt
+  self~assertSame("HALT", m~result)
+  ws~send("x"); self~assertSame("x", ws~receive(20))          -- it is as good as before
+
+/* ---- a client with a loop ------------------------------------------------------- */
+
+::method test_listen
+  expose u
+  loop = oo:SocketLoop~new; h = .Listener~new
+  a = self~client("/echo"); b = self~client("/echo")
+  a~send("before")
+  do ws over .array~of(a, b); ws~listen(loop, h); end
+  a~send("1"); b~send("1"); b~sendBinary("2")
+  m = loop~start("run")
+  do 1000 until h~said~words == 4; call sysSleep 0.01; end
+  self~assertSame("1 1 2* before", h~said~strip~makeArray(" ")~sort~toString("L", " "))
+  a~close(3000); b~socket~shutdownOutput
+  do 1000 until h~ended~words == 2; call sysSleep 0.01; end
+  self~assertSame(3000, a~closeCode)
+  self~assertTrue(h~ended~wordPos(3000) > 0, h~ended)
+  loop~stop; m~result
+  self~expectSyntax(88.938); a~receive
+
+/* ---- TLS, a proxy, arguments ---------------------------------------------------- */
+
+::method test_wss
+  expose server u
+  if \tlsAvailable() then do; say "  (no TLS here: test_wss checked nothing)"; return; end
+  server~close
+  self~begin(srv:HTTPServer~new(0, serverOptions("server.p12")))
+  http = web:HTTP~new; http~tls = .TLSOptions~new~~trust(certFile("ca.pem"))
+  ws = self~client("/echo", .nil, http)
+  self~assertSame("wss", u~left(3))
+  do text over .array~of("a", "é"~copies(500000)); ws~send(text); self~assertTrue(ws~receive(20) == text); end
+  ws~close
+  self~assertSame("tls", self~notOpened(u"/echo")~left(3))
+
+::method test_the_logon
+  peer = .RawServer~new("8101"x"a")
+  do
+    ws = wsk:WebSocket~new(peer~url~changeStr("//", "//ana:secret@")"/a?b", .stringTable~new~~put("v", "X-Y"))
+    self~assertSame("a", ws~receive(20))
+    self~assertTrue(peer~request~startsWith("GET /a?b HTTP/1.1"), peer~request)
+    self~assertTrue(peer~request~pos("Authorization: Basic" "ana:secret"~encodeBase64) > 0, peer~request)
+    self~assertTrue(peer~request~pos("X-Y: v") > 0, peer~request)
+  finally
+    peer~close
+  end
+
+::method test_arguments
+  expose server u
+  ws = self~client("/echo")
+  bad = .array~of(wsk:WebSocket, "new", .array~of("http://x"), wsk:WebSocket, "new", .array~of(u"/echo", .nil, "x"), -
+    wsk:WebSocket, "new", .array~of(u"/echo", .stringTable~new~~put("x", "Connection")), -
+    ws, "send", .array~of("F1"x), ws, "close", .array~of(1005), ws, "close", .array~of("x"), ws, "close", .array~of(1000, "x"~copies(124)), -
+    ws, "receive", .array~of("x"), ws, "receive", .array~of(-1), ws, "heartbeat=", .array~of(0), ws, "maxMessage=", .array~of("x"), -
+    ws, "listen", .array~of("x", "y"), ws, "listen", .array~of(oo:SocketLoop~new, .object~new), -
+    server, "webSocket", .array~of("/x", .object~new), server, "webSocket", .array~of("x", .Echoes~new), -
+    server, "webSocket", .array~of("/x", .Echoes~new, "a b"), oo:Network, "randomBytes", .array~of(0), oo:Network, "randomBytes", .array~of("x"))
+  do i = 1 to bad~items by 3
+    found = ""
+    do
+      bad[i]~sendWith(bad[i + 1], bad[i + 2])
+    catch c = syntax
+      found = c~code
+    end
+    self~assertTrue(wordPos(found~left(2), "88 93 97") > 0, bad[i + 1] bad[i + 2][1]":" found)
+  end
+  ws~send("good"); self~assertSame("good", ws~receive(20))
+
+::method test_randomBytes
+  do n over .array~of(1, 64, 65, 1000); self~assertSame(n, oo:Network~randomBytes(n)~length); end
+  self~assertTrue(oo:Network~randomBytes(16) \== oo:Network~randomBytes(16))
+
+/* ---- handlers ------------------------------------------------------------------- */
+
+::class Echoes
+::method received unguarded
+  use arg ws, message, binary
+  if binary then ws~sendBinary(message)
+  else ws~send(message)
+
+::class Room
+::method init
+  expose all said
+  all = .set~new; said = ""
+::attribute said get unguarded
+::method here
+  expose all
+  return all~items
+::method opened
+  expose all said
+  use arg ws, request
+  all~put(ws)
+  who = request~headers["X-Who"]
+  if who == .nil then who = ".nil"
+  said ||= "opened" arg(3, "A")~toString("L", ",") request~query["q"] who"; "
+::method received
+  expose all said
+  use arg ws, text, binary
+  said ||= "received" text binary"; "
+  do each over all; each~send(text); end
+::method closed
+  expose all said
+  use arg ws
+  all~remove(ws)
+  said ||= "closed" ws~closeCode ws~closeReason"; "
+
+::class Order
+::method init
+  expose last wrong
+  last = .identityTable~new; wrong = 0
+::attribute wrong get unguarded
+::method received
+  expose last wrong
+  use arg ws, n
+  before = last[ws]
+  if before == .nil then before = 0
+  if n \== before + 1 then wrong += 1
+  last[ws] = n
+  ws~send(n)
+
+::class Slow
+::method received unguarded
+  use arg ws, seconds
+  call sysSleep seconds
+  ws~send(seconds)
+::class Behind
+::method received
+  use arg ws, text
+  call sysSleep 0.02
+  ws~send(text~word(1))
+::class Bad
+::method received
+  return 1/0
+::class Private
+::method opened
+  use arg ws, request
+  id = request~cookies["id"]
+  if id == .nil then ws~close(4001, "log in")
+  else ws~send("welcome" id)
+::method received
+  return
+::class Beat
+::method opened unguarded
+  use arg ws
+  ws~heartbeat = 0.3
+  call sysSleep 1.5
+  ws~send("later")
+::method received
+  return
+
+::class Listener
+::method init
+  expose said ended
+  said = ""; ended = ""
+::attribute said get unguarded
+::attribute ended get unguarded
+::method received
+  expose said
+  use arg ws, text, binary
+  said = said text || "*"~copies(binary)
+::method closed
+  expose ended
+  use arg ws
+  ended = ended ws~closeCode
+
+::class Talker
+::method talks unguarded
+  use arg ws, i
+  do n = 1 to 100
+    if \ws~send(i "x"~copies(n * 100)) then return 0
+  end
+  return 1
+::method halted unguarded
+  use arg ws
+  do
+    r = ws~receive
+    return "received" r
+  catch halt
+    return "HALT"
+  catch c = any
+    return c~condition c~code
+  end
+
+::class Said subclass OutputStream
+::method init
+  expose lines
+  lines = .array~new
+::attribute lines get
+::method lineOut
+  expose lines
+  use arg line
+  lines~append(line)
+  return 0
+::method say
+  forward message("lineOut")
+::method charOut
+  return 0
+
+/* ---- raw peers ------------------------------------------------------------------ */
+
+-- A server that opens one WebSocket (head: other fields; "$": the right
+-- Accept), sends some bytes with it, and, if ends, says no more.
+::class RawServer
+::method init
+  expose server message
+  use arg bytes, ends = .false, head = .nil
+  server = .TCPServerSocket~new(0, "127.0.0.1")
+  message = self~start("run", bytes, ends, head)
+::attribute request get unguarded
+::method url unguarded
+  expose server
+  return "ws://127.0.0.1:"server~localPort
+::method run unguarded
+  expose server request socket heard
+  use arg bytes, ends, head
+  C = "0D0A"x; heard = ""
+  socket = .nil
+  do
+    socket = server~accept; socket~readTimeout = 20
+    lines = .array~new; key = ""
+    do until line == ""
+      line = socket~lineIn; lines~append(line)
+      if line~startsWith("Sec-WebSocket-Key: ") then key = line~word(2)
+    end
+    request = lines~toString("L", C)
+    accept = "Sec-WebSocket-Accept:" wsk:acceptOf(key) || C
+    if head == .nil then head = "Upgrade: websocket"C"Connection: Upgrade"C"$"
+    socket~charOut("HTTP/1.1 101 Switching Protocols"C || head~changeStr("$", accept) || C || bytes)
+    if ends then socket~shutdownOutput
+    heard = framesOf(socket, .true)
+  catch notready
+  catch user SocketError
+  end
+::method heard unguarded
+  expose heard message
+  message~result
+  return heard
+::method close unguarded
+  expose server socket
+  server~close
+  if var("socket"), socket \== .nil then socket~close
+
+::routine page
+  return "page"
+
+-- A frame as a client sends it, masked.
+::routine frame public
+  use arg first, data
+  n = data~length; mask = "1a2b3c4d"x
+  select
+    when n < 126 then size = d2c(128 + n)
+    when n < 65536 then size = "FE"x || d2c(n, 2)
+    otherwise size = "FF"x || d2c(n, 8)
+  end
+  return first || size || mask || data~bitXor(mask~copies(n % 4 + 1)~left(n))
+
+::routine rawClient
+  use arg port, path
+  C = "0D0A"x
+  s = .TCPSocket~new("127.0.0.1", port); s~readTimeout = 20; s~noDelay = .true
+  s~charOut("GET" path "HTTP/1.1"C"Host: localhost"C"Upgrade: websocket"C"Connection: Upgrade"C"Sec-WebSocket-Version: 13"C || -
+            "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ=="C || C)
+  do until s~lineIn == ""; end
+  return s
+
+-- What is answered to some bytes, in one go (0) or one by one; then a goodbye.
+::routine talked
+  use arg port, bytes, step
+  s = rawClient(port, "/echo")
+  do
+    if step == 0 then s~charOut(bytes)
+    else do i = 1 to bytes~length; s~charOut(bytes~subChar(i)); end
+    found = framesOf(s, .false)
+  catch notready
+    found = framesOf(s, .false)
+  end
+  s~close
+  return found
+
+-- The frames that come, until a goodbye, or the end, or nothing for a while.
+::routine framesOf
+  use arg s, masked
+  found = .array~new
+  do
+    do forever
+      if \s~readable(0.3) then leave
+      kind = s~charIn~c2x~right(1); n = s~charIn~c2d // 128
+      if n == 126 then n = s~charIn(, 2)~c2d
+      else if n == 127 then n = s~charIn(, 8)~c2d
+      if masked then mask = s~charIn(, 4)
+      data = ""
+      if n > 0 then data = s~charIn(, n)
+      if masked, n > 0 then data = data~bitXor(mask~copies(n % 4 + 1)~left(n))
+      if kind == 8, data \== "" then data = data~left(2)~c2d
+      found~append(kind":"data)
+      if kind == 8 then leave
+    end
+  catch notready
+  end
+  return found~toString("L", " ")
+
+-- The head of the answer to an opening.
+::routine opening
+  use arg port, text
+  s = .TCPSocket~new("127.0.0.1", port); s~readTimeout = 20
+  lines = .array~new
+  do
+    s~charOut(text)
+    do until line == ""; line = s~lineIn; lines~append(line); end
+  catch notready
+  end
+  s~close
+  return lines~toString("L", "0D0A"x)
+
+::options digits 18

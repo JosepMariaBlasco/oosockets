@@ -36,7 +36,7 @@ own_only() {
   # (lib64: where a build from SVN installs its libraries on Fedora and
   # CentOS; there rexx finds them by its RPATH, before LD_LIBRARY_PATH:
   # CentOS Stream 10 loaded ooRexx's own library, 6/12/2026.)
-  rm -f "$1"/bin/oosockets.cls "$1"/bin/pac.cls "$1"/bin/http.cls "$1"/bin/httpserver.cls "$1"/bin/oosockets.dll "$1"/lib/oosockets.lib \
+  rm -f "$1"/bin/oosockets.cls "$1"/bin/pac.cls "$1"/bin/http.cls "$1"/bin/httpserver.cls "$1"/bin/websocket.cls "$1"/bin/oosockets.dll "$1"/lib/oosockets.lib \
         "$1"/lib/liboosockets.* "$1"/lib64/liboosockets.* "$1"/bin/liboosockets.* 2>/dev/null || true
 }
 

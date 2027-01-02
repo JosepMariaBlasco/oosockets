@@ -61,6 +61,10 @@
    its own, at most activities of them, and that activity gives the answer
    to the connection, which sends it with the loop.
 
+   A request for a WebSocket (websocket.cls) ends its HTTPConnection: an
+   HTTPSocket takes its place, which hands what comes to the program's handler,
+   in activities too, one thing at a time for each client.
+
    Locks: an HTTPConnection's guarded methods may call the server's, and both
    the loop's; never the other way round.                                     */
 
@@ -147,7 +151,6 @@
     each {name} of path ({name*}, at the end: all the rest). Without message,
     handler is a Routine, and is called. What it returns is the answer. */
 ::method on
-  expose exact patterns
   use strict arg method, path, handler, message = .nil
   method = method~string~upper
   if \isToken(method) | method == "CONNECT" then
@@ -157,6 +160,29 @@
   end
   else if \handler~hasMethod(message~string), \handler~hasMethod("UNKNOWN") then
     raise syntax 97.1 array(handler, message)
+  self~route(method, path, .HTTPRoute~new(handler, message))
+
+/** webSocket(path, handler [, protocols]): who asks for a WebSocket at this
+    path gets one (websocket.cls). To handler are sent received(ws, message,
+    binary), and, if it has the methods, opened(ws, request, and what stood in
+    the place of each {name}) at the beginning and closed(ws) at the end.
+    protocols: the subprotocols that it knows, an Array or a string. */
+::method webSocket
+  use strict arg path, handler, protocols = .nil
+  if \handler~hasMethod("received"), \handler~hasMethod("UNKNOWN") then
+    raise syntax 97.1 array(handler, "RECEIVED")
+  if protocols == .nil then protocols = .array~new
+  if \protocols~isA(.Array) then protocols = .array~of(protocols)
+  do each over protocols
+    if \isToken(each~string) then
+      raise syntax 88.917 array("protocols", "must be names of subprotocols; found" visible(each))
+  end
+  self~route("=WEBSOCKET", path, .HTTPSocketRoute~new(handler, protocols))
+
+-- ("=WEBSOCKET", among the methods of a path: no method has that name.)
+::method route private
+  expose exact patterns
+  use arg method, path, r
   path = path~string
   if path~left(1) \== "/" then
     raise syntax 88.917 array("path", 'must begin with "/"; found' visible(path))
@@ -173,7 +199,6 @@
     if name~right(1) == "*", i < segments~items then
       raise syntax 88.917 array("path", "must have {name*} at its end only; found" visible(path))
   end
-  r = .HTTPRoute~new(segments, handler, message)
   key = segments~toString("L", "00"x)
   if \holes then do
     if \exact~hasIndex(key) then exact[key] = .stringTable~new
@@ -316,6 +341,12 @@
   do s over sockets
     loop~add(s, front, "came")
   end
+-- A WebSocket in the place of the connection that asked for it.
+::method becomes package
+  expose connections
+  use arg c, new
+  connections~remove(c)
+  connections[new] = new
 ::method all private
   expose connections
   return connections~allItems
@@ -334,8 +365,7 @@
 -- For a request: an HTTPRoute with its values; an HTTPFile; or an HTTPResponse.
 ::method find package unguarded
   expose exact patterns folders types
-  use arg request
-  method = request~method
+  use arg request, method = (request~method)
   segments = request~segments
   if segments == .nil then return statusPage(400)
   tried = .array~of(method)
@@ -362,6 +392,13 @@
     if file == .nil then iterate
     if wordPos(method, "GET HEAD") > 0 then return file
     allowed~put("GET")
+  end
+  forSockets = allowed~hasItem("=WEBSOCKET")
+  allowed~remove("=WEBSOCKET")
+  if allowed~isEmpty, forSockets then do
+    r = statusPage(426)                        -- only as a WebSocket
+    r~headers["Upgrade"] = "websocket"
+    return r
   end
   if allowed~isEmpty then return statusPage(404)
   if allowed~hasItem("GET") then allowed~put("HEAD")
@@ -439,8 +476,20 @@
   running -= 1
   return .nil
 
+-- One that has more to do, but others wait: after them. .false: nobody waits.
+::method afterOthers package
+  expose waiting
+  use arg c
+  if waiting~isEmpty then return .false
+  waiting~queue(c)
+  return .true
+
 /* ---- what it says ---- */
 
+-- What a programmer would look for in vain.
+::method explain package unguarded
+  use arg text
+  .error~lineOut("HTTPServer:" text)
 ::method told package unguarded
   expose log
   use arg address, what, status, bytes, since
@@ -499,7 +548,8 @@
   segments = self~segments
   if segments == .nil then return ""
   return "/"segments~toString("L", "/")
--- As it came.
+-- As they came.
+::attribute host package get
 ::attribute target package get
 -- What is between the "/", each decoded; .nil if it cannot be.
 ::method segments package
@@ -917,10 +967,87 @@
   body = .nil
   stage = "busy"
   since = time("F")
+  if request~method == "GET", list(request~headers, "Upgrade")~hasItem("websocket"), -
+     list(request~headers, "Connection")~hasItem("upgrade") then do
+    found = server~find(request, "=WEBSOCKET")
+    if found~isA(.Array) then return self~switch(found)
+  end
   found = server~find(request)
   if found~isA(.Array) then server~launch(self)
   else self~answer(found)
   return stage == "head"
+
+-- A request for a WebSocket (RFC 6455, 4.2), to a path that has one.
+::method switch
+  expose server s loop stage buffer request ended address began since
+  use arg found
+  headers = request~headers
+  if request~version \== "1.1" | request~body \== "" then return self~refuse(400, request~string)
+  if headers["Sec-WebSocket-Version"] \== "13" then do
+    r = statusPage(426)
+    r~headers["Sec-WebSocket-Version"] = "13"; r~headers["Upgrade"] = "websocket"
+    self~answer(r)
+    return stage == "head"
+  end
+  key = headers["Sec-WebSocket-Key"]
+  good = key \== .nil
+  if good then good = key~length == 24 & key~right(2) == "==" & -
+                      key~left(22)~verify(xrange("ALNUM")"+/") == 0
+  if \good then return self~refuse(400, request~string)
+  -- Browsers let any page open a WebSocket to any server, with the user's
+  -- cookies, and read what comes: only who it says that it is can stop it.
+  origin = headers["Origin"]
+  if origin \== .nil, \self~fromHere(origin, request~host) then do
+    text = "a page of" visible(origin) "was refused a WebSocket at" visible(request~path)
+    if origin == "null" then text ||= ": a page opened from the disk; open it from this server (files, or on)"
+    else text ||= ": it is not this server's (see hosts)"
+    server~explain(text)
+    return self~refuse(403, request~string)
+  end
+  route = found[1]; protocol = ""
+  asked = headers["Sec-WebSocket-Protocol"]
+  if asked \== .nil then do p over asked~space(0)~makeArray(",") until protocol \== ""
+    if route~protocols~hasItem(p) then protocol = p
+  end
+  if ended then return self~over
+  CRLF = "0D0A"x
+  package = webSocketPackage()
+  head = "HTTP/1.1 101 Switching Protocols" || CRLF"Upgrade: websocket" || CRLF"Connection: Upgrade" || -
+         CRLF"Sec-WebSocket-Accept:" package~findRoutine("acceptOf")~call(key) || CRLF
+  if protocol \== "" then head ||= "Sec-WebSocket-Protocol:" protocol || CRLF
+  went = .false
+  do
+    loop~send(s, head || CRLF)
+    went = .true
+  catch notready
+  end
+  if \went then return self~over
+  server~told(address, request~string, 101, 0, began)
+  stage = "over"                               -- for this object
+  loop~remove(s)
+  new = .HTTPSocket~new(server, route~handler, found[2])
+  server~becomes(self, new)
+  request = .nil
+  ws = package~findClass("WebSocket")~over(s, buffer, protocol, server~maxBody)
+  buffer = ""
+  new~begin(ws, loop)
+  return .false
+
+-- Whether a page's origin is this server: its name, or one in hosts.
+::method fromHere
+  expose server
+  use arg origin, host
+  do h over server~hosts
+    if h~string~caselessEquals(origin) then return .true
+  end
+  parse var origin "://" name
+  if name == "" then return .false
+  name = bare(name)
+  if name == bare(host) | server~local & isLocalName(name) & isLocalName(bare(host)) then return .true
+  do h over server~hosts
+    if h~string~caselessEquals(name) then return .true
+  end
+  return .false
 
 -- A request that is none, or that is not for here.
 ::method refuse
@@ -1090,12 +1217,117 @@
   if buffer \== "", \going then self~go        -- (going: it goes on by itself)
 
 /*============================================================================*/
+/* HTTPSocket: a WebSocket of the server's                                    */
+/*============================================================================*/
+/* What its WebSocket tells, in the loop's activity, waits in events for the
+   program's handler: an Array with the message's name and its arguments. busy:
+   they are being handed over, by an activity or by one that is to come. So a
+   client's messages come in order, one at a time.                            */
+::class HTTPSocket
+::method init
+  expose server handler events busy size paused arguments
+  use arg server, handler, arguments
+  events = .queue~new; busy = .false; size = 0; paused = .false
+::method begin unguarded
+  expose ws arguments
+  use arg ws, loop
+  self~event("opened", .array~of(ws)~~appendAll(arguments))
+  arguments = .nil
+  ws~listen(loop, self)
+::method received unguarded
+  use arg ws, message, binary
+  self~event("received", .array~of(ws, message, binary), message~length)
+::method closed unguarded
+  expose server
+  use arg ws
+  if \self~first then return
+  self~event("closed", .array~of(ws))
+  server~gone(self)
+::method first
+  expose over
+  if var("over") then return .false
+  over = .true
+  return .true
+-- The loop's: an error of ours.
+::method errorRaised unguarded
+  expose server
+  use arg ws, loop, c
+  server~complain("error in websocket.cls", c)
+  ws~dismiss(1011)
+  self~closed(ws)
+
+::method event unguarded
+  expose server
+  use arg name, arguments, length = 0
+  if self~add(name, arguments, length) then server~launch(self)
+::method add
+  expose events busy size paused ws
+  use arg name, arguments, length
+  events~queue(.array~of(name, arguments, length))
+  size += length
+  if \paused, size > 1048576, events~items > 1 then do      -- the handler is behind
+    paused = .true
+    ws~pause
+  end
+  if busy then return .false
+  busy = .true
+  return .true
+-- The next; .nil: none, and nobody hands over.
+::method next
+  expose events busy size paused ws
+  if events~isEmpty then do
+    busy = .false
+    return .nil
+  end
+  e = events~pull
+  size -= e[3]
+  if paused, size < 262144 then do
+    paused = .false
+    ws~resume
+  end
+  return e
+
+-- An activity of the server's (or its loop): as with a request.
+::method work unguarded
+  expose server
+  c = self
+  do while c \== .nil
+    c~serve
+    c = server~next
+  end
+::method serve unguarded
+  expose server handler ws
+  do forever
+    e = self~next
+    if e == .nil then return
+    if e[1] == "received" | handler~hasMethod(e[1]) then do
+      do
+        handler~sendWith(e[1], e[2])
+      catch c = any
+        if c~condition == "HALT", server~activities == 0 then throw propagate
+        if c~condition == "SYNTAX" then if c~code == 4.1, server~activities == 0 then raise halt
+        server~complain("WebSocket," e[1], c)
+        ws~close(1011)
+      end
+    end
+    if server~afterOthers(self) then return
+  end
+
+-- The server's timer, and its end.
+::method late unguarded
+  return
+::method drop unguarded
+  expose ws
+  ws~dismiss(1001)
+  self~closed(ws)                              -- the loop may run no more
+
+/*============================================================================*/
 /* A route, a file, a long text                                               */
 /*============================================================================*/
 ::class HTTPRoute
 ::method init
-  expose segments handler message
-  use arg segments, handler, message
+  expose handler message
+  use arg handler, message
 -- What the handler returns; .nil if it returns nothing.
 ::method call unguarded
   expose handler message
@@ -1105,6 +1337,14 @@
   else handler~sendWith(message, arguments)
   if var("RESULT") then return result
   return .nil
+
+-- Of webSocket.
+::class HTTPSocketRoute
+::method init
+  expose handler protocols
+  use arg handler, protocols
+::attribute handler get
+::attribute protocols get
 
 -- A file to send.
 ::class HTTPFile
@@ -1186,6 +1426,10 @@
   use arg port, options, address
   if options == .nil then return .TCPServerSocket~new(port, address)
   return .TLSServerSocket~new(port, options, address)
+
+-- websocket.cls, from the first time that it is needed.
+::routine webSocketPackage
+  return .context~package~loadPackage("websocket.cls")
 
 -- What a handler returned, as an answer.
 ::routine asResponse
