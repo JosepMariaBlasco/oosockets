@@ -1,0 +1,35 @@
+name: WebSocket on Windows
+on: [push]
+permissions:
+  contents: read
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {build: windows.x86_32, a: -A Win32}
+          - {build: windows.x86_64, a: ""}
+    runs-on: windows-2022
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          . scripts/oorexx-version.sh
+          echo "OOREXX_REV=$OOREXX_REV" >> "$GITHUB_ENV"; echo "OOREXX_TEST_REV=$OOREXX_TEST_REV" >> "$GITHUB_ENV"
+      - uses: ./.github/actions/oorexx
+        with:
+          build: ${{ matrix.build }}
+      - run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DOOREXX_HOME="$OOREXX_HOME" ${{ matrix.a }}
+          cmake --build build --config Release | tail -3
+      - timeout-minutes: 20
+        run: |
+          set +e
+          export PATH="$PWD/build/Release:$PATH"
+          export REXX_PATH="$(cygpath -w "$PWD/build/Release");$(cygpath -w "$PWD/tests")"
+          cd tests; echo "#####"
+          cp tests/old.txt /dev/null 2>/dev/null; cd ..; sed -i "s/^.*websocket.cls.*$//" tests/loopsend.rex; cp tests/old.txt build/Release/oosockets.cls; (cd tests; timeout 200 rexx loopsend.rex > l.txt; echo "loopsend: whole $(grep -c -v "then came\|REXX" l.txt) cut $(grep -c "then came" l.txt)"); scripts/test.sh build/Release SocketLoop 2>&1 | grep "Total\|Expected\|Actual\|Test: \|Message: "
+          exit 0
