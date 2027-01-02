@@ -477,6 +477,29 @@ return testResult
     srv~close
   end
 
+-- The same while a message is made, and while close waits for the goodbye
+::method test_halt_outside_send
+  m = message(); m~html = "<p>x</p>"; m~attachData("a.txt", "x"~copies(3000))
+  do what over .array~of("string", "from")
+    do i = 1 to 25
+      o = .Maker~new; w = o~start("run", m, what)
+      do until o~begun; call sysSleep 0.001; end
+      call sysSleep random(0, 3) / 1000; w~halt
+      self~assertSame("HALT", w~result, what i)
+    end
+  end
+  ok = "250 ok"; srv = .Script~new("220 x", ok, ok, ok, "354 go", ok, "HANG", "220 x", ok, ok, ok, "354 go", ok)
+  s = server(srv)
+  do
+    s~send(message())
+    w = .Maker~new~start("run", s, "close"); call sysSleep 0.3; call time "R"; w~halt
+    self~assertSame("HALT", w~result); self~assertTrue(time("E") < 3)
+    self~assertSame("250 ok", s~send(message())~string); s~close
+    self~assertSame(2, srv~connections)
+  finally
+    srv~close
+  end
+
 -- What send or check throws, an SMTPFailure
 ::method failed private
   use arg s, m = .nil
@@ -495,7 +518,10 @@ return testResult
 ::routine crlf
   return "0D0A"x
 ::routine message
+  signal on halt name halted
   return mail:SMTPMsg~new("Ann <ann@example.org>", "bob@example.org", "Hello", "First line"||"0A"x||"Second")
+halted:
+  raise propagate
 ::class Message
 ::method empty class
   return mail:SMTPMsg~new
@@ -536,6 +562,29 @@ return testResult
     return "HALT"
   catch c = any
     return c~condition c~message c~description
+  end
+
+-- What the HALT test halts: a message that is made, or close
+::class Maker
+::method init
+  expose begun
+  begun = .false
+::attribute begun unguarded get
+::method run unguarded
+  expose begun
+  use arg o, what
+  do
+    begun = .true
+    select case what
+      when "string" then do 100000; x = o~string; end
+      when "from" then do 100000; o~from = "Ann <ann@b"||"C3BC"x||"cher.example>"; end
+      when "close" then o~close
+    end
+    return "done"
+  catch halt
+    return "HALT"
+  catch c = any
+    return c~condition c~code c~message
   end
 
 ::class Said

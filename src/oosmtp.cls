@@ -70,6 +70,7 @@
     port, 587. Nothing is connected yet. */
 ::method init
   expose host port security user password token timeout tls proxy partial log clientName conn
+  signal on halt name halted
   use strict arg where, user = .nil, password = .nil
   where = where~string
   host = where; port = 587
@@ -99,25 +100,38 @@
   log = .nil
   clientName = .nil
   conn = .nil
+  return
+halted:
+  raise propagate
 
 /** send(message): sends an SMTPMsg, and returns an SMTPReceipt. */
 ::method send unguarded
+  signal on halt name halted
   use strict arg message
   if \message~isA(.SMTPMsg) then raise syntax 88.914 array("message", "SMTPMsg")
   forward message("outer") array("deliver", message)
+halted:
+  raise propagate
 
 /** check: connects and logs on, and sends nothing: to test the settings. */
 ::method check unguarded
   use strict arg
   forward message("outer") array("open")
 
--- A HALT that arrives below comes here as Error 4.1: it is told as a HALT, to
--- the program (the methods above forward to this one, and are no longer there).
+-- HALT. What a program calls passes it on to its caller ("halted: raise
+-- propagate", as in oosockets.cls). One that arrives in the conversation comes
+-- here as Error 4.1: it is told as a HALT, to the program (the methods that
+-- forward to this one are no longer there).
 ::method outer private unguarded
+  signal on halt name halted
   use arg what, message = .nil
   do
-    if what == "open" then do; self~open; return; end
-    return self~deliver(message)
+    select case what
+      when "open" then self~open
+      when "close" then self~finish
+      otherwise return self~deliver(message)
+    end
+    return
   catch c = syntax
     if c~code == 4.1 then do
       self~dropHalfway
@@ -125,14 +139,25 @@
     end
     throw propagate
   end
+halted:
+  self~dropHalfway
+  raise propagate
 
 /** close: says goodbye and closes the connection. The object may be used
     again. */
-::method close
-  expose conn
+::method close unguarded
   use strict arg
+  forward message("outer") array("close")
+
+::method finish private
+  expose conn
   c = conn; conn = .nil
-  if c \== .nil then c~quit
+  if c == .nil then return
+  do
+    c~quit
+  finally
+    c~drop                                     -- cut short; nothing, if it is closed
+  end
 
 /** The server, and its port. */
 ::attribute host get unguarded
@@ -145,63 +170,91 @@
 ::attribute security get unguarded
 ::attribute security set
   expose security
+  signal on halt name halted
   use strict arg value
   p = wordPos(value~string~upper, "STARTTLS TLS NONE")
   if p == 0 then
     raise syntax 88.917 array("security", 'must be "StartTLS", "TLS" or "None"; found' visible(value~string))
   security = "StartTLS TLS None"~word(p)
   self~drop
+  return
+halted:
+  raise propagate
 
 /** Who logs on, and the password. .nil, no logon. */
 ::attribute user get unguarded
 ::attribute user set
   expose user
+  signal on halt name halted
   use strict arg value
   user = textOrNil("user", value)
   self~drop
+  return
+halted:
+  raise propagate
 ::attribute password get unguarded
 ::attribute password set
   expose password
+  signal on halt name halted
   use strict arg value
   password = textOrNil("password", value)
   self~drop
+  return
+halted:
+  raise propagate
 
 /** An OAuth 2 access token, used in place of the password if it is not .nil. */
 ::attribute token get unguarded
 ::attribute token set
   expose token
+  signal on halt name halted
   use strict arg value
   token = textOrNil("token", value)
   self~drop
+  return
+halted:
+  raise propagate
 
 /** The seconds that may pass without an answer, or connecting. 60; .nil, no
     limit. Once the whole message is there, 600 at least (RFC 5321, 4.5.3.2). */
 ::attribute timeout get unguarded
 ::attribute timeout set unguarded
   expose timeout
+  signal on halt name halted
   use strict arg value
   if value \== .nil then
     if \value~datatype("N") | value <= 0 then
       raise syntax 88.917 array("timeout", "must be .nil or a number of seconds above 0; found" visible(value~string))
   timeout = value
+  return
+halted:
+  raise propagate
 
 /** The TLSOptions of the connection. */
 ::attribute tls get unguarded
 ::attribute tls set
   expose tls
+  signal on halt name halted
   use strict arg value
   if \value~isA(.TLSOptions) then raise syntax 88.914 array("tls", "TLSOptions")
   tls = value
   self~drop
+  return
+halted:
+  raise propagate
 
 /** A proxy's URL, as TCPSocket~viaProxy takes it. .nil, none. */
 ::attribute proxy get unguarded
 ::attribute proxy set
   expose proxy
+  signal on halt name halted
   use strict arg value
   if value \== .nil then value = .URL~new(value)
   proxy = value
   self~drop
+  return
+halted:
+  raise propagate
 
 /** If the server refuses some of the recipients: .false, nobody gets the
     message, and it is a failure; .true, the others get it, and the receipt
@@ -209,30 +262,42 @@
 ::attribute partial get unguarded
 ::attribute partial set unguarded
   expose partial
+  signal on halt name halted
   use strict arg value
   if \value~datatype("O") then raise syntax 88.917 array("partial", "must be .true or .false; found" visible(value~string))
   partial = value
+  return
+halted:
+  raise propagate
 
 /** Where the conversation is written, for a person to read: .output, a stream,
     or any object with lineOut. Passwords and tokens are shown as ***. .nil, nowhere. */
 ::attribute log get unguarded
 ::attribute log set unguarded
   expose log
+  signal on halt name halted
   use strict arg value
   if value \== .nil, \value~isA(.Monitor), \value~hasMethod("lineOut") then
     raise syntax 88.917 array("log", "must be .nil or have a method lineOut; found" visible(value~string))
   log = value
+  return
+halted:
+  raise propagate
 
 /** The name that this machine gives to the server. .nil: its address. */
 ::attribute clientName get unguarded
 ::attribute clientName set
   expose clientName
+  signal on halt name halted
   use strict arg value
   if value \== .nil then
     if value~string == "" | value~string~verify(xrange("!", "~")) > 0 then
       raise syntax 88.917 array("clientName", "must be .nil or a name without blanks; found" visible(value~string))
   clientName = value
   self~drop
+  return
+halted:
+  raise propagate
 
 ::method string unguarded
   expose host port
@@ -369,6 +434,7 @@
 /** new([from [, to [, subject [, text]]]]) */
 ::method init
   expose from sender to cc bcc replyTo subject text html headers parts id
+  signal on halt name halted
   use strict arg from = .nil, to = (.array~new), subject = "", text = .nil
   sender = .nil; cc = .array~new; bcc = .array~new; replyTo = .array~new
   html = .nil; headers = .stringTable~new; parts = .array~new; id = .nil
@@ -376,76 +442,120 @@
   to = addressesOf("to", to)
   subject = textChecked("subject", subject)
   if text \== .nil then text = bodyChecked("text", text)
+  return
+halted:
+  raise propagate
 
 /** Who it is from: "ann@example.org", or "Ann <ann@example.org>". */
 ::attribute from get
 ::attribute from set
   expose from
+  signal on halt name halted
   use strict arg value
   from = addressOf("from", value)~shown
+  return
+halted:
+  raise propagate
 /** Who gets it: an address, or an Array of them; they are returned as an
     Array, which may be added to. bcc's are in no header. */
 ::attribute to get
 ::attribute to set
   expose to
+  signal on halt name halted
   use strict arg value
   to = addressesOf("to", value)
+  return
+halted:
+  raise propagate
 ::attribute cc get
 ::attribute cc set
   expose cc
+  signal on halt name halted
   use strict arg value
   cc = addressesOf("cc", value)
+  return
+halted:
+  raise propagate
 ::attribute bcc get
 ::attribute bcc set
   expose bcc
+  signal on halt name halted
   use strict arg value
   bcc = addressesOf("bcc", value)
+  return
+halted:
+  raise propagate
 /** Who gets the answers, if not from. */
 ::attribute replyTo get
 ::attribute replyTo set
   expose replyTo
+  signal on halt name halted
   use strict arg value
   replyTo = addressesOf("replyTo", value)
+  return
+halted:
+  raise propagate
 /** The address where the mail that cannot be delivered comes back. .nil:
     from's; "": nowhere. */
 ::attribute sender get
 ::attribute sender set
   expose sender
+  signal on halt name halted
   use strict arg value
   if value == .nil | value == "" then sender = value
   else sender = addressOf("sender", value)~address
+  return
+halted:
+  raise propagate
 ::attribute subject get
 ::attribute subject set
   expose subject
+  signal on halt name halted
   use strict arg value
   subject = textChecked("subject", value)
+  return
+halted:
+  raise propagate
 /** The message, as plain text, as HTML, or as both, for the reader's program
     to choose. .nil, none. */
 ::attribute text get
 ::attribute text set
   expose text
+  signal on halt name halted
   use strict arg value
   if value \== .nil then value = bodyChecked("text", value)
   text = value
+  return
+halted:
+  raise propagate
 ::attribute html get
 ::attribute html set
   expose html
+  signal on halt name halted
   use strict arg value
   if value \== .nil then value = bodyChecked("html", value)
   html = value
+  return
+halted:
+  raise propagate
 /** Other header fields: a StringTable, by name (an Array as a value: the field
     once for each item). Date and Message-ID may be here too. */
 ::attribute headers get
 ::attribute headers set
   expose headers
+  signal on halt name halted
   use strict arg value
   if value~isA(.String) | \value~hasMethod("supplier") then
     raise syntax 88.917 array("headers", "must be a collection with names as indexes; found" visible(value~string))
   headers = value
+  return
+halted:
+  raise propagate
 
 /** attach(file [, type]): adds a file, as it is now. type, its media type; by
     default, what the name's extension says. */
 ::method attach
+  signal on halt name halted
   use strict arg file, type = .nil
   f = .File~new(file)
   s = .Stream~new(f~absolutePath)
@@ -464,10 +574,14 @@
   if data == .nil then
     raise syntax 88.917 array("file", "must be the name of a file that can be read; found" visible(file~string))
   self~attachData(f~name, data, type)
+  return
+halted:
+  raise propagate
 
 /** attachData(name, data [, type]): adds data as a file with that name. */
 ::method attachData
   expose parts
+  signal on halt name halted
   use strict arg name, data, type = .nil
   name = textChecked("name", name)
   if name == "" | name~length > 255 then
@@ -476,14 +590,21 @@
   else if \isType(type~string) then
     raise syntax 88.917 array("type", "must be a media type, as text/csv; found" visible(type~string))
   parts~append(.array~of(name, data~string, type~string))
+  return
+halted:
+  raise propagate
 
 /** The message as it travels. */
 ::method string
+  signal on halt name halted
   return self~render(.false)
+halted:
+  raise propagate
 
 -- An SMTPMail, to send; its mistakes raise SYNTAX.
 ::method ready package
   expose from sender to cc bcc id
+  signal on halt name halted
   if from == .nil then raise syntax 88.917 array("message", "must have a from")
   back = sender
   if back == .nil then back = addressOf("from", from)~address
@@ -498,14 +619,21 @@
   if all~isEmpty then raise syntax 88.917 array("message", "must have someone in to, cc or bcc")
   data = self~render(.true)
   return .SMTPMail~new(back, all, data, id)
+halted:
+  raise propagate
 
 -- It was sent: if it is sent again, it is another message.
 ::method delivered package
   expose id
+  signal on halt name halted
   id = .nil
+  return
+halted:
+  raise propagate
 
 ::method render private
   expose from to cc replyTo subject text html headers parts id
+  signal on halt name halted
   use arg checked
   CRLF = "0D0A"x
   out = .mutableBuffer~new
@@ -568,6 +696,8 @@
   end
   out~append(content)
   return out~string
+halted:
+  raise propagate
 
 /*============================================================================*/
 /* SMTPMail: a message ready to go                                            */
@@ -575,7 +705,11 @@
 ::class SMTPMail
 ::method init
   expose sender recipients data id
+  signal on halt name halted
   use arg sender, recipients, data, id
+  return
+halted:
+  raise propagate
 ::attribute sender get
 ::attribute recipients get
 ::attribute data get
@@ -587,26 +721,38 @@
 ::class SMTPAddress
 ::method init
   expose name address
+  signal on halt name halted
   use arg name, address
+  return
+halted:
+  raise propagate
 ::attribute name get
 ::attribute address get
 -- For the program: "Ann <ann@example.org>".
 ::method shown
   expose name address
+  signal on halt name halted
   select
     when name == "" then return address
     when name~verify('"\,;<>', "M") > 0 | name~strip \== name then return quoted(name) "<"address">"
     otherwise return name "<"address">"
   end
+  return
+halted:
+  raise propagate
 -- For the message.
 ::method encoded
   expose name address
+  signal on halt name halted
   select
     when name == "" then return address
     when name~verify(ascii()) > 0 | name~pos("=?") > 0 | name~length > 60 then return encodedWords(name) "<"address">"
     when name~verify(xrange("ALNUM")"!#$%&'*+-/=?^_`{|}~ ") > 0 then return quoted(name) "<"address">"
     otherwise return name "<"address">"
   end
+  return
+halted:
+  raise propagate
 
 /*============================================================================*/
 /* SMTPAnswer: an answer of the server                                        */
@@ -948,32 +1094,48 @@
 /* Routines                                                                   */
 /*============================================================================*/
 ::routine joined
+  signal on halt name halted
   use arg code, status, text
   return space(code status) || (" "text)~strip("T")
+halted:
+  raise propagate
 
 -- What came from outside, for a message.
 ::routine visible
+  signal on halt name halted
   use arg text, size = 60
   if text~length > size then text = text~left(size)"..."
   return text~translate("?"~copies(33), xrange("00"x, "1F"x) || "7F"x)
+halted:
+  raise propagate
 
 ::routine ascii
+  signal on halt name halted
   return xrange(" ", "~")
+halted:
+  raise propagate
 
 ::routine quoted
+  signal on halt name halted
   use arg text
   return '"'text~changeStr("\", "\\")~changeStr('"', '\"')'"'
+halted:
+  raise propagate
 
 ::routine textOrNil
+  signal on halt name halted
   use arg name, value
   if value == .nil then return value
   value = value~string
   if value == "" | value~verify("000A0D"x, "M") > 0 then
     raise syntax 88.917 array(name, "must be .nil or a text of one line")
   return value
+halted:
+  raise propagate
 
 -- A text for a header: one line, in UTF-8.
 ::routine textChecked
+  signal on halt name halted
   use arg name, value
   value = value~string
   if value~verify(xrange("00"x, "08"x) || xrange("0A"x, "1F"x) || "7F"x, "M") > 0 then
@@ -981,16 +1143,22 @@
   if \isUTF8(value) then
     raise syntax 88.917 array(name, "must be UTF-8 (a source saved in another code page?); found" visible(value))
   return value
+halted:
+  raise propagate
 
 ::routine bodyChecked
+  signal on halt name halted
   use arg name, value
   if value~isA(.Array) then value = value~makeString("L", "0A"x)
   value = value~string
   if \isUTF8(value) then
     raise syntax 88.917 array(name, "must be UTF-8 (a source saved in another code page?); found" visible(value))
   return value
+halted:
+  raise propagate
 
 ::routine addressesOf
+  signal on halt name halted
   use arg name, value
   if \value~isA(.Array) then value = .array~of(value)
   all = .array~new
@@ -998,9 +1166,12 @@
     all~append(addressOf(name, a)~shown)
   end
   return all
+halted:
+  raise propagate
 
 -- "ann@example.org", "Ann <ann@example.org>" or '"Doe, Ann" <ann@example.org>'.
 ::routine addressOf
+  signal on halt name halted
   use arg what, value
   text = textChecked(what, value)~strip
   name = ""; address = text
@@ -1047,13 +1218,19 @@
   end
   if at + domain~length > 254 then call badAddress what, text, ", of 254 bytes at most"
   return .SMTPAddress~new(name, local"@"domain)
+halted:
+  raise propagate
 
 ::routine badAddress
+  signal on halt name halted
   use arg what, text, hint
   raise syntax 88.917 array(what, "must be an address, as ann@example.org or Ann <ann@example.org>"hint"; found" visible(text))
+halted:
+  raise propagate
 
 -- To: and the like, an address in each line.
 ::routine addAddresses
+  signal on halt name halted
   use arg out, field, what, list
   if list~isEmpty then return
   out~append(field, ": ")
@@ -1062,9 +1239,13 @@
     out~append(addressOf(what, a)~encoded)
   end
   out~append("0D0A"x)
+  return
+halted:
+  raise propagate
 
 -- Now, as RFC 5322 writes it.
 ::routine now
+  signal on halt name halted
   day = .DateTime~new
   zone = time("O") % 60000000
   sign = "+"
@@ -1072,9 +1253,12 @@
   zone = zone~abs
   return day~dayName~left(3)"," right(day~day, 2, 0) day~monthName~left(3) right(day~year, 4, 0) day~normalTime -
          sign || right(zone % 60, 2, 0) || right(zone // 60, 2, 0)
+halted:
+  raise propagate
 
 -- A subject: as it is, in several lines, or encoded (RFC 2047).
 ::routine folded
+  signal on halt name halted
   use arg text
   if text~verify(ascii()) > 0 | text~pos("=?") > 0 then return encodedWords(text)
   if text~length <= 65 then return text
@@ -1090,9 +1274,12 @@
     room -= word~length + 1
   end
   return out~string
+halted:
+  raise propagate
 
 -- Encoded words, each of whole characters, one in each line.
 ::routine encodedWords
+  signal on halt name halted
   use arg text
   out = .mutableBuffer~new
   at = 1
@@ -1106,10 +1293,13 @@
     at += n
   end
   return out~string
+halted:
+  raise propagate
 
 -- text/plain or text/html, its header and its body: as it is if it can be,
 -- or as quoted-printable, or base64, whichever is shorter.
 ::routine textPart
+  signal on halt name halted
   use arg type, text
   LF = "0A"x; CRLF = "0D0A"x
   text = text~changeStr(CRLF, LF)~changeStr("0D"x, LF)
@@ -1125,8 +1315,11 @@
   others = text~length - text~translate("", xrange("80"x, "FF"x), "00"x)~changeStr("00"x, "")~length
   if others * 6 > text~length then return head"base64"CRLF || CRLF || base64Lines(text~changeStr(LF, CRLF))
   return head"quoted-printable"CRLF || CRLF || quotedPrintable(text)
+halted:
+  raise propagate
 
 ::routine quotedPrintable
+  signal on halt name halted
   use arg text
   LF = "0A"x
   text = text~changeStr("=", "=3D")
@@ -1149,8 +1342,11 @@
     out~append(line~substr(at), "0D0A"x)
   end
   return out~string
+halted:
+  raise propagate
 
 ::routine base64Lines
+  signal on halt name halted
   use arg data
   data = data~encodeBase64
   out = .mutableBuffer~new(, data~length * 1.03 % 1 + 100)
@@ -1158,16 +1354,22 @@
     out~append(data~substr(at, min(76, data~length - at + 1)), "0D0A"x)
   end
   return out~string
+halted:
+  raise propagate
 
 ::routine filePart
+  signal on halt name halted
   use arg name, data, type
   CRLF = "0D0A"x
   if name~verify(ascii()) == 0 then given = "filename="quoted(name)
   else given = "filename*=UTF-8''".URL~encode(name)
   return "Content-Type:" type || CRLF"Content-Transfer-Encoding: base64"CRLF -
          || "Content-Disposition: attachment;"CRLF given || CRLF || CRLF || base64Lines(data)
+halted:
+  raise propagate
 
 ::routine multipart
+  signal on halt name halted
   use arg type, parts
   CRLF = "0D0A"x
   mark = "=_" || .Network~randomBytes(16)~c2x~lower
@@ -1178,14 +1380,20 @@
   end
   out~append("--", mark, "--", CRLF)
   return out~string
+halted:
+  raise propagate
 
 ::routine isType
+  signal on halt name halted
   use arg text
   parse var text main "/" sub ";" rest
   token = "!#$%&'*+-.^_`|~0123456789" || xrange("ALPHA")
   return main \== "" & sub \== "" & main~verify(token) == 0 & sub~strip("T")~verify(token) == 0 & -
          text~verify(ascii()) == 0 & text~length < 200 & text~pos("/") > 0
+halted:
+  raise propagate
 ::routine typeOf
+  signal on halt name halted
   use arg name
   types = .context~package~local~smtpTypes
   if types == .nil then do
@@ -1200,11 +1408,14 @@
   extension = name~substr(name~lastPos(".") + 1)~lower
   if name~pos(".") > 0, types~hasIndex(extension) then return types[extension]
   return "application/octet-stream"
+halted:
+  raise propagate
 
 -- Whether text is UTF-8 (RFC 3629). Each byte as its kind, and then each
 -- first byte with its second, which is where the rules are, as what is missing:
 -- p, one more; q, two. (1 MB: 1 ms if it is ASCII, 10 if not.)
 ::routine isUTF8
+  signal on halt name halted
   use arg text
   kinds = .context~package~local~utf8Kinds
   if kinds == .nil then do
@@ -1220,6 +1431,8 @@
   t = t~translate("cccp", "CDE2")
   if t~pos("q") > 0 then t = t~changeStr("qc", "p")
   return t~changeStr("pc", "A")~verify("A") == 0
+halted:
+  raise propagate
 
 ::requires "oosockets.cls"
 ::options digits 18
