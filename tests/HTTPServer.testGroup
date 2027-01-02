@@ -1,0 +1,545 @@
+#!/usr/bin/env rexx
+/* httpserver.cls: the HTTP server. Its clients are here: http.cls, and for what
+   no good client sends, a TCPSocket (raw). Nothing goes to the Internet. The
+   TLS test needs TLS for the server (peer.cls). */
+
+  parse source . . fileSpec
+  group = .TestGroup~new(fileSpec)
+  group~add(.HTTPServer.testGroup)
+  if group~isAutomatedTest then return group
+  testResult = group~suite~execute~~print
+return testResult
+
+::requires 'ooTest.frm'
+::requires 'oosockets.cls' namespace oo
+::requires 'http.cls' namespace web
+::requires 'httpserver.cls' namespace srv
+::requires 'peer.cls'
+
+::class "HTTPServer.testGroup" subclass ooTestCase public
+
+::method setUp
+  expose server site http u
+  self~begin(srv:HTTPServer~new(0))
+  http = web:HTTP~new; http~proxy = .nil; http~timeout = 20
+::method begin private
+  expose server site u
+  use arg server
+  site = .Site~new(server)
+  server~log = .nil
+  u = server~url~strip("T", "/")
+  server~start("run")
+::method tearDown
+  expose server http
+  http~close
+  server~close
+
+/* ---- handlers --------------------------------------------------------------- */
+
+-- What each thing that a handler returns becomes
+::method test_what_a_handler_returns
+  expose server site http u
+  cases = .array~of( -
+    "<b>", 200, "<b>", "text/html", -
+    web:HTTP~json(.array~of(1)), 200, "[1]", "application/json", -
+    web:HTTPBody~new("x", "text/plain"), 200, "x", "text/plain", -
+    web:HTTPResponse~new(201, "made", .stringTable~new~~put("v", "X-Y")), 201, "made", "text/html", -
+    404, 404, "<!DOCTYPE html><title>404 Not Found</title><h1>404 Not Found</h1>", "text/html", -
+    "100", 200, "100", "text/html", "2000", 200, "2000", "text/html", "", 200, "", "", -
+    .mutableBuffer~new("mb"), 200, "mb", "text/html", -
+    .nil, 204, "", "", 204, 204, "", "", 304, 304, "", "")
+  server~on("GET", "/it", site, "it")
+  do i = 1 to cases~items by 4
+    site~value = cases[i]
+    r = http~get(u"/it")
+    self~assertSame(cases[i + 1], r~status, i); self~assertSame(cases[i + 2], r~body, i)
+    self~assertSame(cases[i + 3], r~contentType, i)
+    if i == 13 then self~assertSame("v", r~headers["x-y"])
+    self~assertSame("GMT", r~headers["Date"]~right(3))
+  end
+  server~on("GET", "/none", site, "none")
+  self~assertSame(204, http~get(u"/none")~status)
+  r = http~get(u"/nowhere"); self~assertSame(404, r~status)
+  site~value = web:HTTPResponse~redirect("/none")
+  r = http~post(u"/it", ""); self~assertSame(405, r~status); self~assertSame("GET, HEAD, OPTIONS", r~headers["Allow"])
+  self~assertSame(204, http~get(u"/it")~status)
+
+::method test_paths
+  expose server site http u
+  server~on("GET", "/a/{x}", site, "args"); server~on("GET", "/a/b", .routines~fixed)
+  server~on("GET", "/a/{x}/{y}", site, "args"); server~on("GET", "/a/{p}/z", site, "none")
+  server~on("GET", "/rest/{all*}", site, "args"); server~on("PUT", "/a/{x}", .routines~fixed)
+  server~on("GET", "/é", .routines~fixed)
+  cases = .array~of("/a/b", "fixed", "/a/c", "c", "/a/b%20c%2Fd?q", "b c/d", "/a/1/2", "1,2", "/a/1/z", "1,z", -
+                    "/rest/1/2//3", "1/2//3", "/rest/", "", "/%C3%A9", "fixed", "/a/%62", "fixed")
+  do i = 1 to cases~items by 2
+    r = http~get(u || cases[i]); self~assertSame(200 cases[i + 1], r~status r~body, cases[i])
+  end
+  do p over .array~of("/a", "/a/", "/a/1/2/3", "/rest", "//a/b", "/A/b")
+    self~assertSame(404, http~get(u || p)~status, p)
+  end
+  self~assertSame("fixed", http~put(u"/a/q", "")~body)
+  r = http~delete(u"/a/b"); self~assertSame(405, r~status); self~assertSame("GET, HEAD, OPTIONS, PUT", r~headers["Allow"])
+  r = http~head(u"/a/b"); self~assertSame("5", r~headers["Content-Length"]); self~assertSame("", r~body)
+  r = http~fetch("OPTIONS", u"/a/b"); self~assertSame(204, r~status)
+  server~on("GET", "/a/b", site, "none"); self~assertSame(204, http~get(u"/a/b")~status)     -- in its place
+
+::method test_request
+  expose server site http u
+  server~on("POST", "/r", site, "keep")
+  h = .stringTable~new; h["Cookie"] = 'a=1; b="x y"; a=2'; h["X"] = "y"
+  -- (the "%" alone: .URL refuses it in a client)
+  call keepIt self~posted("/r?n=1&n=2&e=&p=a+b%26&w=%zz", web:HTTP~form(.stringTable~new~~put("f v", "n")~~put("ü", "ñ")), h)
+  q = site~request
+  self~assertSame("POST", q~method); self~assertSame("/r", q~path); self~assertSame(u"/r?n=1&n=2&e=&p=a+b%26&w=%25zz", q~url~string)
+  self~assertSame("1", q~query["n"]); self~assertSame("", q~query["e"]); self~assertSame("", q~query["none"])
+  self~assertSame("a b&", q~query["p"]); self~assertSame("%zz", q~query["w"])
+  self~assertSame("f v", q~form["n"]); self~assertSame("ü", q~form["ñ"]); self~assertSame("1,2,f v", q~all("n")~toString("L", ","))
+  self~assertTrue(q~query~hasIndex("e")); self~assertFalse(q~query~hasIndex("none"))
+  self~assertSame("1", q~cookies["a"]); self~assertSame("x y", q~cookies["b"])
+  self~assertSame("y", q~headers["x"]); self~assertSame("127.0.0.1", q~remoteAddress~changeStr("::1", "127.0.0.1"))
+  self~assertSame("application/x-www-form-urlencoded", q~contentType)
+  call keepIt http~post(u"/r", web:HTTP~json(.array~of("z")))
+  self~assertSame("z", site~request~json[1]); self~assertSame(0, site~request~form~items)
+  text = xrange()~copies(20000)
+  call keepIt http~post(u"/r", text); self~assertTrue(site~request~body == text)
+
+::method posted private
+  expose server
+  use arg target, body, headers
+  C = "0D0A"x; text = ""
+  do with index n item v over headers; text ||= n":" v || C; end
+  call heard server~port, "POST" target "HTTP/1.1"C"Host: localhost:"server~port || C || text"Connection: close"C || -
+       "Content-Type:" body~type || C"Content-Length:" body~string~length || C || C || body~string, 0
+  return ""
+
+-- A handler's mistake: 500, and the server goes on; one of the client's: 400
+::method test_errors_in_a_handler
+  expose server site http u
+  said = .Said~new; .error~destination(said)
+  do
+    server~on("GET", "/bad", site, "bad"); server~on("POST", "/json", site, "json"); server~on("GET", "/user", site, "user")
+    server~on("GET", "/object", site, "it"); site~value = .object
+    self~assertSame(500, http~get(u"/bad")~status)
+    self~assertSame(500, http~get(u"/user")~status)
+    self~assertSame(400, http~post(u"/json", "{")~status); self~assertSame("5", http~post(u"/json", "[5]")~body)
+    server~activities = 0
+    self~assertSame(500, http~get(u"/bad")~status); self~assertSame("5", http~post(u"/json", "[5]")~body)
+  finally
+    .error~destination
+  end
+  text = said~lines~toString
+  self~assertTrue(text~pos("GET /bad") > 0, text); self~assertTrue(text~pos("Error 42.3") > 0, text)
+  self~assertTrue(text~pos("USER MINE: of mine") > 0, text); self~assertSame(0, text~pos("/json"))
+
+-- One that waits stops nobody; those of one object, guarded, come one by one
+::method test_activities
+  expose server site http u
+  server~on("GET", "/slow", .Site~new(server), "slow"); server~on("GET", "/count", site, "count"); server~on("GET", "/f", .routines~fixed)
+  m = http~start("get", u"/slow")
+  call sysSleep 0.2
+  call time "R"; self~assertSame("fixed", http~get(u"/f")~body); self~assertTrue(time("E") < 0.8, time("E"))
+  self~assertSame("slow", m~result~body)
+  jobs = .array~new
+  do 40; jobs~append(http~start("get", u"/count")); end
+  do j over jobs; j~result; end
+  self~assertSame(40, site~n)
+  -- two at once, and the rest wait
+  server~activities = 2; server~on("GET", "/together", site, "together")
+  jobs = .array~new
+  do 8; jobs~append(http~start("get", u"/together")); end
+  do j over jobs; self~assertSame(200, j~result~status); end
+  self~assertSame(2, site~most)
+
+/* ---- the protocol ----------------------------------------------------------- */
+
+-- What raw sends, whole and byte by byte, and the statuses that come
+::method test_raw_requests
+  expose server site http u
+  server~timeout = 20
+  server~on("GET", "/", .routines~fixed); server~on("POST", "/", site, "echo")
+  C = "0D0A"x; h = C"Host: localhost"C; bye = "Connection: close"C; tc = "Transfer-Encoding: chunked"C
+  cases = .array~of( -
+    "200",     "GET / HTTP/1.1"h || bye || C, -
+    "200 200", "GET / HTTP/1.1"h || C"GET /?2 HTTP/1.1"h || bye || C, -
+    "200",     "GET / HTTP/1.0"C || C, -
+    "200 200", "GET / HTTP/1.0"C"Connection: Keep-Alive"C || C"GET / HTTP/1.0"C || C, -
+    "200",     C || C"GET / HTTP/1.1"h || bye || C, -
+    "200",     "GET / HTTP/1.1"h~changeStr(C, "0A"x) || "Connection: close" || "0A0A"x, -
+    "200",     "GET http://localhost/ HTTP/1.1"h || bye || C, -
+    "200=abcde", "POST / HTTP/1.1"h || tc || bye || C"3;x=y"C"abc"C"02"C"de"C"0"C"T: v"C || C, -
+    "200=abc", "POST / HTTP/1.1"h"Content-Length: 3"C || bye || C"abc", -
+    "200=ab 200", "POST / HTTP/1.1"h"Content-Length: 2"C || C"abGET / HTTP/1.1"h || bye || C, -
+    "400",     "GET / HTTP/1.1"C || C, -
+    "400",     "GET / HTTP/1.1"h"Host: x"C || C, -
+    "400",     "GET /"C || C, -
+    "400",     "GET  / HTTP/1.1"h || C, -
+    "400",     "GET /a b HTTP/1.1"h || C, -
+    "400",     "G(T / HTTP/1.1"h || C, -
+    "400",     "GET x HTTP/1.1"h || C, -
+    "400",     "GET * HTTP/1.1"h || C, -
+    "400",     "GET /%zz HTTP/1.1"h || bye || C, -
+    "400",     "GET /%00 HTTP/1.1"h || bye || C, -
+    "400",     "GET / HTTP/1.1"h"A : b"C || C, -
+    "400",     "GET / HTTP/1.1"h"A: b"C" c"C || C, -
+    "400",     "GET / HTTP/1.1"h"A: b" || "00"x || C || C, -
+    "400",     "GET / HTTP/1.1"h"no colon"C || C, -
+    "400",     "GET / HTTP/1.1"C"Host: a/b"C || C, -
+    "400",     "POST / HTTP/1.1"h || tc"Content-Length: 3"C || C"abc", -
+    "400",     "POST / HTTP/1.1"h"Content-Length: 3"C"Content-Length: 3"C || C"abc", -
+    "400",     "POST / HTTP/1.1"h"Content-Length: -1"C || C, -
+    "400",     "POST / HTTP/1.0"h || tc || C"0"C || C, -
+    "400",     "POST / HTTP/1.1"h || tc || C"x"C, -
+    "400",     "POST / HTTP/1.1"h || tc || C"1"C"ab"C, -
+    "413",     "POST / HTTP/1.1"h"Content-Length: 99999999"C || C"abc", -
+    "413",     "POST / HTTP/1.1"h || tc || C"FFFFFFF"C"abc", -
+    "417",     "POST / HTTP/1.1"h"Expect: x"C || C, -
+    "501",     "POST / HTTP/1.1"h"Transfer-Encoding: gzip, chunked"C || C, -
+    "505",     "GET / HTTP/2.0"h || C)
+  do i = 1 to cases~items by 2
+    do step over .array~of(0, 1)
+      self~assertSame(cases[i], heard(server~port, cases[i + 1], step), (i % 2 + 1) "step" step":" cases[i + 1]~makeArray(C)~toString("L", "|"))
+    end
+  end
+  self~assertSame("414", heard(server~port, "GET /"copies("x", 70000), 0))
+  self~assertSame("431", heard(server~port, "GET / HTTP/1.1"h || copies("X: y"C, 20000), 0))
+
+::method test_100_continue
+  expose server site
+  server~on("POST", "/", site, "echo"); C = "0D0A"x
+  s = oo:TCPSocket~new("127.0.0.1", server~port); s~readTimeout = 10
+  do
+    s~charOut("POST / HTTP/1.1"C"Host: localhost"C"Expect: 100-continue"C"Content-Length: 2"C || C)
+    self~assertSame("HTTP/1.1 100 Continue", s~lineIn); self~assertSame("", s~lineIn)
+    s~charOut("ok"); self~assertSame("HTTP/1.1 200 OK", s~lineIn)
+  finally
+    s~close
+  end
+
+-- Many requests in one go: their answers in order
+::method test_pipelined
+  expose server site
+  server~on("GET", "/{n}", site, "named"); C = "0D0A"x
+  do a over .array~of(32, 0)
+    server~activities = a
+    s = oo:TCPSocket~new("127.0.0.1", server~port); s~readTimeout = 20
+    do
+      text = .mutableBuffer~new
+      do i = 1 to 2000; text~append("GET /"i "HTTP/1.1"C"Host: localhost"C || C); end
+      w = s~start("charOut", text~string)
+      do i = 1 to 2000
+        do until line == ""; line = s~lineIn; if line~startsWith("Content-Length:") then n = line~word(2); end
+        self~assertSame("n"i, s~charIn(, n))
+      end
+      w~result
+    finally
+      s~close
+    end
+  end
+
+-- A client that has closed its output still gets its answer
+::method test_half_closed
+  expose server site
+  server~on("GET", "/slow", site, "slow"); server~on("GET", "/big", .routines~big); C = "0D0A"x
+  do p over .array~of("/slow", "/big")
+    s = oo:TCPSocket~new("127.0.0.1", server~port); s~readTimeout = 20
+    do
+      s~charOut("GET" p "HTTP/1.1"C"Host: localhost"C || C); s~shutdownOutput
+      if p == "/big" then call sysSleep 0.5
+      text = .mutableBuffer~new
+      do until got == ""
+        got = ""
+        do; got = s~read(65536); catch notready; end
+        text~append(got)
+      end
+      self~assertTrue(text~string~endsWith("end") | text~string~endsWith("slow"), p text~length)
+    finally
+      s~close
+    end
+  end
+
+::method test_time_limits
+  expose server site http u
+  server~timeout = 0.6; server~idle = 0.6; server~on("GET", "/", .routines~fixed); C = "0D0A"x
+  server~on("GET", "/big", .routines~big)
+  call sysSleep 1.1                            -- the server's timer, with the new times
+  self~assertSame("408", heard(server~port, "GET / HTTP/1.1"C, 0))
+  self~assertSame("408", heard(server~port, "POST / HTTP/1.1"C"Host: localhost"C"Content-Length: 5"C || C"ab", 0))
+  self~assertSame("", heard(server~port, "", 0))
+  self~assertSame("200", heard(server~port, "GET / HTTP/1.1"C"Host: localhost"C || C, 0))    -- and then it waits for no other
+  -- a client that takes nothing
+  s = oo:TCPSocket~new("127.0.0.1", server~port); s~readTimeout = 20
+  do
+    s~charOut("GET /big HTTP/1.1"C"Host: localhost"C || C)
+    call sysSleep 2.5
+    n = 0
+    do until got == ""
+      got = ""
+      do; got = s~read(1000000); catch notready; end
+      n += got~length
+    end
+    self~assertTrue(n < 50000000, n)
+  finally
+    s~close
+  end
+
+::method test_maxConnections
+  expose server http u
+  server~on("GET", "/", .routines~fixed); server~maxConnections = 3
+  many = .array~new
+  do
+    do 3; many~append(oo:TCPSocket~new("127.0.0.1", server~port)); end
+    call sysSleep 0.3
+    m = http~start("get", u"/"); call sysSleep 0.3
+    self~assertFalse(m~hasResult)
+    many[1]~close
+    self~assertSame("fixed", m~result~body)
+  finally
+    do s over many; s~close; end
+  end
+
+/* ---- who it is for ---------------------------------------------------------- */
+
+::method test_only_this_machine
+  expose server site http u
+  server~on("GET", "/", .routines~fixed); server~on("POST", "/", site, "echo")
+  h = .stringTable~new
+  do case over .array~of("localhost 200", "localhost:1 200", "a.localhost 200", "127.0.0.1 200", "127.9.9.9:80 200", "[::1]:80 200", -
+                         "LOCALHOST. 200", "evil.example 421", "localhost.evil.example 421", "127.0.0.1.evil.example 421", "192.168.1.2 421", -
+                         "shop.example 200")
+    if case~word(1) == "shop.example" then server~hosts = .array~of("Shop.Example")
+    h["Host"] = case~word(1)
+    self~assertSame(case~word(2), http~get(u"/", h)~status, case)
+  end
+  h = .stringTable~new; h["Origin"] = "https://evil.example"
+  self~assertSame(200, http~get(u"/", h)~status); self~assertSame(403, http~post(u"/", "x", h)~status)
+  h["Origin"] = "null"; self~assertSame(403, http~post(u"/", "x", h)~status)
+  h["Origin"] = "http://localhost:3000"; self~assertSame(200, http~post(u"/", "x", h)~status)
+  h["Sec-Fetch-Site"] = "cross-site"; self~assertSame(403, http~post(u"/", "x", h)~status)
+  h["Sec-Fetch-Site"] = "same-origin"; self~assertSame(200, http~post(u"/", "x", h)~status)
+
+::method test_all_addresses
+  other = srv:HTTPServer~new(0, , ""); other~log = .nil; other~on("GET", "/", .routines~fixed); other~start("run")
+  do
+    h = .stringTable~new~~put("any.example", "Host")
+    http = web:HTTP~new; http~proxy = .nil
+    self~assertSame("fixed", http~get("http://127.0.0.1:"other~port"/", h)~body)
+    self~assertSame("http://", other~url~left(7))
+  finally
+    http~close; other~close
+  end
+
+-- On a socket of the program's, and a port in use
+::method test_sockets
+  expose http
+  s = oo:TCPServerSocket~new(0, "127.0.0.1"); other = srv:HTTPServer~new(s); other~log = .nil
+  other~on("GET", "/", .routines~fixed); m = other~start("run", 20)
+  do
+    self~assertSame("fixed", http~get(other~url)~body); self~assertSame(s~localPort, other~port)
+    do
+      x = srv:HTTPServer~new(other~port)
+      self~fail("no condition")
+    catch c = user SocketError
+      self~assertSame("EADDRINUSE", c~additional~name)
+    end
+    other~stop; self~assertTrue(m~result)
+    self~assertFalse(other~run(0.2))
+  finally
+    other~close
+  end
+
+/* ---- files ------------------------------------------------------------------ */
+
+::method test_files
+  expose server http u
+  dir = SysTempFileName(.File~temporaryPath || .File~separator"site?????"); sep = .File~separator
+  call SysMkDir dir; call SysMkDir dir || sep"sub"; call SysMkDir dir || sep"none"; call SysMkDir dir || sep".git"
+  big = xrange()~copies(4000)
+  call put dir || sep"index.html", "home"; call put dir || sep"a b.TXT", "text"; call put dir || sep"big.bin", big
+  call put dir || sep"sub"sep"index.html", "sub"; call put dir || sep".env", "secret"; call put dir || sep".git"sep"config", "secret"
+  call put dir || ".out", "secret"; call put dir || sep"empty.css", ""
+  links = .File~separator == "/"
+  if links then do; address system "ln -s" dir".out" dir"/link"; address system "ln -s / " dir"/root"; end
+  do
+    server~files("/", dir); server~files("/f/", dir || sep"sub"); server~on("GET", "/sub/x", .routines~fixed)
+    do case over .array~of("/|home|text/html", "/index.html|home|text/html", "/a%20b.TXT|text|text/plain", "/sub/|sub|text/html", -
+                           "/f/|sub|text/html", "/sub/x|fixed|text/html", "/empty.css||text/css", "/sub|sub|text/html", "/f|sub|text/html")
+      parse var case path "|" text "|" type
+      r = http~get(u || path); self~assertSame(200 text type, r~status r~body r~contentType, path)
+    end
+    self~assertSame(u"/sub/", http~get(u"/sub")~url)
+    r = http~get(u"/big.bin"); self~assertTrue(r~body == big); self~assertSame("application/octet-stream", r~contentType)
+    h = .stringTable~new~~put(r~headers["Last-Modified"], "If-Modified-Since")
+    self~assertSame(304, http~get(u"/big.bin", h)~status)
+    r = http~head(u"/big.bin"); self~assertSame(big~length, r~headers["Content-Length"])
+    self~assertSame(405, http~post(u"/index.html", "")~status)
+    C = "0D0A"x
+    do path over .array~of("/.env", "/.git/config", "/%2eenv", "/../"filespec("name", dir)".out", "/..%2f"filespec("name", dir)".out", -
+                           "/%2e%2e/"filespec("name", dir)".out", "/sub/../index.html", "/sub/./index.html", "/sub//index.html", "//index.html", -
+                           "/..\"filespec("name", dir)".out", "/sub%5Cindex.html", "/index.html/", "/none/", "/none", "/nothing", "/link", -
+                           "/root/etc/passwd", "/index.html%00", "/index.html.", "/index.html%20", "/index.html::$DATA", "/GIT~1/config", -
+                           "/NUL", "/con.txt", "/COM1", "/C:/Windows/win.ini", "/index.html:x")
+      got = heard(server~port, "GET" path "HTTP/1.1"C"Host: localhost"C"Connection: close"C || C, 0)
+      self~assertTrue(got == "404" | got == "400", path got)
+    end
+  finally
+    do f over .array~of(dir || sep"index.html", dir || sep"a b.TXT", dir || sep"big.bin", dir || sep"sub"sep"index.html", dir || sep".env", -
+                        dir || sep".git"sep"config", dir".out", dir || sep"empty.css", dir || sep"link", dir || sep"root")
+      call SysFileDelete f
+    end
+    call SysRmDir dir || sep"sub"; call SysRmDir dir || sep"none"; call SysRmDir dir || sep".git"; call SysRmDir dir
+  end
+
+/* ---- TLS, the log, arguments ------------------------------------------------- */
+
+::method test_https
+  if \tlsAvailable() then do; say "  (no TLS here: test_https checked nothing)"; return; end
+  other = srv:HTTPServer~new(0, serverOptions("server.p12")); site = .Site~new(other)
+  other~log = .nil; other~on("POST", "/", site, "keep"); other~on("GET", "/big", .routines~big); other~start("run")
+  http = web:HTTP~new; http~proxy = .nil; http~tls = .TLSOptions~new~~trust(certFile("ca.pem"))
+  stuck = oo:TCPSocket~new("127.0.0.1", other~port)
+  do
+    stuck~charOut("160301"x)                   -- the beginning of a handshake, and no more
+    self~assertSame("https://localhost:"other~port"/", other~url)
+    self~assertSame(200, http~post(other~url, "x")~status); self~assertSame(other~url, site~request~url~string)
+    self~assertTrue(http~get(other~url"big")~body == big())
+  finally
+    stuck~close; http~close; other~close
+  end
+
+::method test_log
+  expose server http u
+  said = .Said~new; server~log = said; server~on("GET", "/", .routines~fixed)
+  x = http~get(u"/?q=1"); x = http~get(u"/none"); x = heard(server~port, "G" || "1B"x"T / HTTP/1.1" || "0D0A0D0A"x, 0)
+  self~assertSame(3, said~lines~items)
+  parse value said~lines[1] with date time address rest
+  self~assertSame("GET /?q=1 200 5", rest~subWord(1, 4)); self~assertSame("GET /none 404", said~lines[2]~subWord(4, 3))
+  self~assertSame("G?T / 400", said~lines[3]~subWord(4, 3))
+
+::method test_arguments
+  expose server site
+  bad = .array~of( -
+    "on", .array~of("A B", "/", site, "none"), "on", .array~of("GET", "x", site, "none"), "on", .array~of("GET", "/", site), -
+    "on", .array~of("GET", "/a{x}", site, "none"), "on", .array~of("GET", "/{x}y", site, "none"), "on", .array~of("GET", "/{x*}/y", site, "none"), -
+    "on", .array~of("GET", "/{}", site, "none"), "on", .array~of("GET", "/", site, "noSuchMethod"), "files", .array~of("/", "/no/such/dir"), -
+    "files", .array~of("x", "."), "timeout=", .array~of(0), "idle=", .array~of("x"), "maxBody=", .array~of(-1), "activities=", .array~of(1.5), -
+    "maxConnections=", .array~of(0))
+  do i = 1 to bad~items by 2
+    do
+      server~sendWith(bad[i], bad[i + 1])
+      self~fail(bad[i] bad[i + 1]~toString(, ", "))
+    catch c = syntax
+      self~assertTrue(wordPos(c~code, "88.917 97.1") > 0, c~code c~message)
+    end
+  end
+
+/* ---- helpers ---------------------------------------------------------------- */
+
+::routine fixed public
+  return "fixed"
+::routine big public
+  return copies("0123456789", 10000000)"end"
+::routine keepIt
+  return
+::routine put
+  use arg name, text
+  s = .stream~new(name); s~open("write replace"); s~charOut(text); s~close
+
+-- Sends text (step bytes at a time; 0, at once) and returns the statuses of the
+-- answers until the server closes; "=body" after that of an echo.
+::routine heard
+  use arg port, text, step
+  s = .TCPSocket~new("127.0.0.1", port); s~readTimeout = 20; s~noDelay = .true
+  do
+    if step == 0 then s~charOut(text)
+    else do i = 1 to text~length by step
+      s~charOut(text~substr(i, step))
+    end
+  catch notready                                -- it has refused it already
+  end
+  found = ""
+  do
+    do forever
+      line = s~lineIn
+      if line == "" then leave
+      status = line~word(2); n = 0; echo = .false
+      do until line == ""
+        line = s~lineIn
+        if line~startsWith("Content-Length:") then n = line~word(2)
+        if line~startsWith("X-Echo:") then echo = .true
+      end
+      body = ""
+      if n > 0 then body = s~charIn(, n)
+      if echo then status ||= "="body
+      found = found status
+    end
+  catch notready
+  finally
+    s~close
+  end
+  return found~strip
+
+::class Site
+::method init
+  expose server n now most
+  use arg server
+  n = 0; now = 0; most = 0
+::attribute value unguarded
+::attribute request unguarded
+::attribute n get unguarded
+::attribute most get unguarded
+::method it unguarded
+  expose value
+  return value
+::method none unguarded
+  return
+::method args unguarded
+  return arg(2, "A")~toString("L", ",")
+::method named unguarded
+  return "n"arg(2)
+::method keep unguarded
+  expose request
+  use strict arg request
+  return ""
+::method echo unguarded
+  use arg q
+  return .HTTPResponse~new(200, q~body, .stringTable~new~~put("1", "X-Echo"))
+::method bad unguarded
+  return 1/0
+::method user unguarded
+  throw user Mine description ("of mine")
+::method json unguarded
+  use arg q
+  return q~json[1]
+::method slow
+  call sysSleep 1
+  return "slow"
+::method count
+  expose n
+  k = n; call sysSleep 0.005; n = k + 1
+  return n
+::method together unguarded
+  self~enters; call sysSleep 0.05; self~leaves
+  return ""
+::method enters
+  expose now most
+  now += 1; most = max(most, now)
+::method leaves
+  expose now
+  now -= 1
+
+-- A stream that keeps its lines.
+::class Said subclass OutputStream
+::method init
+  expose lines
+  lines = .array~new
+::attribute lines get
+::method lineOut
+  expose lines
+  use arg line
+  lines~append(line)
+  return 0
+::method say
+  forward message("lineOut")
+::method charOut
+  return 0

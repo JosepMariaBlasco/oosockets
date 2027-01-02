@@ -136,6 +136,13 @@
   end
   return .HTTPBody~new(text~string, "application/x-www-form-urlencoded")
 
+/** encodeHTML(text): text to put into a page, where <, >, &, " and ' mean
+    themselves. */
+::method encodeHTML class unguarded
+  use strict arg text
+  return text~string~changeStr("&", "&amp;")~changeStr("<", "&lt;")~changeStr(">", "&gt;") -
+             ~changeStr('"', "&quot;")~changeStr("'", "&#39;")
+
 /** new: a client with the settings by default. */
 ::method init
   expose headers timeout totalTimeout maxSize maxRedirects proxy tls idle tunnels
@@ -442,12 +449,38 @@
 /*============================================================================*/
 /* HTTPResponse: what the server answered                                     */
 /*============================================================================*/
+/* What .HTTP returns; and what a handler of httpserver.cls returns, which
+   makes it itself.                                                           */
 ::class HTTPResponse public
+/** new(status [, body [, headers]]): a server's answer. status: 200 to 599;
+    body: a string or an HTTPBody; headers, as in HTTP~get. */
 ::method init
   expose status reason version headers url body redirects
-  use arg status, reason, version, headers, url
-  body = ""
+  use strict arg status, body = "", headers = .nil
+  if \status~datatype("W") | status < 200 | status > 599 then
+    raise syntax 88.917 array("status", "must be a whole number from 200 to 599; found" status~string)
+  status += 0
+  reason = reasonOf(status)
+  headers = headersOf(headers)
+  if body~isA(.HTTPBody), \headers~hasIndex("Content-Type") then headers["Content-Type"] = body~type
+  if \body~isA(.String), \body~isA(.MutableBuffer), \body~hasMethod("makeString") then
+    raise syntax 88.917 array("body", "must have a string value; found" body~string)
+  body = body~makeString
+  version = "1.1"; url = ""
   redirects = .array~new
+/** redirect(url [, status]): an answer that sends the client to another URL,
+    by default with 303: a GET, also after a POST. */
+::method redirect class
+  use strict arg url, status = 303
+  if wordPos(status, "301 302 303 307 308") == 0 then
+    raise syntax 88.917 array("status", "must be 301, 302, 303, 307 or 308; found" status~string)
+  r = self~new(status)
+  r~headers["Location"] = url~string
+  return r
+-- What a server answered.
+::method came package
+  expose status reason version headers url
+  use arg status, reason, version, headers, url
 /** The status, 200, and its text, "OK", which may be empty. */
 ::attribute status get
 ::attribute reason get
@@ -877,7 +910,8 @@
   end
   version = "1."protocol~right(1)
   if version \== "1.0" then version = "1.1"
-  r = .HTTPResponse~new(status, reason~strip, version, headers, run~url)
+  r = .HTTPResponse~new(min(status, 599))
+  r~came(status, reason~strip, version, headers, run~url)
   -- how long the body is (RFC 9112, 6.3)
   size = .nil; chunked = .false
   if method == "HEAD" | status == 204 | status == 304 then size = 0
@@ -1051,6 +1085,20 @@
 ::routine jsonClass
   return .context~package~loadPackage("json.cls")~findClass("JSON")
 
+-- What RFC 9110 and its companions call a status; "" for the others.
+::routine reasonOf
+  use arg status
+  names = .context~package~local~httpReasons
+  if names == .nil then do
+    names = .stringTable~new
+    do line over .resources~reasons
+      names[line~word(1)] = line~subWord(2)
+    end
+    .context~package~local~httpReasons = names
+  end
+  if names~hasIndex(status) then return names[status]
+  return ""
+
 ::routine headersOf
   use arg value
   if value == .nil then return .HTTPHeaders~new
@@ -1142,3 +1190,51 @@
 
 ::requires "oosockets.cls"
 ::options digits 18
+
+::resource reasons
+200 OK
+201 Created
+202 Accepted
+203 Non-Authoritative Information
+204 No Content
+205 Reset Content
+206 Partial Content
+300 Multiple Choices
+301 Moved Permanently
+302 Found
+303 See Other
+304 Not Modified
+307 Temporary Redirect
+308 Permanent Redirect
+400 Bad Request
+401 Unauthorized
+402 Payment Required
+403 Forbidden
+404 Not Found
+405 Method Not Allowed
+406 Not Acceptable
+408 Request Timeout
+409 Conflict
+410 Gone
+411 Length Required
+412 Precondition Failed
+413 Content Too Large
+414 URI Too Long
+415 Unsupported Media Type
+416 Range Not Satisfiable
+417 Expectation Failed
+421 Misdirected Request
+422 Unprocessable Content
+426 Upgrade Required
+428 Precondition Required
+429 Too Many Requests
+431 Request Header Fields Too Large
+451 Unavailable For Legal Reasons
+500 Internal Server Error
+501 Not Implemented
+502 Bad Gateway
+503 Service Unavailable
+504 Gateway Timeout
+505 HTTP Version Not Supported
+::END
+
