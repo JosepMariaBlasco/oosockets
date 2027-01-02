@@ -392,7 +392,7 @@ return testResult
     else srv = .Script~new("220 x", .array~of("250-x", "250 STARTTLS"), "TLS", .array~of("250-x", "250 AUTH PLAIN"), "235 ok", ok, ok, "354 go", ok, "221 bye")
     s = mail:SMTP~new("localhost:"srv~port, "me", "secret"); s~security = security
     do
-      s~tls~trust("certs/ca.pem")
+      s~tls~trust(certFile("ca.pem"))
       self~assertSame("250 ok", s~send(message())~string); s~close
       self~assertSame("QUIT", srv~heard[srv~heard~items])
     finally
