@@ -102,9 +102,9 @@ endif()
 # scripts, next to it.
 add_custom_target(oosockets_cls ALL
   COMMAND ${CMAKE_COMMAND} -E copy_if_different
-          "${CMAKE_SOURCE_DIR}/src/oosockets.cls" "${CMAKE_SOURCE_DIR}/src/pac.cls" "$<TARGET_FILE_DIR:oosockets>"
-  DEPENDS oosockets "${CMAKE_SOURCE_DIR}/src/oosockets.cls" "${CMAKE_SOURCE_DIR}/src/pac.cls"
-  COMMENT "oosockets.cls and pac.cls next to the library")
+          "${CMAKE_SOURCE_DIR}/src/oosockets.cls" "${CMAKE_SOURCE_DIR}/src/pac.cls" "${CMAKE_SOURCE_DIR}/src/http.cls" "$<TARGET_FILE_DIR:oosockets>"
+  DEPENDS oosockets "${CMAKE_SOURCE_DIR}/src/oosockets.cls" "${CMAKE_SOURCE_DIR}/src/pac.cls" "${CMAKE_SOURCE_DIR}/src/http.cls"
+  COMMENT "oosockets.cls, pac.cls and http.cls next to the library")
 
 install(TARGETS oosockets LIBRARY DESTINATION lib RUNTIME DESTINATION bin)
-install(FILES src/oosockets.cls src/pac.cls DESTINATION bin)
+install(FILES src/oosockets.cls src/pac.cls src/http.cls DESTINATION bin)

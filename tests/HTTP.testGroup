@@ -1,0 +1,742 @@
+#!/usr/bin/env rexx
+/* http.cls: the HTTP client. The server is here (Scripted): it sends exactly
+   the bytes that each test says. Nothing goes to the Internet. The TLS tests
+   need TLS for the server (peer.cls) and check nothing where it is missing. */
+
+  parse source . . fileSpec
+  group = .TestGroup~new(fileSpec)
+  group~add(.HTTP.testGroup)
+  if group~isAutomatedTest then return group
+  testResult = group~suite~execute~~print
+return testResult
+
+::requires 'ooTest.frm'
+::requires 'oosockets.cls' namespace oo
+::requires 'http.cls' namespace web
+::requires 'peer.cls'
+
+::class "HTTP.testGroup" subclass ooTestCase public
+
+/* ---- answers ---------------------------------------------------------------- */
+
+::method test_get
+  srv = .Scripted~new(answer("200 OK", "hello", "Content-Type: Text/HTML; a=b; charset=""UTF-8"""))
+  do
+    r = web:HTTP~get(srv~url"/a/b?c=d#e")
+    self~assertSame(200, r~status); self~assertSame("OK", r~reason); self~assertTrue(r~ok)
+    self~assertSame("1.1", r~version)
+    self~assertSame("hello", r~body); self~assertSame("<hello>", "<"r">"); self~assertSame("hello", r~string)
+    self~assertSame("text/html", r~contentType); self~assertSame("utf-8", r~charset)
+    self~assertSame("5", r~headers["content-LENGTH"]); self~assertSame(.nil, r~headers["None"])
+    self~assertSame(srv~url"/a/b?c=d#e", r~url); self~assertTrue(r~redirects~isEmpty)
+    self~assertSame(r, r~check)
+    asked = srv~asked[1]
+    self~assertSame("GET /a/b?c=d HTTP/1.1", asked~line)
+    self~assertSame("Host: 127.0.0.1:"srv~port, asked~lines[2])
+    self~assertSame("ooRexx/".RexxInfo~version, asked["User-Agent"])
+    self~assertSame("identity", asked["Accept-Encoding"]); self~assertSame("*/*", asked["Accept"])
+    self~assertSame(.nil, asked["Content-Length"])
+  finally
+    srv~close
+  end
+
+-- Each method, and what goes with it
+::method test_what_is_sent
+  ok = answer("200 OK", "")
+  srv = .Scripted~new(ok, ok, ok, ok, ok, ok, ok, ok, ok)
+  http = web:HTTP~new
+  do
+    u = srv~url"/"
+    http~headers["X-All"] = "1"; http~headers["X-Two"] = "a"
+    http~post(u, "abc", .directory~new~~put("b", "x-two")~~put(.array~of("1", "2"), "X-Many"))
+    http~put(u, web:HTTP~json(.array~of(1, "two")))
+    http~patch(u, web:HTTP~form(.stringTable~new~~put(.array~of("a b", "ü&="), "k*")))
+    http~delete(u)
+    http~head(u)
+    http~fetch("options", u)
+    http~post(u, "", .stringTable~new~~put("text/plain", "Content-Type"))
+    http~fetch("POST", u)
+    x = web:HTTP~delete(u)
+    a = srv~asked
+    self~assertSame("POST / HTTP/1.1", a[1]~line); self~assertSame("abc", a[1]~body)
+    self~assertSame("application/octet-stream", a[1]["Content-Type"])
+    self~assertSame("1", a[1]["X-All"]); self~assertSame("b", a[1]["X-Two"]); self~assertSame("1, 2", a[1]["X-Many"])
+    self~assertSame("PUT / HTTP/1.1", a[2]~line); self~assertSame('[1,"two"]', a[2]~body)
+    self~assertSame("application/json", a[2]["Content-Type"]); self~assertSame("a", a[2]["X-Two"])
+    self~assertSame("PATCH / HTTP/1.1", a[3]~line); self~assertSame("k*=a+b&k*=%C3%BC%26%3D", a[3]~body)
+    self~assertSame("application/x-www-form-urlencoded", a[3]["Content-Type"])
+    self~assertSame("DELETE / HTTP/1.1", a[4]~line); self~assertSame(.nil, a[4]["Content-Length"])
+    self~assertSame("HEAD / HTTP/1.1", a[5]~line)
+    self~assertSame("OPTIONS / HTTP/1.1", a[6]~line)
+    self~assertSame("0", a[7]["Content-Length"]); self~assertSame("text/plain", a[7]["Content-Type"])
+    self~assertSame("0", a[8]["Content-Length"])
+    self~assertSame("DELETE / HTTP/1.1", a[9]~line)
+    self~assertSame(2, srv~connections)
+  finally
+    http~close; srv~close
+  end
+
+-- More than the system's buffers take at once, both ways
+::method test_large_bodies
+  text = xrange()~copies(20000)
+  srv = .Scripted~new(answer("200 OK", text))
+  do
+    r = web:HTTP~post(srv~url"/", text)
+    self~assertTrue(r~body == text, "the answer"); self~assertTrue(srv~asked[1]~body == text, "the request")
+  finally
+    srv~close
+  end
+
+-- The ways a body may come, whole and byte by byte
+::method test_bodies
+  C = "0D0A"x; ok = "HTTP/1.1 200 OK"C
+  cases = .array~of( -
+    "chunked",    ok"Transfer-Encoding: Chunked"C || C"3"C"abc"C"a;x=""y"""C"0123456789"C"0"C || C, "abc0123456789", -
+    "trailer",    ok"Transfer-Encoding: chunked"C || C"03 "C"abc"C"000"C"X: y"C"Z: w"C || C, "abc", -
+    "no chunks",  ok"Transfer-Encoding: chunked"C || C"0"C || C, "", -
+    "to the end", ok || C"abc"C"def", "abc"C"def", -
+    "1.0",        "HTTP/1.0 200 OK"C || C"abc", "abc", -
+    "twice",      ok"Content-Length: 3"C"Content-Length: 3"C || C"abc", "abc", -
+    "LF alone",   ok~changeStr(C, "0A"x)"Content-Length: 3" || "0A0A"x"abc", "abc", -
+    "204",        "HTTP/1.1 204 No Content"C || C, "", -
+    "304",        "HTTP/1.1 304 "C"Content-Length: 9"C || C, "", -
+    "no reason",  "HTTP/1.1 200"C"Content-Length: 1"C || C"a", "a", -
+    "100 first",  "HTTP/1.1 100 Continue"C || C"HTTP/1.1 103 Early Hints"C"Link: x"C || C || ok"Content-Length: 1"C || C"a", "a", -
+    "two lines",  ok"X: a"C"  b"C"Content-Length: 1"C || C"a", "a")
+  do i = 1 to cases~items by 3
+    do step over .array~of(0, 1)
+      srv = .Scripted~new(cases[i + 1])
+      srv~step = step
+      do
+        r = web:HTTP~get(srv~url)
+        self~assertSame(cases[i + 2], r~body, cases[i] step)
+        if cases[i] == "two lines" then self~assertSame("a b", r~headers["x"])
+      finally
+        srv~close
+      end
+    end
+  end
+
+-- HEAD's answer says a length, and has no body
+::method test_head
+  srv = .Scripted~new(answer("200 OK", "")~changeStr("Content-Length: 0", "Content-Length: 99"), answer("200 OK", "x"))
+  http = web:HTTP~new
+  do
+    r = http~head(srv~url)
+    self~assertSame("99", r~headers["Content-Length"]); self~assertSame("", r~body)
+    self~assertSame("x", http~get(srv~url)~body); self~assertSame(1, srv~connections)
+  finally
+    http~close; srv~close
+  end
+
+/* ---- no answer -------------------------------------------------------------- */
+
+-- What is no answer, or not a whole one
+::method test_wrong_answers
+  C = "0D0A"x; ok = "HTTP/1.1 200 OK"C; chunked = ok"Transfer-Encoding: chunked"C || C
+  cases = .array~of( -
+    "cut",      "", "closed the connection without an answer", -
+    "cut",      "HTTP/1.1 200 OK", "was cut short", -
+    "cut",      ok"Content-Length: 5"C || C"abc", "was cut short: 2 bytes did not come", -
+    "cut",      chunked"5"C"abc", "was cut short", -
+    "cut",      chunked"3"C"abc"C, "was cut short", -
+    "cut",      chunked"0"C, "was cut short", -
+    "protocol", "220 smtp.example ESMTP"C, "is not HTTP/1.1: 220 smtp.example ESMTP", -
+    "protocol", "HTTP/2 200"C || C, "is not HTTP/1.1", -
+    "protocol", "HTTP/1.1 20 OK"C || C, "is not HTTP/1.1", -
+    "protocol", "HTTP/1.1 101 Switching"C || C, "changed to another protocol", -
+    "protocol", ok"no colon"C || C, "a header field that is none: no colon", -
+    "protocol", ok"X : y"C || C, "a header field that is none", -
+    "protocol", ok" first"C || C, "a header field that is none", -
+    "protocol", ok"X: a" || "00"x"b"C || C, "a control character", -
+    "protocol", ok"Content-Length: 3"C"Content-Length: 4"C || C"abcd", "two lengths: 3, 4", -
+    "protocol", ok"Content-Length: +3"C || C"abc", "no length: +3", -
+    "protocol", ok"Content-Length: 3"C"Transfer-Encoding: chunked"C || C"0"C || C, "both Content-Length and", -
+    "protocol", ok"Transfer-Encoding: gzip, chunked"C || C"0"C || C, "not asked for: gzip, chunked", -
+    "protocol", chunked"x"C, "a chunk without a length: x", -
+    "protocol", chunked"-1"C, "a chunk without a length", -
+    "protocol", chunked"FFFFFFFFFFFFFFFF"C, "a chunk without a length", -
+    "protocol", chunked"2"C"abc"C"0"C || C, "longer than it says", -
+    "protocol", ok"X: " || copies("x", 70000), "the head of the answer of 127.0.0.1 is too long", -
+    "protocol", ok || copies("X: y"C, 20000), "the head of the answer of 127.0.0.1 is too long")
+  do i = 1 to cases~items by 3
+    srv = .Scripted~new(cases[i + 1])
+    do
+      c = self~failing(web:HTTP, "post", srv~url"/x", "")
+      self~assertSame(cases[i], c~additional~kind, cases[i + 2])
+      self~assertTrue(c~description~pos(cases[i + 2]) > 0, cases[i + 2] "<-->" c~description)
+      self~assertTrue(c~additional~mayHaveActed)
+      self~assertSame("POST", c~additional~method); self~assertSame(srv~url"/x", c~additional~url)
+      self~assertSame(c~description, c~additional~string)
+      if i == 7 then self~assertSame("abc", c~additional~response~body)
+      if i < 7 then self~assertSame(.nil, c~additional~response)
+    finally
+      srv~close
+    end
+  end
+
+::method test_no_connection
+  srv = oo:TCPServerSocket~new(0, "127.0.0.1"); port = srv~localPort; srv~close
+  c = self~failing(web:HTTP, "post", "http://ana:secret@127.0.0.1:"port"/", "x")
+  self~assertSame("connection refused (127.0.0.1, port" port")", c~description)
+  self~assertSame("connect", c~additional~kind); self~assertFalse(c~additional~mayHaveActed)
+  self~assertSame("http://127.0.0.1:"port"/", c~additional~url)
+  self~assertSame("ECONNREFUSED", c~additional~cause~name)
+  c = self~failing(web:HTTP, "get", "http://no-such-host.invalid/")
+  self~assertSame("name", c~additional~kind, c~description)
+
+::method test_timeouts
+  -- nothing comes; something, and then nothing; and little by little, which is no timeout
+  srv = .Scripted~new("WAIT"); http = web:HTTP~new; http~timeout = 0.5
+  do
+    c = self~failing(http, "get", srv~url)
+    self~assertSame("no answer from 127.0.0.1 in 0.5 seconds", c~description)
+    self~assertSame("timeout", c~additional~kind); self~assertSame("TIMEOUT", c~additional~cause~kind)
+  finally
+    srv~close
+  end
+  srv = .Scripted~new(answer("200 OK", "abc")~changeStr("Length: 3", "Length: 4"), "WAIT")
+  do
+    c = self~failing(http, "get", srv~url)
+    self~assertSame("nothing more from 127.0.0.1 in 0.5 seconds", c~description)
+    self~assertSame("abc", c~additional~response~body)
+  finally
+    srv~close
+  end
+  srv = .Scripted~new(answer("200 OK", "abcdefghij")); srv~step = 8; srv~pause = 0.15
+  do
+    self~assertSame("abcdefghij", http~get(srv~url)~body)
+  finally
+    srv~close
+  end
+  http~totalTimeout = 0.7
+  srv = .Scripted~new(answer("200 OK", copies("x", 200))); srv~step = 8; srv~pause = 0.15
+  do
+    c = self~failing(http, "get", srv~url)
+    self~assertSame("no whole answer from 127.0.0.1 in 0.7 seconds", c~description)
+  finally
+    srv~close; http~close
+  end
+
+::method test_maxSize
+  C = "0D0A"x; http = web:HTTP~new; http~maxSize = 4
+  chunked = "HTTP/1.1 200 OK"C"Transfer-Encoding: chunked"C || C
+  do a over .array~of(answer("200 OK", "12345"), chunked"3"C"123"C"2"C"45"C"0"C || C, "HTTP/1.1 200 OK"C || C"12345")
+    srv = .Scripted~new(a)
+    do
+      c = self~failing(http, "get", srv~url)
+      self~assertSame("size", c~additional~kind)
+      self~assertTrue(c~description~startsWith("the answer of 127.0.0.1 is larger than 4 bytes"), c~description)
+    finally
+      srv~close
+    end
+  end
+  srv = .Scripted~new(answer("200 OK", "1234"))
+  do
+    self~assertSame("1234", http~get(srv~url)~body)
+  finally
+    srv~close; http~close
+  end
+
+-- The server answers, and closes, before it has read it all
+::method test_an_answer_before_the_end_of_the_request
+  srv = .Scripted~new("EARLY" answer("413 Too Large", "no", "Connection: close"))
+  do
+    r = web:HTTP~post(srv~url, copies("x", 20000000))
+    self~assertSame(413, r~status); self~assertSame("no", r~body)
+  catch c = user HTTPError                     -- a reset may reach us before the answer
+    self~assertSame("cut", c~additional~kind, c~description)
+  finally
+    srv~close
+  end
+
+::method test_check_and_json
+  srv = .Scripted~new(answer("404 Not Found", "x"), answer("200 OK", '{"a":[1,true]}'), answer("200 OK", "EFBBBF"x"[7]"), -
+                      answer("200 OK", "<html>"))
+  http = web:HTTP~new
+  do
+    r = http~get(srv~url"/x")
+    self~assertFalse(r~ok)
+    do
+      r~check
+      self~fail("no condition")
+    catch c = user HTTPError
+      self~assertSame("404 Not Found ("srv~url"/x)", c~description); self~assertSame("status", c~additional~kind)
+      self~assertSame(r, c~additional~response)
+    end
+    self~assertSame(1, http~get(srv~url)~json["a"][1])
+    self~assertSame(7, http~get(srv~url)~json[1])
+    r = http~get(srv~url)
+    do
+      x = r~json
+      self~fail("no condition")
+    catch c = user HTTPError
+      self~assertSame("json", c~additional~kind)
+    end
+  finally
+    http~close; srv~close
+  end
+
+/* ---- redirects -------------------------------------------------------------- */
+
+::method test_redirects
+  cases = .array~of( -
+    301, "GET", "GET",  302, "GET", "GET",   303, "GET", "GET",   307, "GET", "GET",  308, "GET", "GET", -
+    301, "POST", "GET", 302, "POST", "GET",  303, "POST", "GET",  307, "POST", "POST", 308, "POST", "POST", -
+    301, "PUT", "PUT",  303, "PUT", "GET",   303, "HEAD", "HEAD")
+  do i = 1 to cases~items by 3
+    srv = .Scripted~new(answer(cases[i] "Moved", "", "Location: ../b?x#y"), answer("200 OK", ""))
+    do
+      body = .nil
+      if wordPos(cases[i + 1], "POST PUT") > 0 then body = "data"
+      r = web:HTTP~fetch(cases[i + 1], srv~url"/p/q/r", body)
+      what = cases[i] cases[i + 1]
+      self~assertSame(cases[i + 2] "/p/b?x HTTP/1.1", srv~asked[2]~line, what)
+      if body \== .nil & cases[i + 2] \== "GET" then self~assertSame("data", srv~asked[2]~body, what)
+      else self~assertSame(.nil, srv~asked[2]["Content-Type"], what)
+      self~assertSame(srv~url"/p/b?x#y", r~url, what)
+      self~assertSame(srv~url"/p/q/r", r~redirects[1], what); self~assertSame(1, r~redirects~items, what)
+    finally
+      srv~close
+    end
+  end
+
+::method test_redirects_not_followed
+  moved = answer("302 Found", "here", "Location: /again")
+  srv = .Scripted~new(moved, moved, moved, moved, answer("302 Found", "x"), answer("300 Choices", "", "Location: /a"), -
+                      answer("302 Found", "", "Location: ftp://h/x"), answer("302 Found", "", "Location: http://a b/"))
+  http = web:HTTP~new
+  do
+    http~maxRedirects = 2
+    c = self~failing(http, "get", srv~url)
+    self~assertSame("more than 2 redirects", c~description); self~assertSame("redirect", c~additional~kind)
+    self~assertSame(302, c~additional~response~status); self~assertSame(2, c~additional~response~redirects~items)
+    http~maxRedirects = 0
+    r = http~get(srv~url); self~assertSame(302, r~status); self~assertSame("here", r~body)
+    http~maxRedirects = 10
+    self~assertSame(302, http~get(srv~url)~status)          -- no Location
+    self~assertSame(300, http~get(srv~url)~status)
+    c = self~failing(http, "get", srv~url); self~assertSame("a redirect to another protocol: ftp://h/x", c~description)
+    c = self~failing(http, "get", srv~url); self~assertSame("redirect", c~additional~kind)
+  finally
+    http~close; srv~close
+  end
+
+-- What is for one server only does not go to another
+::method test_a_redirect_to_another_server
+  other = .Scripted~new(answer("200 OK", "other"))
+  srv = .Scripted~new(answer("302 Found", "", "Location: /two"), answer("302 Found", "", "Location:" other~url"/x"))
+  do
+    h = .stringTable~new; h["Authorization"] = "Bearer t"; h["Cookie"] = "c=1"; h["X"] = "y"; h["Host"] = "name.example"
+    self~assertSame("other", web:HTTP~get(srv~url, h)~body)
+    do i = 1 to 2
+      self~assertSame("Bearer t", srv~asked[i]["Authorization"]); self~assertSame("c=1", srv~asked[i]["Cookie"])
+      self~assertSame("name.example", srv~asked[i]["Host"])
+    end
+    a = other~asked[1]
+    self~assertSame(.nil, a["Authorization"]); self~assertSame(.nil, a["Cookie"]); self~assertSame("y", a["X"])
+    self~assertSame("127.0.0.1:"other~port, a["Host"])
+  finally
+    srv~close; other~close
+  end
+
+-- The URL's user: Basic, for that server, and in no message
+::method test_the_user_in_the_url
+  other = .Scripted~new(answer("200 OK", ""))
+  srv = .Scripted~new(answer("302 Found", "", "Location: /two"), answer("302 Found", "", "Location:" other~url))
+  do
+    u = srv~url~changeStr("//", "//ana:p%40ss@")
+    r = web:HTTP~get(u)
+    self~assertSame("Basic" "ana:p@ss"~encodeBase64, srv~asked[1]["Authorization"])
+    self~assertSame("Basic" "ana:p@ss"~encodeBase64, srv~asked[2]["Authorization"])
+    self~assertSame(.nil, other~asked[1]["Authorization"])
+    self~assertSame(0, r~redirects~toString~pos("ana"))
+  finally
+    srv~close; other~close
+  end
+
+/* ---- connections ------------------------------------------------------------ */
+
+::method test_connections_are_used_again
+  ok = answer("200 OK", "x")
+  srv = .Scripted~new(ok, ok, answer("200 OK", "x", "Connection: close"), "NEXT", ok, ok, ok"junk", "NEXT", ok, ok)
+  http = web:HTTP~new
+  do
+    do i = 1 to 3; self~assertSame("x", http~get(srv~url)~body); end
+    self~assertSame(1, srv~connections)
+    self~assertSame("x", http~get(srv~url)~body); self~assertSame(2, srv~connections)
+    http~get(srv~url); http~get(srv~url)                     -- the last one with too much
+    self~assertSame(2, srv~connections)
+    self~assertSame("x", http~get(srv~url)~body); self~assertSame(3, srv~connections)
+    http~close
+    self~assertSame("x", http~get(srv~url)~body); self~assertSame(4, srv~connections)
+  finally
+    http~close; srv~close
+  end
+
+-- The server closes a connection that waits: another is made, and nobody notices
+::method test_a_connection_that_the_server_closed
+  ok = answer("200 OK", "x")
+  srv = .Scripted~new(ok, "NEXT", ok)
+  http = web:HTTP~new
+  do
+    http~post(srv~url, "a")
+    call sysSleep 0.3
+    self~assertSame("x", http~post(srv~url, "b")~body); self~assertSame(2, srv~connections)
+  finally
+    http~close; srv~close
+  end
+
+-- It closes it on receiving the request: GET is made again, POST is not
+::method test_a_connection_closed_as_it_is_used
+  ok = answer("200 OK", "x")
+  srv = .Scripted~new(ok, "HANG", "NEXT", ok, "HANG", "NEXT", ok)
+  http = web:HTTP~new
+  do
+    http~get(srv~url)
+    self~assertSame("x", http~get(srv~url"/again")~body)
+    self~assertSame(2, srv~connections); self~assertSame(3, srv~asked~items)
+    c = self~failing(http, "post", srv~url, "x")
+    self~assertSame("cut", c~additional~kind); self~assertTrue(c~additional~mayHaveActed)
+    self~assertSame(2, srv~connections)
+    self~assertSame("x", http~get(srv~url)~body)
+  finally
+    http~close; srv~close
+  end
+
+-- Several activities, one client
+::method test_shared
+  srv = .Echo~new; http = web:HTTP~new
+  do
+    jobs = .array~new
+    do i = 1 to 8; jobs~append(.Asker~new~start("many", http, srv~url, i, 25)); end
+    do j over jobs; self~assertSame("", j~result); end
+    self~assertTrue(srv~connections <= 30, srv~connections "connections")
+  finally
+    http~close; srv~close
+  end
+
+::method test_halt
+  srv = .Scripted~new("WAIT"); http = web:HTTP~new
+  do
+    do who over .array~of(http, web:HTTP)
+      msg = .Asker~new~start("halted", who, srv~url)
+      do 100 until srv~asked~items > 0; call sysSleep 0.02; end
+      call sysSleep 0.2
+      msg~halt
+      self~assertSame("HALT", msg~result)
+      srv~close; srv = .Scripted~new("WAIT")
+    end
+  finally
+    http~close; srv~close
+  end
+
+/* ---- download --------------------------------------------------------------- */
+
+::method test_download
+  dir = SysTempFileName(.File~temporaryPath"/http?????"); call SysMkDir dir
+  file = dir"/got.bin"; text = xrange()~copies(3000)
+  srv = .Scripted~new(answer("200 OK", text), answer("404 Not Found", "no such thing"), -
+                      answer("200 OK", "second"), answer("200 OK", "abc")~changeStr("Length: 3", "Length: 9"))
+  http = web:HTTP~new; http~maxSize = 100
+  do
+    r = http~download(srv~url, file)
+    self~assertSame(200, r~status); self~assertSame("", r~body); self~assertTrue(contents(file) == text)
+    r = http~download(srv~url, file)
+    self~assertSame("no such thing", r~body); self~assertTrue(contents(file) == text)
+    http~download(srv~url, file); self~assertSame("second", contents(file))
+    c = self~failing(http, "download", srv~url, file)
+    self~assertSame("cut", c~additional~kind); self~assertSame("second", contents(file))
+    call SysFileTree dir"/*", "left.", "FO"; self~assertSame(1, left.0)
+    srv2 = .Scripted~new(answer("200 OK", "x"))
+    c = self~failing(web:HTTP, "download", srv2~url, dir"/none/x"); srv2~close
+    self~assertSame("file", c~additional~kind, c~description)
+  finally
+    http~close; srv~close; call SysFileDelete file; call SysRmDir dir
+  end
+
+/* ---- TLS, and proxies ------------------------------------------------------- */
+
+::method test_https
+  if \tlsAvailable() then do; say "  (no TLS here: test_https checked nothing)"; return; end
+  srv = .Scripted~tls(answer("200 OK", "safe"), answer("302 Found", "", "Location: http://127.0.0.1/"), answer("200 OK", "3"))
+  http = web:HTTP~new; http~tls = .TLSOptions~new~~trust(certFile("ca.pem"))
+  do
+    self~assertSame("safe", http~get(srv~url)~body)
+    c = self~failing(http, "get", srv~url)
+    self~assertSame("redirect", c~additional~kind)
+    self~assertSame("a redirect from https:// to http://: http://127.0.0.1/", c~description)
+    self~assertSame("3", http~get(srv~url)~body); self~assertSame(1, srv~connections)
+  finally
+    http~close; srv~close
+  end
+  srv = .Scripted~tls(answer("200 OK", "safe"))
+  do
+    c = self~failing(web:HTTP, "post", srv~url, "x")
+    self~assertSame("tls", c~additional~kind, c~description); self~assertFalse(c~additional~mayHaveActed)
+  finally
+    srv~close
+  end
+
+-- http:// through an HTTP proxy: the proxy itself is asked, with no tunnel
+::method test_through_a_proxy
+  srv = .Scripted~new(answer("200 OK", "one"), answer("200 OK", "two"))
+  http = web:HTTP~new
+  do
+    http~proxy = srv~url~changeStr("//", "//ana:secret@")
+    self~assertSame("one", http~get("http://somewhere.invalid/a?b")~body)
+    self~assertSame("two", http~get("http://else.invalid:81/")~body)
+    a = srv~asked[1]
+    self~assertSame("GET http://somewhere.invalid/a?b HTTP/1.1", a~line); self~assertSame("somewhere.invalid", a["Host"])
+    self~assertSame("Basic" "ana:secret"~encodeBase64, a["Proxy-Authorization"]); self~assertSame(.nil, a["Authorization"])
+    self~assertSame("GET http://else.invalid:81/ HTTP/1.1", srv~asked[2]~line)
+    self~assertSame(1, srv~connections)
+  finally
+    http~close; srv~close
+  end
+
+-- A proxy that wants another logon than Basic: as viaProxy, with a tunnel
+::method test_a_proxy_that_wants_another_logon
+  no = answer("407 No", "", 'Proxy-Authenticate: Digest realm="r", nonce="n", qop="auth"')
+  tunnel = "HTTP/1.1 200 Connected" || "0D0A0D0A"x
+  srv = .Scripted~new(no, "NEXT", no, tunnel, answer("200 OK", "in"), answer("200 OK", "again"))
+  http = web:HTTP~new
+  do
+    http~proxy = srv~url~changeStr("//", "//ana:secret@")
+    self~assertSame("in", http~get("http://somewhere.invalid/")~body)
+    self~assertSame("again", http~get("http://somewhere.invalid/")~body)
+    lines = .array~new
+    do a over srv~asked; lines~append(a~line~word(1) a~line~word(2)); end
+    self~assertSame("GET http://somewhere.invalid/,CONNECT somewhere.invalid:80,CONNECT somewhere.invalid:80,GET /,GET /", -
+                    lines~toString("L", ","))
+  finally
+    http~close; srv~close
+  end
+
+::method test_a_proxy_that_is_not_there
+  srv = oo:TCPServerSocket~new(0, "127.0.0.1"); port = srv~localPort; srv~close
+  http = web:HTTP~new; http~proxy = "http://127.0.0.1:"port
+  do u over .array~of("http://somewhere.invalid/", "https://somewhere.invalid/")
+    c = self~failing(http, "get", u)
+    self~assertTrue(wordPos(c~additional~kind, "proxy connect") > 0, c~additional~kind)
+    self~assertFalse(c~additional~mayHaveActed)
+  end
+
+/* ---- the program's mistakes -------------------------------------------------- */
+
+::method test_arguments
+  http = web:HTTP~new; h = .stringTable
+  cases = .array~of( -
+    "get", .array~of("ftp://h/"), "get", .array~of("nothing"), "fetch", .array~of("A B", "http://h/"), -
+    "fetch", .array~of("CONNECT", "http://h/"), "post", .array~of("http://h/", .object~new), -
+    "get", .array~of("http://h/", "X: y"), "get", .array~of("http://h/", h~new~~put("1", "Content-Length")), -
+    "get", .array~of("http://h/", h~new~~put("a" || "0D0A"x"B: c", "X")), "get", .array~of("http://h/", h~new~~put("a", "X Y")), -
+    "timeout=", .array~of(0), "timeout=", .array~of("x"), "totalTimeout=", .array~of(-1), "maxSize=", .array~of(1.5), -
+    "maxRedirects=", .array~of(-1), "proxy=", .array~of("host:80"))
+  do i = 1 to cases~items by 2
+    do
+      http~sendWith(cases[i], cases[i + 1])
+      self~fail(cases[i] cases[i + 1]~toString(, ", "))
+    catch c = syntax 88.917
+      nop
+    catch c = user HTTPError
+      self~fail(cases[i] i c~description)
+    end
+  end
+
+::method test_headers
+  h = web:HTTPHeaders~new
+  h["X-One"] = " 1 "; h~add("Set-Cookie", "a=1, x"); h~add("set-cookie", "b=2"); h["Many"] = .array~of(1, 2)
+  self~assertSame("1", h["x-one"]); self~assertSame(2, h~all("SET-COOKIE")~items); self~assertSame("b=2", h~all("Set-Cookie")[2])
+  self~assertSame("1, 2", h["many"]); self~assertSame(5, h~items); self~assertSame("X-One,Set-Cookie,Many", h~makeArray~toString("L", ","))
+  other = h~copy; other~remove("many"); other["X-One"] = "9"
+  self~assertTrue(h~hasIndex("MANY")); self~assertSame("1", h["X-One"]); self~assertFalse(other~hasIndex("Many"))
+  n = 0
+  do with index name item value over h; n += 1; end
+  self~assertSame(5, n)
+  self~assertSame(.nil, h["none"])
+
+/* ---- helpers ---------------------------------------------------------------- */
+
+-- The condition of a request that must fail.
+::method failing private
+  use arg who, method, ...
+  do
+    who~sendWith(method, arg(3, "A"))
+  catch c = user HTTPError
+    return c
+  end
+  self~fail("no condition:" method)
+
+::routine answer
+  use arg status, body, field = ""
+  C = "0D0A"x
+  if field \== "" then field ||= C
+  return "HTTP/1.1" status || C"Date: Sat, 02 Jan 2027 09:00:00 GMT" || C || field"Content-Length:" body~length || C || C || body
+
+::routine contents
+  use arg file
+  s = .stream~new(file); s~open("read"); text = s~charIn(, s~chars); s~close
+  return text
+
+/* A server that answers each request with the next of its answers, as they are,
+   and closes the connection after the last one, or at "NEXT". "WAIT": it says
+   nothing, and waits; "HANG": it reads a request and closes; "EARLY ...": it
+   answers on seeing the head of the request.                                 */
+::class Scripted
+::method tls class
+  return self~new("TLS", arg(1, "A"))
+::method init
+  expose srv asked connections step pause answers secure
+  secure = .false
+  if arg(1) == "TLS" then do
+    secure = .true; answers = arg(2)
+    srv = oo:TLSServerSocket~new(0, serverOptions("server.p12"), "127.0.0.1")
+  end
+  else do
+    answers = arg(1, "A")
+    srv = oo:TCPServerSocket~new(0, "127.0.0.1")
+  end
+  asked = .array~new; connections = 0; step = 0; pause = 0
+  self~start("run")
+::attribute step unguarded
+::attribute pause unguarded
+::attribute asked unguarded get
+::attribute connections unguarded get
+::method port unguarded
+  expose srv
+  return srv~localPort
+::method url unguarded
+  expose srv secure
+  if secure then return "https://localhost:"srv~localPort
+  return "http://127.0.0.1:"srv~localPort
+::method close unguarded
+  expose srv open
+  srv~close
+  if var("open") then open~abort
+::method run unguarded
+  expose srv asked connections answers step pause open
+  do
+    i = 1
+    do while i <= answers~items
+      s = srv~accept
+      connections += 1
+      open = s
+      s~readTimeout = 20
+      do i = i to answers~items
+        if answers[i] == "NEXT" then do; i += 1; leave; end
+        early = answers[i]~startsWith("EARLY ")
+        -- an answer without its end, and then "WAIT": no other request
+        if answers[i] == "WAIT", i > 1 then do; x = s~read; leave; end
+        a = readRequest(s, early)
+        if a == .nil then leave
+        asked~append(a)
+        if answers[i] == "WAIT" then do; x = s~read; leave; end
+        if answers[i] == "HANG" then iterate
+        text = answers[i]
+        if early then text = text~substr(7)
+        if step == 0 then s~charOut(text)
+        else do at = 1 to text~length by step
+          s~charOut(text~substr(at, min(step, text~length - at + 1)))
+          if pause > 0 then call sysSleep pause
+        end
+      end
+      s~close
+    end
+  catch any                                      -- closed by the test
+    nop
+  end
+
+/* As many connections as come, each answered with its own path.              */
+::class Echo
+::method init
+  expose srv connections
+  srv = oo:TCPServerSocket~new(0, "127.0.0.1"); connections = 0
+  self~start("run")
+::attribute connections unguarded get
+::method url unguarded
+  expose srv
+  return "http://127.0.0.1:"srv~localPort
+::method close unguarded
+  expose srv
+  srv~close
+::method run unguarded
+  expose srv connections
+  do
+    do forever
+      s = srv~accept; connections += 1
+      self~start("serve", s)
+    end
+  catch any
+    nop
+  end
+::method serve unguarded
+  use arg s
+  do
+    s~readTimeout = 20
+    do forever
+      a = readRequest(s)
+      if a == .nil then leave
+      s~charOut(answer("200 OK", a~line~word(2)))
+    end
+    s~close
+  catch any
+    nop
+  end
+::routine readRequest
+  use arg s, early = .false
+  lines = .array~new
+  do forever
+    line = s~lineIn
+    if line == "" then leave
+    lines~append(line)
+  end
+  if lines~isEmpty then return .nil
+  a = .Asked~new(lines)
+  n = a["Content-Length"]
+  if \early, n \== .nil, n > 0 then a~body = s~charIn(, n)
+  return a
+
+::class Asked
+::method init
+  expose lines body
+  use arg lines
+  body = ""
+::attribute lines get
+::attribute body
+::method line
+  expose lines
+  return lines[1]
+::method "[]"
+  expose lines
+  use arg name
+  found = .array~new
+  do i = 2 to lines~items
+    parse value lines[i] with n ": " v
+    if n~caselessEquals(name) then found~append(v)
+  end
+  if found~isEmpty then return .nil
+  return found~toString("L", ", ")
+
+::class Asker
+::method many
+  use arg http, url, who, times
+  do
+    do i = 1 to times
+      r = http~get(url"/"who"/"i)
+      if r~body \== "/"who"/"i then return "asked for /"who"/"i", got" r~body
+    end
+    return ""
+  catch c = any
+    return c~condition c~code c~description
+  end
+::method halted
+  use arg http, url
+  do
+    r = http~get(url)
+    return "an answer"
+  catch halt
+    return "HALT"
+  catch c = any
+    return c~condition c~code c~message
+  end
